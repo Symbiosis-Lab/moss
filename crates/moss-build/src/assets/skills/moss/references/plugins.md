@@ -1,6 +1,6 @@
 # Building a moss plugin
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 ## When something is a plugin (not core)
 
@@ -41,9 +41,7 @@ The bundle runs in QuickJS, not a browser or Node. Its web globals are `console`
 
 ## Capabilities (the hooks)
 
-`capabilities` is a list; each maps to a JS hook function of the same name. For
-the hooks this moss has, when each runs, and whether it accepts one plugin or
-several:
+A hook is a JS function the bundle exports, and moss calls it when the manifest declares what turns it on under `contributes`; a `capabilities` list is read only from old manifests. For the hooks this moss has, when each runs, whether it accepts one plugin or several, and in `capability` the declaration that turns it on:
 
 ```
 moss describe --json | jq '.plugin_hooks'
@@ -111,23 +109,31 @@ A plugin whose settings belong to the site, and should travel with it and be rea
 ```json
 "site_settings": {
   "settings": [
-    { "key": "currency", "type": "string", "label": "Currency" },
+    { "key": "currency", "type": "string", "label": "Currency", "format": "currency" },
     { "key": "items", "type": "map", "label": "Products", "add_label": "Add product",
+      "key_from": "name", "summary": ["sold_as", "price"], "order_in": "order",
       "items": { "type": "object", "fields": [
         { "key": "name", "type": "string", "label": "Name" },
         { "key": "sold_as", "type": "string", "label": "Sold", "default": "unit",
           "options": [{ "value": "unit", "label": "Each" }, { "value": "weight", "label": "By weight" }] },
-        { "key": "price", "type": "number", "label": "Price", "scale": 100, "when": { "sold_as": "unit" } },
-        { "key": "per_kilo", "type": "number", "label": "Price", "unit": "per kg", "scale": 100, "when": { "sold_as": "weight" } }
+        { "key": "price", "type": "number", "label": "Price", "scale": 100, "format": "money", "when": { "sold_as": "unit" } },
+        { "key": "per_kilo", "type": "number", "label": "Price", "unit": "per kg", "scale": 100, "format": "money", "when": { "sold_as": "weight" } }
       ] } },
     { "key": "open", "type": "object", "label": "Opening hours", "fields": [
-      { "key": "mon", "type": "array", "label": "Monday", "items": { "type": "string" } } ] }
+      { "key": "mon", "type": "array", "label": "Monday", "items": { "type": "string", "format": "time-range" } } ] }
   ],
   "actions": [{ "id": "connect", "label": "Connect payments", "service": "commerce", "method": "POST", "path": "/sites/{site}/stripe/onboarding" }]
 }
 ```
 
-- The field vocabulary is `setup.settings`' plus `object` (named `fields`, a table; `optional: true` draws a switch that adds or removes it), `map` (entries under ids the person names, fixed once made, checked by `key_pattern`; its `placeholder` shows an example id in the box where a new one is typed; `items` is an `object` or a scalar) and `array` (scalar values, written comma-separated). A `number` takes `scale` (a power of ten: `100` shows `12000` as `120.00`) and `unit` (the word after the input).
+- The field vocabulary is `setup.settings`' plus `object` (named `fields`, a table; `optional: true` draws a switch that adds or removes it), `map` (entries under ids, fixed once made, checked by `key_pattern`; `items` is an `object` or a scalar) and `array` (scalar values, written comma-separated). A `number` takes `scale` (a power of ten: `100` shows `12000` as `120.00`) and `unit` (the word after the input).
+- A screen drawn from a manifest is a screen. Open the tab on a filled-in site and look: nobody should have to type an id, a code or a format, and what is set once should not stand open every day. The keys that do this:
+  - `format` on a `string`: `timezone` and `currency` are chosen from a list that can be searched; `options` beside `currency` limits the codes. `time-range` on an `array`'s `items` draws two times and Add hours, and stores `09:00-17:00`. On a `number`, `money` takes the symbol and decimals of the `currency` field in the same table or the one around it, so `12000` is $120.00 and ¥12,000. A format moss does not know is a plain input.
+  - `suggest` on a `number` offers choices, each a number or `{ "value", "label" }`, and Other, which takes any number. It is never the default: with nothing stored and no `default`, the field says Choose….
+  - A `map` whose entries are named things declares `key_from`, the member the person types (`name`); moss makes the id from it, and the id stays when the name changes. `summary` lists the members a closed entry prints, `order_in` the key beside the map that holds the ids in order, and `names_in` the map of strings beside it that holds each entry's name, drawn as one row. Without `key_from` the person types the id, and the map's `placeholder` shows an example of one; a plugin in moss's registry must declare it for named objects.
+  - `fold: true` closes a field to its label and a count, at the end of the form: for words, templates and what is rarely opened.
+  - A value the list does not offer stays as it is stored and is shown.
+- An older moss leaves these keys out and draws the plain input. `unit` under `setup.settings` is refused before 0.15.34, so a plugin using it there says `"min_moss_version": "0.15.34"`. An older moss divides every `scale: 100` amount by 100, yen included.
 - `when` looks back within the same table. A select with no stored value is read from the fields it reveals; changing it removes the keys of the fields it hides and writes the defaults of the ones it shows, in one save.
 - `secret` and `hidden` are refused: the table syncs with the folder, and a key the tab does not draw is simply left out of the manifest and kept as written.
 - An action calls a route on one of moss's own services, signed by the folder, and opens the `https` address in the answer. moss makes the call only for plugins it ships or its registry lists.
@@ -152,13 +158,13 @@ A network that lets a person's domain stand for their account (a Bluesky handle,
 
 - A proof is a `file` under `.well-known/`, a `link` or a `meta` written into the head of every page. A file is `atproto-did` or `nostr.json`, a link's rel is `me`, and a meta's name is `fediverse:creator`. Any other is refused and the manifest does not load: another file could grant an app authority over the domain (`webauthn`, `assetlinks.json`), and another rel or name could change every page (`canonical`, `robots`). A network that needs one more is added to moss by name.
 - `{key}` reads a setting the plugin declares in `site_settings`. An `acct` setting holds `@name@host`, refused in any other shape, and `{key.user}` and `{key.host}` read its two halves. Any other brace is text, so a `.json` body is written as JSON: each value goes in a string, escaped, and a body that is not JSON once filled does not load.
-- An `acct` setting marked `"from": "account"` is not drawn in the settings form: while `[services.<plugin>]` holds no value for it, a proof reads the account the folder is signed in to (its name must be `@name@host` on the account's own server), and signing out removes the proof; a value written in the table wins.
+- An `acct` or `string` setting marked `"from": "account"` is not drawn in the settings form: while `[services.<plugin>]` holds no value for it, a proof reads the account the folder is signed in to (an `acct` its name, which must be `@name@host` on the account's own server; a `string` its id), and signing out removes the proof; a value written in the table wins.
 - A proof whose setting is unset is not written, without a warning: the person has not set that network up. A hand-written value that cannot be written (an `acct` without a host, a control character) is left out with a warning naming the setting.
 - Proofs are data, read even by a build that runs no plugin code (`moss build --no-plugins`), so a CI deploy keeps them. A path two suppliers claim is written once, from `[site]` first and then plugins by name, with a warning naming both. When a proof the last build served is gone, the build says so (`identity: .well-known/atproto-did removed`), since that was someone's live handle.
 
 ## A provider: one account, the parts it serves
 
-A plugin for an outside company holds one account there. It declares how the person signs in once, in `contributes.account`, and lists in `contributes.provider` each part of the site that one sign-in serves: the part, every outside address the site's pages or moss reach for it, what the part `needs` from the account in the company's own word (a permission or a scope), what each of its actions costs, and the part's own fields. A second part at the same company is another entry in the same plugin, never a second plugin. A plugin's `deploy_target` and `channel` read as its host and channels entries.
+A plugin for an outside company holds one account there. It declares how the person signs in once, in `contributes.account`, and lists in `contributes.provider` each part of the site that one sign-in serves: the part, every outside address the site's pages or moss reach for it, what the part `needs` from the account in the company's own word (a permission or a scope), what each of its actions costs, and the part's own fields. A second part at the same company is another entry in the same plugin, never a second plugin. A plugin's `deploy_target` and `channel` read as its host and channels entries, so a deploy or channel plugin writes no `provider` for them.
 
 `account` is one of these, by `kind`:
 
@@ -219,6 +225,42 @@ A contribution that needs anything from the user declares a `setup` block — mo
 
 The old spellings — `config_schema` and the other `config_*` maps, `setup.credentials`, `requires_stack` — still parse, as aliases folded into this shape. Write the new one.
 
+## A channel: one copy of each new page on a network
+
+A channel posts a copy of each new page to a network once the page is live. The smallest one is a manifest and one export:
+
+```json
+{ "name": "echo", "version": "0.1.0", "entry": "main.bundle.js", "global_name": "EchoPlugin",
+  "network": { "hosts": ["echo.example"] },
+  "contributes": { "channel": { "display_name": "Echo",
+    "syndication": { "forms": ["short", "teaser"], "max_chars": 300 } } } }
+```
+
+`network` names what the plugin's code may reach; without it every request is refused. `hosts` takes exact hosts or `*.example.org`, each optionally with `:<port>`; a loopback address needs its port (`127.0.0.1:8080`). `setting_hosts` names settings holding an address the person types, and `site: true` allows the site's own address: `[site] url`, or the one moss hosting gave it, never an address a deploy plugin answered. `moss plugin check` and a dry run do not test this.
+
+```js
+window.EchoPlugin = {
+  async publish_copy(job) {
+    console.info(`echo: ${job.post.url} as ${job.form}`);
+    // Post job.parts[0].text (a teaser: job.teaser) to the network here.
+    return { success: true, copy: { id: "post-1", url: "https://echo.example/post-1" } };
+  },
+  async copy_account(query) {
+    return { success: true, copy: { account: "user-42", name: "@ada" } };
+  },
+};
+```
+
+`job.post` has `url`, `source_path`, `title` (empty for an untitled post), `lang`, `date` and `tags`; `job.site` has `url`, `name` and, when the site has one, `icon`; `job.config` is the channel's settings.
+
+`syndication` says what the network carries, and moss shapes each copy to it before the hook runs: `job.form` is the form that fit, `job.parts` its text (one part, or a thread's parts in order), `job.teaser` or `job.article` for those forms. Every key it takes is listed by `moss describe --json | jq '.manifest_fields[] | select(.name | startswith("contributes.channel.syndication"))'`, and a key it does not list refuses the manifest. The hooks a channel may export are `moss describe --json | jq '.plugin_hooks[] | select(.capability == "contributes.channel.syndication")'`.
+
+Every hook answers `{ success, message?, copy? }`. `publish_copy` answers the copy's `id` and `url`; a network that refused is `{ success: false, copy: { refused: { cause, message } } }`, `cause` one of `auth`, `content`, `rate`, `network`, `locked`, `unknown`. A refused copy is sent again when the person retries the channel (`moss publish --retry-copies=<channel>`) or its page changes, not by the next publish. `copy_account` answers `copy.account`, an id that stays the same while it is that account, and `copy.name`, shown to the person; a channel with no session answers `copy: { signed_out: true }`.
+
+To run it, copy the manifest and bundle into `<site>/.moss/plugins/echo/` (see Distribution below; `--allow-plugins` is the trust consent). A site turns the channel on with a `[channels.echo]` table in `.moss/config.toml` and names it in a page's `syndicate: [echo]`; a page that names it and has no copy yet is sent, including one written before the first publish. After `moss publish --allow-plugins` lands a publish, moss requests each new page at the published address and sends a copy only for a page that answers with a 2xx status; one that does not is held, reported as "its page does not answer yet", and tried on the next run. When the site publishes through a deploy plugin (`[hooks] deploy = "<id>"` in `.moss/config.toml`), its manifest declares `"contributes": { "deploy_target": {} }`, its `deploy(ctx)` finds the built files in `ctx.site_dir`, and that address is the `url` the hook answered (`http://127.0.0.1:<port>` works for a local trial), as `{ success: true, deployment: { method, url, deployed_at } }` with `url` absolute and `deployed_at` an ISO time; a deploy that answers success with no `deployment` fails the publish. `moss publish <folder> --dry-run --json --allow-plugins` lists each copy as it would be sent, sending nothing. A copy that is refused or unconfirmed does not fail the deploy, so read the report. A refused one is tried again on the next deploy; an unconfirmed one is looked up with `find_copy` on the next deploy; where the channel has no `find_copy`, or it cannot say, it waits until you have checked that the network did not take it and run `moss publish <folder> --retry-copies=echo --allow-plugins`.
+
+`console.info`, `console.warn` and `console.error` reach moss's log, prefixed `[plugin console]`; `console.log` and `console.debug` appear only under `MOSS_LOG_LEVEL=debug`. From the command line the log is stderr, at `warn` unless `MOSS_LOG_LEVEL` asks for more, so a channel's `console.info` lines need `MOSS_LOG_LEVEL=info`.
+
 ## Signing in to a channel
 
 A channel that posts to an account signs in with one button: its manifest sets `contributes.channel.login` to `true` and the plugin exports `login(ctx)`, or sets it to the provider's sign-in address for moss to open. Never ask for a handle or a token in `settings`; the sign-in finds them out. A network whose accounts live on servers the person names (Mastodon) declares the server as a plain `string` setting with `"at_sign_in": true`: moss's own sign-in row asks for it, writes the answer to the plugin's `config.toml`, and only then runs `login`, which reads it from `ctx.config` (and `logout` the same way). The settings page does not draw it again; the row shows it inside the account name. The plugin never opens a page of its own to collect it. A stored session issued by another server than the setting names is the plugin's to treat as signed out.
@@ -249,6 +291,6 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
 
 A plugin whose manifest says `"preview": true` is unfinished: moss's plugin catalog hides it and `moss plugin install` refuses it until the user turns on **Preview features** in moss's Settings (without the app, by adding `"experimental": {"preview_features": true}` to `app-config.json` in moss's app-data folder, which the refusal names). A copy already in a site keeps running either way.
 
-**Trying a plugin before it is in the registry.** Copy the built plugin (its `manifest.json`, the file its `entry` names, its icon) into `<site>/.moss/plugins/<name>/`, where `<name>` is the manifest's `name`. moss runs a folder's plugins only once the folder is trusted on that computer: the app asks "Trust this folder?" the first time it opens a folder with plugins, and from the command line `--allow-plugins` on `moss build` or `moss deploy` is the consent. `moss plugin install` records no trust and says so. The answer is kept outside the folder, so every computer that opens it asks once; after that, a plugin added or changed in a trusted folder runs without asking. A plugin whose `min_moss_version` is above the running moss, or one the registry withdrew, is refused whatever the answer. The settings it declares under `setup.settings` are read from `.moss/plugins/<name>/config.toml`, one `key = value` line each; those under `contributes.site_settings` live in `.moss/config.toml`, as above. `moss deploy <folder> --dry-run --allow-plugins` shows what each channel would be sent without sending it.
+**Trying a plugin before it is in the registry.** `moss plugin check <plugin-dir>` says whether this moss would load it, and names each thing loading would refuse for any computer and folder; withdrawal and trust are checked where it runs. Copy the built plugin (its `manifest.json`, the file its `entry` names, its icon) into `<site>/.moss/plugins/<name>/`, where `<name>` is the manifest's `name`. moss runs a folder's plugins only once the folder is trusted on that computer: the app asks "Trust this folder?" the first time it opens a folder with plugins, and from the command line `--allow-plugins` on `moss build` or `moss publish` is the consent. `moss plugin install` records no trust and says so. The answer is kept outside the folder, so every computer that opens it asks once; after that, a plugin added or changed in a trusted folder runs without asking. A plugin whose `min_moss_version` is above the running moss, or one the registry withdrew, is refused whatever the answer. The settings it declares under `setup.settings` are read from `.moss/plugins/<name>/config.toml`, one `key = value` line each; those under `contributes.site_settings` live in `.moss/config.toml`, as above. `moss publish <folder> --dry-run --allow-plugins` shows what each channel would be sent without sending it.
 
 The packages are also published to npm as `@symbiosis-lab/moss-plugin-*`, but moss does not install from npm. There is no scaffolding command: copy an existing plugin and adapt it.

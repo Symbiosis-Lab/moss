@@ -101,10 +101,10 @@ fn a_typed_order_with_year_sections_keeps_its_folders_above_them() {
 }
 
 /// A folder whose subfolders hold no pages of their own is still a folder:
-/// it keeps its weight among the other folders instead of sinking below them.
+/// it keeps its order among the other folders instead of sinking below them.
 #[test]
 fn a_folder_with_nothing_to_count_keeps_its_weight() {
-    let page = |title: &str, weight: u8| format!("---\ntitle: {title}\nweight: {weight}\n---\n\nBody.\n");
+    let page = |title: &str, order: u8| format!("---\ntitle: {title}\nweight: {order}\n---\n\nBody.\n");
     for style in ["list", "grid"] {
         let index = format!("---\ntitle: Trees\nchildren_style: {style}\n---\n\nTrees.\n");
         let site = Site::new(&[

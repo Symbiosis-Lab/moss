@@ -10,7 +10,9 @@ const CARD_FIGURE = ".moss-grid-card figure.moss-image";
 async function open(page: Page, url: string, width = 1280, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto(url);
-  await page.waitForSelector(".moss-nav-island", { state: "attached" });
+  // The site has no header: every page has its controls loose at the top, a
+  // home page with nothing for the bar has no island.
+  await page.waitForSelector("body > .nav-icons", { state: "attached" });
   await page.evaluate(() => document.fonts.ready);
 }
 
@@ -107,8 +109,8 @@ test.describe("a year range in a heading", () => {
     await h.hover();
     const anchor = h.locator(".moss-heading-anchor");
     await expect.poll(() => anchor.evaluate((a) => getComputedStyle(a).opacity)).toBe("1");
-    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: a.getBoundingClientRect().width }));
-    expect(shown.glyph).toBe('"\u2060#"');
+    const shown = await anchor.evaluate((a) => ({ glyph: getComputedStyle(a, "::after").content, box: parseFloat(getComputedStyle(a, "::after").width) }));
+    expect(shown.glyph).toBe('"#"');
     expect(shown.box).toBeGreaterThan(0);
   });
 });
@@ -207,7 +209,7 @@ test.describe("equal rows", () => {
         display: getComputedStyle(card).display,
         cover: top(card.querySelector(".moss-card-cover")),
         picture: top(prose.querySelector("figure")),
-        content: top(card.querySelector(".moss-card-content")),
+        content: top(card.querySelector(".moss-card-body")),
         title: top(prose.querySelector("h3")) - parseFloat(getComputedStyle(prose.querySelector("h3")!).marginTop),
         heights: [...grid.children].map((c) => Math.round(c.getBoundingClientRect().height)),
       };
@@ -568,6 +570,45 @@ test.describe("a quotation in running text", () => {
       const [quoteLeft, quoteRight] = await edges("article blockquote");
       expect(quoteLeft).toBeCloseTo(left, 0);
       expect(quoteRight).toBeCloseTo(right, 0);
+    });
+  }
+});
+
+test.describe("justified Chinese prose", () => {
+  for (const width of [390, 1280]) {
+    test(`leaves prose holding inline code ragged at ${width}px, and cards as they were`, async ({ page }) => {
+      await open(page, "/quoted/", width);
+      const align = await page.evaluate(() => {
+        document.documentElement.lang = "zh-Hans";
+        const host = document.createElement("div");
+        host.innerHTML = `
+          <p data-t="plain">正文</p><p data-t="code">写 <code>![](photos/a.jpg)</code> 就是</p>
+          <ul><li data-t="item">一项</li><li data-t="code-item">写 <code>a</code></li>
+          <li data-t="block-item">一项<pre><code>a</code></pre></li>
+          <li><p data-t="loose-code-item">写 <code>a</code></p><p data-t="loose-item">其余</p></li></ul>
+          <blockquote><p data-t="quoted-code">写 <code>a</code></p></blockquote>
+          <div class="moss-cards-container"><p data-t="card">卡片</p><p data-t="card-code"><code>a</code></p></div>
+          <div class="moss-grid"><p data-t="cell">格子</p><p data-t="cell-code"><code>a</code></p></div>`;
+        document.querySelector("article")!.append(host);
+        // WebKit gives a list item `match-parent`, which computes to `left`.
+        return Object.fromEntries([...host.querySelectorAll<HTMLElement>("[data-t]")].map((el) => [el.dataset.t, getComputedStyle(el).textAlign.replace("left", "start")]));
+      });
+      expect(align).toEqual({
+        plain: "justify", code: "start", item: "justify", "code-item": "start", "block-item": "justify", "loose-code-item": "start", "loose-item": "justify",
+        "quoted-code": "start", card: "start", "card-code": "start", cell: "start", "cell-code": "start",
+      });
+    });
+  }
+
+  for (const width of [390, 1280]) {
+    test(`leaves an English passage and one with an address ragged at ${width}px`, async ({ page }) => {
+      await open(page, "/passages/", width);
+      const align = await page.$$eval("article :is(p, li)", (els) =>
+        els.map((el) => [el.textContent!.trim().slice(0, 4), getComputedStyle(el).textAlign.replace("left", "start")]));
+      expect(align).toEqual([
+        ["秋季海灣", "justify"], ["The ", "start"], ["參加者可", "justify"], ["Cont", "start"],
+        ["我們期待", "justify"], ["We l", "start"], ["投稿方式", "start"],
+      ]);
     });
   }
 });

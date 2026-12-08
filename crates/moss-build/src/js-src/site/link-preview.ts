@@ -7,7 +7,7 @@
  * WCAG 2.2 SC 1.4.13: keyboard-triggerable (focusin), dismissible (Escape),
  * hoverable (grace period), screen-reader accessible (role=tooltip, aria).
  */
-import { sitePath, siteUrl } from "./mount";
+import { linkPath, siteUrl } from "./mount";
 import { clampLeft, maxSurfaceWidth, verticalSlot } from "./viewport";
 
 (function () {
@@ -94,13 +94,7 @@ import { clampLeft, maxSurfaceWidth, verticalSlot } from "./viewport";
 
   function showPopup(link: HTMLAnchorElement): void {
     ensureData(() => {
-      // Decode the pathname: `previews.json` keys are raw UTF-8 paths
-      // (e.g. `/zh-hans/文档/from-matters/`, from the page's `url_path`), but
-      // `URL.pathname` percent-encodes non-ASCII segments (文档 →
-      // %E6%96%87%E6%A1%A3). Without decoding, the lookup misses for every CJK
-      // (or space/Unicode) path and the popup silently never shows. Mirrors the
-      // decode already done in thumb-swap.ts / iframe-bridge.ts / path-utils.ts.
-      let path = sitePath(decodeURIComponent(new URL(link.href).pathname));
+      let path = linkPath(link);
       if (path.charAt(path.length - 1) !== "/" && path.indexOf(".") === -1) {
         path = path + "/";
       }

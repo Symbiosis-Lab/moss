@@ -62,7 +62,7 @@ fn a_published_address_becomes_the_line_stdout_prints() {
 }
 
 /// A plugin reports its own failure INSIDE an `Ok` — `success: false` with the
-/// message it wants shown. Left unmapped, `moss deploy` would exit 0 on a
+/// message it wants shown. Left unmapped, `moss publish` would exit 0 on a
 /// publish that did not happen.
 #[test]
 fn a_plugin_reported_failure_is_an_error_not_a_zero_exit() {
@@ -201,16 +201,19 @@ async fn a_version_ahead_config_refuses_before_the_seal_check() {
 /// A generation that restricted a page publishes through a plugin only once
 /// the site names the moss its members pages need; a config that cannot take
 /// that floor refuses before the plugin runs.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_members_generation_refuses_when_the_floor_cannot_be_written() {
+    use std::os::unix::fs::PermissionsExt;
     struct NoSink;
     impl progress::DeploySink for NoSink {
         fn deploy_progress(&self, _: progress::DeployProgress) {}
     }
 
     let tmp = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(tmp.path().join(".moss")).unwrap();
-    std::fs::write(tmp.path().join(".moss/config.toml"), "[site\n").unwrap();
+    let moss = tmp.path().join(".moss");
+    std::fs::create_dir_all(&moss).unwrap();
+    std::fs::write(moss.join("config.toml"), "[site]\n").unwrap();
     let mut pending = crate::build::manifest::PendingManifest::new(Default::default());
     pending.mark_restricts_pages();
     let sealed = pending.seal();
@@ -220,15 +223,17 @@ async fn a_members_generation_refuses_when_the_floor_cannot_be_written() {
     );
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
     let sink: std::sync::Arc<dyn progress::DeploySink> = std::sync::Arc::new(NoSink);
-    let err = run_plugin_deploy_inner(&PluginDeployContext {
+    std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let result = run_plugin_deploy_inner(&PluginDeployContext {
         folder: tmp.path(),
         sealed: Some(&sealed),
         managers: &managers,
         sink: &sink,
         ports: &ports,
     })
-    .await
-    .expect_err("a floor that cannot be written must refuse");
+    .await;
+    std::fs::set_permissions(&moss, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let err = result.expect_err("a floor that cannot be written must refuse");
     assert!(err.contains("could not write .moss/config.toml"), "got: {err}");
 }
 
@@ -247,4 +252,43 @@ fn a_deploy_plugin_is_handed_no_members_only_file() {
     let sealed = pending.seal();
     assert_eq!(sealed.files().len(), 4);
     assert_eq!(plugin_site_files(&sealed), ["index.html", "post/index.html"]);
+}
+
+/// A landed publish elsewhere tells moss's service the new address when the
+/// folder has a site there, and sends nothing for a folder without one or for
+/// an address the service cannot prove.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_landed_publish_declares_its_address_to_moss_for_a_signed_in_folder() {
+    use crate::identity::verify_email::verify_email_tests::{Folder, Seta};
+    struct NoSink;
+    impl progress::DeploySink for NoSink {
+        fn deploy_progress(&self, _: progress::DeployProgress) {}
+    }
+    let seta = Seta::start(0, "verified").await;
+    let folder = Folder::new(&seta);
+    let folder_str = folder.dir.path().to_string_lossy().to_string();
+    let managers = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let ports = crate::deploy::one_shot::HeadlessDeployPorts;
+    let sink: std::sync::Arc<dyn progress::DeploySink> = std::sync::Arc::new(NoSink);
+    let cx = PluginDeployContext { folder: folder.dir.path(), sealed: None, managers: &managers, sink: &sink, ports: &ports };
+    let sealed = crate::build::manifest::PendingManifest::new(crate::types::content::SiteHashes::default()).seal();
+    let landed = |url: &str| DeploymentInfo { method: "github-pages".to_string(), url: url.to_string(), ..deployment() };
+    let declared = || seta.count_exact("POST /api/sites/my-site/addresses");
+
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("https://notes.example.org")).await;
+    assert_eq!(seta.count("POST /api/sites"), 0, "no site on moss's service, nothing to declare");
+
+    let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
+    config.site_id = Some("my-site".to_string());
+    crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
+
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("http://example.onion")).await;
+    assert_eq!(declared(), 0, "an address the service cannot prove");
+
+    record_landing(&cx, &sealed, &folder_str, "github", &landed("https://notes.example.org")).await;
+    assert_eq!(declared(), 1);
+    let state = crate::build::site_config::read_deployment_state(&folder_str).unwrap();
+    assert_eq!(state.targets.keys().collect::<Vec<_>>(), ["github"], "filed as the setting names the host, not as the plugin does");
+    let body = seta.log.lock().unwrap().iter().rev().find(|(l, _)| l.ends_with("/addresses")).unwrap().1.clone();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&body).unwrap(), serde_json::json!({ "address": "https://notes.example.org", "files": {} }));
 }

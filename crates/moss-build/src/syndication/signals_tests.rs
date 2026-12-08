@@ -1,0 +1,213 @@
+use super::*;
+
+/// A channel on the author's own host, as a manifest declares it.
+pub(crate) fn declared() -> serde_json::Value {
+    serde_json::json!({
+        "address": "https://{host}/edit/{id}",
+        "answers": [
+            { "on": "load", "method": "GET", "path": "/api/*/articles/{id}", "state": "article.state", "url": "article.url" },
+            { "on": "publish", "method": "POST", "path": "/api/publish", "id": "article.id", "draft": "article.from", "state": "article.state", "url": "article.url" }
+        ],
+        "states": { "draft": ["draft"], "published": ["live"], "scheduled": ["timed"] }
+    })
+}
+
+const HOST: &str = "ada.social.example";
+
+fn load(state: &str, url: Option<&str>) -> serde_json::Value {
+    serde_json::json!({ "method": "GET", "path": "/api/v1/articles/77", "status": 200, "state": state, "url": url })
+}
+
+pub(crate) fn press(status: u16, state: &str) -> serde_json::Value {
+    serde_json::json!({ "method": "POST", "path": "/api/publish", "status": status, "id": "900", "draft": "77", "state": state, "url": "https://ada.social.example/p/900" })
+}
+
+pub(crate) fn recorded() -> serde_json::Value {
+    serde_json::json!({
+        "id": "77",
+        "draft_load": [load("draft", None)],
+        "published_load": [load("live", Some("https://ada.social.example/p/77"))],
+        "publish": [press(200, "live")],
+        "schedule": [press(200, "timed")],
+        "refused": [press(422, "live")]
+    })
+}
+
+fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
+    let plugin = tempfile::tempdir().unwrap();
+    std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
+    let signals: Signals = serde_json::from_value(declared()).unwrap();
+    signals.in_force(plugin.path(), host, &["social.example".into()])
+}
+
+fn kept(recordings: &serde_json::Value) -> Vec<On> {
+    in_force(recordings, Some(HOST)).map(|s| s.answers.iter().map(|a| a.on).collect()).unwrap_or_default()
+}
+
+#[test]
+fn only_what_the_recordings_prove_is_in_force() {
+    assert_eq!(kept(&recorded()), [On::Load, On::Publish]);
+    for (key, seen, left) in [
+        ("draft_load", serde_json::Value::Null, None),
+        ("published_load", serde_json::Value::Null, None),
+        ("published_load", serde_json::json!([load("live", None)]), None),
+        ("published_load", recorded()["draft_load"].clone(), None),
+        ("schedule", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("refused", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("publish", serde_json::Value::Null, Some(On::Load)),
+    ] {
+        let mut recordings = recorded();
+        recordings[key] = seen;
+        assert_eq!(kept(&recordings), Vec::from_iter(left), "{key}");
+    }
+    let signals: Signals = serde_json::from_value(declared()).unwrap();
+    assert_eq!(signals.in_force(Path::new("/no/plugin"), Some(HOST), &["social.example".into()]), None, "no recordings");
+}
+
+#[test]
+fn a_setting_is_put_in_the_editors_address_only_as_a_host() {
+    assert_eq!(in_force(&recorded(), Some(HOST)).unwrap().editor(), Some((HOST, "/edit/{id}")));
+    for host in [None, Some("ada.social.example/x"), Some("ada.social.example:8443"), Some("https://ada.social.example"), Some("*.social.example"), Some("a@social.example"), Some("social"), Some("ada.other.example")] {
+        assert_eq!(in_force(&recorded(), host), None, "{host:?}");
+    }
+}
+
+fn standing(seen: &[serde_json::Value]) -> String {
+    let seen: Vec<Seen> = seen.iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
+    in_force(&recorded(), Some(HOST)).unwrap().standing(On::Load, &seen, "77", &["social.example".into()]).to_string()
+}
+
+#[test]
+fn a_load_is_read_from_one_answer_whole() {
+    let live = load("live", Some("https://ada.social.example/p/77"));
+    assert_eq!(standing(&[load("draft", None)]), "draft");
+    assert_eq!(standing(&[load("timed", None)]), "scheduled");
+    assert_eq!(standing(&[live.clone()]), "published");
+
+    let with = |key: &str, value: serde_json::Value| {
+        let mut seen = live.clone();
+        seen[key] = value;
+        standing(&[seen])
+    };
+    assert_eq!(standing(&[]), "not-seen read=0 named=0 missing=answer");
+    assert_eq!(with("method", "POST".into()), "not-seen read=0 named=0 missing=answer");
+    assert_eq!(with("path", "/api/v1/articles/770".into()), "not-seen read=1 named=0 missing=id");
+    assert_eq!(with("status", 403.into()), "not-seen read=1 named=1 missing=success");
+    assert_eq!(with("state", "in_review".into()), "not-seen read=1 named=1 missing=state");
+    for url in [serde_json::Value::Null, "http://ada.social.example/p/77".into(), "https://elsewhere.example/p/77".into(), "/p/77".into()] {
+        assert_eq!(with("url", url), "not-seen read=1 named=1 missing=url");
+    }
+    assert_eq!(standing(&[load("draft", None), live]), "not-seen read=2 named=2 missing=agreement");
+}
+
+#[test]
+fn the_editor_is_known_by_its_host_and_the_drafts_id() {
+    let signals = in_force(&recorded(), Some(HOST)).unwrap();
+    assert_eq!(signals.draft_at("https://ada.social.example/edit/77?from=list").as_deref(), Some("77"));
+    for url in ["https://ada.social.example/edit/770", "https://ada.social.example/edit/77/more", "https://x.ada.social.example/edit/77", "http://ada.social.example/edit/77", "https://ada.social.example:8443/edit/77", "not a url"] {
+        assert_ne!(signals.draft_at(url).as_deref(), Some("77"), "{url}");
+    }
+}
+
+/// A network whose answer is a list of records, each naming itself by a longer
+/// id, with only the last part of an article's address.
+#[test]
+fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
+    let record = |id: &str, state: &str, url: &str| serde_json::json!({ "method": "GET", "path": "/api/records", "status": 200, "id": id, "state": state, "url": url });
+    let read = |id_as: &str, url_as: &str, seen: &[serde_json::Value]| {
+        let plugin = tempfile::tempdir().unwrap();
+        std::fs::write(plugin.path().join(RECORDINGS), serde_json::json!({
+            "id": "77", "draft_load": [record("urn:article:77", "DRAFT", "")], "published_load": [record("urn:article:77", "LIVE", "a-title-x1")],
+        }).to_string()).unwrap();
+        let signals: Signals = serde_json::from_value(serde_json::json!({
+            "address": "https://social.example/edit/{id}",
+            "answers": [{ "on": "load", "method": "GET", "path": "/api/records", "id": "included.*.urn", "id_as": id_as, "state": "included.*.state", "url": "included.*.slug", "url_as": url_as }],
+            "states": { "draft": ["DRAFT"], "published": ["LIVE"] }
+        })).unwrap();
+        let seen: Vec<Seen> = seen.iter().map(|s| serde_json::from_value(s.clone()).unwrap()).collect();
+        signals.in_force(plugin.path(), None, &["social.example".into()]).map(|s| s.standing(On::Load, &seen, "77", &["social.example".into()]))
+    };
+    const ID: &str = "urn:article:{id}";
+    const URL: &str = "https://social.example/p/{url}/";
+    let said = |seen: &[serde_json::Value]| read(ID, URL, seen).unwrap();
+    let other = record("urn:article:78", "LIVE", "another-x2");
+    assert_eq!(said(&[other.clone(), record("urn:article:77", "DRAFT", "")]), Standing::Draft);
+    assert_eq!(said(&[record("urn:article:77", "LIVE", "a-title-x1"), other.clone()]), Standing::Published { url: "https://social.example/p/a-title-x1/".into() });
+    for seen in [
+        vec![other],
+        vec![record("77", "DRAFT", "")],
+        vec![record("urn:author:77", "DRAFT", "")],
+        vec![record("urn:article:77", "DRAFT", ""), record("urn:article:77", "LIVE", "a-title-x1")],
+        vec![record("urn:article:77", "LIVE", "")],
+        vec![record("urn:article:77", "LIVE", "../../elsewhere")],
+        vec![record("urn:article:77", "LIVE", "a?b")],
+    ] {
+        assert!(matches!(said(&seen), Standing::NotSeen { .. }), "{seen:?}");
+    }
+    for (id_as, url_as) in [("urn:article:", URL), ("urn:article:{id}:{id}", URL), (ID, "https://social.example/p/"), (ID, "https://elsewhere.example/{url}"), (ID, "https://{url}/")] {
+        assert_eq!(read(id_as, url_as, &[]), None, "{id_as} {url_as}");
+    }
+}
+
+#[test]
+fn a_press_is_read_for_the_one_draft_the_filled_document_showed() {
+    let at = |path: &str| format!("https://{HOST}/{path}");
+    let published: Seen = serde_json::from_value(press(200, "live")).unwrap();
+    for (filled, then, draft) in [
+        ("new", &[][..], None),
+        ("new", &["new", "edit/77"], Some("77")),
+        ("new", &["edit/77", "p/77"], Some("77")),
+        ("edit/77", &["edit/77"], Some("77")),
+        ("edit/77", &["edit/78"], None),
+        ("edit/77", &["edit/78", "edit/77"], None),
+        ("new", &["edit/78", "edit/77", "edit/77"], None),
+    ] {
+        let mut check = PressCheck { draft: None, two: false, signals: in_force(&recorded(), Some(HOST)).unwrap(), domains: vec!["social.example".into()] };
+        check.filled_at(&at(filled));
+        then.iter().for_each(|path| check.seen_at(&at(path)));
+        assert_eq!(check.draft().map(|(id, _)| id.as_str()), draft, "{filled} {then:?}");
+        assert_eq!(check.pressed(&published).is_some(), draft.is_some(), "{filled} {then:?}");
+        check.filled_at(&at("edit/77"));
+        assert!(check.pressed(&published).is_some(), "filled again after {then:?}");
+    }
+}
+
+#[test]
+fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
+    use crate::syndication::channel::Form;
+    use crate::syndication::record::{Handoff, RemoteRef, Stays};
+    let mut channel = CopyChannel::default();
+    channel.spec.forms.push(Form::Long);
+    channel.spec.editor.push(Form::Long);
+    channel.spec.signals = in_force(&recorded(), Some(HOST));
+    let mut record = CopyRecord::due("page-a", "linkedin", "post.md", "post/");
+    record.state = State::HandedOff;
+    record.form = Some(Form::Long);
+    record.account = Some("owner".into());
+    record.handoff = Some(Handoff { id: Some("77".into()), open_url: Some(format!("https://{HOST}/edit/77")), unread: true, ..Default::default() });
+    let selected = ResumeDraft::of(&record, &channel).unwrap();
+    assert_eq!((selected.uid.as_str(), selected.id.as_str(), selected.account.as_str()), ("page-a", "77", "owner"));
+    let mut equivalent = record.clone();
+    equivalent.handoff.as_mut().unwrap().open_url = Some(format!("https://{HOST}/edit/77/?source=editor#draft"));
+    assert_eq!(ResumeDraft::of(&equivalent, &channel), Some(selected));
+    let changes: &[fn(&mut CopyRecord)] = &[
+        |r| r.channel = "other".into(),
+        |r| r.state = State::Posted,
+        |r| r.state = State::Due,
+        |r| r.account = None,
+        |r| r.form = Some(Form::Short),
+        |r| r.handoff.as_mut().unwrap().scheduled = true,
+        |r| r.handoff.as_mut().unwrap().id = None,
+        |r| r.handoff.as_mut().unwrap().id = Some("78".into()),
+        |r| r.handoff.as_mut().unwrap().open_url = Some("https://elsewhere.example/edit/77".into()),
+        |r| r.remote = Some(RemoteRef { id: "88".into(), url: "https://elsewhere.example/88".into() }),
+        |r| r.stays = Some(Stays::Deleted),
+    ];
+    for change in changes {
+        let mut changed = record.clone();
+        change(&mut changed);
+        assert_eq!(ResumeDraft::of(&changed, &channel), None, "{changed:?}");
+    }
+    channel.spec.signals = None;
+    assert_eq!(ResumeDraft::of(&record, &channel), None);
+}

@@ -1,0 +1,310 @@
+/**
+ * Tests for SubscribersSection's local-first + background-pull behavior.
+ *
+ * The bug this locks: the subscriber list only ever downloaded from the server
+ * as a side-effect of a WRITE op (add/remove/set-scope/import). Merely opening
+ * the Subscribers panel never pulled, so a site whose audience was collected
+ * server-side (the public `:::subscribe` form) showed an empty list until the
+ * owner happened to perform a write.
+ *
+ * Fix mirrors AnalyticsSection: mount paints the local cache immediately, then
+ * fires a background `emailSyncSubscribers` pull and repaints on success.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity, pendingImportMembers, addImportMembers, discardImportMembers } = vi.hoisted(() => ({
+  emailSiteLangs: vi.fn(),
+  emailListSubscribers: vi.fn(),
+  emailSyncSubscribers: vi.fn(),
+  getDeploymentStatus: vi.fn(),
+  emailSubscribersCacheAge: vi.fn(),
+  emailGetReplyTo: vi.fn(),
+  emailSetReplyTo: vi.fn(),
+  getIdentity: vi.fn(),
+  pendingImportMembers: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
+  addImportMembers: vi.fn(),
+  discardImportMembers: vi.fn(),
+}));
+
+vi.mock('../../../bindings', () => ({
+  commands: { emailSiteLangs, emailListSubscribers, emailSyncSubscribers, getDeploymentStatus, emailSubscribersCacheAge, emailGetReplyTo, emailSetReplyTo, getIdentity,
+    pendingImportMembers, addImportMembers, discardImportMembers,
+    newsletterStatus: async () => ({ status: 'ok', data: { service: null, seta: null } }),
+    getInstalledPluginConfigs: async () => ({ status: 'ok', data: [] }),
+  },
+}));
+
+const { emitSpy, onSpy } = vi.hoisted(() => ({ emitSpy: vi.fn(), onSpy: vi.fn().mockReturnValue(() => {}) }));
+vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
+  eventBus: { emit: emitSpy, on: onSpy, off: vi.fn() },
+  Events: { EMAIL_SUBSCRIBERS_CHANGED: 'email:subscribers-changed', FIRST_PUBLISH_COMPLETE: 'deploy:firstPublishComplete' },
+}));
+
+// t() returns the key so assertions can key off stable substrings; interpolation
+// is irrelevant to these tests.
+vi.mock('@symbiosis-lab/moss-ui/ui/i18n/index', () => ({ t: (k: string) => k, getLocale: () => 'en' }));
+vi.mock('@symbiosis-lab/moss-ui/ui/components/tooltip', () => ({ initTooltips: vi.fn() }));
+vi.mock('@symbiosis-lab/moss-ui/ui/i18n/lang-names', () => ({ langName: (s: string) => s }));
+// mount()'s dynamic import of the Tauri event runtime.
+vi.mock('../../../platform/listen', () => ({ listen: vi.fn().mockResolvedValue(() => {}) }));
+
+import { SubscribersSection } from '../subscribers';
+
+function flushPromises(): Promise<void> {
+  return new Promise<void>((resolve) => setTimeout(resolve, 0));
+}
+
+function sub(email: string) {
+  return { email, scope: '', status: 'confirmed', subscribedAt: '2026-06-01', legacyPreScope: false };
+}
+
+describe('SubscribersSection local-first + background pull', () => {
+  beforeEach(() => {
+    emailSiteLangs.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailListSubscribers.mockReset();
+    emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: true });
+    getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: true, url: 'https://example.mosspub.com' } });
+    emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emailGetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emailSetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    getIdentity.mockReset().mockResolvedValue({ status: 'ok', data: { pubkey: 'p', email: 'owner@harbor-mail.example' } });
+    emitSpy.mockReset();
+    onSpy.mockReset().mockReturnValue(() => {});
+  });
+
+  it('pulls from the server on mount (the view no longer depends on a write op)', async () => {
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [] });
+
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(document.createElement('div'));
+    await flushPromises();
+
+    expect(emailSyncSubscribers).toHaveBeenCalledWith('/vault');
+  });
+
+  it('paints the local cache first, then repaints with the pulled audience', async () => {
+    // Local cache empty on first read (never synced); after the pull the second
+    // read returns the server-collected subscriber.
+    emailListSubscribers
+      .mockResolvedValueOnce({ status: 'ok', data: [] })
+      .mockResolvedValue({ status: 'ok', data: [sub('reader@example.com')] });
+
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+
+    // Immediately after mount: painted from the (empty) local cache — no pulled
+    // subscriber yet.
+    expect(container.textContent).not.toContain('reader@example.com');
+
+    await flushPromises(); // let the background pull + repaint run
+
+    expect(container.textContent).toContain('reader@example.com');
+  });
+
+  it('a background pull failure is quiet: no error, no banner, the cached list survives', async () => {
+    // Supersedes the old "surfaces the offline hint" behavior: a background
+    // refresh failing is now "no news", not an error the user has to read.
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('cached@example.com')] });
+    emailSyncSubscribers.mockResolvedValue({ status: 'error', error: 'offline' });
+
+    const container = document.createElement('div');
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+    await flushPromises();
+
+    // The locally-cached row survives a failed pull.
+    expect(container.textContent).toContain('cached@example.com');
+    expect(container.querySelector('.moss-settings-poll-hint')).toBeNull();
+    const errorSlot = container.querySelector<HTMLElement>('[data-slot="subscribers-error"]');
+    expect(errorSlot?.hidden).not.toBe(false);
+  });
+
+  describe('pre-deploy: no site_id means no sync attempt', () => {
+    it('never calls emailSyncSubscribers or shows the offline hint before the first deploy', async () => {
+      getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+      emailListSubscribers.mockResolvedValue({ status: 'ok', data: [] });
+
+      const container = document.createElement('div');
+      const section = new SubscribersSection({ projectPath: '/vault' });
+      await section.mount(container);
+      await flushPromises();
+
+      expect(emailSyncSubscribers).not.toHaveBeenCalled();
+      expect(container.querySelector('.moss-settings-poll-hint')).toBeNull();
+    });
+
+    it('retries immediately once FIRST_PUBLISH_COMPLETE fires', async () => {
+      getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+      emailListSubscribers.mockResolvedValue({ status: 'ok', data: [] });
+
+      const container = document.createElement('div');
+      const section = new SubscribersSection({ projectPath: '/vault' });
+      await section.mount(container);
+      await flushPromises();
+      expect(emailSyncSubscribers).not.toHaveBeenCalled();
+
+      // Simulate the deploy-handler firing FIRST_PUBLISH_COMPLETE.
+      const handler = onSpy.mock.calls.find(([event]) => event === 'deploy:firstPublishComplete')?.[1];
+      expect(handler).toBeDefined();
+      handler!({});
+      await flushPromises();
+
+      expect(emailSyncSubscribers).toHaveBeenCalledWith('/vault');
+    });
+
+    it('does not double-sync when FIRST_PUBLISH_COMPLETE fires during mount (race)', async () => {
+      getDeploymentStatus.mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+      emailListSubscribers.mockResolvedValue({ status: 'ok', data: [] });
+
+      // Simulate a publish landing in the window between subscribing to
+      // FIRST_PUBLISH_COMPLETE and mount()'s remaining awaits (dynamic
+      // import + listen calls) resolving: fire the handler synchronously
+      // the instant it's registered. Keyed by event name (not "once") since
+      // mount() now registers an EMAIL_SUBSCRIBERS_CHANGED listener first —
+      // an Once here would attach to the wrong subscription.
+      onSpy.mockImplementation((event: string, cb: (e: unknown) => void) => {
+        if (event === 'deploy:firstPublishComplete') cb({});
+        return () => {};
+      });
+
+      const container = document.createElement('div');
+      const section = new SubscribersSection({ projectPath: '/vault' });
+      await section.mount(container);
+      await flushPromises();
+
+      // Exactly one sync — the tail-end mount() check must not re-fire a
+      // second one after the handler already ran.
+      expect(emailSyncSubscribers).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('SubscribersSection Reply-to field', () => {
+  beforeEach(() => {
+    emailSiteLangs.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: false });
+    getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+    emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emailGetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: 'desk@harbor-mail.example' });
+    emailSetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    getIdentity.mockReset().mockResolvedValue({ status: 'ok', data: { pubkey: 'p', email: 'owner@harbor-mail.example' } });
+  });
+
+  async function mounted() {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    await new SubscribersSection({ projectPath: '/vault' }).mount(container);
+    const input = container.querySelector<HTMLInputElement>('.moss-subscribers__reply-to input')!;
+    return { container, input };
+  }
+
+  it('shows the folder\'s Reply-to, with the login email as its placeholder', async () => {
+    const { container, input } = await mounted();
+    expect(container.querySelector('.moss-subscribers__reply-to label')?.textContent).toBe('subscribers.reply_to');
+    expect(input.type).toBe('email');
+    expect(input.value).toBe('desk@harbor-mail.example');
+    expect(input.placeholder).toBe('owner@harbor-mail.example');
+  });
+
+  it('saves a change, and a cleared field as blank', async () => {
+    const { input } = await mounted();
+    input.value = ' team@harbor-mail.example ';
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    input.value = '';
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(emailSetReplyTo.mock.calls).toEqual([['/vault', 'team@harbor-mail.example'], ['/vault', '']]);
+  });
+
+  it('does not save an address the field refuses', async () => {
+    const { input } = await mounted();
+    input.value = 'not an address';
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(emailSetReplyTo).not.toHaveBeenCalled();
+  });
+
+  it('a background repaint waits while the field has focus', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const section = new SubscribersSection({ projectPath: '/vault' });
+    await section.mount(container);
+    const input = container.querySelector<HTMLInputElement>('.moss-subscribers__reply-to input')!;
+    input.focus();
+    input.value = 'half-typed@';
+    (section as unknown as { requestRepaint(): void }).requestRepaint();
+    await flushPromises();
+    expect(container.querySelector('.moss-subscribers__reply-to input')).toBe(input);
+  });
+
+  it('says so when the save fails', async () => {
+    emailSetReplyTo.mockResolvedValue({ status: 'error', error: 'disk full' });
+    const { container, input } = await mounted();
+    input.value = 'team@harbor-mail.example';
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(container.querySelector('[data-slot="subscribers-error"]')?.textContent).toBe('subscribers.reply_to_failed');
+  });
+});
+
+describe('SubscribersSection readers an import left waiting', () => {
+  beforeEach(() => {
+    emailSiteLangs.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailListSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: [] });
+    emailSyncSubscribers.mockReset().mockResolvedValue({ status: 'ok', data: false });
+    getDeploymentStatus.mockReset().mockResolvedValue({ status: 'ok', data: { has_deployment: false, url: null } });
+    emailSubscribersCacheAge.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emailGetReplyTo.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    getIdentity.mockReset().mockResolvedValue({ status: 'ok', data: null });
+    emitSpy.mockReset();
+    onSpy.mockReset().mockReturnValue(() => {});
+    pendingImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: { id: 'list-1', readers: 12 } });
+    addImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: 12 });
+    discardImportMembers.mockReset().mockResolvedValue({ status: 'ok', data: null });
+  });
+
+  async function mounted() {
+    const container = document.createElement('div');
+    await new SubscribersSection({ projectPath: '/vault' }).mount(container);
+    await flushPromises();
+    return { container, banner: container.querySelector<HTMLElement>('.moss-subscribers__waiting')! };
+  }
+
+  // A Ghost import kept its readers, and Subscribers never said so.
+  it('shows the readers a Ghost import left waiting, and Add makes them subscribers', async () => {
+    const { banner } = await mounted();
+    expect(pendingImportMembers).toHaveBeenCalledWith('/vault');
+    expect(banner.hidden).toBe(false);
+    expect(banner.textContent).toContain('launcher.import.readers_waiting_other');
+
+    emailListSubscribers.mockResolvedValue({ status: 'ok', data: [sub('a@example.test')] });
+    const [add] = banner.querySelectorAll('button');
+    add.click();
+    await flushPromises();
+
+    expect(addImportMembers).toHaveBeenCalledExactlyOnceWith('/vault', 'list-1');
+    expect(banner.hidden).toBe(true);
+    expect(emailListSubscribers).toHaveBeenCalledTimes(2);
+    expect(emitSpy).toHaveBeenCalledWith('email:subscribers-changed', {});
+  });
+
+  it('keeps the notice and says why when Add fails', async () => {
+    addImportMembers.mockResolvedValue({ status: 'error', data: undefined, error: 'offline' });
+    const { container, banner } = await mounted();
+    banner.querySelector('button')!.click();
+    await flushPromises();
+    expect(banner.hidden).toBe(false);
+    expect(container.querySelector('[data-slot="subscribers-error"]')?.textContent).toBe('offline');
+  });
+
+  it('shows nothing when no readers are waiting', async () => {
+    pendingImportMembers.mockResolvedValue({ status: 'ok', data: null });
+    const { banner } = await mounted();
+    expect(banner.hidden).toBe(true);
+    expect(banner.childElementCount).toBe(0);
+  });
+});

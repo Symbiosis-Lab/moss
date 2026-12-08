@@ -361,8 +361,8 @@ mod tests {
             TermSite { display: "林小滿".into(), claimed_by: None, parent: None },
         );
         m.terms.insert(
-            "authors/scarly".into(),
-            TermSite { display: "Scarly".into(), claimed_by: Some("about/ma/".into()), parent: None },
+            "authors/sorrel".into(),
+            TermSite { display: "Sorrel".into(), claimed_by: Some("about/jo/".into()), parent: None },
         );
         m.terms.insert("tags/城市".into(), TermSite { display: "城市".into(), claimed_by: None, parent: None });
         m.generated = vec!["authors/".into(), "authors/林小滿/".into(), "tags/".into(), "zh-hans/".into()];
@@ -518,7 +518,7 @@ mod tests {
     #[test]
     fn claimed_term_and_unknown_url_have_no_takeover() {
         let dir = root();
-        assert!(takeover_for(&map(), dir.path(), "s", "authors/scarly/", Language::En).is_none());
+        assert!(takeover_for(&map(), dir.path(), "s", "authors/sorrel/", Language::En).is_none());
         assert!(takeover_for(&map(), dir.path(), "s", "rss.xml", Language::En).is_none());
     }
 
@@ -571,7 +571,7 @@ mod tests {
     /// "jury"]`, with one person reached only through `jury:`.
     fn declared_people_map() -> ArticleMap {
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind {
+        m.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".into(),
             fields: vec!["author".into(), "editor".into(), "jury".into()],
@@ -622,7 +622,7 @@ mod tests {
         let dir = root();
         std::fs::create_dir(dir.path().join("authors")).unwrap();
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind {
+        m.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "authors".into(),
             fields: Vec::new(),

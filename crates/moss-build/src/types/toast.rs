@@ -1,6 +1,5 @@
-//! Toast payload types for `MossEvent::ShowToast` (ex `system/utils.rs`,
-//! M5a landing 2). 03-module-tree is silent on these; they are typed-event
-//! payloads, so they sit beside the event surface until M7a re-homes chrome.
+//! Toast payload types for `MossEvent::ShowToast`: typed-event
+//! payloads, beside the event surface.
 
 /// A link rendered INSIDE the toast's message, on the message's own line —
 /// for a toast whose sentence ends in a thing you can open ("Published to
@@ -50,18 +49,17 @@ impl ToastAction {
 
 /// Payload for `MossEvent::ShowToast` (and `ShowToastUpdate`, with non-null `id`).
 ///
-/// Step 3 §12b R1: **a toast is an Advisory rendered ephemerally** — there is no
+/// **A toast is an Advisory rendered ephemerally** — there is no
 /// private toast severity enum. The visual tier derives from the shared
 /// [`Severity`](crate::advisory::Severity) value (`ShippedDegraded`→info,
 /// `NeedsAction`→warning, `Blocking`→error). A pure confirmation ("Sent",
-/// "Site is live!") is NOT an advisory — it is the design's `Ack`; set
+/// "Site is live!") is NOT an advisory — it is an `Ack`; set
 /// `ack: true` and the frontend renders it success-styled via `showAck`.
 ///
 /// Fields mirror `ToastAdvisory` + the options bag in
-/// the desktop app's toast manager. Per architecture decision 9:
-/// `Option<T>` serializes as
-/// `T | null` required, not `T?` optional. The TS listener accepts `null` the
-/// same as `undefined`.
+/// the desktop app's toast manager. `Option<T>` serializes as `T | null`
+/// required, not `T?` optional, so every field is present in the payload. The
+/// TS listener accepts `null` the same as `undefined`.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, specta::Type)]
 pub struct ToastPayload {
     /// What happened — the toast's message text (the advisory's `what`).

@@ -29,7 +29,14 @@
         "packages/moss-ui/src/ui/preview/navigation-manager.ts": 900,
         "packages/moss-ui/src/ui/preview/preview-manager.ts": 1200,
         "packages/moss-ui/src/ui/preview/progress/progress-panel.ts": 1400,
-        "crates/moss-core/src/frontmatter_typed.rs": 900
+        "crates/moss-core/src/frontmatter_typed.rs": 900,
+        "crates/moss-desktop/src/system/stack_install.rs": 1100,
+        "apps/desktop/app/app.ts": 1200,
+        "apps/desktop/app/divider.ts": 900,
+        "apps/desktop/app/settings/sections/deployment.ts": 1200,
+        "apps/desktop/app/settings/sections/geo-paths.ts": 1200,
+        "apps/desktop/app/workflows/deploy/deploy-handler.ts": 1400,
+        "apps/desktop/app/editor/email-composer-surface.ts": 900
       },
       "oversized": {
         "crates/moss-build/src/build.rs": "Crate root: dozens of submodule declarations plus the single run_pipeline entry point (zero-flicker staging, seal, ship, generation GC) that the rest of build/ hangs off of; deliberately free of any GUI-framework dependency via the HostPorts ports. run_pipeline_body (about 440 code lines) is most of it: one scan, the process hooks, the native process phase, then the build. The scan is a single value now, so the phases can move to their own file.",
@@ -45,12 +52,18 @@
         "packages/moss-ui/src/ui/editor/editor-main.ts": "The editor entry coordinates document loading, focus, history and host events. Give the document session one explicit state record before separating its event wiring.",
         "packages/moss-ui/src/ui/editor/tree/controller.ts": "The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods.",
         "packages/moss-ui/src/ui/preview/preview-manager.ts": "The preview coordinates navigation, host events, frame state and recovery. Separate frame lifecycle state from navigation before decomposing its event handlers.",
-        "packages/moss-ui/src/ui/preview/progress/progress-panel.ts": "The progress panel owns build and publish state, task subscriptions and rendering. Express its lifecycle as explicit state transitions before separating the renderers."
+        "packages/moss-ui/src/ui/preview/progress/progress-panel.ts": "The progress panel owns build and publish state, task subscriptions and rendering. Express its lifecycle as explicit state transitions before separating the renderers.",
+        "crates/moss-desktop/src/system/stack_install.rs": "Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function.",
+        "apps/desktop/app/app.ts": "Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function.",
+        "apps/desktop/app/settings/sections/deployment.ts": "Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function.",
+        "apps/desktop/app/settings/sections/geo-paths.ts": "Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function.",
+        "apps/desktop/app/workflows/deploy/deploy-handler.ts": "Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function."
       },
       "data_tables": {
         "crates/moss-core/src/contract/components.rs": "One ComponentEntry per emitted moss-* class, the federated contract's Source 2: its length measures the class vocabulary.",
         "crates/moss-core/src/schema_fields.rs": "One row per frontmatter field the schema accepts: its length measures the field vocabulary.",
-        "packages/moss-ui/src/ui/i18n/ui-strings.ts": "The UI's string table, every key in every locale: its length measures the strings, and it has no branches."
+        "packages/moss-ui/src/ui/i18n/ui-strings.ts": "The UI's string table, every key in every locale: its length measures the strings, and it has no branches.",
+        "apps/desktop/app/workflows/domain/iso-countries.ts": "One row per ISO 3166-1 country code with its English name: its length measures the country list."
       }
     },
     "children_per_dir": {
@@ -59,13 +72,13 @@
       "armed": true,
       "value": {
         "crates/moss-build/src": 45,
-        "crates/moss-build/src/build": 82,
+        "crates/moss-build/src/build": 83,
         "crates/moss-build/src/build/media": 22,
         "crates/moss-build/src/deploy": 24,
         "crates/moss-build/src/js-src/bridge": 20,
-        "crates/moss-build/src/js-src/site": 29,
+        "crates/moss-build/src/js-src/site": 28,
         "crates/moss-build/src/plugins": 19,
-        "crates/moss-core/src": 49,
+        "crates/moss-core/src": 51,
         "crates/moss-core/src/ast": 29,
         "crates/moss-core/src/resolve": 20,
         "crates/moss-build/src/ops/serve": 19,
@@ -74,32 +87,41 @@
         "crates/moss-build/src/cli": 26,
         "crates/moss-build/src/build/components": 11,
         "crates/moss-build/src/build/emit": 22,
-        "crates/moss-build/src/assets/js": 19,
-        "crates/moss-build/src/build/place_map": 16,
+        "crates/moss-build/src/assets/js": 18,
+        "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
-        "packages/moss-ui/src/ui": 20,
+        "packages/moss-ui/src/ui": 19,
         "packages/moss-ui/src/ui/editor": 96,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
-        "crates/moss-build/src/vault/import": 23,
+        "crates/moss-build/src/vault/import": 24,
         "crates/moss-build/src/system": 16,
         "packages/obsidian-moss/src": 16,
         "crates/moss-build/src/build/feeds": 16,
         "crates/moss-build/src/seta": 16,
-        "crates/moss-core/src/page": 17
+        "crates/moss-core/src/page": 17,
+        "crates/moss-build/src/assets/css/site": 16,
+        "crates/moss-desktop/src": 53,
+        "crates/moss-desktop/src/system": 27,
+        "packages/vscode-moss/src": 18,
+        "apps/desktop/app": 23,
+        "apps/desktop/app/platform": 23,
+        "apps/desktop/app/settings/sections": 22,
+        "apps/desktop/app/workflows/deploy": 23
       },
       "oversized": {
         "crates/moss-core/src": "Flat by charter: pure, zero-I/O leaf modules (parse, schema, contract, resolve) that are named-scanned, not navigated. ast/ and resolve/ are the two clusters that earned subdirectories. (carried over from the desktop baseline's open/crates/moss-core/src entry, dated pre-2026-09-16.)",
         "crates/moss-build/src/build": "Pipeline phases still share state through the long functions listed in lines_per_function (build_inner, generate_blocking_content_for_build); moving files before those functions are decomposed would move them twice, so the directory splits after the functions do.",
         "crates/moss-build/src": "The crate root holds one module per family (build/, engine/, editor/, ops/, plugins/, config/ and the rest), named the way the code that links this crate names them, so its child count tracks how many families there are, not disorganization; a new family gets a directory, not more root files.",
-        "packages/moss-ui/src/ui/editor": "The editor retains its existing syntax, session and surface families so behavior remains stable. Consolidate the session state before regrouping the remaining flat modules."
+        "packages/moss-ui/src/ui/editor": "The editor retains its existing syntax, session and surface families so behavior remains stable. Consolidate the session state before regrouping the remaining flat modules.",
+        "crates/moss-desktop/src": "The desktop crate's root, moved unchanged: one file per app subsystem plus its submodule folder. Grouping them is app work that follows the move, done by owner (shell, system, preview, publish), not as a shuffle of files."
       }
     },
     "mirror_markers": {
       "letter": "e",
       "disposition": "permanent",
       "armed": true,
-      "value": 40
+      "value": 54
     },
     "direct_deps_per_crate": {
       "letter": "f",
@@ -109,7 +131,9 @@
         "crates/moss-build/Cargo.toml": 99,
         "crates/moss-cli/Cargo.toml": 5,
         "crates/moss-core/Cargo.toml": 8,
-        "crates/moss-bindings/Cargo.toml": 5
+        "crates/moss-bindings/Cargo.toml": 5,
+        "crates/moss-server/Cargo.toml": 2,
+        "crates/moss-desktop/Cargo.toml": 63
       }
     },
     "lines_per_function": {
@@ -150,14 +174,25 @@
         "packages/moss-ui/src/ui/editor/editor-main.ts::init": 550,
         "packages/moss-ui/src/ui/editor/editor-main.ts::loadFileBody": 250,
         "packages/moss-ui/src/ui/editor/versions-surface.ts::renderVersionsSurface": 400,
-        "crates/moss-build/src/build/parse_cache/persist.rs::split": 250
+        "crates/moss-build/src/build/parse_cache/persist.rs::split": 250,
+        "crates/moss-desktop/src/domain/orchestrator.rs::run_orchestrator": 250,
+        "crates/moss-desktop/src/infra/app_strings.rs::app_t": 700,
+        "crates/moss-desktop/src/lib.rs::run": 400,
+        "apps/desktop/app/app.ts::initialize": 300,
+        "apps/desktop/app/editor/email-composer-surface.ts::renderComposer": 450,
+        "apps/desktop/app/editor/folder-mode/starter-picker-controller.ts::wireList": 250,
+        "apps/desktop/app/preview/starters/watercolor/driver.ts::createWatercolorDriver": 300,
+        "apps/desktop/app/settings/sections/deployment/server-rows.ts::createServerRows": 250,
+        "apps/desktop/app/settings/sections/subscribers/newsletter-service.ts::mountNewsletterService": 250,
+        "apps/desktop/app/workflows/deploy/publish-form.ts::renderPublishForm": 350
       },
       "oversized": {
         "crates/moss-build/src/build/render/blocking.rs::generate_blocking_content_for_build": "One function runs the whole blocking build in sequence: source scan, page map, note IDs, content graph and folder languages, theme and assets, the authored page loop, generated term, place and index pages, feeds and sitemap, then the hand-off to the background context; the phases share mutable state (the pending manifest, warnings, source records) instead of passing results. Fix the state model first: give each phase an explicit result (source set, authored pages, generated pages, site files) that the next phase and the background context consume, then split along those results.",
         "crates/moss-build/src/build/render/html.rs::render_page": "One function decides the page's facts (template kind, locator placement, indexability, title, share card, date line), then composes the body for every page kind and fills the shell. Compute one page-facts record at the top, give each body kind (article, folder index, home) its own function returning its fragments (head extras, article, sidebar, post-article), and let the shell fill take only those fragments.",
         "crates/moss-build/src/build/markdown/pipeline.rs::process_markdown_file": "The body is already numbered phases (parse to the typed AST, wikilink embeds, URL resolution, hero extraction, cover image capture, an unresolved-URL safety net, render through the hooks) plus a raw-media warning pass, threading local variables between them. Introduce one typed-document record (AST, hero, cover image, diagnostics) that each phase takes and returns, then lift each phase into a function over it.",
         "crates/moss-build/src/build/pipeline.rs::build_inner": "Numbered steps and the background dispatch in one body: the preview rest point, previous hashes, staging prepare and sweep, the blocking render, slot injection, hash comparison, then the hand-off to the background phase, each step reading what the last left in locals. Give each step an explicit result (staging plan, rendered stage, change set) so the background hand-off takes a change set instead of a dozen locals.",
-        "packages/moss-ui/src/ui/editor/editor-main.ts::init": "The initializer wires the editor session, host events and controls in one lifetime. Give that lifetime explicit ownership and cleanup before extracting groups of subscriptions."
+        "packages/moss-ui/src/ui/editor/editor-main.ts::init": "The initializer wires the editor session, host events and controls in one lifetime. Give that lifetime explicit ownership and cleanup before extracting groups of subscriptions.",
+        "crates/moss-desktop/src/infra/app_strings.rs::app_t": "One match from string key to the app's interface text in each language: a lookup table written as a function, moved unchanged with the desktop app. It retires when the strings move to the catalog files the web interface already reads."
       }
     },
     "string_slices_per_crate": {
@@ -165,7 +200,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-build": 218,
+        "moss-build": 202,
         "moss-cli": 0
       }
     },
@@ -173,21 +208,194 @@
       "letter": "i",
       "disposition": "permanent",
       "armed": true,
-      "value": 105
+      "value": 102
     },
     "raw_env_reads": {
       "letter": "j",
       "disposition": "permanent",
       "armed": true,
-      "value": 29
+      "value": 30
     },
     "artifact_bytes": {
       "letter": "k",
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-linux-x86_64": 74501088
+        "moss-linux-x86_64": 71711056
       }
+    },
+    "inline_separators": {
+      "letter": "l",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "raw_emit": {
+      "letter": "d",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 105
+    },
+    "host_fn_parity": {
+      "letter": "m",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {
+        "dev_simulate_panel_task": 1
+      }
+    },
+    "channel_source_forks": {
+      "letter": "n",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 9
+    },
+    "seam_surface": {
+      "letter": "o",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 37
+    },
+    "html_string_mutation": {
+      "letter": "p",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 85
+    },
+    "raw_pulldown_parser": {
+      "letter": "q",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {
+        "crates/moss-build/src/build/components/color_extract.rs:586": 1,
+        "crates/moss-build/src/build/emit/math_png.rs:259": 1,
+        "crates/moss-build/src/build/site_meta/mount.rs:284": 1,
+        "crates/moss-build/src/cli/doctor/migrate/lift.rs:154": 1,
+        "crates/moss-build/src/cli/doctor/surface/own_classes.rs:201": 1,
+        "crates/moss-build/src/cli/doctor/surface/page_markup.rs:49": 1,
+        "crates/moss-build/src/editor/ref_rewrite.rs:168": 1,
+        "crates/moss-build/src/cli/doctor.rs:89": 1,
+        "crates/moss-build/src/cli/agents/skill_package.rs:229": 1,
+        "crates/moss-build/src/syndication/shape.rs:278": 1,
+        "crates/moss-build/src/syndication/shape.rs:306": 1
+      }
+    },
+    "raw_z_index": {
+      "letter": "r",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 3
+    },
+    "command_surface_parity": {
+      "letter": "s",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "hand_rolled_frontmatter_split": {
+      "letter": "u",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {
+        "crates/moss-core/src/frontmatter/members.rs:60": 1,
+        "crates/moss-core/src/frontmatter/members.rs:66": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:167": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:293": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:295": 1,
+        "crates/moss-core/src/page/excerpt.rs:358": 1,
+        "crates/moss-build/src/build/markdown/diagram.rs:301": 1,
+        "crates/moss-build/src/build/markdown/diagram.rs:304": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:855": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:856": 1,
+        "crates/moss-core/src/ast/shortcode_extract.rs:2135": 1,
+        "crates/moss-core/src/resolve/embeds/derived/tests.rs:386": 1,
+        "crates/moss-core/src/page.rs:259": 1,
+        "crates/moss-build/src/syndication/shape.rs:284": 1
+      }
+    },
+    "app_host_surface": {
+      "letter": "v",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 15
+    },
+    "raw_box_shadow_app": {
+      "letter": "w",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "raw_box_shadow_site": {
+      "letter": "x",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 3
+    },
+    "raw_form_control": {
+      "letter": "y",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 6
+    },
+    "engine_glob_reexports": {
+      "letter": "z",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 0
+    },
+    "raw_border_radius_app": {
+      "letter": "aa",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 51
+    },
+    "dated_comment_lines": {
+      "letter": "ab",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "popup_without_outside_dismiss": {
+      "letter": "ac",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "test_retries": {
+      "letter": "ae",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": {}
+    },
+    "benched_tests": {
+      "letter": "af",
+      "disposition": "permanent",
+      "armed": true,
+      "value": {}
+    },
+    "raw_webview_constructor": {
+      "letter": "ag",
+      "disposition": "permanent-tripwire",
+      "armed": true,
+      "value": 2
+    },
+    "window_confirm": {
+      "letter": "ah",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 0
+    },
+    "raw_invoke": {
+      "letter": "ai",
+      "disposition": "permanent",
+      "armed": true,
+      "value": 15
+    },
+    "duplicated_selectors": {
+      "letter": "aj",
+      "disposition": "retires-at:css-import-rule",
+      "armed": true,
+      "value": 5
     }
   }
 }

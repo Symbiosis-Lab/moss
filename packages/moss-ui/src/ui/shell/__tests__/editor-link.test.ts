@@ -42,7 +42,6 @@ function fakePreview() {
     getActivePage: vi.fn(() => ({ url: 'http://x/a/', sourceFile: 'a.md' })),
     getCurrentUrl: vi.fn(() => 'http://x/a/'),
     navigateToPage: vi.fn(),
-    isNavigationPending: vi.fn(() => false),
     markPendingEcho: vi.fn(),
     armNewPageWait: vi.fn(),
     claimScrollForEditor: vi.fn(),
@@ -174,20 +173,6 @@ describe('EditorLink', () => {
     expect(engine.resolvePageSource).toHaveBeenCalledOnce();
   });
 
-  test("the editor's echo of the preview's page leaves a load the preview started since; any other follow navigates", () => {
-    const { preview } = link();
-    preview.isNavigationPending.mockReturnValue(true);
-    host.bus.emit('editor:navigate-preview', { urlPath: '/', echo: true });
-    expect(preview.markPendingEcho).not.toHaveBeenCalled();
-    expect(preview.navigateToPage).not.toHaveBeenCalled();
-
-    host.bus.emit('editor:navigate-preview', { urlPath: '/b/' });
-    expect(preview.navigateToPage).toHaveBeenLastCalledWith('/b/');
-    preview.isNavigationPending.mockReturnValue(false);
-    host.bus.emit('editor:navigate-preview', { urlPath: '/', echo: true });
-    expect(preview.navigateToPage).toHaveBeenLastCalledWith('/');
-  });
-
   test('a double click on another file opens it even with the editor closed', () => {
     const { host } = link({ editorIsOpen: () => false });
     const target = { kind: 'body-line', path: 'b.md', line: 3 };
@@ -200,7 +185,14 @@ describe('EditorLink', () => {
   test('a pick from pointing opens the editor on its line and leaves the keyboard in the preview', () => {
     const { host } = link({ editorIsOpen: () => false });
     post({ type: 'moss-point-pick', target: { kind: 'body-line', line: 4, element: 'h2' } });
-    expect(host.openTarget).toHaveBeenCalledWith({ kind: 'body-line', line: 4, element: 'h2', focus: false });
+    expect(host.openTarget).toHaveBeenCalledWith({ kind: 'body-line', line: 4, element: 'h2', focus: false, from: 'point' });
+  });
+
+  test('a plain pick opens the file the label names, even when the editor shows another', () => {
+    const { host } = link();
+    const target = { kind: 'body-line', line: 3, path: 'footer.md' };
+    post({ type: 'moss-point-pick', target });
+    expect(host.openTarget).toHaveBeenCalledWith({ ...target, focus: false, from: 'point' });
   });
 
   test('a click in the open file reveals its lines; a closed editor hears nothing', () => {
@@ -221,15 +213,16 @@ describe('EditorLink', () => {
   });
 
   test.each([
-    ['click', { kind: 'body-line', line: 70 }],
-    ['select', { kind: 'body-range', startLine: 70, endLine: 71, text: 'Entry 70' }],
-  ])("a preview scroll report arriving just after a %s does not move the editor off the revealed line", (interaction, target) => {
+    ['click', { type: 'moss-source-target', interaction: 'click', target: { kind: 'body-line', line: 70 } }],
+    ['select', { type: 'moss-source-target', interaction: 'select', target: { kind: 'body-range', startLine: 70, endLine: 71, text: 'Entry 70' } }],
+    ['pick', { type: 'moss-point-pick', target: { kind: 'body-line', line: 70 } }],
+  ])("a preview scroll report arriving just after a %s does not move the editor off the revealed line", (_gesture, message) => {
     link();
     const synced: unknown[] = [];
     host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
     const now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
-    post({ type: 'moss-source-target', target, interaction });
+    post(message);
     clock.mockReturnValue(now + 90);
     post({ type: 'moss-scroll-position', line: 68 });
     expect(synced).toEqual([]);
@@ -285,19 +278,82 @@ describe('a page gesture while the editor shows another file', () => {
     return made;
   }
 
-  test('a click reveals nothing there, and a double click opens the page at the place', async () => {
+  test('a click brings the page back at the place without the keyboard, and a double click opens it there', async () => {
     const { host: h } = await onPageA();
     host.bus.emit('editor:file-ready', { path: 'footer.md' });
+    gesture('select');
+    expect(h.openTarget).not.toHaveBeenCalled();
     gesture('click');
     expect(revealed()).toEqual([]);
+    expect(h.openTarget).toHaveBeenCalledWith({ ...paragraph, path: 'a.md', focus: false });
     gesture('dblclick');
-    expect(h.openTarget).toHaveBeenCalledWith({ ...paragraph, path: 'a.md' });
+    expect(h.openTarget).toHaveBeenLastCalledWith({ ...paragraph, path: 'a.md' });
 
     host.bus.emit('editor:file-ready', { path: 'a.md' });
     gesture('click');
     expect(revealed()).toEqual([['editor:reveal-line', { startLine: 5, endLine: 5 }]]);
     gesture('dblclick');
     expect(h.openTarget).toHaveBeenLastCalledWith(paragraph);
+  });
+
+  describe('a block embedded in the page from another file', () => {
+    const embedded = { kind: 'body-line', line: 3, path: 'notes/part.md', hostLine: 7 };
+    const card = { kind: 'page', path: 'posts/one.md' };
+    const on = (target: unknown, interaction: string) => post({ type: 'moss-source-target', target, interaction });
+
+    test('a click while the editor shows the page reveals the line that embeds it, and opens nothing', async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([['editor:reveal-line', { startLine: 7, endLine: 7 }]]);
+      on(embedded, 'select');
+      expect(h.openTarget).not.toHaveBeenCalled();
+    });
+
+    test('a double click and the menu open the file it was written in, at its own line', async () => {
+      const { l, host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(embedded, 'dblclick');
+      expect(h.openTarget).toHaveBeenCalledWith(embedded);
+      expect(openedBy(l, h)(embedded)).toEqual(embedded);
+    });
+
+    test('a click while the editor shows that file reveals its own line there', async () => {
+      await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'notes/part.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([['editor:reveal-line', { startLine: 3, endLine: 3 }]]);
+    });
+
+    test('a click while the editor shows a third file moves nothing', async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'footer.md' });
+      on(embedded, 'click');
+      expect(revealed()).toEqual([]);
+      expect(h.openTarget).not.toHaveBeenCalled();
+    });
+
+    test("a card's single click opens nothing; its double click opens its page", async () => {
+      const { host: h } = await onPageA();
+      host.bus.emit('editor:file-ready', { path: 'a.md' });
+      on(card, 'click');
+      expect(h.openTarget).not.toHaveBeenCalled();
+      expect(revealed()).toEqual([]);
+      on(card, 'dblclick');
+      expect(h.openTarget).toHaveBeenCalledWith(card);
+    });
+  });
+
+  test("the preview's scroll moves the editor only while it shows the page, whose lines the preview reports", async () => {
+    await onPageA();
+    const synced: unknown[] = [];
+    host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
+    host.bus.emit('editor:file-ready', { path: 'notes/part.md' });
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([]);
+    host.bus.emit('editor:file-ready', { path: 'a.md' });
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([{ type: 'source-line', line: 12, atTop: false, atBottom: false }]);
   });
 
   test('a menu row for the page names its file, and "edit this page" becomes that page', async () => {

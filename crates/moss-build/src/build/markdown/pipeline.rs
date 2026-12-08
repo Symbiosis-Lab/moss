@@ -213,20 +213,19 @@ fn children_count_warning(file_path: &str, count: Option<&moss_core::frontmatter
 fn foreign_frontmatter_warnings(
     file_path: &str,
     keys: &[&str],
-    values: &std::collections::HashMap<String, serde_yaml::Value>,
     declared: &[moss_core::fields::FieldDecl],
 ) -> Vec<String> {
     keys.iter()
-        .filter_map(|key| foreign_hint(key, values.get(*key), declared))
+        .filter_map(|key| foreign_hint(key, declared))
         .map(|w| format!("[{file_path}] frontmatter: {w}"))
         .collect()
 }
 
-fn foreign_hint(key: &str, value: Option<&serde_yaml::Value>, declared: &[moss_core::fields::FieldDecl]) -> Option<String> {
+fn foreign_hint(key: &str, declared: &[moss_core::fields::FieldDecl]) -> Option<String> {
     if declared.iter().any(|d| d.name == key) {
         return None;
     }
-    moss_core::validation::foreign_field_warning(key, value)
+    moss_core::validation::foreign_field_warning(key)
 }
 
 /// The built-in schema, materialized once per process.
@@ -350,6 +349,9 @@ pub struct SiteMarkdown<'a> {
     /// The default edition's language as configured, not the interface language it maps to,
     /// which tells a tree in that language from an edition (`moss_core::home::root_language`).
     pub lang: &'a str,
+    /// The configured language, which `<html lang>` says on a page that declares none. Unlike
+    /// `lang` it is never empty.
+    pub undeclared_lang: &'a str,
     /// `[services.forms] endpoint`, which request forms post to. `None` leaves
     /// them pending. Part of the parse cache fingerprint.
     pub forms_endpoint: Option<&'a str>,
@@ -371,6 +373,7 @@ impl Default for SiteMarkdown<'_> {
             typesetting: None,
             fields: &[],
             lang: "en",
+            undeclared_lang: "en",
             forms_endpoint: None,
             blocks: None,
         }
@@ -416,6 +419,13 @@ pub struct PageContext<'a> {
     /// frontmatter is checked as written, not as the path it resolved to.
     /// `None` (footer slots, tests) reads the frontmatter it was given.
     pub authored_source: Option<&'a str>,
+    /// Where each line of the resolved source was written, when the resolve
+    /// phase mapped it. `None` numbers the source's own lines.
+    pub line_map: Option<&'a moss_core::resolve::embeds::line_map::LineMap>,
+    /// Whether the page lies in a plain folder (`[build] plain` or `guest`): its
+    /// `#words` are words, and not tags of the site. The preview gets no line numbers
+    /// for it: it edits by line, and a cleaned page has other lines than its file.
+    pub plain: bool,
 }
 
 /// What a page with no derived embeds is given.
@@ -424,14 +434,14 @@ static NO_FACTS: moss_core::resolve::embeds::derived::DerivedFacts =
 
 impl Default for PageContext<'_> {
     fn default() -> Self {
-        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None }
+        Self { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &NO_FACTS, authored_source: None, line_map: None, plain: false }
     }
 }
 
 /// Processes a markdown file with frontmatter into a ParsedDocument.
 ///
 /// `content` and `page.authored_source` are the page's public view
-/// (`MemberCascade::public_source`); this function never restricts them.
+/// (`SourcePolicy::public_source`); this function never restricts them.
 ///
 /// `site_lang` is the language of a page with no `lang:`, filename suffix or
 /// folder language; the order is [`crate::i18n::resolve_document_language`]'s.
@@ -492,7 +502,7 @@ pub fn process_markdown_file(
             // parser drops unknown keys, so ask for them separately.
             let keys = moss_core::frontmatter_typed::simplified_frontmatter_keys(content);
             let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-            for warning in foreign_frontmatter_warnings(file_path, &key_refs, &Default::default(), site.fields) {
+            for warning in foreign_frontmatter_warnings(file_path, &key_refs, site.fields) {
                 crate::build::cli_output::cli_warn!("{}", warning);
             }
             let fm_lines = frontmatter_block_lines(content, &body);
@@ -526,11 +536,6 @@ pub fn process_markdown_file(
             }
             let (mut fm, warnings) = moss_core::frontmatter_typed::project_typed(&mapping);
             for w in &warnings {
-                // A key the foreign-field table explains (`order: 3`, read as
-                // `sort` and rejected) gets that clearer warning, not both.
-                if foreign_hint(&w.key, parsed.frontmatter.get(&w.key), site.fields).is_some() {
-                    continue;
-                }
                 crate::build::cli_output::cli_warn!("[{}] frontmatter: {}", file_path, w.message);
             }
             if let Some(warning) = children_count_warning(file_path, fm.children_count.as_ref()) {
@@ -539,12 +544,10 @@ pub fn process_markdown_file(
             // Keys another generator uses for a job moss also does. See
             // `foreign_frontmatter_warnings` for why these are not silent.
             let keys: Vec<&str> = mapping.keys().filter_map(|k| k.as_str()).collect();
-            for warning in foreign_frontmatter_warnings(file_path, &keys, &parsed.frontmatter, site.fields) {
+            for warning in foreign_frontmatter_warnings(file_path, &keys, site.fields) {
                 crate::build::cli_output::cli_warn!("{}", warning);
             }
             // Schema validation — type mismatches, enum violations, bad dates.
-            // Until this ran here, `weight: high` was silent at build and only
-            // moss's own editor reported it; most authoring happens elsewhere.
             // Only the YAML dialect: the simplified parser yields a typed
             // `FrontMatter` with the raw values already coerced away, so there
             // is nothing left to type-check by the time it returns.
@@ -608,11 +611,22 @@ pub fn process_markdown_file(
     // Pre-parse source hygiene, in the one place that owns its ordering:
     // CriticMarkup accept, `%%` comment stripping, and the unterminated-`<!--`
     // warning. See `html_post::prepare_markdown_source`.
+    //
+    // The body's line map is carried through the passes that change its line
+    // count, so a block can name the file and editor line it was written in.
+    let mut body_map = emit_source_lines.then(|| {
+        let whole = page.line_map.cloned().unwrap_or_else(|| moss_core::resolve::embeds::line_map::LineMap::seed(content, None));
+        whole.skip(raw_body_line_offset(content, &markdown_content_raw, frontmatter_line_count))
+    });
     let markdown_content_raw =
-        prepare_markdown_source(&markdown_content_raw, file_path, frontmatter_line_count);
+        prepare_markdown_source(&markdown_content_raw, file_path, frontmatter_line_count, &mut body_map);
 
+    let lines_before_map = markdown_content_raw.lines().count();
     let (country_map, markdown_content_raw) =
         crate::build::place_map::country_map::resolve::prepare(file_path, markdown_content_raw, frontmatter.country_map.as_ref());
+    if let Some(map) = body_map.take() {
+        body_map = Some(map.prepend(markdown_content_raw.lines().count().saturating_sub(lines_before_map)));
+    }
 
     // Phase 2F: warn on author-typed raw <img>/<video> HTML in markdown source.
     // After Phase 2E retires placeholder.rs, raw HTML in markdown becomes
@@ -880,6 +894,7 @@ pub fn process_markdown_file(
     let pipeline_hooks = PipelineHooks {
         site_id: subscribe_site,
         lang: doc_lang,
+        passages: Some(crate::i18n::detect::passage_marks(doc_lang_tag.as_deref(), site.undeclared_lang)),
         seta_base: seta_base_resolved,
         forms_endpoint: site.forms_endpoint,
         assets: asset_snapshot,
@@ -913,78 +928,24 @@ pub fn process_markdown_file(
     //      render as bare `<p><img></p>`. Default behavior is true,
     //      matching the always-on shape that callers assumed before this
     //      flag existed.
-    //    - `source_line_offset`: `data-source-line`/`-range` must match the
-    //      line the EDITOR shows a block on, because the whole scroll-sync +
-    //      click-to-source protocol passes a single bare line number between
-    //      the panes (editor-main.ts `onEditorScroll`, `editor:goto-line`).
-    //      The editor loads `moss_core::frontmatter::parse(content).body` into
-    //      CM6 (editor-main.ts `new CmEditor({ content: body })`) — the
-    //      frontmatter-stripped body, NOT the raw file — so annotations must be
-    //      relative to THAT buffer. The parser here sees a further-processed
-    //      body (`moss_core::frontmatter::normalize_body`, which drops leading blanks
-    //      + the trailing newline), so we bridge the two in two steps:
-    //
-    //        raw-body offset  — lines of `content` before the parser body's
-    //          first non-blank line, leading-blank-corrected. Locates the body
-    //          past the frontmatter so a body line equal to a frontmatter value
-    //          line isn't matched inside it (edge case B, below); leading-only so it is
-    //          immune to the trailing-newline drop.
-    //        − editor strip   — lines the EDITOR's `frontmatter::parse` removed
-    //          (`frontmatter_range`). On `---`-fenced files this is the
-    //          frontmatter length, cancelling the raw offset down to the body-
-    //          relative line the editor actually reports. On the SIMPLIFIED
-    //          `key: value` path `frontmatter::parse` detects no block and strips
-    //          nothing, so this is 0 and the annotation stays raw-relative —
-    //          which is correct there, because the editor also shows the whole
-    //          file (its parser didn't strip the pseudo-frontmatter either).
-    //
-    //      Historical note: commit 52a564963 made these REAL FILE lines to match
-    //      an editor believed to hold "the raw file (frontmatter + body)". That
-    //      premise was never true (the editor has been body-only since its first
-    //      commit, 7b4c79b30); the raw offset was a constant frontmatter-sized
-    //      error → "preview always lower".
-    //
-    //      KNOWN LIMITATION (edge case A): a single scalar offset assumes the
-    //      body's interior line count is preserved. Shortcode placeholders
-    //      preserve it, but MULTI-LINE CriticMarkup that `accept_criticmarkup`
-    //      collapses to fewer lines shifts every annotation AFTER the span. A
-    //      correct fix is a raw↔accepted line MAP, not a scalar; deferred —
-    //      CriticMarkup is a rare, transient authoring layer and the failure
-    //      degrades to a slightly-off scroll-sync, never a panic.
+    //    - `source_lines`: the editor line, in the file a block was written
+    //      in, that `data-source-line` / `-range` name; the editor holds a
+    //      file's body without its frontmatter.
     // Lines of the file above the parser's line 1: the frontmatter plus any
     // blank lines the body lost after it. Warnings name file lines with this.
     let raw_body_offset = raw_body_line_offset(content, &markdown_content_raw, frontmatter_line_count);
-    let source_line_offset = {
-        // Lines the EDITOR's frontmatter parser strips before CM6 line 1.
-        // Derive it from the ACTUAL buffer the editor loads —
-        // `frontmatter::parse(content).body` — not from `frontmatter_range`:
-        // on the MALFORMED-YAML path the parser returns `frontmatter_range =
-        // Some(..)` but `body = the WHOLE file` (kept verbatim so the author can
-        // repair the bad block — see frontmatter.rs + editor-main.ts "the raw
-        // block stays in CM6 body"), so the editor strips NOTHING there. The
-        // line-count delta captures that exactly: 0 on the malformed path,
-        // the frontmatter length on the clean `---` path (body is a suffix
-        // split on a line boundary), and 0 on the simplified/no-frontmatter
-        // path. CRLF is pre-normalized so both counts are over the same string.
-        let normalized_content = content.replace("\r\n", "\n");
-        let editor_body = moss_core::frontmatter::parse(&normalized_content).body;
-        let editor_stripped_lines = normalized_content
-            .lines()
-            .count()
-            .saturating_sub(editor_body.lines().count());
-        raw_body_offset.saturating_sub(editor_stripped_lines)
-    };
     let parse_config = moss_core::ast::ParseConfig {
         emit_source_lines,
         implicit_figure: site.implicit_figure,
-        source_line_offset,
+        source_lines: body_map.as_ref().map(|map| moss_core::resolve::embeds::line_map::SourceLines { map, skip: 0 }),
         warning_line_offset: raw_body_offset,
         math: site.math,
         hard_line_breaks: site.hard_line_breaks,
         blocks: site.blocks.map(|plan| &plan.names),
     };
     let mut doc = moss_core::ast::parse_with_config(&markdown_content_raw, &parse_config);
-    let (block_assets, placement_problems) = site.blocks.map(|plan| plan.place(&mut doc)).unwrap_or_default();
+    let placement = site.blocks.map(|plan| plan.place(&mut doc)).unwrap_or_default();
+    let (block_assets, block_forms) = (placement.assets, placement.forms);
     // Mirrors the `frontmatter:` warning line above: a misspelled shortcode
     // used to leave no trace but a `moss-unknown-shortcode` div in the output.
     // A page whose embeds were expanded into `content` would repeat each
@@ -994,8 +955,8 @@ pub fn process_markdown_file(
         moss_core::ast::parse_with_config(&parse_ready_body(a), &parse_config)
     });
     let placement_problems = match (site.blocks, authored_doc.as_mut()) {
-        (Some(plan), Some(authored)) => plan.place(authored).1,
-        _ => placement_problems,
+        (Some(plan), Some(authored)) => plan.place(authored).problems,
+        _ => placement.problems,
     };
     let findings = authored_doc.as_ref().unwrap_or(&doc);
     for w in findings.warnings.iter().chain(&placement_problems) {
@@ -1011,7 +972,7 @@ pub fn process_markdown_file(
     // body — before dispatch_wikilink_embeds splices in blocks from other
     // files, whose tags belong to their source doc. Merged into doc.tags
     // below, where frontmatter tags are unpacked.
-    let inline_tags = moss_core::ast::extract_inline_tags(&doc);
+    let inline_tags = if page.plain { Default::default() } else { moss_core::ast::extract_inline_tags(&doc) };
 
     // Dispatch, graph resolution and host classification share one locked order.
     let resolution = moss_core::ast::resolve_document(
@@ -1173,7 +1134,7 @@ pub fn process_markdown_file(
     // SCRIPT (the sidenotes bundle) rather than a stylesheet partial.
     let has_footnotes = !moss_core::ast::footnotes::FootnoteIndex::build(&doc.blocks).is_empty();
     let has_scroll_row = moss_core::ast::has_scroll_row_recursive(&doc);
-    let has_forms = moss_core::ast::has_form_fields_recursive(&doc);
+    let has_forms = block_forms || moss_core::ast::has_form_fields_recursive(&doc);
     let has_viewer = moss_core::ast::has_viewable_picture_recursive(&doc);
 
     // `:::toc` was removed in the unified grammar migration; the post-pass
@@ -1302,8 +1263,7 @@ pub fn process_markdown_file(
     // Extract date from frontmatter
     let date = frontmatter.date;
 
-    // Extract weight from frontmatter
-    let weight = frontmatter.weight;
+    let order = frontmatter.order;
 
     // Extract analytics configuration from frontmatter
     let analytics = frontmatter.analytics;
@@ -1383,9 +1343,8 @@ pub fn process_markdown_file(
     let map = frontmatter.map;
     let route = frontmatter.route.unwrap_or(false);
 
-    // Calculate reading time (200 words per minute)
-    let word_count = markdown_content_raw.split_whitespace().count();
-    let reading_time = std::cmp::max(1, (word_count / 200) as u32);
+    let article_text_count = u32::try_from(moss_core::ast::plain_text::article_text_count(&markdown_content_raw))
+        .unwrap_or(u32::MAX);
 
     // Generate enhanced fields following SSG best practices
     let slug = super::frontmatter::generate_slug(&title);
@@ -1401,12 +1360,9 @@ pub fn process_markdown_file(
         // AST renderer and may still carry `moss-resolved:` / `wikilink:` /
         // `moss-newtab:` hrefs. Idempotent on already-decoded hrefs.
         plan.map_html(&|html| sweep_unresolved_hrefs(html, &resolve_link));
-        if let Some(h1) = title_h1 {
-            plan.prepend_html(h1);
-        }
-        if !is_index_file {
-            plan.map_html(&adjust_relative_paths_for_pretty_urls);
-        }
+        if page.plain { plan.map_html(&moss_core::frontmatter::plain_text::with_link_rel); }
+        if let Some(h1) = title_h1 { plan.prepend_html(h1); }
+        if !is_index_file { plan.map_html(&adjust_relative_paths_for_pretty_urls); }
         plan
     };
     let body_plan = render_body(&doc, title_h1);
@@ -1447,6 +1403,7 @@ pub fn process_markdown_file(
         contents_list: moss_core::ast::wants_contents_list(&doc.blocks),
         reader_controls: frontmatter.reader_controls,
         card_extras: None,
+        card_actions: Vec::new(),
         label,
         nav_label,
         title,
@@ -1455,10 +1412,10 @@ pub fn process_markdown_file(
         fill_html,
         url_path,
         date,
-        reading_time,
+        article_text_count,
         slug,
         permalink,
-        weight,
+        order,
         analytics,
         logo: frontmatter.logo,
         cover,
@@ -1504,6 +1461,7 @@ pub fn process_markdown_file(
         term_sections: None,
         place_children: None,
         term_lines: Vec::new(),
+        author_urls: Default::default(),
         place_names: None,
         is_place_namespace_root: false,
         explorer_places_hash: None,
@@ -1565,6 +1523,7 @@ pub fn process_markdown_file(
             viewer: has_viewer,
             field_places: has_field_places,
             diagrams: moss_core::ast::has_diagram_recursive(&doc),
+            code: moss_core::ast::has_code_recursive(&doc),
             stream: false,
         },
         slot: frontmatter.slot.clone(),
@@ -1608,6 +1567,7 @@ pub fn process_markdown_file(
         // must not become publish evidence.
         missing_reference_occurrences: Vec::new(),
         remote_picture_occurrences: Vec::new(),
+        plain: page.plain, guest: false,
     })
 }
 
@@ -1717,7 +1677,7 @@ fn split_path_suffix(url: &str) -> (&str, Option<&str>) {
     }
 }
 
-/// Root-absolute pretty URL for a url_path — `"awards/index.html"` → `"/awards/"`,
+/// Root-absolute pretty URL for a url_path — `"annals/index.html"` → `"/annals/"`,
 /// `"index.html"` → `"/"`. Depth-independent by construction, which is what slot
 /// HTML needs: it is injected into pages at every depth.
 pub(crate) fn absolute_pretty_url(to_url_path: &str) -> String {
@@ -1878,7 +1838,7 @@ pub fn render_markdown_to_html_with(
 /// Authored raw HTML remains raw renderer output; callers handling untrusted
 /// documents must sanitize it and apply an appropriate content security policy.
 pub fn render_standalone_document(markdown: &str) -> (String, String) {
-    let (body, source_line_offset) = match moss_core::frontmatter::frontmatter_span(markdown) {
+    let (body, lines_above) = match moss_core::frontmatter::frontmatter_span(markdown) {
         Some(span) => (
             markdown.get(span.body..).unwrap_or_default(),
             markdown[..span.body]
@@ -1889,6 +1849,7 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
         None => (markdown, 0),
     };
     let identity_resolver = |href: &str| href.to_string();
+    let map = moss_core::resolve::embeds::line_map::LineMap::page_from(lines_above + 1, body.lines().count());
     let html = render_markdown_to_html_with_config(
         body,
         &identity_resolver,
@@ -1896,23 +1857,27 @@ pub fn render_standalone_document(markdown: &str) -> (String, String) {
         true,
         moss_core::ast::ParseConfig {
             emit_source_lines: true,
-            source_line_offset,
+            source_lines: Some(moss_core::resolve::embeds::line_map::SourceLines { map: &map, skip: 0 }),
             math: true,
             hard_line_breaks: true,
             ..Default::default()
         },
     );
-    (html, standalone_document_css())
+    (html, moss_core::css::page_css(&bindings_page_css(), ""))
 }
 
-fn standalone_document_css() -> String {
+/// The preview's core stylesheet, without the decorations
+/// `moss_core::css::page_css` adds for the theme it is shown with.
+pub(crate) fn bindings_page_css() -> String {
     let assets = crate::build::types::SiteAssets {
+        theme_takes: moss_core::css::ThemeTakes::ALL,
         callouts: true,
         has_footnotes: true,
         search: true,
         vertical: true,
         places_explorer: true,
         diagrams: true,
+        code: true,
         ..Default::default()
     };
     crate::build::emit::stylesheet::assemble(&assets)
@@ -1925,7 +1890,13 @@ fn render_markdown_to_html_with_config(
     heading_anchors: bool,
     parse_config: moss_core::ast::ParseConfig,
 ) -> String {
-    let (accepted, _) = moss_core::resolve::prepare_markdown_source(markdown, parse_config.warning_line_offset);
+    let given = parse_config.source_lines.map(|s| s.map.clone().skip(s.skip));
+    let (accepted, _, mapped) =
+        moss_core::resolve::prepare_markdown_source_mapped(markdown, parse_config.warning_line_offset, given.as_ref());
+    let parse_config = moss_core::ast::ParseConfig {
+        source_lines: mapped.as_ref().map(|map| moss_core::resolve::embeds::line_map::SourceLines { map, skip: 0 }),
+        ..parse_config
+    };
 
     // Parse markdown into the typed AST. Mirrors
     // the call order in `process_markdown_file` minus the production-only
@@ -1958,6 +1929,8 @@ fn render_markdown_to_html_with_config(
         // tests in this module exercise fragment URLs, not shortcodes).
         site_id: "",
         lang: crate::i18n::Language::En,
+        // A fragment has no page whose language a passage could differ from.
+        passages: None,
         seta_base: "https://api.mosspub.com",
         forms_endpoint: None,
         assets: asset_snapshot,
@@ -2002,6 +1975,7 @@ fn render_markdown_to_html_with_config(
 struct PipelineHooks<'a> {
     site_id: &'a str,
     lang: crate::i18n::Language,
+    passages: Option<moss_core::i18n::passage::PassageMarks>,
     /// The seta base URL to use in subscribe form `action=` attributes.
     ///
     /// Resolved from the project's `environment` field in `.moss/config.toml`
@@ -2069,7 +2043,7 @@ impl<'a> PipelineHooks<'a> {
     /// (`email::stamp_inline_subscribe_scopes`); a form inside a grid cell
     /// keeps the root audience. Unpublished sites (empty site_id) render the
     /// pending form, consistent with the auto-injected footer form.
-    fn render_subscribe_form(&self, args: &moss_core::ast::SubscribeShortcode) -> String {
+    fn render_subscribe_form(&self, args: &moss_core::ast::FormShortcode) -> String {
         use moss_core::frontmatter::members::Members;
         use sha2::Digest;
         // A stream listing shows many pages' forms on one page.
@@ -2084,7 +2058,7 @@ impl<'a> PipelineHooks<'a> {
             self.seta_base,
         );
         self.form_id.set(Some(form_id));
-        let Some(members) = args.members.filter(|m| *m != Members::Public) else {
+        let Some(members) = args.members().filter(|m| *m != Members::Public) else {
             self.members_lead.set(None);
             return form;
         };
@@ -2130,6 +2104,10 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         crate::i18n::hook_strings(self.lang)
     }
 
+    fn passages(&self) -> Option<&moss_core::i18n::passage::PassageMarks> {
+        self.passages.as_ref()
+    }
+
     fn heading_anchors(&self, level: u8) -> moss_core::ast::HeadingAnchors {
         if self.heading_anchors && level != 1 { moss_core::ast::HeadingAnchors::All } else { moss_core::ast::HeadingAnchors::None }
     }
@@ -2149,10 +2127,11 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         args: &moss_core::ast::GridShortcode,
         source_line: Option<usize>,
     ) -> moss_core::ast::GridParts {
-        let subscribe = |a: &moss_core::ast::SubscribeShortcode| self.render_subscribe_form(a);
+        let subscribe = |a: &moss_core::ast::FormShortcode| self.render_subscribe_form(a);
         let form = |f: &moss_core::ast::FormShortcode| self.render_request_form(f);
         let hooks = moss_core::ast::DefaultHooks::card_titles(self.assets, self.heading_anchors.then_some(self.permalink_section_label))
             .with_strings(crate::i18n::hook_strings(self.lang))
+            .with_passages(self.passages.as_ref())
             .with_subscribe_form(moss_core::ast::SubscribeFormFn(&subscribe))
             .with_request_form(moss_core::ast::RequestFormFn(&form));
         moss_core::ast::render_grid_parts(&hooks, args, source_line)
@@ -2245,12 +2224,10 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         source_line: Option<usize>,
     ) {
         match sc {
-            moss_core::ast::Shortcode::Subscribe(args) => {
-                out.push_str(&self.render_subscribe_form(args));
-            }
-            moss_core::ast::Shortcode::Form(args) => {
-                out.push_str(&self.render_request_form(args));
-            }
+            moss_core::ast::Shortcode::Form(args) => match args.action {
+                moss_core::ast::FormAction::Subscribe { .. } => out.push_str(&self.render_subscribe_form(args)),
+                moss_core::ast::FormAction::Entry { .. } => out.push_str(&self.render_request_form(args)),
+            },
             moss_core::ast::Shortcode::Block(args) => moss_core::ast::render_plugin_block(self, out, args),
             moss_core::ast::Shortcode::Grid(args) => {
                 // moss-core's own Grid arm, verbatim: the asset binding lives
@@ -2298,6 +2275,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
                     source_line,
                     hero_mobile_bg.as_deref(),
                     self.lang,
+                    self.passages.as_ref(),
                 );
                 out.push_str(&html);
             }

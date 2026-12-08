@@ -78,7 +78,7 @@ static PLACEHOLDER_ATTR_RE: LazyLock<Regex> = LazyLock::new(|| {
 /// The middleware sees document-relative paths in HTML (e.g., `src="../clip.mp4"`)
 /// but AssetRegistry uses root-relative keys (e.g., `videos/clip.mp4`).
 ///
-/// Example: request_path="/videos/冬日之歌/index.html", relative="../clip.mp4"
+/// Example: request_path="/videos/冬夜之歌/index.html", relative="../clip.mp4"
 /// -> "videos/clip.mp4"
 fn resolve_to_root_relative(request_path: &str, relative: &str) -> String {
     // If the path is already absolute (starts with /), just strip the leading slash
@@ -116,7 +116,7 @@ fn resolve_to_root_relative(request_path: &str, relative: &str) -> String {
 /// For each `<video` tag with `data-placeholder-src`:
 /// 1. Extract the `src` attribute value
 /// 2. Resolve to root-relative path using the request URI
-/// 3. URL-decode (for Unicode filenames like `%E5%86%AC%E6%97%A5%E4%B9%8B%E6%AD%8C`)
+/// 3. URL-decode (for Unicode filenames like `%E5%86%AC%E5%A4%9C%E4%B9%8B%E6%AD%8C`)
 /// 4. Check AssetRegistry
 /// 5. If Ready: remove `data-placeholder-src="..."` from the tag
 fn rewrite_video_placeholders(html: &str, request_path: &str, registry: &AssetRegistry) -> String {
@@ -348,10 +348,10 @@ mod tests {
 
     #[test]
     fn test_resolve_to_root_relative_parent_traversal() {
-        // request_path="/videos/冬日之歌/index.html", relative="../clip.mp4"
+        // request_path="/videos/冬夜之歌/index.html", relative="../clip.mp4"
         // -> "videos/clip.mp4"
         let result =
-            resolve_to_root_relative("/videos/冬日之歌/index.html", "../clip.mp4");
+            resolve_to_root_relative("/videos/冬夜之歌/index.html", "../clip.mp4");
         assert_eq!(result, "videos/clip.mp4");
     }
 
@@ -365,10 +365,10 @@ mod tests {
 
     #[test]
     fn test_resolve_to_root_relative_deep_traversal() {
-        // request_path="/articles/游记/科隆群岛/index.html", relative="../../../assets/img.jpg"
+        // request_path="/articles/游记/北岸群岛/index.html", relative="../../../assets/img.jpg"
         // -> "assets/img.jpg"
         let result = resolve_to_root_relative(
-            "/articles/游记/科隆群岛/index.html",
+            "/articles/游记/北岸群岛/index.html",
             "../../../assets/img.jpg",
         );
         assert_eq!(result, "assets/img.jpg");
@@ -421,7 +421,7 @@ mod tests {
 
         let result = rewrite_video_placeholders(
             html,
-            "/videos/冬日之歌/index.html",
+            "/videos/冬夜之歌/index.html",
             &registry,
         );
 
@@ -453,7 +453,7 @@ mod tests {
 
         let result = rewrite_video_placeholders(
             html,
-            "/videos/冬日之歌/index.html",
+            "/videos/冬夜之歌/index.html",
             &registry,
         );
 
@@ -475,7 +475,7 @@ mod tests {
 
         let result = rewrite_video_placeholders(
             html,
-            "/videos/冬日之歌/index.html",
+            "/videos/冬夜之歌/index.html",
             &registry,
         );
 
@@ -490,11 +490,11 @@ mod tests {
     fn test_unicode_path_decoded() {
         let registry = AssetRegistry::new();
         // Register with decoded Unicode path
-        registry.set_ready("videos/冬日之歌/clip.mp4".to_string());
+        registry.set_ready("videos/冬夜之歌/clip.mp4".to_string());
 
         // HTML uses percent-encoded path
         let html = r#"<html><body>
-<video data-placeholder-src="placeholder.svg" src="%E5%86%AC%E6%97%A5%E4%B9%8B%E6%AD%8C/clip.mp4" controls></video>
+<video data-placeholder-src="placeholder.svg" src="%E5%86%AC%E5%A4%9C%E4%B9%8B%E6%AD%8C/clip.mp4" controls></video>
 </body></html>"#;
 
         let result = rewrite_video_placeholders(html, "/videos/index.html", &registry);

@@ -1,5 +1,5 @@
 //! A build whose site could not be written is a failed build: `moss build`
-//! says so and exits non-zero, and `moss deploy` says so before it refuses.
+//! says so and exits non-zero, and `moss publish` says so before it refuses.
 //! A script that reads the exit code would otherwise go on to use the site
 //! the build before it left. Run through the real CLI.
 #![cfg(unix)]
@@ -44,7 +44,7 @@ impl Unwritable {
         let tmp = tempfile::tempdir().unwrap();
         let site = std::fs::canonicalize(tmp.path()).unwrap();
         std::fs::write(site.join("index.md"), "---\ntitle: Home\n---\n\nFirst words.\n").unwrap();
-        // `moss deploy` asks for one before it builds.
+        // `moss publish` asks for one before it builds.
         assert!(moss(&["env", "local"], &site, home.path()).0.status.success());
 
         let (first, stderr) = moss(&["build", "--no-plugins"], &site, home.path());
@@ -98,7 +98,7 @@ fn a_build_that_cannot_write_the_site_fails() {
 fn a_deploy_whose_build_cannot_write_the_site_says_so_before_it_refuses() {
     let Some(folder) = Unwritable::new() else { return };
 
-    let (dry, stderr) = folder.run(&["deploy", "--dry-run", "--json"]);
+    let (dry, stderr) = folder.run(&["publish", "--dry-run", "--json"]);
 
     assert_eq!(dry.status.code(), Some(1), "{stderr}");
     let report: serde_json::Value = serde_json::from_slice(&dry.stdout).unwrap_or_else(|e| panic!("{e}:\n{stderr}"));

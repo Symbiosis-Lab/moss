@@ -35,6 +35,8 @@ export interface Place {
   precision?: Precision;
   lat?: number;
   lng?: number;
+  /** A region's outline as west, south, east, north, when the build has one: its scope opens on this rather than on its places. */
+  bounds?: [number, number, number, number];
 }
 
 /** Narrows `place` to one with real coordinates (and therefore a real `precision` — `places_data.rs` never sets one without the other) to project — the ordinary case for anything a WORK resolves to; false only for a grouping node (see {@link Place}'s own doc), which every caller that reaches one only ever does through its `id`/`name`/`parent`, never a point. */

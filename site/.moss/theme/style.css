@@ -2,7 +2,7 @@
   --moss-color-bg: #faf8f5;
   --moss-color-surface: #f4f0ea;
   --moss-color-text: #2c2825;
-  --moss-color-muted: #716b65;
+  --moss-color-muted: #5d5853;
   --moss-color-accent: #2d5a2d;
   --moss-border-light: #e5e1da;
   --moss-border-medium: #d1cdc4;
@@ -11,15 +11,25 @@
   --moss-font-heading: var(--docs-serif);
   --moss-font-heading-weight: 400;
   --moss-content-width: 72ch;
-  /* The bar runs the site's full width, like a book's running head, whatever the page's measure. */
-  --moss-nav-width: var(--moss-site-max-width);
-  /* The book's heavy rule: above tables, the steps, the contents and the page turn. */
+  /* The header and the returning bar stand on the docs frame, and draw no line of their own: the title's rule is the page's line. */
+  --moss-nav-width: calc(var(--docs-frame) + 2 * var(--moss-container-padding));
+  --moss-header-rule: transparent;
+  /* The book's heavy rule: above tables, the steps, the contents and the end of a page; under a title. */
   --docs-rule: 2px solid var(--moss-color-text);
   --docs-hairline: 1px solid var(--moss-border-light);
   --docs-gutter: 3.5rem;
+  /* The width and the part-name size the front page and the inner pages share. */
+  --docs-frame: 1100px;
+  --docs-part-size: clamp(2.125rem, 4.4vw, 3rem);
+  --docs-measure: calc(var(--moss-content-width) - 2 * var(--moss-container-padding));
   --docs-note-size: .9375rem;
   --docs-small-size: .875rem;
   --docs-label-size: .8125rem;
+}
+
+/* From here the text starts on the second of the front page's four step columns, and Builds on and Goes on to hang in the first. */
+@media (min-width: 900px) {
+  :root { --docs-side: calc(25% + .5rem); --docs-label: calc(25% - 1.5rem); --docs-hang: inline-start; }
 }
 
 /* English pages read as a book: serif prose at 20px on a 31-em measure. The Chinese pages keep moss's sans until they are rewritten. */
@@ -31,7 +41,10 @@
   --moss-read-h3: calc(var(--moss-reading-size) * 1.1);
   --moss-content-width: calc(31 * var(--moss-reading-size));
 }
-:root:lang(en) main article { font-family: var(--docs-serif); }
+/* The serif has regular and bold and nothing between, so moss's 480 would print a button's name as plain text. */
+:root:lang(en) main article { font-family: var(--docs-serif); --moss-font-weight-strong: 700; }
+/* About 31 characters a line, so a margin note still fits beside the text. */
+:root:lang(zh) { --docs-measure: 37.5rem; }
 /* Mono runs large beside the serif's small x-height. */
 :root:lang(en) article :not(pre) > code { font-size: .8em; }
 
@@ -53,121 +66,215 @@
   --moss-border-medium: #4a4e45;
 }
 
-body { background: var(--moss-color-bg); color: var(--moss-color-text); }
 h1, h2, h3 { font-family: var(--moss-font-heading); letter-spacing: -.01em; text-wrap: balance; }
-.nav-content { border-bottom: 1px solid var(--moss-border-light); }
+header { padding-block-end: 0; }
+/* The mark's and the last button's own empty margins hang outside, so what is seen stands on the frame's edges. */
+.site-logo { margin-inline-start: -.24em; }
+.nav-icons { margin-inline-end: -.5rem; }
 .site-name { font-weight: 600; letter-spacing: -.01em; }
 /* The page's theme, not the OS setting, picks the mark: a reader can choose a theme against their OS. */
 [data-theme="dark"] .site-logo { content: url("/assets/brand/logo-dark.svg"); }
 html:lang(zh-Hans) .site-name, html:lang(zh-Hant) .site-name { font-family: "Moss Long Cang", var(--moss-font-body); font-size: 1.08em; font-weight: 400; letter-spacing: .02em; }
-header { padding-bottom: var(--moss-space-lg); }
-article img[src$=".gif"] { max-width: min(600px, 100%); margin-inline: auto; }
-.moss-buttons + p { margin-top: .5rem; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); }
 footer.container::before { margin-bottom: .25rem; }
 footer.container > * { font-size: .8em; }
 footer.container > p { font-size: var(--moss-reading-size); }
 /* Docs pages close like the book: the mark, then one small centred line. The site-wide subscribe prompt stays on the other pages. */
-body:is([data-path^="/docs/"], [data-path^="/zh-hans/docs/"], [data-path^="/zh-hant/docs/"]) footer.container {
-  display: flex; flex-direction: column; align-items: center; text-align: center;
-  & > p { order: 1; margin: 0; font-family: var(--moss-font-body); font-size: var(--docs-label-size); color: var(--moss-color-muted); }
+body[data-path*="/docs/"] footer.container {
+  flex-direction: column; align-items: center; text-align: center;
+  & > p { order: 1; margin: 0; font-size: var(--docs-label-size); }
   & > .moss-subscribe { display: none; }
 }
-/* The old `vertical-align: text-bottom` sat the icon ~1.5px below the
-   optical center of the adjacent footer text, and CSS `middle` (which
-   aligns to the parent's baseline + half its x-height, not to the text's
-   own line-box center) measured slightly worse. `-2.4px` is an empirical
-   nudge down from `baseline` (measured with Playwright against the footer
-   text's line-box center in both chromium and webkit at the system font
-   stack this theme uses); it lands within ~0.2px of center in both — see
-   scripts/check-docs-footer-icon.mjs. Re-measure if the footer font stack
-   ever changes.
-   `position: relative` + `::after` inset hit area: the ::after is
-   out-of-flow, so it pads the click/tap target to the accessible 24x24px
-   minimum (icon is 17-19px per locale; +4px inset on all sides clears 24px)
-   without growing the icon's own box or the footer line's height. */
+/* -2.4px centres the icon on the text beside it in Chromium and WebKit (scripts/check-docs-footer-icon.mjs measures it).
+   The ::after makes the target 24px without making the line taller. */
 footer.container .footer-github { position: relative; display: inline-flex; align-items: center; vertical-align: -2.4px; }
-footer.container .footer-github::before { content: ""; display: block; width: 1em; height: 1em; opacity: .72; background: currentColor; -webkit-mask: url("/assets/platforms/github.svg") center / contain no-repeat; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
-footer.container .footer-github::after { content: ""; position: absolute; inset: -4px; }
+footer.container .footer-github::before { content: ""; width: 1em; height: 1em; opacity: .72; background: currentColor; mask: url("/assets/platforms/github.svg") center / contain no-repeat; }
+footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
+
+/* The bar that returns on a scroll up is a running head: the trail in small sans on the paper, standing on the rule, which fills with ink as far as the page is read. */
+.moss-nav-island { --moss-nav-island-edge: 0px; padding-block-start: 0; }
+/* The paper reaches below the rule before it fades, so no foot of a letter shows under it. */
+.moss-nav-island::before { inset-block-end: -1.75rem; background: linear-gradient(var(--moss-color-bg) calc(100% - 1.25rem), transparent); }
+.moss-nav-island-bar { min-block-size: 3rem; padding-inline: 0; border-radius: 0; background: none; box-shadow: none; }
+.moss-nav-island-actions { margin-inline-end: calc(var(--moss-nav-island-control-pad) / -2); }
+.moss-nav-island-progress { inset-inline: 0; border-radius: 0; background: var(--moss-border-light); }
+.moss-nav-island-progress-fill { background: var(--moss-color-text); opacity: 1; }
+/* The contents ruler needs the margin outside the frame; in a narrower window the bar's sections button does its work. A title it shows may reach over the first column, so it brings its own paper. */
+@media (max-width: 1291.98px) { .moss-contents-ruler { display: none; } }
+.moss-contents-ruler-label { background: var(--moss-color-bg); }
 
 /* Docs pages: the apparatus around the prose is set in sans, quieter than the text. */
-:is(.moss-facts, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
+:is(.moss-facts, article > dl, article table, .moss-sidenote, .moss-card-description, .moss-field-end-label, .moss-series-nav, .moss-btn) { font-family: var(--moss-font-body); }
 
-/* Builds on: one line under the title, as in the book, rather than moss's box in the margin. */
-article > .moss-facts[data-beside] {
-  float: none; inline-size: auto; margin: 0 0 1.6em; padding: 0; border: 0; font-size: var(--docs-note-size); color: var(--moss-color-muted);
-  & > div { display: flex; flex-wrap: wrap; gap: 0 .5em; padding: 0; border: 0; }
+/* Builds on: one line under the title, as in the book, rather than moss's box in the margin. In moss, the way to a thing in the app, is a definition list written in the text, on a line above the paragraph it belongs to. */
+article > :is(.moss-facts[data-beside], dl:not([class])) {
+  margin: 0 0 1.6em; font-size: var(--docs-note-size); color: var(--moss-color-muted);
+  &:not([class]), & > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .5em; padding: 0; border: 0; }
+  &:not([class]) { margin-block-end: .25em; & dd { text-wrap: balance; } }
   & :is(dt, dd) { margin: 0; font-weight: 400; }
+  & dt { font-size: var(--docs-label-size); font-weight: 600; color: inherit; }
   & dd + dd::before { content: "· "; }
+  /* A Chinese way breaks at its steps, not inside a button's name. */
+  &:lang(zh) dd { word-break: keep-all; overflow-wrap: anywhere; }
 }
 
 /* Booktabs: three horizontal rules, no verticals, no fills. */
 article {
-  & .moss-table-scroll { border: 0; box-shadow: none; background: none; }
-  & table { width: 100%; border-collapse: collapse; border-block: var(--docs-rule); font-size: var(--docs-note-size); line-height: 1.4; }
-  & :is(th, td) { padding: .6em 1.2em .6em 0; border: 0; background: none; text-align: start; vertical-align: baseline; }
+  & .moss-table-scroll { background: none; }
+  & table { width: 100%; border-block: var(--docs-rule); font-size: var(--docs-note-size); line-height: 1.4; }
+  & :is(th, td) { padding: .6em 1.2em .6em 0; border: 0; background: none; text-align: start; }
   & thead th { border-block-end: 1px solid var(--moss-color-text); font-size: var(--docs-label-size); font-weight: 600; color: var(--moss-color-muted); }
   & tbody td:first-child { font-weight: 500; }
 }
 
-.moss-sidenote { font-size: var(--docs-small-size); line-height: 1.45; color: var(--moss-color-muted); }
+.moss-sidenote { font-size: var(--docs-note-size); }
+/* moss sets the note's number on a line of its own above the first paragraph. */
+.moss-sidenote-number + p { display: inline; }
 
-/* Goes on to, under a hairline. */
-.moss-field-end { margin-block-start: var(--docs-gutter); padding-block-start: 1rem; border-block-start: var(--docs-hairline); }
+/* Goes on to opens the end of the page, under the heavy rule. */
+.moss-field-end { clear: both; margin-block-start: var(--docs-gutter); padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
 .moss-field-end-label { margin: 0 0 .5rem; font-size: var(--docs-label-size); font-weight: 600; letter-spacing: 0; color: var(--moss-color-muted); }
 
-/* Goes on to and the docs contents list pages, not cards: no boxes, no covers, no gaps between them. */
-:is(.moss-field-end, body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) article) {
+/* Goes on to, the docs contents and a group's page list pages, not cards: no boxes, no covers, no gaps between them. A cited page's popover is the same entry. */
+:is(.moss-field-end, .moss-preview-popup, body[data-path$="/docs/"] article, body[data-path*="/docs/"] article > .moss-cards-container) {
   & .moss-cards { gap: 0; }
-  & .moss-card { padding: .4375rem 0; border: 0; background: none; box-shadow: none; }
+  & .moss-card { min-block-size: 2.75rem; padding: .4375rem 0; border: 0; background: none; }
   & .moss-card-cover { display: none; }
-  & .moss-card-title { margin: 0; font-family: var(--docs-serif); font-size: 1.125rem; line-height: 1.35; font-weight: 400; }
-  & .moss-card-description { margin: 0; font-size: var(--docs-small-size); line-height: 1.35; color: var(--moss-color-muted); }
+  & :is(.moss-card-title, .moss-preview-title) { margin: 0; font-family: var(--docs-serif); font-size: 1.125rem; line-height: 1.35; font-weight: 400; }
+  & :is(.moss-card-description, .moss-preview-desc) { margin: 0; font-size: var(--docs-small-size); line-height: 1.35; color: var(--moss-color-muted); }
   & .moss-card:hover .moss-card-title { color: var(--moss-color-accent); text-decoration: underline; }
 }
+.moss-preview-popup { border-color: var(--moss-border-medium); }
+/* The opening paragraph stands in only for a page with no description. */
+.moss-preview-desc + .moss-preview-text { display: none; }
 
-/* Page turn: previous and next under a heavy rule. */
-.moss-series-nav { border-block-start: 0; }
-.moss-series-nav-links { padding-block-start: 1.25rem; border-block-start: var(--docs-rule); }
-.moss-series-nav-title { font-family: var(--docs-serif); font-size: 1.375rem; color: var(--moss-color-text); }
+/* Page turn: previous and next on one quiet line, in the header's sans. The way up is the path, which a scroll up brings back. */
+.moss-series-nav {
+  margin-block-start: 1.5rem;
+  &::before { margin-block-end: .25rem; border-block-start: var(--docs-rule); }
+  /* Goes on to has already spent the heavy rule. */
+  main:has(.moss-field-end) > &::before { border-block-start: var(--docs-hairline); }
+  & .moss-series-nav-collection-row { display: none; }
+  & .moss-series-nav-link { align-items: center; min-block-size: 2.75rem; font-size: var(--docs-note-size); }
+  & .moss-series-nav-title { color: var(--moss-color-text); }
+  /* moss writes < and >; the book's arrow is the front page's. */
+  & .moss-series-nav-arrow { font-size: 0; }
+  & .moss-series-nav-arrow::before { content: "←"; font-size: var(--docs-note-size); }
+  & .moss-series-nav-next .moss-series-nav-arrow::before { content: "→"; }
+}
 
-/* Docs front page: the title beside the plate, the four steps, then the contents with each group's name beside its pages. */
-body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant/docs/"]) {
+/* Every docs page but the fronts: the title stands on the heavy rule, as a part's name does in the contents. */
+body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
+  & :is(.moss-article-title, .moss-folder-title) { margin-block-end: 1rem; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: var(--docs-part-size); line-height: 1.05; letter-spacing: -.02em; }
+  &:lang(zh) :is(.moss-article-title, .moss-folder-title) { line-height: 1.25; letter-spacing: 0; }
+
+  /* Margin notes sit inside the front page's frame, so no gutter is reserved outside it. */
+  --moss-sidenote-reserve: 0px;
+  & main > :is(article.container, .moss-series-nav) { max-inline-size: calc(var(--docs-frame) + 2 * var(--moss-container-padding)); }
+  & article.container {
+    & > :not(.moss-article-title, .moss-folder-title, .moss-field-end, .moss-table-scroll, .moss-footnotes-lifted, [data-width]) { max-inline-size: var(--docs-measure); }
+    /* A table is as wide as its columns need, from the text's measure up to the frame. */
+    & > .moss-table-scroll { inline-size: fit-content; min-inline-size: min(100%, var(--docs-measure)); max-inline-size: calc(100% - var(--docs-side, 0px)); }
+
+    @media (min-width: 900px) {
+      & > :not(.moss-article-title, .moss-folder-title, .moss-facts, dl:not([class]), .moss-field-end, .moss-footnotes-lifted, [data-width]),
+      & > .moss-field-end > .moss-cards-container { margin-inline-start: var(--docs-side); }
+      /* Each label on the first line of what it stands beside. */
+      & > :is(.moss-facts[data-beside], dl:not([class])) { float: var(--docs-hang); clear: inline-start; inline-size: var(--docs-label); padding-block-start: .5rem; }
+      & > dl:not([class]), & > .moss-facts[data-beside] > div { display: block; }
+      & > .moss-field-end > .moss-field-end-label { float: var(--docs-hang); inline-size: var(--docs-label); padding-block-start: .75rem; }
+      & > .moss-footnotes:not(.moss-footnotes-lifted) > .moss-footnote-scroller { padding-inline: 0; }
+      /* A note ends where the rules end. moss's script moves each one right by the room between its paragraph and the article's edge; taking no room of its own, the note lands on that edge. */
+      & .moss-sidenote {
+        --docs-note: min(16rem, .75 * var(--docs-frame) - 2rem - var(--docs-measure));
+        inline-size: var(--docs-note); margin-inline: calc(-1 * var(--docs-note)) 0;
+      }
+      /* Two ways to one thing are two lines here. */
+      & > dl:not([class]) dd + dd { margin-block-start: .35em; &::before { content: none; } }
+    }
+
+    /* Beside a demo or inside a table a note has no margin to stand in, so the page's notes are a list at its end. */
+    &:has(moss-demo-marker, a[href^="#scene="], td .moss-sidenote) {
+      & .moss-sidenote { display: none; }
+      & .moss-footnotes-cloned { display: block; &.moss-footnotes-lifted { display: flex; } }
+    }
+
+    & > moss-editor-demo { margin-block-end: var(--docs-gutter); }
+    /* The moss window and its still take the column's full width, never the page's. */
+    & > :is(moss-window-demo, figure[data-width]:has(+ .moss-links > a[href^="#scene="])) { --moss-escape: 100%; }
+    /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo. The page is known by its scene links, before the script brings the demo, so the text never moves. */
+    /* A wide picture right above a ▶ is the still of the moss window: the window replaces it at the same width, so the text keeps its place. */
+    @media (min-width: 1100px) and (scripting: enabled) {
+      &:has(moss-demo-marker, a[href^="#scene="]):not(:has(> moss-window-demo, > figure[data-width] + .moss-links > a[href^="#scene="])) {
+        --docs-measure: calc(50% - 2rem); --docs-side: 0px; --docs-label: auto; --docs-hang: none;
+        & > * { clear: none; }
+        & > :is(.moss-table-scroll, .moss-field-end, [data-width]) { max-inline-size: var(--docs-measure); }
+        & > dl:not([class]), & > .moss-facts > div { display: flex; }
+        & > dl:not([class]) dd + dd { margin: 0; &::before { content: "· "; } }
+        /* 5rem clears the returning bar. */
+        & > moss-editor-demo { float: inline-end; position: sticky; inset-block-start: 5rem; inline-size: 50%; max-inline-size: none; }
+      }
+    }
+  }
+}
+
+/* Docs front page: the title beside the plate, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
+body[data-path$="/docs/"] {
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
-  & main > article.container { max-inline-size: calc(1100px + 2 * var(--moss-container-padding)); }
-  & article::before { content: ""; display: block; inline-size: 10rem; aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
+  & main > article.container { max-inline-size: calc(var(--docs-frame) + 2 * var(--moss-container-padding)); }
+  & article::before { content: ""; display: block; inline-size: min(100%, 150px); aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
   & .moss-folder-title { font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
 
   & .moss-grid[data-columns="4"] {
     gap: 1.5rem 2rem; margin-block: 3rem; padding-block-start: 1.375rem; border-block-start: var(--docs-rule);
-    & > .moss-grid-card { padding: 0; border: 0; background: none; box-shadow: none; font-size: 1.0625rem; line-height: 1.55; color: var(--moss-color-muted); }
-    & a { color: var(--moss-color-text); text-decoration-color: var(--moss-border-medium); }
-    & h3 { margin: 0 0 .35em; font-size: 1.375rem; line-height: 1.25; color: var(--moss-color-text); }
+    & > .moss-grid-card { border: 0; background: none; font-size: 1.0625rem; line-height: 1.55; color: var(--moss-color-muted); }
+    & a { text-decoration-color: var(--moss-border-medium); }
+    & h3 { margin: 0 0 .35em; font-size: 1.375rem; line-height: 1.25; }
     /* Each step's heading starts with its number; floated, the number's end margin leaves the name no room beside it, so the name drops to the next line. */
     & h3::first-letter { float: left; margin-inline-end: 100%; margin-block-end: .25rem; color: var(--moss-color-accent); font-size: 1.55em; line-height: 1; font-variant-numeric: oldstyle-nums; }
   }
 
-  & article > h2 { margin-block: 3rem 0; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: clamp(2.125rem, 4.4vw, 3rem); line-height: 1.05; letter-spacing: -.02em; }
-  & article > h3 { margin: 0; padding-block: 1.375rem .5rem; font-size: 1.5rem; }
-  & article > .moss-cards-container { margin: 0; padding-block: 0 1.125rem; border-block-end: var(--docs-hairline); }
-  & article > .moss-cards-container .moss-cards { display: grid; column-gap: 2.5rem; }
-
-  /* One button per row on a phone, so moving the visitor's download to the front can't rewrap the row. */
-  @media (max-width: 640px) {
-    & .moss-buttons { flex-direction: column; align-items: flex-start; }
+  & article > h2 { margin-block: 3rem 0; padding-block-end: .75rem; border-block-end: var(--docs-rule); font-size: var(--docs-part-size); line-height: 1.05; letter-spacing: -.02em; }
+  & article > h2 + .moss-grid[data-columns="2"] {
+    gap: 0 4rem; margin-block: 0; padding-block-start: .375rem;
+    & > .moss-grid-card { border: 0; background: none; }
+    & > .moss-grid-card > h3 { margin: 0; padding-block: 1.25rem .25rem; font-size: 1.5rem; line-height: 1.2; }
+    & .moss-cards-container { margin: 0; padding-block-end: .875rem; }
+  }
+  @media (max-width: 899.98px) {
+    & article > h2 + .moss-grid[data-columns="2"] { --moss-grid-ratio: minmax(0, 1fr); }
   }
 
+  /* The downloads. script.js puts the reader's own system first and filled, and marks the other systems' notes away. */
+  & .moss-buttons { gap: .75rem; margin-block: 1.75rem 0; }
+  & .moss-btn {
+    display: inline-flex; align-items: center; gap: .5em; padding-inline: 1.125rem; font-size: var(--docs-note-size);
+    &::before { content: ""; inline-size: 1.05em; block-size: 1.05em; background: currentColor; mask: var(--docs-logo) center / contain no-repeat; }
+    &[href$=".dmg"] { --docs-logo: url("/assets/platforms/apple.svg"); }
+    &[href$=".exe"] { --docs-logo: url("/assets/platforms/windows.svg"); }
+    &[href$=".deb"] { --docs-logo: url("/assets/platforms/linux.svg"); }
+    &:active { opacity: .7; }
+  }
+  @media (max-width: 480px) {
+    & .moss-btn { flex: 1; justify-content: center; }
+    & .moss-btn[data-role="primary"] { flex-basis: 100%; }
+  }
+  & article > p:has(~ .moss-grid[data-columns="4"]) { max-inline-size: 34rem; margin-block: .75rem 0; color: var(--moss-color-muted); font-family: var(--moss-font-body); font-size: var(--docs-small-size); line-height: 1.5; &:has(+ p > code) { margin-block-start: 1.5rem; } & code { font-size: 1em; } }
+  & p[data-away] { display: none; }
+
   @media (min-width: 900px) {
-    /* The first three children are the title, the buttons and the line under them. The plate spans four rows and the outer two take its extra height, so that block sits centred beside it. */
-    & article { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr auto auto 1fr; align-items: start; }
+    /* The title, the downloads and the agent's line come first, centred beside the plate: it spans their rows, and the outer two take its extra height. */
+    & article { display: grid; grid-template-columns: 1fr 1fr 34.5%; grid-template-rows: 1fr repeat(5, auto) 1fr; align-items: start; }
     & article > * { grid-column: 1 / -1; }
-    & article::before { grid-column: 3; grid-row: 1 / span 4; align-self: center; inline-size: 100%; max-inline-size: 380px; margin: 0; }
-    & article > :is(.moss-folder-title, .moss-buttons, .moss-buttons + p) { grid-column: 1 / 3; padding-inline-end: var(--docs-gutter); }
+    & article::before { grid-column: 3; grid-row: 1 / span 7; align-self: center; inline-size: 100%; margin: 0; }
+    & article > :has(~ .moss-grid[data-columns="4"]) { grid-column: 1 / 3; margin-inline-end: var(--docs-gutter); }
     & .moss-folder-title { align-self: end; }
-    /* No column gap, so each group's rule runs unbroken under its name and its pages. */
-    & article > h3 { grid-column: 1; align-self: stretch; padding-block-end: 1.125rem; padding-inline-end: var(--docs-gutter); border-block-end: var(--docs-hairline); font-size: 1.625rem; }
-    & article > .moss-cards-container { grid-column: 2 / -1; padding-block-start: 1.375rem; }
-    & article > .moss-cards-container .moss-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* Pointing at another button shows its note, so the notes share one row and nothing moves. */
+    @media (hover: hover) {
+      & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
+      & p[data-away] { display: block; visibility: hidden; }
+    }
+    & article > h2 + .moss-grid[data-columns="2"] > .moss-grid-card > h3 { font-size: 1.625rem; }
   }
 }
 
@@ -175,97 +282,13 @@ body:is([data-path="/docs/"], [data-path="/zh-hans/docs/"], [data-path="/zh-hant
 .moss-grid.sc-demo > .moss-grid-card { padding: 1.25rem; }
 .moss-grid.sc-demo > .moss-grid-card:first-child { position: relative; background: var(--moss-code-background, var(--moss-color-surface)); }
 .moss-grid.sc-demo > .moss-grid-card:first-child::before { content: "Markdown"; display: block; font-family: var(--moss-font-body); margin-bottom: .6rem; color: var(--moss-color-muted); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { margin: 0; border: 0; background: transparent; }
+.moss-grid.sc-demo > .moss-grid-card:first-child .moss-code { margin: 0; }
+.moss-grid.sc-demo > .moss-grid-card:first-child pre, .moss-grid.sc-demo > .moss-grid-card:first-child pre code { border: 0; background: transparent; }
 .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: center; border-left: 1px solid var(--moss-border-light); background: var(--moss-color-bg); }
-.moss-grid.sc-demo .moss-grid { margin-block: revert; overflow: visible; border: 0; border-radius: 0; background: transparent; }
+.moss-grid.sc-demo .moss-grid { margin-block: revert; overflow: visible; border: 0; background: transparent; }
 .moss-grid.sc-demo .moss-grid > .moss-grid-card { border: 0; background: transparent; }
 
 @media (max-width: 640px) {
   .moss-grid.sc-demo > .moss-grid-card:first-child { border-bottom: 1px solid var(--moss-border-light); }
   .moss-grid.sc-demo > .moss-grid-card:last-child { align-self: unset; border-left: 0; }
-}
-
-/* moss-editor-demo layout: sticky beside the prose, full article height, on viewports wide enough
-   for both the reading column and the demo frame to fit. demo.css owns the component's own
-   chrome; this file only places it — see docs/reference/docs-demo.md's module table. Selector list
-   here is where a second surface element (a future `<moss-preview-demo>`) joins once one exists —
-   see docs/reference/docs-demo.md, "Surfaces".
-
-   Tried first: a plain right float + position: sticky, the same idiom
-   crates/moss-build/src/assets/css/site/sidenotes.css uses for `.moss-sidenote`. It measured
-   correctly at rest, but once the frame was actually stuck (mid-scroll, not at its natural flow
-   position) Chromium and WebKit both kept wrapping prose around the float's ORIGINAL flow
-   rectangle rather than its stuck one — paragraphs below that point rendered full-width and the
-   stuck frame painted over them. That is the "misbehaves" case docs/reference/docs-demo.md names; a
-   grid sidesteps it entirely, since a track's box is never something another track's content can
-   be drawn under. */
-:root {
-  --moss-demo-width: 600px;
-}
-
-@media screen and (min-width: 1400px) {
-  /* Header, article, footer, and the series-nav divider share one width on a page with a demo
-     frame. moss's `.container` reads one variable, --moss-site-max-width (crates/moss-build/src/
-     assets/css/site.css ~L722) — but the nav, the article, the footer, and the series-nav each
-     carry a MORE specific site.css rule of their own (`.main-nav`, `main > article.container`,
-     `footer.container`, `.moss-series-nav`) that reads --moss-content-width instead, so a plain
-     --moss-site-max-width override reaches none of them. This file's own declarations are
-     unlayered, so they already win over site.css's `@layer shortcodes` — they still have to name
-     the property explicitly for each element, just via this one shared variable instead of four
-     copies (or, for the article, two copies) of the formula. */
-  :root:has(article > moss-editor-demo) {
-    /* Wide enough to hold the normal reading measure AND the demo frame side by side — same idea
-       as `main.has-sidebar` (site.css) holding its narrower article next to `.latest-sidebar`,
-       just expressed as one extra column of this same box instead of a flex sibling. */
-    --moss-site-max-width: min(
-      calc(var(--moss-content-width) + var(--moss-space-lg) + var(--moss-demo-width)),
-      calc(100vw - 2 * var(--moss-container-padding))
-    );
-  }
-
-  body:has(article > moss-editor-demo) :is(.main-nav, footer.container, .moss-series-nav) {
-    max-inline-size: var(--moss-site-max-width);
-  }
-
-  article:has(> moss-editor-demo) {
-    max-inline-size: var(--moss-site-max-width);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--moss-demo-width);
-    column-gap: var(--moss-space-lg);
-    align-items: start;
-  }
-
-  /* One rule for every prose child, not one per tag: everything that isn't the demo frame stays
-     in the reading column. */
-  article:has(> moss-editor-demo) > :not(moss-editor-demo) {
-    grid-column: 1;
-  }
-
-  article:has(> moss-editor-demo) > moss-editor-demo {
-    grid-column: 2;
-    /* `1 / -1` (span to the true last row) measurably pushes Chromium and WebKit alike to put
-       the frame's ENTIRE height requirement into row 1 alone — row 1 grows to the frame's own
-       height and every later row (the actual prose) is shoved down by that much, opening a gap
-       under the first heading. A fixed span past the real row count (no demo-bearing page here
-       has more than ~25 direct children) gives the track-sizing algorithm slack rows with
-       nothing in them to grow into instead, and the frame settles into the prose's real total
-       height with no row conscripted. */
-    grid-row: 1 / span 200;
-    position: sticky;
-    /* --moss-space-lg (32px) read as flush against the viewport edge once the header had
-       scrolled away — bumped to --moss-space-xl (48px) for real breathing room above the frame.
-       Fits a 1440×800 viewport with room to spare: 48px top + min(70vh, 640px) never exceeds
-       800px at any width this layout applies at. */
-    top: var(--moss-space-xl);
-    margin-block-end: var(--moss-space-lg);
-  }
-}
-
-@media screen and (max-width: 1399.98px) {
-  /* Below the width where both fit, the demo frame is simply inline where inserted — no sheet, no
-     docked bar. An explicit play request (site/home/ui/demo/demo-frame.js) scrolls it into view. */
-  article:has(> moss-editor-demo) > moss-editor-demo {
-    display: block;
-    margin-block-end: var(--moss-space-lg);
-  }
 }

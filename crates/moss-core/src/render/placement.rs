@@ -83,6 +83,17 @@ pub fn embed_style_attr(placement: &Placement, height: Option<&str>) -> String {
     if style.is_empty() { String::new() } else { format!(r#" style="{}""#, html_escape_attr(&style.join(";"))) }
 }
 
+/// ` height="900px"` beside `--moss-embed-height` for a pixel height, so a theme
+/// can select a sized embed (`iframe[width][height]`) and a reader without
+/// moss's stylesheet keeps the size. Empty for `vh` and `%`: HTML would read
+/// `100vh` as 100 pixels.
+pub fn pixel_height_attr(height: Option<&str>) -> String {
+    match height {
+        Some(h) if h.ends_with("px") => format!(r#" height="{}""#, html_escape_attr(h)),
+        _ => String::new(),
+    }
+}
+
 /// The class moss puts on the `<figure>` wrapping a captioned non-image
 /// embed. Parallel to `.moss-image` for images, and distinct from
 /// `.moss-embed`, which stays on the functional element carrying

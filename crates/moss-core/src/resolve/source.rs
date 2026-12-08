@@ -1,5 +1,7 @@
 //! Source preparation shared by build and standalone page rendering.
 
+use crate::resolve::embeds::line_map::{newlines, LineMap, Rebuilt};
+
 /// The pre-parse source-hygiene pass: everything moss does to a page's
 /// markdown *before* it becomes an AST.
 ///
@@ -11,16 +13,37 @@
 ///
 /// `frontmatter_line_count` offsets warning lines into the author's file.
 pub fn prepare_markdown_source(body: &str, frontmatter_line_count: usize) -> (String, Vec<String>) {
+    let (text, warnings, _) = prepare_markdown_source_mapped(body, frontmatter_line_count, None);
+    (text, warnings)
+}
+
+/// [`prepare_markdown_source`] that also carries the body's [`LineMap`]
+/// through the passes, when given one.
+pub fn prepare_markdown_source_mapped(
+    body: &str,
+    frontmatter_line_count: usize,
+    map: Option<&LineMap>,
+) -> (String, Vec<String>, Option<LineMap>) {
+    let track = map.is_some();
     let mut warnings = Vec::new();
-    let accepted = accept_criticmarkup(body);
+    let (accepted, accepted_from) = accept_tracked(body, track);
     if let Some(warning) = unbalanced_percent_warning(&accepted, frontmatter_line_count) {
         warnings.push(warning);
     }
-    let stripped = strip_percent_comments(&accepted).into_owned();
+    let (stripped, stripped_from) = strip_tracked(&accepted, track);
+    let stripped = stripped.into_owned();
     if let Some(warning) = unterminated_comment_warning(&stripped, frontmatter_line_count) {
         warnings.push(warning);
     }
-    (stripped, warnings)
+    let map = map.map(|m| {
+        let accepted = accepted_from.as_deref().map(|from| m.through(from));
+        match (stripped_from.as_deref(), accepted) {
+            (Some(from), accepted) => accepted.as_ref().unwrap_or(m).through(from),
+            (None, Some(accepted)) => accepted,
+            (None, None) => m.clone(),
+        }
+    });
+    (stripped, warnings, map)
 }
 
 /// Message for a body that ends inside an unterminated `<!--`, or `None` when
@@ -87,8 +110,14 @@ fn critic_spans<'a>(
 /// documentation examples survive and an annotation parked inside a comment
 /// stays parked (see [`crate::inert_regions::mask_inert`]).
 pub fn accept_criticmarkup(text: &str) -> std::borrow::Cow<'_, str> {
+    accept_tracked(text, false).0
+}
+
+/// [`accept_criticmarkup`], and when `track`, the input line each output line came from
+/// (`None` when the text is unchanged).
+fn accept_tracked(text: &str, track: bool) -> (std::borrow::Cow<'_, str>, Option<Vec<usize>>) {
     if !text.contains('{') {
-        return std::borrow::Cow::Borrowed(text);
+        return (std::borrow::Cow::Borrowed(text), None);
     }
 
     let masked = crate::inert_regions::mask_inert(text);
@@ -105,23 +134,29 @@ pub fn accept_criticmarkup(text: &str) -> std::borrow::Cow<'_, str> {
     }
 
     if reps.is_empty() {
-        return std::borrow::Cow::Borrowed(text);
+        return (std::borrow::Cow::Borrowed(text), None);
     }
 
     reps.sort_by_key(|r| r.0);
 
-    let mut out = String::with_capacity(text.len());
+    let mut out = Rebuilt::new(text.len(), track);
     let mut pos = 0usize;
+    let mut line = 0usize;
     for (start, end, repl) in reps {
         if start < pos {
             continue; // overlap guard — patterns shouldn't overlap in well-formed input
         }
-        out.push_str(text.get(pos..start).unwrap_or_default());
-        out.push_str(&repl);
+        let before = text.get(pos..start).unwrap_or_default();
+        out.push(before, line);
+        line += newlines(before, track);
+        let span = text.get(start..end).unwrap_or_default();
+        out.push_replacement(&repl, line, newlines(span, track) + 1);
+        line += newlines(span, track);
         pos = end;
     }
-    out.push_str(text.get(pos..).unwrap_or_default());
-    std::borrow::Cow::Owned(out)
+    out.push(text.get(pos..).unwrap_or_default(), line);
+    let (rebuilt, from) = out.finish();
+    (std::borrow::Cow::Owned(rebuilt), from)
 }
 
 /// Strip `%%...%%` Obsidian-style comments from markdown before rendering.
@@ -129,15 +164,21 @@ pub fn accept_criticmarkup(text: &str) -> std::borrow::Cow<'_, str> {
 /// Every `%%` outside inert content pairs with the next one, on the same line
 /// or any later line, and the span between them (delimiters included) is
 /// removed. When both delimiters stand alone on their lines the whole lines go,
-/// so no blank line is left behind. A final `%%` with no partner is left
-/// visible; [`unbalanced_percent_warning`] reports it.
+/// so no blank line is left behind. A final `%%` with no partner is left visible;
+/// [`unbalanced_percent_warning`] reports it.
 ///
 /// Inert content is never read for delimiters — [`crate::inert_regions::mask_inert`] guards
 /// fenced and indented code, inline code spans and HTML comments, so
 /// `` `%%code%%` `` survives.
 pub fn strip_percent_comments(text: &str) -> std::borrow::Cow<'_, str> {
+    strip_tracked(text, false).0
+}
+
+/// [`strip_percent_comments`], and when `track`, the input line each output line came from
+/// (`None` when the text is unchanged).
+fn strip_tracked(text: &str, track: bool) -> (std::borrow::Cow<'_, str>, Option<Vec<usize>>) {
     if !text.contains("%%") {
-        return std::borrow::Cow::Borrowed(text);
+        return (std::borrow::Cow::Borrowed(text), None);
     }
 
     let masked = crate::inert_regions::mask_inert(text);
@@ -145,22 +186,26 @@ pub fn strip_percent_comments(text: &str) -> std::borrow::Cow<'_, str> {
     let alone_before = |at: usize| masked.get(..at).and_then(|h| h.rsplit('\n').next()).is_some_and(|l| l.trim().is_empty());
     let alone_after = |at: usize| masked.get(at..).and_then(|t| t.split('\n').next()).is_some_and(|l| l.trim().is_empty());
 
-    let mut out = String::with_capacity(text.len());
+    let mut out = Rebuilt::new(text.len(), track);
     let mut pos = 0usize;
+    let mut line = 0usize;
     for pair in markers.chunks_exact(2) {
         let (mut start, mut end) = (pair[0], pair[1] + 2);
         if alone_before(start) && alone_after(end) {
             start = masked.get(..start).and_then(|h| h.rfind('\n')).map_or(0, |i| i + 1);
             end = masked.get(end..).and_then(|t| t.find('\n')).map_or(text.len(), |i| end + i + 1);
         }
-        out.push_str(text.get(pos..start).unwrap_or_default());
+        let kept = text.get(pos..start).unwrap_or_default();
+        out.push(kept, line);
+        line += newlines(kept, track) + newlines(text.get(start..end).unwrap_or_default(), track);
         pos = end;
     }
     if pos == 0 {
-        return std::borrow::Cow::Borrowed(text);
+        return (std::borrow::Cow::Borrowed(text), None);
     }
-    out.push_str(text.get(pos..).unwrap_or_default());
-    std::borrow::Cow::Owned(out)
+    out.push(text.get(pos..).unwrap_or_default(), line);
+    let (rebuilt, from) = out.finish();
+    (std::borrow::Cow::Owned(rebuilt), from)
 }
 
 /// Byte offsets of every `%%` in `masked`, left to right, none overlapping.

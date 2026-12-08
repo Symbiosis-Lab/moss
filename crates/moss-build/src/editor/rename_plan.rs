@@ -25,6 +25,7 @@
 //! wrapper: `plan_moves` + `apply_planned_moves` for a batch of exactly one.
 
 mod apply;
+mod create_for_page;
 pub(crate) mod destinations;
 mod passthrough;
 mod path_list_folder_index;
@@ -49,6 +50,7 @@ use path_list_folder_index::{collect_dirs, PathListFolderIndex};
 use served_address::Addresses;
 
 pub use apply::{apply_planned_moves, undo_applied, undo_file_moves};
+pub use create_for_page::{create_for_page, destination_for_page, CreatedForPage, NewEntry, NewKind, PageDestination, ReferenceSlot};
 
 // ── Public, serializable plan/apply/undo types ──────────────────────────────
 // Derives mirror `FileReferenceHit` (ref_scan.rs): the desktop passes these
@@ -108,6 +110,14 @@ pub struct AppliedEdit {
     pub new_text: String,
 }
 
+/// A page [`create_for_page`] made, with the text it wrote: undo removes the
+/// page only while it still holds that text.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct CreatedFile {
+    pub path: String,
+    pub text: String,
+}
+
 /// A file [`apply_planned_moves`] or [`undo_applied`] left untouched because
 /// its recorded text was no longer at the recorded position.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -128,6 +138,8 @@ pub struct RenameApplyResult {
     pub passthrough: Vec<(String, String)>,
     /// Root-relative folders the rename created for its destinations, shallowest first.
     pub created_dirs: Vec<String>,
+    /// Pages made by the same act as the moves, undone with them.
+    pub created_files: Vec<CreatedFile>,
     /// The plan's `left_as_written`, passed through for the caller to report.
     pub left_as_written: Vec<String>,
 }
@@ -638,7 +650,7 @@ fn walk_all_files(canonical_root: &Path) -> Vec<String> {
         .filter_entry(|e| crate::build::scan::classify::left_out_of_site(e).is_none())
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
-        .filter_map(|e| Some(e.path().strip_prefix(canonical_root).ok()?.to_string_lossy().replace('\\', "/")))
+        .filter_map(|e| Some(moss_core::slug::slashed(e.path().strip_prefix(canonical_root).ok()?)))
         .collect()
 }
 
@@ -668,7 +680,7 @@ fn pages_to_rewrite(canonical_root: &Path, site_files: &[String], moves: &[Resol
             })
             .filter_map(|e| e.ok())
             .filter(|e| e.file_type().is_file())
-            .filter_map(|e| Some(e.path().strip_prefix(canonical_root).ok()?.to_string_lossy().replace('\\', "/")))
+            .filter_map(|e| Some(moss_core::slug::slashed(e.path().strip_prefix(canonical_root).ok()?)))
             .collect()
     };
     let agent_files = files_under("", 1, false).into_iter().filter(|p| crate::build::scan::classify::is_agent_config_name(p));
@@ -681,7 +693,7 @@ fn root_relative_existing(canonical_root: &Path, abs: &Path) -> Result<String, S
     let canon = std::fs::canonicalize(abs).map_err(|e| format!("Cannot canonicalize '{}': {}", abs.display(), e))?;
     canon
         .strip_prefix(canonical_root)
-        .map(|r| r.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .map_err(|_| format!("'{}' is not inside the project root", abs.display()))
 }
 
@@ -698,7 +710,7 @@ fn root_relative_new(canonical_root: &Path, new_path: &str) -> Result<String, St
     canonical_parent
         .join(file_name)
         .strip_prefix(canonical_root)
-        .map(|r| r.to_string_lossy().replace('\\', "/"))
+        .map(moss_core::slug::slashed)
         .map_err(|_| format!("'{}' is not inside the project root", new_path.display()))
 }
 

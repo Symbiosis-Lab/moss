@@ -150,32 +150,21 @@ pub struct PluginHookState {
     /// person-wait. One per plugin: a second page replaces the first in the
     /// same panel.
     windows: Arc<Mutex<HashMap<String, PersonWaitGuard>>>,
+    /// The sends of copies under way.
+    pub copies: crate::syndication::copy_run::CopyRuns,
     /// Each plugin's sign-in through the person's browser.
     pub sign_ins: crate::plugins::runtime::browser_sign_in::SignIns,
 }
 
-/// Who asked for a hook run, which decides where in the folder it may write.
+/// A hook run's reach: where in the folder it may write and whether it reaches
+/// the network. Whether someone is there to answer a sign-in is the trigger's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AskedBy {
-    /// The person: an install, a Sync, a Publish. The run may write wherever a
-    /// plugin can.
+    /// May write wherever a plugin can and reach the network.
     Person,
-    /// A build, or anything else nobody asked for at that moment. The folder
-    /// is the person's, so the run writes only inside `.moss/` (see
-    /// `host_fns::reach`) and runs no program.
+    /// Writes only inside `.moss/` (see `host_fns::reach`) and runs no program.
     Build,
 }
-
-impl AskedBy {
-    pub fn of(trigger: crate::plugins::types::TriggerContext) -> Self {
-        use crate::plugins::types::TriggerContext::*;
-        match trigger {
-            Background => Self::Build,
-            OnboardingFlow | SettingsManual | ManualOne => Self::Person,
-        }
-    }
-}
-
 
 impl Default for PluginHookState {
     fn default() -> Self {
@@ -196,6 +185,7 @@ impl PluginHookState {
             runs: Arc::new(Mutex::new(HashMap::new())),
             run_ended: Arc::new(tokio::sync::Notify::new()),
             windows: Arc::new(Mutex::new(HashMap::new())),
+            copies: Default::default(),
             sign_ins: Default::default(),
         }
     }
@@ -623,20 +613,6 @@ impl Drop for PersonWaitGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Only a run nobody asked for at that moment is a build's run.
-    #[test]
-    fn who_asked_follows_the_trigger() {
-        use crate::plugins::types::TriggerContext::*;
-        for (trigger, asked) in [
-            (Background, AskedBy::Build),
-            (OnboardingFlow, AskedBy::Person),
-            (SettingsManual, AskedBy::Person),
-            (ManualOne, AskedBy::Person),
-        ] {
-            assert_eq!(AskedBy::of(trigger), asked, "{trigger:?}");
-        }
-    }
 
     /// A publish started while a build's hook of the same plugin runs waits for
     /// it and then starts; a build's hook finding the plugin busy with the

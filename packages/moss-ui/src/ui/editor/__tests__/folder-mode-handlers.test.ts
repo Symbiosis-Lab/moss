@@ -126,7 +126,7 @@ describe("handleTryExample", () => {
     expect(openStarterPicker).toHaveBeenCalledWith(expect.objectContaining({ folderPath: "/site", folderName: "site", host: cards }));
   });
 
-  it("Use this starter opens the home file the picker hands back, as a path relative to the folder, like Start writing does", async () => {
+  it("Use this starter folder opens the home file the picker hands back, as a path relative to the folder, like Start writing does", async () => {
     const loadFile = vi.fn().mockResolvedValue(undefined);
     await handleTryExample({ folderPath: "/Users/x/site", folderName: "site", loadFile, host: makeHost() });
     const [open] = openStarterPicker.mock.calls[0] as unknown as [{ loadHome: (abs: string) => Promise<unknown> }];

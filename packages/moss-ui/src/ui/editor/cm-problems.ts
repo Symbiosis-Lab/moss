@@ -47,6 +47,9 @@ export interface ProblemInputs {
    *  open page — the file picker's `assetRefForPath`. A host without one gets
    *  no "Use <file>" fixes. */
   refForPath?: (absolutePath: string) => Promise<string | null>;
+  /** Creates the page a missing link names, for the open page, by the same rule
+   *  as every other new page. A host without one gets no "Create page" fix. */
+  createPage?: (title: string) => Promise<unknown>;
   /** Absolute project root, to place an ambiguous candidate's root-relative path. */
   projectRoot: () => string | null;
 }
@@ -132,7 +135,7 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
   return null;
 }
 
-function linkProblem(env: Envelope, target: string, from: number, to: number, construct: { from: number; to: number }): Problem | null {
+function linkProblem(env: Envelope, target: string, from: number, to: number, construct: { from: number; to: number }, inputs: ProblemInputs): Problem | null {
   const base = { from, to, construct, title: target };
   const update = (key: 'problem.fix_update' | 'problem.fix_use', url: string): CardAction => ({
     label: t(key, { ref: url }),
@@ -147,7 +150,11 @@ function linkProblem(env: Envelope, target: string, from: number, to: number, co
     return { ...base, consequence: 'warns', sentence: t('problem.link_mismatch', { canonical: env.url }), fixes: [update('problem.fix_use', env.url)] };
   }
   if (env.kind.kind === 'not-found') {
-    return { ...base, consequence: 'draft', sentence: t('problem.link_missing', { target }), fixes: [] };
+    const title = target.replace(/\.md$/i, '');
+    const create: CardAction[] = inputs.createPage && !/[/#]/.test(title)
+      ? [{ label: t('problem.fix_create'), run: async () => { await inputs.createPage?.(title); } }]
+      : [];
+    return { ...base, consequence: 'draft', sentence: t('problem.link_missing', { target }), fixes: create };
   }
   return null;
 }
@@ -168,7 +175,7 @@ export function referenceProblems(state: EditorState, inputs: ProblemInputs): { 
     const env = target ? inputs.resolvedCache.get(target, false) : undefined;
     if (!env) continue;
     answered.push({ from, to });
-    const problem = linkProblem(env, target, from, to, { from: nodeFrom, to: nodeTo });
+    const problem = linkProblem(env, target, from, to, { from: nodeFrom, to: nodeTo }, inputs);
     if (problem) problems.push(problem);
   }
   return { problems, answered };
@@ -257,9 +264,9 @@ const problemMarks = EditorView.decorations.compute([problemsField, 'selection']
   return builder.finish();
 });
 
-/** The problem covering `pos`, if any. */
-export function problemAt(state: EditorState, pos: number): Problem | null {
-  return state.field(problemsField, false)?.all.find((p) => pos >= p.from && pos <= p.to) ?? null;
+/** The problem covering `pos`, or any part of `pos`..`to`, if any. */
+export function problemAt(state: EditorState, pos: number, to = pos): Problem | null {
+  return state.field(problemsField, false)?.all.find((p) => to >= p.from && pos <= p.to) ?? null;
 }
 
 /** Puts the problem's sentence first in whatever card claims the position, and

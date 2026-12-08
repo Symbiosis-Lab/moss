@@ -43,7 +43,7 @@ import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
 import { PreviewFollower } from './preview-follower';
 import { setPreviewNote } from './preview-note';
-import { onMossEvent } from "../utils/moss-events";
+import { onMossEvent, onMossSignal } from "../utils/moss-events";
 import { ChipDiagnostics } from './chip-diagnostics';
 import { installFullscreenBodyClass, applyOwnTitlebarClass, wireMainShellCaptionButtons, applyCaptionOwnerClass } from "../utils/fullscreen-class";
 import type { EntryId } from './entry-registry';
@@ -55,6 +55,8 @@ import { initEdgeRestore } from './edge-restore';
 import { getInternalToggleState } from './internal-toggle';
 import { initTooltips } from "../components/tooltip";
 import { initEditHistoryMenu } from "../utils/edit-history";
+import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
+import { toggleInsertMenu } from "./cm-slash-menu";
 import { initLocale } from "../i18n/locale-detect";
 import { followTheme } from "../shared/theme";
 import { getLocale, t } from "../i18n/index";
@@ -67,6 +69,7 @@ import { getHeadingState, readDiagnostics, type EditorDiagnostic } from './moss-
 import { forceLinting } from '@codemirror/lint';
 import { routeHeadingCommit } from './heading-routing';
 import { CreateFlow, revealAndOpenNewEntry } from './create-flow';
+import { createForPage, type CreateForPageDeps } from './create-for-page';
 import { host, type Composer, type Unlisten } from "../host";
 import { createVersionsMode } from './versions-mode';
 import { createOsDragInController, afterVaultImport, pickMediaForBar, attachmentDirFor, reportImportSkips, importIntoVault } from './os-drag-in';
@@ -74,11 +77,11 @@ import type { OsDragInController } from './os-drag-in';
 import { acceptOnDrop } from './asset-registry.generated';
 import { installControlCharGuard } from "../shared/ui/control-char-guard";
 import { setOsDropCaret, snapToBlockBoundary } from './cm-os-drop-caret';
-import { insertEntryEmbedsAtCoords, embedFor, type DestinationFor } from './cm-drop';
+import { insertEntryEmbedsAtCoords, embedFor, type RefFor } from './cm-drop';
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
 import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
-import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD } from './session/editor-position';
+import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD, EDITOR_REVEAL_IN_TREE } from './session/editor-position';
 import { runAction } from "../shared/ui/run-action";
 import { mountFolderMode, unmountFolderMode } from './folder-mode/folder-mode';
 import { makeCardClickHandler, dispatchCard } from './folder-mode/folder-mode-handlers';
@@ -96,6 +99,7 @@ import {
   computeContentOffset,
   gotoLine,
   findRuleLine,
+  findTokenLine,
   selectTextNearLine,
 } from './cm-scroll-sync';
 import { preflightHints, revealLines, revealPublishPreflight, shouldPreserveEditorPosition, type PublishPreflightOpen } from './cm-reveal-flash';
@@ -219,15 +223,15 @@ async function refreshPageFacts(): Promise<void> {
 let commentsFoot: PageCommentsFoot | null = null;
 
 /**
- * A project file's standard-form destination from the open page: the engine's
- * own path and encoding (`asset_ref_for_path` → `asset_ref_in`, the text its
- * link completion writes). Every insert that calls this has already landed
- * the file, which the command requires.
+ * The engine's reference to a project file from the open page
+ * (`asset_ref_for_path` → `asset_ref_in`): its destination and its embed.
+ * Every insert that calls this has already landed the file, which the
+ * command requires.
  */
-const destinationFor: DestinationFor = async (target) => {
+const refFor: RefFor = async (target) => {
   const page = currentFilePath();
   if (!page || !projectRoot) return null;
-  return (await host.assetRefForPath?.(toAbsolute(target, projectRoot), page))?.insert ?? null;
+  return (await host.assetRefForPath?.(toAbsolute(target, projectRoot), page)) ?? null;
 };
 let registry: EntryRegistry | null = null;
 let projectRoot: string | null = null;
@@ -264,7 +268,7 @@ async function renderPublishPreflightHints(): Promise<void> {
     const source = await engine.readSourceText(path);
     if (request !== publishPreflightHintRequest || editor !== cmEditor || path !== currentFilePath()) return;
     const hints = source.status === 'ok'
-      ? await preflightHints(publishPreflightProjection, path, source.data, editor.getContent())
+      ? (await preflightHints(publishPreflightProjection, path, source.data, editor.getContent())).map((h) => ({ ...h, ...editor.docRange(h) }))
       : [];
     if (request === publishPreflightHintRequest && editor === cmEditor && path === currentFilePath()) {
       replacePublishPreflightHints(hints);
@@ -304,7 +308,7 @@ const versionsMode = createVersionsMode({
   rootName: () => rootName,
   currentFilePath,
   lastSurface: () => lastSurface,
-  flushPendingSave: () => flushPendingSave(),
+  flushPendingSave: () => flushLeavingFile(),
   clearSlot: (cm) => { teardownFileMode(); unmountFolderMode(); unmountPaneState(cm); },
   hideChrome: () => hideEditorChromeForSurface(),
   showChrome: () => showEditorChromeForSurface(),
@@ -561,6 +565,7 @@ let saveQueued = false;
 // the real write result, not a post-hoc `saveState` sample.
 let lastWriteOk: boolean | null = null;
 let schema: ContentSchema | null = null;
+let tokenTable: Record<string, { name: string; value: string }[]> = {};
 const unlistenFns: Unlisten[] = [];
 const findController = new CmFindController();
 
@@ -597,6 +602,8 @@ function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
 /** Renames moss issued that the watcher has not yet echoed back. Retired by
  *  the matching echo; see pending-renames.ts for why that is not a clock. */
 const pendingRenames = new PendingRenames();
+// Every rename registers under the commit hold, and the hold lifts once its command returns.
+onHoldChange(() => { if (!isHeldFor('commit')) pendingRenames.armBackstops(); });
 
 /**
  * Flash the breadcrumb segment for `path` with the shared just-committed
@@ -622,6 +629,30 @@ let headingController: HeadingController | null = null;
 /** Untitled-first create flow (create-flow.ts) — constructed in init after the
  *  heading is wired; null until then, so every call site is `createFlow?.`. */
 let createFlow: CreateFlow | null = null;
+
+/** The one create for the open page, by the one create-for-page rule: the
+ *  missing-link fix (the link already says its name, so the caller writes
+ *  nothing) and the pending insert's Create rows (the caller writes the
+ *  returned reference). Null when nothing was made. */
+async function createPageForLink(title: string, kind: 'page' | 'folder' = 'page'): Promise<string | null> {
+  const page = currentFilePath(), tree = fileTree;
+  if (!page || !tree) return null;
+  const deps: CreateForPageDeps = {
+    projectRoot: () => projectRoot ?? '',
+    destination: (pageAbs) => engine.pageDestination(pageAbs),
+    listDirectory: (absDir) => engine.listDirectory(absDir, true),
+    create: (args) => engine.createForPage(args.page, args.kind, args.name, args.frontmatter, args.slot),
+    moveThroughTree: (from, to, run, onDone) => tree.renameThroughTree(from, to, { run, onDone }),
+    refreshTree: () => tree.refreshAndRender(),
+    undo: (summary) => tree.undoThroughTree(summary),
+  };
+  try {
+    return (await createForPage(deps, page, kind, title, { exact: true })).reference;
+  } catch (e) {
+    showToast({ what: e instanceof Error ? e.message : String(e), severity: 'Blocking' });
+    return null;
+  }
+}
 
 // The heading's saved text, its routing source and "has the first compute
 // landed" used to live here as two module variables plus a bit inside the
@@ -737,6 +768,10 @@ async function init(): Promise<void> {
   // only one that knows about the edits moss makes for the author. Elsewhere
   // in the panel (chip-bar fields) the field's own history does.
   initEditHistoryMenu((direction) => routeHistory(direction));
+  // Edit ▸ Insert / Embed act only in the focused webview.
+  const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
+  void onMossSignal('menu:edit-insert', inFocus(toggleInsertMenu));
+  void onMossSignal('menu:edit-embed', inFocus(toggleEmbedPopover));
 
   // Mount the Inline renderer here. It MUST live in the action-panel
   // webview because its primary anchor — the titlebar's `#moss-save-status`
@@ -871,7 +906,7 @@ async function init(): Promise<void> {
     console.error('Failed to bootstrap editor:', boot.error);
     return;
   }
-  schema = boot.data.schema; applyCaptionOwnerClass(!boot.data.project_path); // owns-caption seed for document mode — see applyCaptionOwnerClass's own doc
+  tokenTable = boot.data.tokens; schema = boot.data.schema; applyCaptionOwnerClass(!boot.data.project_path); // owns-caption seed for document mode — see applyCaptionOwnerClass's own doc
   // App-level toasts land here when this panel is what the user sees.
   if (uiHost.toasts) void mountToasts({ label: 'action-panel', listen: uiHost.engine.on, ...uiHost.toasts }).then((fns) => unlistenFns.push(...fns)).catch(() => {});
 
@@ -1114,7 +1149,7 @@ async function init(): Promise<void> {
         void navigatePreviewToFolder(folderPath, e.detail.justCreated === true);
       }) as unknown as EventListener);
 
-      // editor:create-home — the explicit "Create home file" folder context-menu
+      // editor:create-home — the explicit "Create home page" folder context-menu
       // item (file-tree showFolderCtx, shown only for a home-less folder). Routes
       // to the SAME shared create-home action the preview-nav "Create folder
       // page" CTA uses. `folderPath` is the absolute directory; `folderName` is
@@ -1141,9 +1176,8 @@ async function init(): Promise<void> {
       // what jumps the editor to home: resolveUrlForFile returns null
       // pre-rebuild, navigate-preview falls back to '/', and the preview→
       // editor sync re-loads the home file.
-      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
-        pendingRenames.register(e.detail.oldPath, e.detail.newPath);
-      }) as unknown as EventListener);
+      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string }>) =>
+        pendingRenames.register(e.detail.oldPath, e.detail.newPath)) as unknown as EventListener);
       document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
         // Ordering invariant:
         // this handler runs SYNCHRONOUSLY from FileTree.commitRename BEFORE
@@ -1213,8 +1247,8 @@ async function init(): Promise<void> {
 
   // Listen for direct file load events
   pendingListeners.push(
-    uiHost.bus.on<{ filePath: string }>('editor:load-file', async (payload) => {
-      await loadFile(payload.filePath);
+    uiHost.bus.on<{ filePath: string; from?: 'point' }>('editor:load-file', async (payload) => {
+      await (payload.from === 'point' && previewFollower ? previewFollower.opening(payload.filePath, () => loadFile(payload.filePath)) : loadFile(payload.filePath));
     }),
   );
 
@@ -1310,11 +1344,17 @@ async function init(): Promise<void> {
     }),
   );
   pendingListeners.push(
-    uiHost.bus.on<{ selector: string }>(EDITOR_GOTO_RULE, (payload) => {
+    uiHost.bus.on<{ selector: string; token?: string }>(EDITOR_GOTO_RULE, (payload) => {
       const view = cmEditor?.getView();
-      const line = view && findRuleLine(view.state.doc.toString(), payload.selector);
+      const source = view?.state.doc.toString() ?? '';
+      // A token the theme file does not declare is drawn by another sheet: land on the rule that reads it.
+      const line = view && ((payload.token && findTokenLine(source, payload.token)) || findRuleLine(source, payload.selector));
       if (view && line) { holdJump(); uiHost.focusView?.(); gotoLine(view, line); }
     }),
+  );
+
+  pendingListeners.push(
+    uiHost.bus.on<{ path: string }>(EDITOR_REVEAL_IN_TREE, (payload) => fileTree?.revealNewFile(payload.path)),
   );
 
   // Listen for text selection sync from preview. A read gesture: the keyboard
@@ -1343,11 +1383,11 @@ async function init(): Promise<void> {
   // A DOUBLE click on the same chrome commits to the edit: open the chip's
   // editor, exactly as clicking the chip itself would — keyboard included.
   pendingListeners.push(
-    uiHost.bus.on<{ field: string; seed?: unknown }>(EDITOR_OPEN_FIELD, (payload) => {
+    uiHost.bus.on<{ field: string }>(EDITOR_OPEN_FIELD, (payload) => {
       if (!chipBar) return;
       followPreview();
       uiHost.focusView?.();
-      chipBar.openField(payload.field, payload.seed);
+      chipBar.openField(payload.field);
     }),
   );
 
@@ -1357,7 +1397,7 @@ async function init(): Promise<void> {
     uiHost.onSaveRequest(async () => {
       // A document left with text no save could write is parked, not
       // written: closing must not report it saved.
-      const ok = await flushPendingSave() && ![...parked.values()].some((doc) => doc.unsaved);
+      const ok = await flushLeavingFile() && ![...parked.values()].some((doc) => doc.unsaved);
       // The composer owns the panel on the ?compose= path; its draft rides the
       // same request (panel switch, app shutdown).
       await composerHandle?.flush();
@@ -1454,7 +1494,7 @@ async function init(): Promise<void> {
               const targets = fileTree.resolveDropEntries(
                 fileTree.activeInternalDragEntryIds(),
               );
-              if (await insertEntryEmbedsAtCoords(cmEditor.getView(), targets, destinationFor, logicalX, logicalY)) {
+              if (await insertEntryEmbedsAtCoords(cmEditor.getView(), targets, refFor, logicalX, logicalY)) {
                 // Persist the embed IMMEDIATELY (same contract as the OS-drop
                 // twin handleEditorFileDrop): the drop is a completed user
                 // gesture, so hit disk now — one watcher rebuild sees the
@@ -1798,7 +1838,8 @@ export function setChipBarVisible(visible: boolean): void { // exported for test
  * the folder-page empty-state. Called by `applyEditorSurface` (pre-mount) and
  * `loadFile`.
  */
-function teardownFileMode(): void {
+/** The editor, chip bar and viewer of the open file, destroyed in the one order that keeps the outgoing document's history from being stamped with the incoming one's generation. */
+function destroyOpenFile(): void {
   // Reset BEFORE the destroy sequence, never after. ChipBar.destroy closes any
   // open popover, and a close fires the history boundary — which after the
   // generation moved on would stamp the OUTGOING document's edit with the
@@ -1810,6 +1851,10 @@ function teardownFileMode(): void {
   if (frontmatterStore) { frontmatterStore.destroy(); frontmatterStore = null; }
   if (chipBar) { chipBar.destroy(); chipBar = null; }
   destroyFileViewer();
+}
+
+function teardownFileMode(): void {
+  destroyOpenFile();
   // Hide the chip bar via the single owner (empties it too so its border-bottom
   // can't paint as a stray hairline in no-file states — issue #4). Re-shown by
   // loadFile's markdown branch when real chips render.
@@ -2177,7 +2222,7 @@ function showFolderMode(folder: Takeover): void {
 // reveal the last one across EVERY surface — the file tree (row), the
 // breadcrumb (active selection), the editor (CM6, opened AND focused), and the
 // preview (navigate). Shared by the pane's button (any takeover kind), the
-// file-tree folder context-menu "Create home file" item, and folder
+// file-tree folder context-menu "Create home page" item, and folder
 // navigation. The recipe itself is the backend's (takeover.rs) except for a
 // folder the tree names by real path, where `folderHomeTakeover` builds the
 // same self-named home note — which `moss_core::home::is_home_file` elects as
@@ -2282,13 +2327,19 @@ async function flushPendingSave(): Promise<boolean> {
   return lastWriteOk ?? true;
 }
 
+/** The flush for leaving the open file: a pending insert's words join the text first, so this save writes them. A window blur is not leaving. */
+function flushLeavingFile(): Promise<boolean> {
+  const answered = cmEditor?.cancelPendingInsert();
+  return answered ? answered.then(() => flushPendingSave()) : flushPendingSave();
+}
+
 /**
  * Route a node through the single surface decision and mount it — the shared
  * body of the 'editor:load-source' listener and the eval-driven open entry
  * point (window.__moss_editor_open). Re-bakes an answer into the document
  * query (history.replaceState) so an HMR full reload or the navigate fallback
  * stays consistent with the live surface. `previewsPage`: the node is the page
- * the preview shows, so following the file it opens only answers the preview.
+ * the preview shows, so the preview does not follow the file it opens.
  */
 async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Promise<void> {
   let { node, homeFromDisk } = readEditorNode(wire);
@@ -2309,7 +2360,7 @@ async function applyResolvedNode(wire: EditorNodeWire, previewsPage = false): Pr
 
   if (surface.kind === 'content') {
     const load = () => loadContentPageDeduped(surface.sourcePath);
-    await (previewsPage && previewFollower ? previewFollower.openingPreviewPage(surface.sourcePath, load) : load());
+    await (previewsPage && previewFollower ? previewFollower.opening(surface.sourcePath, load) : load());
     return;
   }
   applyEditorSurface(surface);
@@ -2510,7 +2561,7 @@ async function loadFileBody(
 ): Promise<LoadOutcome> {
   // A document whose file left outside moss keeps its text when the author moves on.
   outsideFile.leaving();
-  await flushPendingSave();
+  await flushLeavingFile();
   if (loadGeneration.isStale(thisLoad)) return 'superseded';
   parkActiveDocument();
   otherWriters.leaving();
@@ -2534,18 +2585,7 @@ async function loadFileBody(
   if (category !== 'text') {
     // Synchronous from here to showFileViewer — no white-pane gap.
     teardownEmptyStateSurfaces();
-    // Tear down editor state
-    // Reset BEFORE the destroy sequence, never after. ChipBar.destroy closes any
-    // open popover, and a close fires the history boundary — which after the
-    // generation moved on would stamp the OUTGOING document's edit with the
-    // INCOMING one's generation, forging exactly the stale entry the stamp
-    // exists to make unforgeable. ChipBar.destroy() suppresses that emit via
-    // its own `tearingDown`; this ordering is the other half of the same belt.
-    resetDocumentHistory();
-    if (cmEditor) { cmEditor.destroy(); cmEditor = null; }
-    if (frontmatterStore) { frontmatterStore.destroy(); frontmatterStore = null; }
-    if (chipBar) { chipBar.destroy(); chipBar = null; }
-    destroyFileViewer();
+    destroyOpenFile();
 
     // Hide editor-only UI. Chip bar off (empties it too) via the single owner so
     // its border-bottom doesn't paint as a stray hairline over the viewer (#4).
@@ -2597,7 +2637,7 @@ async function loadFileBody(
     // where runAction's guard would refuse the second click. `loadGeneration`
     // is that supersede check and doubles as `stale()`: a superseded load still
     // toasts (the read did fail) but owns no UI, so it touches no selection.
-    parsedData = await runAction({
+    parsedData = await runAction({ name: 'editor.open',
       run: () => engine.parseFrontmatter(toAbsolute(filePath, projectRoot ?? '')),
       failMessage: (error) => { parseError = error; return t('editor.open_failed', { file: filePath.split('/').pop() || filePath, error }); },
     });
@@ -2723,6 +2763,7 @@ async function loadFileBody(
         documentHistory.recordField(key, before, after);
         noteDocumentEdited();
       },
+      onSchema: (next) => { schema = next; },
     });
     // Re-show the bar a non-markdown file may have hidden; showing never clears it,
     // so the render fills a shown-but-empty bar.
@@ -2765,10 +2806,7 @@ async function loadFileBody(
     // field is a history entry like any chip edit (expand-derived/extension.ts).
     getFrontmatter: () => frontmatterStore?.getValues() ?? {},
     applyFrontmatter: (patch) => {
-      if (patch.title !== undefined) chipBar?.setFieldValue('title', patch.title);
-      if (patch.description !== undefined) chipBar?.setFieldValue('description', patch.description);
-      if (patch.date !== undefined) chipBar?.setFieldValue('date', patch.date);
-      if (patch.inferred !== undefined) chipBar?.setFieldValue('inferred', patch.inferred ?? undefined);
+      for (const key of ['title', 'description', 'date', 'inferred'] as const) if (patch[key] !== undefined) chipBar?.setFieldValue(key, patch[key] ?? undefined);
     },
     onDerivedFacts: (facts) => chipBar?.setSuggestions(Object.fromEntries(Object.entries(facts).filter(([, v]) => !!v)) as Record<string, string>),
     // The second editor→preview sync trigger. See onEditorCaretMove.
@@ -2782,11 +2820,15 @@ async function loadFileBody(
     // (cm-reference-resolver, driven by editorResolveReferences). No separate
     // link-resolution RPC is wired from here.
     getFromFile: () => currentFilePath() ?? filePath,
+    createPageForLink: createPageForLink,
+    tokenTable,
+    getIsHome: () => registry?.recordAt(currentFilePath() ?? filePath)?.isHome === true,
     // The reference card's link/image providers: a page-link
     // card's backend call and an image card's Replace… picker both need the
     // project root, the same accessor shape the insert bar's media picker
     // already uses below.
     getProjectRoot: () => projectRoot,
+    saveNow: flushPendingSave,
     revealFile: (path) => fileTree?.revealNewFile(path),
     getCurrentArticle: () => ({
       title: headingController?.saved()?.text ?? '',
@@ -2868,7 +2910,7 @@ async function loadFileBody(
     // Delegated to FileTree.resolveDropEntries which reads `EntryRecord.isDir`
     // from the registry — correct for both file and folder drag sources.
     resolveEntries: (ids: number[]) => fileTree?.resolveDropEntries(ids) ?? [],
-    destinationFor,
+    refFor,
     // ArrowUp on an empty cursor at line 1 moves focus UP into the title with
     // the caret at its end (Obsidian inline-title parity — the mirror of the
     // heading's ArrowDown-descend into `focusBody` above). Returns false when
@@ -3594,7 +3636,7 @@ export async function handleEditorFileDrop(paths: string[], point?: { x: number;
     const at = rawAt != null
       ? snapToBlockBoundary(view, rawAt, point?.y)
       : view.state.doc.length;
-    const md = (await Promise.all(allEmbeddable.map(target => embedFor(target, destinationFor)))).join('\n');
+    const md = (await Promise.all(allEmbeddable.map(target => embedFor(target, refFor)))).join('\n');
     view.dispatch({ changes: { from: at, insert: md + '\n' }, userEvent: 'input.drop' });
 
     // Persist the embed IMMEDIATELY rather than waiting out the 800ms autosave

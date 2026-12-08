@@ -1,6 +1,48 @@
 use super::*;
 use crate::i18n::Language;
 
+#[test]
+fn article_text_count_is_stored_from_the_markdown_body() {
+    let markdown = "---\ntitle: Not part of the count\n---\n中文 two words [visible](https://example.com/ignored).\n\n```text\n不计\n```";
+    let doc = process_markdown_file(
+        "counted.md", markdown, "", &HashMap::new(), false,
+        Language::En, None, SiteMarkdown::default(), None, None, None, PageContext::default(),
+    ).expect("article parses");
+    assert_eq!(doc.article_text_count, 5);
+}
+
+fn parsed_article_count(lang: Language, body: &str) -> u32 {
+    let markdown = format!("---\ntitle: Test article\nlayout: article\nlang: {}\n---\n{body}\n", lang.as_bcp47_attr());
+    process_markdown_file(
+        "counted.md", &markdown, "", &HashMap::new(), false,
+        lang, None, SiteMarkdown::default(), None, None, None, PageContext::default(),
+    ).expect("article parses").article_text_count
+}
+
+fn assert_article_count_ignores_code_and_urls(lang: Language, prose: &str, expected: u32) {
+    for non_prose in ["`cargo build` https://example.com/path", "`cargo build`", "https://example.com/path"] {
+        let count = parsed_article_count(lang, &format!("{prose} {non_prose}"));
+        assert_eq!(count, expected, "{} body with {non_prose}", lang.as_bcp47_attr());
+    }
+}
+
+#[test]
+fn zh_article_count_ignores_code_and_urls() {
+    assert_article_count_ignores_code_and_urls(Language::ZhHans, "中文正文。", 4);
+}
+
+#[test]
+fn en_article_count_ignores_code_and_urls() {
+    assert_article_count_ignores_code_and_urls(Language::En, "Three ordinary words.", 3);
+}
+
+#[test]
+fn article_text_count_keeps_prose_next_to_urls_and_human_link_labels() {
+    assert_eq!(parsed_article_count(Language::ZhHans, "https://example.com/a[链接](https://example.org)"), 2);
+    assert_eq!(parsed_article_count(Language::ZhHans, "前https://example.com/路径。后 [链接](https://example.com)"), 4);
+    assert_eq!(parsed_article_count(Language::En, "before<https://example.com/path>after [ordinary label](https://example.com)"), 4);
+}
+
 /// BUG 6: dims are keyed by the RAW source path but probed by the
 /// TRANSFORMED output URL (covers arrive slugified). `build_asset_snapshot`
 /// must ADDITIVELY index every dims/lqip/color entry a second time under
@@ -189,6 +231,39 @@ fn short_doc_with_no_signal_uses_site_default_lang() {
     assert_eq!(doc.lang, Language::ZhHans);
 }
 
+/// The body, a grid cell and a hero are rendered by different hooks, and each
+/// must mark an English paragraph on a Chinese page, whether the page or only
+/// the site says it is Chinese.
+#[test]
+fn an_english_passage_on_a_chinese_page_is_marked_in_body_grid_and_hero() {
+    const EN: &str = "The autumn anthology invites readers and contributors to share coastal field notes in English.";
+    const ZH: &str = "秋季海灣文集由 North Dock 主辦，邀請各地的寫作者提交地方觀察筆記。";
+    let body = format!(":::hero\n# 海灣文集\n\n{EN}\n:::\n\n{ZH}\n\n{EN}\n\n:::grid 2\n{EN}\n+++\n{ZH}\n:::\n");
+    for (frontmatter, undeclared_lang) in [("title: 海灣文集\nlang: zh-Hant", "en"), ("title: 海灣文集", "zh-hant")] {
+        let doc = process_markdown_file(
+            "anthology.md",
+            &format!("---\n{frontmatter}\n---\n\n{body}"),
+            "site",
+            &HashMap::new(),
+            false,
+            Language::ZhHant,
+            None,
+            crate::build::markdown::SiteMarkdown { undeclared_lang, ..Default::default() },
+            None,
+            None,
+            None,
+            PageContext::default(),
+        )
+        .expect("should parse");
+        let marked = format!(r#"<p lang="en">{EN}</p>"#);
+        let hero = doc.hero_html.as_deref().expect("a hero");
+        assert_eq!(hero.matches(&marked).count(), 1, "{frontmatter}, hero: {hero}");
+        let (prose, grid) = doc.html_content.split_once("moss-grid").expect("a grid");
+        assert_eq!((prose.matches(&marked).count(), grid.matches(&marked).count()), (1, 1), "{frontmatter}: {}", doc.html_content);
+        assert_eq!(doc.html_content.matches(&format!("<p>{ZH}</p>")).count(), 2, "{frontmatter}: {}", doc.html_content);
+    }
+}
+
 /// `author:` already lowers into `ParsedDocument.author`; `editor:`/`jury:`
 /// are new fields added beside it in the same struct literal (task A3) and
 /// must lower the same way, through the same field-agnostic
@@ -341,7 +416,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     let md = "短文章正文。\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
-        "文字/AI 带来写作的黄金时代.md",
+        "文字/AI 带来园艺的黄金时代.md",
         md,
         "site",
         &empty_map,
@@ -357,7 +432,7 @@ fn article_without_h1_or_title_injects_filename_as_h1() {
     .expect("should parse");
     assert!(
         doc.html_content
-            .contains("<h1 class=\"moss-article-title\">AI 带来写作的黄金时代</h1>"),
+            .contains("<h1 class=\"moss-article-title\">AI 带来园艺的黄金时代</h1>"),
         "expected injected article-title H1, got: {}",
         doc.html_content
     );
@@ -448,7 +523,7 @@ fn nav_page_shows_its_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
@@ -475,7 +550,7 @@ fn nav_page_with_body_heading_has_exactly_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert_eq!(
@@ -508,7 +583,7 @@ fn non_nav_article_still_injects_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
@@ -537,7 +612,7 @@ fn nav_false_restores_article_title() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
@@ -564,7 +639,7 @@ fn nav_page_with_leading_image_then_h1_has_one_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert_eq!(
@@ -592,7 +667,7 @@ fn nav_page_keeps_authored_body_h1() {
         None,
         None,
         None,
-        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
@@ -1053,7 +1128,7 @@ fn homepage_body_h1_is_kept_verbatim_no_injection() {
 /// page's `# Title` (level 1) is never anchored, on the home page or elsewhere.
 #[test]
 fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
-    let md = format!("---\n---\n# Hero Title\n\n## First\n\n{}\n\n## Second\n\n{}\n", eighty_words(), eighty_words());
+    let md = "---\n---\n# Hero Title\n\n## First\n\nshort.\n\n## Second\n\nshort.\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
         "index.md",
@@ -1067,19 +1142,19 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: None, folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"first\">First<a class=\"moss-heading-anchor\" href=\"#first\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"first\"><span class=\"moss-heading-end\">First<a class=\"moss-heading-anchor\" href=\"#first\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "home page H2 must keep its permalink anchor, got: {}",
         doc.html_content
     );
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"second\">Second<a class=\"moss-heading-anchor\" href=\"#second\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"second\"><span class=\"moss-heading-end\">Second<a class=\"moss-heading-anchor\" href=\"#second\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "second home page H2 must keep its permalink anchor, got: {}",
         doc.html_content
@@ -1095,7 +1170,7 @@ fn homepage_sections_keep_permalink_anchors_and_title_has_none() {
 /// The same two sections on an ordinary page carry their marks too.
 #[test]
 fn ordinary_page_heading_keeps_h2_permalink_anchor() {
-    let md = format!("---\n---\n## Section\n\n{}\n\n## Other\n\n{}\n", eighty_words(), eighty_words());
+    let md = "---\n---\n## Section\n\nshort.\n";
     let empty_map = HashMap::new();
     let doc = process_markdown_file(
         "posts/note.md",
@@ -1114,7 +1189,7 @@ fn ordinary_page_heading_keeps_h2_permalink_anchor() {
     .expect("should parse");
     assert!(
         doc.html_content.contains(
-            "<h2 id=\"section\">Section<a class=\"moss-heading-anchor\" href=\"#section\" aria-label=\"Permalink to this section\"></a></h2>"
+            "<h2 id=\"section\"><span class=\"moss-heading-end\">Section<a class=\"moss-heading-anchor\" href=\"#section\" aria-label=\"Permalink to this section\"></a></span></h2>"
         ),
         "ordinary page H2 must keep its permalink anchor, got: {}",
         doc.html_content
@@ -2701,32 +2776,19 @@ fn site_hard_line_breaks_off_keeps_commonmark_soft_break() {
     );
 }
 
-/// Eighty words of running text: two sections of this much make a page long enough for permalink marks.
-fn eighty_words() -> String {
-    vec!["word"; 80].join(" ")
-}
-
-/// A built page under the length rule has no marks, yet every heading keeps its id.
-/// This checks the built page; the rule itself is pinned in moss-core.
+/// Every section heading carries the mark on a page of any length. A title and
+/// a hero's heading do not, nor a `:::grid` cell's unless the author named its
+/// id, and the site's switch still turns every mark off.
 #[test]
-fn a_short_page_has_heading_ids_but_no_permalink_marks() {
-    let html = render_body_with_heading_anchors("## First\n\nshort.\n\n## Second\n\nshort.\n", true);
-    assert!(!html.contains("moss-heading-anchor"), "{html}");
-    assert!(html.contains(r#"<h2 id="first">First"#) && html.contains(r#"<h2 id="second">Second"#), "{html}");
-}
-
-/// An id the author named is a link target they chose, so its heading carries
-/// the mark on a page too short for marks and in a `:::grid` cell. A title, a
-/// hero's heading, a derived id and a named id moss had to renumber do not,
-/// and the site's switch still turns every mark off.
-#[test]
-fn a_named_heading_id_carries_the_mark_on_a_short_page_and_in_a_grid_cell() {
+fn a_short_pages_headings_carry_the_mark_and_a_grid_cell_only_a_named_one() {
     let body = "# Top {#top}\n\n:::hero\n## Over {#over}\n:::\n\n## Work {#work}\n\nshort.\n\n## About\n\nshort.\n\n## Again {#work}\n\n:::grid 2\n### Plain\n+++\n### Named {#named}\n:::\n";
     let html = render_body_with_heading_anchors(body, true);
-    let mark = |id: &str| format!(r##"<a class="moss-heading-anchor" href="#{id}" aria-label="Permalink to this section"></a></h"##);
-    assert!(html.contains(&mark("work")) && html.contains(&mark("named")), "{html}");
-    assert_eq!(html.matches("moss-heading-anchor").count(), 2, "{html}");
-    for id in ["top", "over", "about", "work-1", "plain"] {
+    let mark = |id: &str| format!(r##"<a class="moss-heading-anchor" href="#{id}" aria-label="Permalink to this section"></a></span></h"##);
+    for id in ["work", "about", "work-1", "named"] {
+        assert!(html.contains(&mark(id)), "{id}: {html}");
+    }
+    assert_eq!(html.matches("moss-heading-anchor").count(), 4, "{html}");
+    for id in ["top", "over", "plain"] {
         assert!(html.contains(&format!(r#" id="{id}""#)), "{id} keeps its id: {html}");
     }
     assert!(!render_body_with_heading_anchors(body, false).contains("moss-heading-anchor"));
@@ -2745,11 +2807,11 @@ fn a_named_heading_id_carries_the_mark_on_a_short_page_and_in_a_grid_cell() {
     }
 }
 
-/// Render a page long enough for marks with an explicit `[site].heading_anchors`
+/// Render a page with an explicit `[site].heading_anchors`
 /// answer, everything else at production defaults. `## Title` (level 2), not
 /// `# Title`: a level-1 heading never gets a permalink anchor.
 fn render_with_heading_anchors(heading_anchors: bool) -> String {
-    render_body_with_heading_anchors(&format!("## Title\n\n{}\n\n## More\n\n{}\n", eighty_words(), eighty_words()), heading_anchors)
+    render_body_with_heading_anchors("## Title\n\nshort.\n", heading_anchors)
 }
 
 fn render_body_with_heading_anchors(body: &str, heading_anchors: bool) -> String {
@@ -2772,7 +2834,7 @@ fn render_body_with_heading_anchors(body: &str, heading_anchors: bool) -> String
     doc.html_content
 }
 
-/// A long page with the site allowing marks (the default) shows them.
+/// With the site allowing marks (the default), they show.
 #[test]
 fn site_heading_anchors_on_renders_permalink_anchor() {
     let html = render_with_heading_anchors(true);
@@ -2813,15 +2875,15 @@ fn site_heading_anchors_off_omits_permalink_anchor() {
 fn render_markdown_to_html_with_respects_heading_anchors_param() {
     let default_resolver = |href: &str| -> String { href.to_string() };
 
-    let long = format!("## Title\n\n{0}\n\n## More\n\n{0}\n", eighty_words());
-    let on = render_markdown_to_html_with(&long, &default_resolver, None, true);
+    let md = "## Title\n\nshort.\n";
+    let on = render_markdown_to_html_with(md, &default_resolver, None, true);
     assert!(
         on.contains(r#"class="moss-heading-anchor""#),
         "expected the permalink anchor when heading_anchors=true, got: {}",
         on
     );
 
-    let off = render_markdown_to_html_with(&long, &default_resolver, None, false);
+    let off = render_markdown_to_html_with(md, &default_resolver, None, false);
     assert!(
         !off.contains("moss-heading-anchor"),
         "no permalink anchor may appear when heading_anchors=false, got: {}",
@@ -2839,6 +2901,13 @@ fn standalone_document_uses_original_lines_math_and_authored_markdown_links() {
     assert!(html.contains("<svg"), "math must be typeset by the build hook: {html}");
     assert!(css.contains("@layer tokens"), "CSS includes moss tokens");
     assert!(css.contains(".callout"), "CSS includes document callout styles");
+}
+
+#[test]
+fn standalone_document_numbers_blocks_below_a_comment_by_their_authored_line() {
+    let source = "---\ntitle: T\n---\n%%\nhidden\n%%\n\nbelow\n";
+    let (html, _) = crate::build::markdown::render_standalone_document(source);
+    assert!(html.contains("<p data-source-line=\"8\">below</p>"), "{html}");
 }
 
 #[test]
@@ -3703,7 +3772,7 @@ fn per_page_language_subscribe_in_zh_hans_subdir() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     assert!(
@@ -3742,7 +3811,7 @@ fn subscribe_in_grid_cell_renders_the_real_labelled_form() {
         None,
         None,
         None,
-        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None },
+        PageContext { has_content_folders: false, seta_url: Some("https://api.mosspub.com"), folder_lang: None, derived_facts: &Default::default(), authored_source: None, line_map: None, plain: false },
     )
     .expect("should parse");
     let html = &doc.html_content;
@@ -3763,7 +3832,7 @@ fn subscribe_in_grid_cell_renders_the_real_labelled_form() {
 /// `cli_eprintln!` loop from the pipeline is caught.
 #[test]
 fn foreign_frontmatter_field_warns_and_names_the_moss_equivalent() {
-    let warnings = foreign_frontmatter_warnings("privacy.md", &["title", "slug"], &Default::default(), &[]);
+    let warnings = foreign_frontmatter_warnings("privacy.md", &["title", "slug"], &[]);
     assert_eq!(
         warnings.len(),
         1,
@@ -3784,11 +3853,11 @@ fn foreign_frontmatter_field_warns_and_names_the_moss_equivalent() {
     );
 }
 
-/// `order: [a, b]` is the documented alias for `sort` and works, so the build
-/// must not tell the author it was ignored; a single value really is ignored and
-/// does warn. Through the real page entry point, so the value reaches the check.
+/// A whole-number `order:` is the page's place and an `order:` list its older
+/// spelling of `sort:`, so neither warns; anything else is ignored and does.
+/// Through the real page entry point, so the value reaches the check.
 #[test]
-fn order_list_is_the_sort_alias_but_a_single_value_warns() {
+fn order_takes_a_whole_number_or_a_list_and_warns_on_anything_else() {
     let empty_map = HashMap::new();
     let problems = |order: &str| {
         let _ = crate::build::cli_output::take_cli_problems();
@@ -3800,8 +3869,9 @@ fn order_list_is_the_sort_alias_but_a_single_value_warns() {
         .expect("should parse");
         crate::build::cli_output::take_cli_problems()
     };
-    assert_eq!(problems("[b, a]"), 0, "an order list is the sort alias");
-    assert_eq!(problems("3"), 1, "one mistake, one message: the foreign-field warning only");
+    assert_eq!(problems("[b, a]"), 0, "an order list is the older spelling of sort");
+    assert_eq!(problems("3"), 0, "a whole number is the page's place");
+    assert_eq!(problems("2.5"), 1, "one mistake, one message");
 }
 
 /// The other half of the contract: a genuinely custom field stays silent.
@@ -3813,7 +3883,6 @@ fn ordinary_custom_frontmatter_fields_do_not_warn() {
         foreign_frontmatter_warnings(
         "post.md",
         &["title", "date", "my_field", "data", "uid"],
-        &Default::default(),
         &[],
     );
     assert!(
@@ -3852,15 +3921,15 @@ fn fm_of(yaml_body: &str) -> std::collections::HashMap<String, serde_yaml::Value
 }
 
 /// The foreign-field warning closed one hole; this closes the rest of the
-/// class. `weight: high` is a type error the schema has always been able to
+/// class. `order: 1.5` is a type error the schema has always been able to
 /// catch, but `validate_frontmatter`'s only caller was the editor — so a site
 /// authored in Obsidian or vim built silently with a broken sort order.
 #[test]
 fn schema_type_mismatch_warns_at_build() {
-    let warnings = schema_frontmatter_warnings("post.md", &fm_of("title: Hi\nweight: high"));
-    assert_eq!(warnings.len(), 1, "only weight is wrong, got: {warnings:?}");
+    let warnings = schema_frontmatter_warnings("post.md", &fm_of("title: Hi\norder: 1.5"));
+    assert_eq!(warnings.len(), 1, "only order is wrong, got: {warnings:?}");
     assert!(
-        warnings[0].contains("post.md") && warnings[0].contains("'weight'"),
+        warnings[0].contains("post.md") && warnings[0].contains("'order'"),
         "warning must name the file and the field, got: {}",
         warnings[0]
     );
@@ -4541,7 +4610,7 @@ fn a_blank_title_or_description_takes_the_inferred_fact_and_a_written_one_wins()
             None,
             None,
             None,
-            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None },
+            PageContext { has_content_folders: true, seta_url: None, folder_lang: None, derived_facts: &facts, authored_source: None, line_map: None, plain: false },
         )
         .expect("should parse")
     };
@@ -4577,7 +4646,7 @@ fn children_count_text_without_a_placeholder_warns() {
 #[test]
 fn the_bindings_page_css_matches_the_standalone_stylesheet() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../moss-bindings/assets/page.css");
-    let css = standalone_document_css();
+    let css = bindings_page_css();
     if std::env::var_os("UPDATE_PAGE_CSS").is_some() {
         std::fs::write(&path, &css).unwrap();
     }

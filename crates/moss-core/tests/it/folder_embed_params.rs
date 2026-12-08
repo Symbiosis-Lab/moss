@@ -1,7 +1,7 @@
 //! Golden-vector test for the folder-embed pothole grammar.
 //!
 //! `tests/fixtures/folder-embed-params.vectors.json` is the cross-language
-//! contract for `![[/folder/|style:grid,sort:weight]]`. This test holds the
+//! contract for `![[/folder/|style:grid,sort:order]]`. This test holds the
 //! Rust side of it; the editor's read-side twin `parseFolderParams`
 //! (in the frontend editor) reads the same file from
 //! `cm-image-extract.test.ts`, so the chips the editor draws cannot claim a
@@ -45,7 +45,7 @@ fn axis_name(a: SortAxis) -> String {
     match a {
         SortAxis::Date => "date",
         SortAxis::DateAsc => "date-asc",
-        SortAxis::Weight => "weight",
+        SortAxis::Order => "order",
         SortAxis::Title => "title",
     }
     .to_string()

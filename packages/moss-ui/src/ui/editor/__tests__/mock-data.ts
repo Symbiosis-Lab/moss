@@ -1,9 +1,15 @@
 // Mock data for editor Playwright and Vitest tests.
 // Mirrors the prototype's Chinese personal site data structure.
 
-import type { ContentSchema, JsonValue, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { ContentSchema, JsonValue, PickedRef, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
+import builtinSchema from '../../../demo/builtin-schema.generated.json';
 import type { PageFacts, RestoreMode, TreeNode, VersionScope } from '@symbiosis-lab/moss-ui';
+
+/** The engine's `asset_ref_for_path` answer for a file whose link is `insert`. */
+export function pickedRef(insert: string, embed: string): PickedRef {
+  return { row: { insert, label: insert, detail: null, kind: 'page' }, embed };
+}
 
 // ── Tree ────────────────────────────────────────────────────────────────
 
@@ -14,93 +20,62 @@ import type { PageFacts, RestoreMode, TreeNode, VersionScope } from '@symbiosis-
 // LAYOUT/interaction, not home election; election realism lives in the Rust
 // is_home_* tests and file-tree-home-parity.test.ts.
 export const MOCK_TREE: TreeNode = {
-  name: '刘果', path: '/mock/刘果', is_dir: true, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null,
+  name: '山居', path: '/mock/山居', is_dir: true, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null,
   children: [
-    { name: '文字', path: '/mock/刘果/文字', is_dir: true, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
-      { name: '纽约诸法门', path: '/mock/刘果/文字/纽约诸法门', is_dir: true, modified: 1700000700, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
-        { name: '冬至的饺子.md', path: '/mock/刘果/文字/纽约诸法门/冬至的饺子.md', is_dir: false, modified: 1700000700, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
-        { name: '藏传佛教寺庙里的瑜伽.md', path: '/mock/刘果/文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md', is_dir: false, modified: 1700000600, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
-        { name: '纽约的禅修中心.md', path: '/mock/刘果/文字/纽约诸法门/纽约的禅修中心.md', is_dir: false, modified: 1700000500, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
-        { name: '中央公园的太极.md', path: '/mock/刘果/文字/纽约诸法门/中央公园的太极.md', is_dir: false, modified: 1700000400, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+    { name: '文字', path: '/mock/山居/文字', is_dir: true, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
+      { name: '海港诸风物', path: '/mock/山居/文字/海港诸风物', is_dir: true, modified: 1700000700, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
+        { name: '冬至的姜茶.md', path: '/mock/山居/文字/海港诸风物/冬至的姜茶.md', is_dir: false, modified: 1700000700, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+        { name: '旧港灯塔守夜人的日记.md', path: '/mock/山居/文字/海港诸风物/旧港灯塔守夜人的日记.md', is_dir: false, modified: 1700000600, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+        { name: '海港的渔具铺子.md', path: '/mock/山居/文字/海港诸风物/海港的渔具铺子.md', is_dir: false, modified: 1700000500, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+        { name: '防波堤上的晨练.md', path: '/mock/山居/文字/海港诸风物/防波堤上的晨练.md', is_dir: false, modified: 1700000400, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
       ]},
-      { name: '旅行随笔', path: '/mock/刘果/文字/旅行随笔', is_dir: true, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
-        { name: '京都之秋.md', path: '/mock/刘果/文字/旅行随笔/京都之秋.md', is_dir: false, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
-        { name: '伊斯坦布尔.md', path: '/mock/刘果/文字/旅行随笔/伊斯坦布尔.md', is_dir: false, modified: 1700000300, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+      { name: '旅行随笔', path: '/mock/山居/文字/旅行随笔', is_dir: true, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
+        { name: '京都之秋.md', path: '/mock/山居/文字/旅行随笔/京都之秋.md', is_dir: false, modified: 1700000800, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+        { name: '伊斯坦布尔.md', path: '/mock/山居/文字/旅行随笔/伊斯坦布尔.md', is_dir: false, modified: 1700000300, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
       ]},
-      { name: '读书笔记', path: '/mock/刘果/文字/读书笔记', is_dir: true, modified: 1700000200, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
-        { name: '金刚经.md', path: '/mock/刘果/文字/读书笔记/金刚经.md', is_dir: false, modified: 1700000200, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+      { name: '读书笔记', path: '/mock/山居/文字/读书笔记', is_dir: true, modified: 1700000200, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
+        { name: '金刚经.md', path: '/mock/山居/文字/读书笔记/金刚经.md', is_dir: false, modified: 1700000200, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
       ]},
     ]},
-    { name: '项目', path: '/mock/刘果/项目', is_dir: true, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
-      { name: 'moss.md', path: '/mock/刘果/项目/moss.md', is_dir: false, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
-      { name: 'indie-reader.md', path: '/mock/刘果/项目/indie-reader.md', is_dir: false, modified: 1700000100, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+    { name: '项目', path: '/mock/山居/项目', is_dir: true, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: [
+      { name: 'moss.md', path: '/mock/山居/项目/moss.md', is_dir: false, modified: 1700000900, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+      { name: 'indie-reader.md', path: '/mock/山居/项目/indie-reader.md', is_dir: false, modified: 1700000100, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
     ]},
-    { name: '关于.md', path: '/mock/刘果/关于.md', is_dir: false, modified: 1700000050, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
+    { name: '关于.md', path: '/mock/山居/关于.md', is_dir: false, modified: 1700000050, publish_date: null, date_source: "none", is_home: false, hidden: 0, file_id: null, children: null },
   ],
 };
 
 // ── File Contents ───────────────────────────────────────────────────────
 
 export const MOCK_FILES: Record<string, { frontmatter: Record<string, unknown>; body: string }> = {
-  '/mock/刘果/文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md': {
+  '/mock/山居/文字/海港诸风物/旧港灯塔守夜人的日记.md': {
     frontmatter: {
-      title: '藏传佛教寺庙里的瑜伽',
+      title: '旧港灯塔守夜人的日记',
       date: '2024-11-07',
-      tags: ['历史', '瑜伽', '藏传佛教'],
-      cover: '[[4ed2502b...809.png]]',
+      tags: ['历史', '航灯', '海港灯塔'],
+      cover: '[[0a0b0c0d...809.png]]',
       draft: false,
     },
-    body: '## 一\n\n西藏之家位于繁华的纽约第五大道边。\n\n**瑜伽**和*冥想*课程。\n\n> [!tip] 小贴士\n> 西藏之家周三和周四有约翰的课。\n\n是[[詹米]]。\n',
+    body: '## 一\n\n潮声之家位于安静的旧港石板路边。\n\n**航灯**和*观潮*课程。\n\n> [!tip] 小贴士\n> 潮声之家周三和周四有阿澄的课。\n\n是[[阿遥]]。\n',
   },
-  '/mock/刘果/文字/纽约诸法门/冬至的饺子.md': {
+  '/mock/山居/文字/海港诸风物/冬至的姜茶.md': {
     frontmatter: {
-      title: '冬至的饺子',
+      title: '冬至的姜茶',
       date: '2024-12-21',
-      tags: ['纽约', '食物'],
+      tags: ['海港', '食物'],
     },
     // A picture in a fence body and one outside it, for tests of how tall each is drawn.
-    body: '## 冬至\n\n在纽约包饺子。\n\n:::grid\n![](dumplings.jpg)\n+++\n![](wonton.jpg)\n:::\n\n![](dumplings.jpg)\n',
+    body: '## 冬至\n\n在海港煮姜茶。\n\n:::grid\n![](dumplings.jpg)\n+++\n![](wonton.jpg)\n:::\n\n![](dumplings.jpg)\n',
   },
-  '/mock/刘果/关于.md': {
+  '/mock/山居/关于.md': {
     frontmatter: { title: '关于' },
-    body: '# 刘果\n\n写字的人。\n',
+    body: '# 山居\n\n写字的人。\n',
   },
 };
 
 // ── Schema ──────────────────────────────────────────────────────────────
 
-export const MOCK_SCHEMA: ContentSchema = {
-  generator: 'moss',
-  version: '1.0',
-  frontmatter: {
-    fields: {
-      title: { type: 'string', widget: 'text-input', required: true, description: 'Page title' },
-      date: { type: 'string', widget: 'date-picker', format: 'date', description: 'Publication date (YYYY-MM-DD)' },
-      weight: { type: 'integer', widget: 'number-input', description: 'Sort weight for ordering' },
-      url: { type: 'string', widget: 'text-input', description: 'Custom URL path override' },
-      cover: { type: 'string', widget: 'file-picker', description: 'Cover image path' },
-      nav: { type: 'string', widget: 'text-input', description: 'Navigation label override' },
-      draft: { type: 'boolean', widget: 'checkbox', description: 'Not published. Hidden from your site; visible in preview.' },
-      description: { type: 'string', widget: 'text-area', description: 'Page excerpt for SEO meta, og:description, and list previews' },
-      tags: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Content tags for organization' },
-      children: { type: 'boolean', widget: 'checkbox', default: true, description: 'Whether to render child pages below content' },
-      children_style: { type: 'string', widget: 'select', enum_values: ['list', 'summary'], default: 'list', description: 'How child pages are rendered' },
-      children_group: { type: 'string', widget: 'select', enum_values: ['year', 'none'], description: 'How children are grouped' },
-      children_depth: { type: 'string', widget: 'select', enum_values: ['direct', 'all'], default: 'direct', description: 'Depth of child listing' },
-      lang: { type: 'string', widget: 'text-input', description: 'Language code (e.g. en, zh)' },
-      series: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Declares children as sequential series' },
-      breadcrumb: { type: 'boolean', widget: 'checkbox', description: 'Override site-wide breadcrumb setting' },
-      footer: { type: 'boolean', widget: 'checkbox', description: 'Show as a link in the site footer' },
-      sidebar: { type: 'string', widget: 'text-input', description: 'Wikilink to folder for sidebar' },
-      also_in: { type: 'array', widget: 'tag-input', items: { type: 'string' }, description: 'Cross-list this page in other sections' },
-      translation_key: { type: 'string', widget: 'text-input', description: 'Key to link translations' },
-    },
-  },
-  shortcodes: {
-    delimiters: [':::', ':::'],
-    definitions: {},
-  },
-};
+export const MOCK_SCHEMA = builtinSchema as unknown as ContentSchema;
 
 // ── Mock Commands ───────────────────────────────────────────────────────
 
@@ -110,16 +85,16 @@ export function resetSaved(): void { lastSaved = null; }
 // ── Versions (publish history) ─────────────────────────────────────────
 // Fixture for the Versions mode redesign: paths relative to
 // MOCK_TREE's root, `toRelative`'s own convention, so a folder-scope open on
-// e.g. '文字/纽约诸法门' filters the same way the real vault-relative paths
+// e.g. '文字/海港诸风物' filters the same way the real vault-relative paths
 // would. Real command shapes: the engine's `listVersions` / `saveVersion` /
 // `restoreVersion` / `readVersion` / `revealHistoryStore`.
 
 const VERSION_FILES = [
   '关于.md',
-  '文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md',
-  '文字/纽约诸法门/冬至的饺子.md',
-  '文字/纽约诸法门/纽约的禅修中心.md',
-  '文字/纽约诸法门/中央公园的太极.md',
+  '文字/海港诸风物/旧港灯塔守夜人的日记.md',
+  '文字/海港诸风物/冬至的姜茶.md',
+  '文字/海港诸风物/海港的渔具铺子.md',
+  '文字/海港诸风物/防波堤上的晨练.md',
   '文字/旅行随笔/京都之秋.md',
   '文字/旅行随笔/伊斯坦布尔.md',
   '文字/读书笔记/金刚经.md',
@@ -141,9 +116,9 @@ interface MockVersionRecord {
 }
 
 const BASE_VERSION_RECORDS: MockVersionRecord[] = [
-  { id: 'r1', publishedAt: '2026-09-16T11:20:00Z', trigger: 'publish', label: null, live: true, changed: ['关于.md', '文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md'] },
+  { id: 'r1', publishedAt: '2026-09-16T11:20:00Z', trigger: 'publish', label: null, live: true, changed: ['关于.md', '文字/海港诸风物/旧港灯塔守夜人的日记.md'] },
   { id: 'r2', publishedAt: '2026-09-16T09:05:00Z', trigger: 'manual', label: '重写前', live: false, changed: ['关于.md'] },
-  { id: 'r3', publishedAt: '2026-09-15T16:40:00Z', trigger: 'publish', label: null, live: false, changed: ['文字/纽约诸法门/藏传佛教寺庙里的瑜伽.md', '项目/moss.md'] },
+  { id: 'r3', publishedAt: '2026-09-15T16:40:00Z', trigger: 'publish', label: null, live: false, changed: ['文字/海港诸风物/旧港灯塔守夜人的日记.md', '项目/moss.md'] },
   { id: 'r4', publishedAt: '2026-09-14T10:00:00Z', trigger: 'publish', label: null, live: false, changed: ['关于.md', '文字/旅行随笔/京都之秋.md'] },
   { id: 'r5', publishedAt: '2026-09-10T08:12:00Z', trigger: 'restore', label: '恢复前的样子', live: false, changed: ['关于.md'] },
   { id: 'r6', publishedAt: '2026-09-08T11:20:00Z', trigger: 'publish', label: null, live: false, changed: ['关于.md'] },
@@ -151,7 +126,7 @@ const BASE_VERSION_RECORDS: MockVersionRecord[] = [
   { id: 'r8', publishedAt: '2026-08-29T09:47:00Z', trigger: 'publish', label: null, live: false, changed: ['关于.md', '项目/indie-reader.md'] },
 ];
 
-const MOCK_PROJECT_ROOT = '/mock/刘果';
+const MOCK_PROJECT_ROOT = '/mock/山居';
 
 // Manual saves made during a harness session, newest first — same idea as
 // `lastSaved` above, a tiny bit of in-memory state the mock is allowed to
@@ -197,10 +172,10 @@ function toVersionRow(rec: MockVersionRecord, folder: string | null) {
 
 export const mockCommands = {
   getSchema: async () => ({ status: 'ok' as const, data: MOCK_SCHEMA }),
-  getProjectPath: async () => ({ status: 'ok' as const, data: '/mock/刘果' }),
+  getProjectPath: async () => ({ status: 'ok' as const, data: '/mock/山居' }),
   pageFacts: async (_filePath: string) => ({
     status: 'ok' as const,
-    data: { position: 'page', auto: {} } satisfies PageFacts,
+    data: { position: 'page', auto: {}, unread: [], folders: [] } satisfies PageFacts,
   }),
   pageComments: async (_filePath: string) => ({ status: 'ok' as const, data: { comments: [] } }),
   // Batched cold-start bootstrap (editor-main.ts:456) — replaced the serial
@@ -211,13 +186,13 @@ export const mockCommands = {
     status: 'ok' as const,
     data: {
       schema: MOCK_SCHEMA,
-      project_path: '/mock/刘果',
+      project_path: '/mock/山居',
       initial_file: null,
       // Without this, editor-main.ts's `rootName` stays null and every
       // site-scope surface (Versions' root title, the create-flow's root
       // basename) silently renders blank in this harness — a real vault
       // always has one (`VaultRoot::name`).
-      root_name: '刘果',
+      root_name: '山居',
     },
   }),
   listTree: async (_showInternal: boolean) => ({ status: 'ok' as const, data: MOCK_TREE }),
@@ -239,7 +214,7 @@ export const mockCommands = {
   },
   resolveUrlForFile: async (filePath: string) => ({
     status: 'ok' as const,
-    data: filePath.replace('/mock/刘果', '').replace('.md', '') || '/',
+    data: filePath.replace('/mock/山居', '').replace('.md', '') || '/',
   }),
   getFileInfo: async (_filePath: string) => ({
     status: 'ok' as const,
@@ -248,12 +223,12 @@ export const mockCommands = {
   // The engine's destination for a landed file, written from the page. This
   // stand-in covers the harness's shapes: a file in the page's folder or below.
   assetRefForPath: async (absPath: string, fromPage: string) => {
-    const target = absPath.replace('/mock/刘果/', '');
+    const target = absPath.replace('/mock/山居/', '');
     const dir = fromPage.slice(0, fromPage.lastIndexOf('/') + 1);
     const insert = target.startsWith(dir) ? target.slice(dir.length) : target;
     return {
       status: 'ok' as const,
-      data: { insert, label: insert, detail: null, kind: 'page' } satisfies WikilinkCompletion,
+      data: pickedRef(insert, `![[${insert.replace(/\.md$/, '')}]]`),
     };
   },
   // Link completion: a page, a file and a folder, whatever was typed; `many`
@@ -329,7 +304,7 @@ export const mockCommands = {
         url: null,
         anchor: null,
         // A folder embed follows to its INDEX SOURCE (never the directory) —
-        // mirroring what FolderFacts::index_source_for returns in prod.
+        // mirroring what ArticleMapIndex::folder_index_source returns in prod.
         //
         // …except for a folder whose index the build SYNTHESIZES (articles, no
         // index source of its own), which resolves to null and is therefore not
@@ -342,9 +317,6 @@ export const mockCommands = {
           : null,
         message: null,
         candidates: [],
-        folder: isFolder
-          ? { title: 'Notes', direct_child_count: 12, descendant_count: 30 }
-          : null,
       };
     });
     return { status: 'ok' as const, data };
@@ -391,7 +363,7 @@ export const mockCommands = {
   listVersions: async (scope: VersionScope, version: string | null) => {
     const records = allVersionRecords();
     const liveId = records.find((r) => r.live)?.id ?? null;
-    const base = { live_id: liveId, has_multiple_targets: false, store_dir: '/mock/history/刘果', to_trash: [] };
+    const base = { live_id: liveId, has_multiple_targets: false, store_dir: '/mock/history/山居', to_trash: [] };
     const folder = scope.kind === 'folder' ? scope.path : null;
 
     if (scope.kind === 'page') {
@@ -417,8 +389,8 @@ export const mockCommands = {
   },
   readVersion: async (id: string, path: string) => {
     const rec = allVersionRecords().find((r) => r.id === id);
-    if (!rec) return { status: 'ok' as const, data: { kept: false, text: null } };
-    return { status: 'ok' as const, data: { kept: true, text: versionText(rec, path) } };
+    if (!rec) return { status: 'ok' as const, data: { kept: false, unreadable: false, text: null } };
+    return { status: 'ok' as const, data: { kept: true, unreadable: false, text: versionText(rec, path) } };
   },
   restoreVersion: async (id: string, scope: VersionScope, mode: RestoreMode) => {
     const rec = allVersionRecords().find((r) => r.id === id);

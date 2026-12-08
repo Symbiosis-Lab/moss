@@ -137,8 +137,8 @@ pub(crate) fn with_fields_absent(content: &str, fields: &FrontMatter) -> Option<
     if span.kind != moss_core::frontmatter::FrontmatterKind::Yaml { return None; }
     let present = moss_core::frontmatter::frontmatter_map(content);
     let mut values = field_values(fields);
-    // Chrome adds nav before weight and description before logo.
-    let order = ["nav", "weight", "description", "logo"];
+    // Chrome adds nav before order and description before logo.
+    let order = ["nav", "order", "description", "logo"];
     values.sort_by_key(|(k, _)| order.iter().position(|name| name == k).unwrap_or(order.len()));
     let lines = values.into_iter()
         .filter(|(key, _)| !present.contains_key(key))

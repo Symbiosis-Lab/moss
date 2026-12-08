@@ -73,7 +73,7 @@ pub fn format_display_date(date_str: &str, lang: Language, typesetting: Option<&
 
 /// [`format_vertical_cjk_date_compact`] under [`use_cjk_numerals`], else
 /// [`format_date_string`]. A date with a month (`2026-02`, `2026-02-14`) is
-/// written as the month in `lang` ("February 2026", "2026年2月"): "2026 · 02"
+/// written as the month in `lang` ("Feb 2026", "2026年2月"): "2026 · 02"
 /// reads as a version number.
 pub fn format_compact_date(date_str: &str, lang: Language, typesetting: Option<&str>) -> String {
     if use_cjk_numerals(typesetting, lang) {
@@ -137,7 +137,7 @@ pub fn format_year_heading(year: i32, lang: Language, typesetting: Option<&str>)
 }
 
 /// Formats a date string for an article's own displayed date line, in `lang`'s
-/// conventional written form: "April 10, 1919" / "April 1919" (en),
+/// conventional written form: "Apr 10, 1919" / "Apr 1919" (en),
 /// "1919年4月10日" / "1919年4月" (zh-hans/zh-hant). A year-only date (`date:
 /// 1925`) stays a bare year in every language — there is no month or day to
 /// spell out, and "1925年" would claim a precision the source never gave.
@@ -149,22 +149,12 @@ pub fn format_year_heading(year: i32, lang: Language, typesetting: Option<&str>)
 /// page's own already-conventional Chinese-numeral form ("一九一九年·四月十日"),
 /// which this function does not touch.
 ///
-/// Before this fix, every precision — including a full `YYYY-MM-DD` — printed
-/// as raw numbers joined by " · " ("1919 · 4 · 10"): never a documented
-/// display choice, just what a numeric formatter built for a listing's
-/// compact card ([`format_date_string`], whose OWN "print what was given"
-/// partial-precision format IS documented and unchanged by this fix) also
-/// did for the one place — a full article date — where the site's language
-/// has a real written form to use instead. A full, tested, unused month-name
-/// table (`i18n::strings::t`'s `month_N`/`month_abbr_N` keys) already existed
-/// for exactly this and had no caller until now.
-///
 /// # Examples
 /// ```ignore
 /// use moss::build::components::date_formatters::format_article_date;
 /// use moss::i18n::Language;
-/// assert_eq!(format_article_date("2024-09-22", Language::En), "September 22, 2024");
-/// assert_eq!(format_article_date("2025-11", Language::En), "November 2025");
+/// assert_eq!(format_article_date("2024-09-22", Language::En), "Sep 22, 2024");
+/// assert_eq!(format_article_date("2025-11", Language::En), "Nov 2025");
 /// assert_eq!(format_article_date("1919-04-10", Language::ZhHant), "1919年4月10日");
 /// ```
 pub fn format_article_date(date_str: &str, lang: Language) -> String {
@@ -177,15 +167,19 @@ pub fn format_article_date(date_str: &str, lang: Language) -> String {
     }
 }
 
-/// The locale table behind [`format_article_date`]'s month+[day] rungs: a
-/// month name plus year, and a day when there is one, assembled in the order
-/// and with the punctuation each language actually writes it in. `month` is
-/// looked up in `i18n::strings::t`'s "month_N" table (already zh-hans/
-/// zh-hant-aware — the Chinese entries there are `"N月"`, so `{year}年{month}`
-/// alone reads correctly with no separate day-suffix logic needed for the
-/// month-only rung).
+/// A month as `lang` writes it inside a date: English abbreviates it ("Nov 13,
+/// 2026"); German and Chinese write it whole ("13. November 2026", "11月").
+/// Every date the build writes with a month name reads it from here.
+pub fn month_name(month: u32, lang: Language) -> &'static str {
+    let key = if lang == Language::En { "month_abbr" } else { "month" };
+    crate::i18n::t(lang, &format!("{key}_{month}"))
+}
+
+/// [`format_article_date`]'s month+[day] rungs, in each language's order and
+/// punctuation. The Chinese month names are `"N月"`, so `{year}年{month}` needs
+/// no suffix of its own.
 fn format_long_date(year: i32, month: u32, day: Option<u32>, lang: Language) -> String {
-    let month_name = crate::i18n::t(lang, &format!("month_{month}"));
+    let month_name = month_name(month, lang);
     match lang {
         Language::En => match day {
             Some(day) => format!("{month_name} {day}, {year}"),

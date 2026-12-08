@@ -194,7 +194,7 @@ entries
 readers
 +++
 ### 8
-awards
+annals
 +++
 ### 4
 finalists

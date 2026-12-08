@@ -546,6 +546,25 @@ fn test_build_creates_output_directory() {
     assert!(MossPaths::new(&test_dir).staging_dir().join("index.html").exists());
 }
 
+/// A folder with no home file gets its width from the folder above, like a
+/// page inside it does.
+#[test]
+fn a_folder_page_moss_draws_takes_the_cascaded_content_width() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "---\ntitle: Home\n---\n\nHome.\n").unwrap();
+    fs::create_dir_all(test_dir.join("Resources/Tools")).unwrap();
+    fs::write(test_dir.join("Resources/index.md"), "---\ntitle: Resources\ncascade:\n  content_width: wide\n---\n\nResources.\n").unwrap();
+    fs::write(test_dir.join("Resources/Tools/saw.md"), "---\ntitle: Saw\n---\n\nA saw.\n").unwrap();
+
+    build_test(folder_path, None, None, None, None, &ResolvedSlots::empty()).expect("build");
+    let staging = MossPaths::new(&test_dir).staging_dir();
+    let read = |rel: &str| fs::read_to_string(staging.join(rel)).unwrap_or_default();
+    assert!(read("resources/tools/saw/index.html").contains(r#"data-content-width="wide""#), "premise: the page inside takes the cascade");
+    let tools = read("resources/tools/index.html");
+    assert!(tools.contains(r#"data-content-width="wide""#), "the generated folder page keeps the folder's width:\n{}", &tools[..tools.len().min(600)]);
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn title_cards_do_not_block_preview_and_settle_in_pipeline_seal() {
     let folder = TempDir::new().unwrap();
@@ -565,6 +584,130 @@ async fn title_cards_do_not_block_preview_and_settle_in_pipeline_seal() {
     let cards: Vec<_> = sealed.image_outputs().iter().filter(|path| path.starts_with("_moss/og/")).collect();
     assert_eq!(cards.len(), 1, "the pipeline must include its planned card in the seal");
     assert!(stage.join(cards[0]).exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cards_wait_from_a_builds_locks_until_it_is_shown() {
+    use crate::build::ports::reporter::BuildReporter;
+    struct Held(std::sync::Arc<crate::build::page::og_card::queue::CardQueue>, std::sync::Mutex<Vec<(String, bool)>>);
+    impl BuildReporter for Held {
+        fn report(&self, event: &PipelineEvent) {
+            if let PipelineEvent::Progress { step, .. } = event {
+                self.1.lock().unwrap().push((step.clone(), self.0.is_held()));
+            }
+        }
+    }
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("index.md"), "# Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let (services, session) = open_folder(root.path());
+    let reporter = Held(session.cards(), Default::default());
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    tokio::task::block_in_place(|| run(&root, None, Some(&reporter), &port, Some(&services), None, &project, None,
+        crate::build::render::IncrementalGates::default(),
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys())).unwrap();
+    session.cancel.cancel();
+    crate::system::folder_session::registry().remove(root.as_str());
+    let events = reporter.1.into_inner().unwrap();
+    let [(_, before_the_locks), rendering @ .., (last, when_shown)] = events.as_slice() else { panic!("{events:?}") };
+    assert!(!before_the_locks, "a build waiting for the folder holds no card: the one it waits for may be drawing them");
+    assert!(!rendering.is_empty() && rendering.iter().all(|(_, held)| *held), "cards wait while the build renders: {events:?}");
+    assert_eq!((last.as_str(), *when_shown), ("complete", false), "and not once it is shown");
+}
+
+/// A portrait cover's card is planned like a title card: the preview names it before the picture is decoded,
+/// and one that will not decode still gets a card at that address instead of withholding the seal.
+#[tokio::test]
+async fn cover_cards_do_not_block_preview_and_a_corrupt_picture_still_seals() {
+    let folder = TempDir::new().unwrap();
+    for (name, whole) in [("whole", true), ("broken", false)] {
+        fs::write(folder.path().join(format!("{name}.md")), format!("---\ntitle: {name}\ncover: {name}.png\n---\n\nWords.\n")).unwrap();
+        let picture = folder.path().join(format!("{name}.png"));
+        image::RgbImage::from_fn(400, 1200, |x, y| image::Rgb([x as u8, y as u8, 90])).save(&picture).unwrap();
+        if !whole {
+            let bytes = fs::read(&picture).unwrap();
+            fs::write(&picture, &bytes[..bytes.len() / 3]).unwrap();
+        }
+    }
+    fs::write(folder.path().join("index.md"), "# Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    let result = run(&root, None, None, &port, None, None, &project, None,
+        crate::build::render::IncrementalGates::default(),
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys()).unwrap();
+    let stage = crate::moss_paths::MossPaths::new(root.path()).staging_dir();
+    for name in ["whole", "broken"] {
+        let html = fs::read_to_string(stage.join(name).join("index.html")).unwrap();
+        assert!(html.contains("_moss/og/"), "{name}: the preview names its sharing card");
+    }
+    assert!(!stage.join("_moss/og").exists(), "the preview must precede every card");
+    let (sealed, _) = result.bg_handle.unwrap().await_completion().await.unwrap();
+    let cards: Vec<_> = sealed.image_outputs().iter().filter(|path| path.starts_with("_moss/og/")).collect();
+    assert_eq!(cards.len(), 3, "home, whole and broken: {cards:?}");
+    assert!(cards.iter().all(|card| stage.join(card).exists()));
+}
+
+/// Builds `root`, with `before_draw` run once the preview is shown and no card is drawn yet,
+/// and answers the sealed manifest with the card `page` names.
+async fn seal_with_card(root: &crate::vault::paths::VaultRoot, page: &str, before_draw: impl FnOnce()) -> (crate::build::manifest::SealedManifest, String) {
+    let project = scan_folder(root.as_str()).unwrap();
+    let port = crate::build::ports::port_of_this_build(None, None);
+    let gates = crate::build::render::IncrementalGates { render_skip: true, parse_cache: true, defer_image_placeholders: false };
+    let result = run(root, None, None, &port, None, None, &project, None, gates,
+        crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys()).unwrap();
+    before_draw();
+    let (sealed, _) = result.bg_handle.unwrap().await_completion().await.unwrap();
+    let paths = crate::moss_paths::MossPaths::new(root.path());
+    sealed.write_to_disk(&paths.hashes()).unwrap();
+    let html = fs::read_to_string(paths.staging_dir().join(page)).unwrap();
+    let at = html.find("_moss/og/").expect("the page names a drawn card");
+    (sealed, html[at..].split('"').next().unwrap().to_string())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_card_drawn_without_a_file_its_address_names_is_drawn_again() {
+    let site = || {
+        let folder = TempDir::new().unwrap();
+        fs::create_dir(folder.path().join("garden")).unwrap();
+        let root = crate::vault::paths::VaultRoot::resolve(folder.path().join("garden"));
+        let at = |rel: &str| root.path().join(rel);
+        fs::create_dir_all(at(".moss/theme")).unwrap();
+        fs::write(at(".moss/config.toml"), "schema_version = 6\n\n[site]\nlang = \"en\"\ntitle = \"Garden\"\n").unwrap();
+        fs::write(at(".moss/theme/style.css"), ":root { --moss-share-card-picture: url(\"strip.png\"); }\n").unwrap();
+        image::RgbImage::from_pixel(300, 630, image::Rgb([200, 40, 30])).save(at(".moss/theme/strip.png")).unwrap();
+        image::RgbImage::from_fn(400, 1200, |x, y| image::Rgb([x as u8, y as u8, 90])).save(at("scroll.png")).unwrap();
+        fs::write(at("index.md"), "# Home\n").unwrap();
+        fs::write(at("plated.md"), "---\ntitle: Plated\ncover: scroll.png\n---\n\nWords.\n").unwrap();
+        fs::write(at("plain.md"), "---\ntitle: Plain\n---\n\nWords.\n").unwrap();
+        (folder, root)
+    };
+    for (page, file) in [("plated/index.html", "scroll.png"), ("plain/index.html", ".moss/theme/strip.png")] {
+        let (_kept, whole) = site();
+        let (whole, card) = seal_with_card(&whole, page, || ()).await;
+        assert!(whole.image_outputs().contains(&card));
+        let hash = |sealed: &crate::build::manifest::SealedManifest| sealed.site_hashes_view().files[&card].clone();
+        for in_cloud in [true, false] {
+            let case = format!("{file}, {}", if in_cloud { "in the cloud" } else { "replaced" });
+            let (_folder, root) = site();
+            let path = root.path().join(file);
+            let bytes = fs::read(&path).unwrap();
+            let mut cloud = None;
+            let (first, named) = seal_with_card(&root, page, || match in_cloud {
+                true => cloud = Some(crate::build::icloud::pretend::evicted(&path)),
+                false => image::RgbImage::from_pixel(400, 1200, image::Rgb([1, 2, 3])).save(&path).unwrap(),
+            }).await;
+            assert_eq!(named, card, "{case}: the address is the picture's");
+            assert_ne!(hash(&first), hash(&whole), "{case}: drawn without it, or the test proves nothing");
+            drop(cloud);
+            fs::write(&path, &bytes).unwrap();
+            let (second, named) = seal_with_card(&root, page, || ()).await;
+            assert_eq!(named, card, "{case}");
+            assert_eq!(hash(&second), hash(&whole), "{case}: the second build drew the true card");
+            assert!(second.image_outputs().contains(&card), "{case}: which a third build carries");
+        }
+    }
 }
 
 /// A build whose site has no picture left still sweeps the advisory the last one
@@ -2004,6 +2147,45 @@ fn drain_registered_paths(
     paths
 }
 
+/// A cached encode is what a cold build on another machine finds again: every
+/// file it delivers carries the rendition key of its source and recipe, which
+/// the publish compares instead of the bytes.
+#[cfg(unix)] // the fake ffprobe is a /bin/sh script
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cache_hit_delivers_each_rendition_with_its_key() {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, ctx) = vault_with_videos(&["videos/clip.mov"], "#!/bin/sh\nexit 1\n");
+    // A cached MP4 counts as a hit once a probe reads a duration from it.
+    let ffprobe = temp.path().join("ffprobe");
+    std::fs::write(&ffprobe, "#!/bin/sh\necho 10\n").unwrap();
+    std::fs::set_permissions(&ffprobe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let vault = std::path::PathBuf::from(&ctx.source_path);
+    crate::build::media::video::tests::seed_cached_video(&vault, &ctx.moss_dir, "videos/clip.mov", b"cached mp4", b"cached thumb");
+    let oid = crate::build::cache::ObjectStore::hash_file(&vault.join("videos/clip.mov")).unwrap();
+    let key = crate::build::media::video::rendition_key(&oid, &crate::build::media::ffmpeg::VideoCompressionConfig::default());
+    let ctx = std::sync::Arc::new(ctx);
+    let services = std::sync::Arc::new(services_with_session());
+    let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+
+    run_worker(&services, &ctx, 0, Some(tx)).await;
+
+    let (mut registered, mut derived) = (Vec::new(), std::collections::HashMap::new());
+    while let Ok(msg) = rx.try_recv() {
+        match msg {
+            crate::build::coordinator::EmitMessage::File { rel_path, .. } => registered.push(rel_path),
+            crate::build::coordinator::EmitMessage::Derived { rel_path, key } => {
+                assert!(registered.contains(&rel_path), "{rel_path}'s key arrives after its bytes");
+                derived.insert(rel_path, key);
+            }
+            _ => {}
+        }
+    }
+    assert!(registered.contains(&"videos/clip.mp4".to_string()), "premise: the cached mp4 was delivered: {registered:?}");
+    for path in &registered {
+        assert_eq!(derived.get(path), Some(&key), "{path} carries the rendition key");
+    }
+}
+
 /// A video the encoder could not convert still ships its original bytes — and
 /// ships them AT THE URL THE PAGE ASKS FOR.
 ///
@@ -2121,7 +2303,7 @@ async fn superseded_mid_encode_abandons_instead_of_shipping_a_fallback() {
 }
 
 /// The storm, end to end: a vault of eleven videos where ten are already in the
-/// object store and one (listed first, as aimeili was) needs a real encode that
+/// object store and one (listed first, as acrobat was) needs a real encode that
 /// takes longer than the rebuilds do. Eight rebuild rounds run while that encode
 /// is blocked inside the encoder, each round a staging sweep, a dispatch, a
 /// seal of what the dispatch registered and the seal tail's media-settle check;
@@ -2149,7 +2331,7 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
     use moss_core::asset_paths;
     use std::os::unix::fs::PermissionsExt;
 
-    let slow = "videos/aimeili.mov";
+    let slow = "videos/acrobat.mov";
     let cached: Vec<String> = (0..10).map(|i| format!("videos/cached-{i}.mov")).collect();
     let mut names = vec![slow];
     names.extend(cached.iter().map(String::as_str));
@@ -2217,7 +2399,8 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
     let round = |previous: SiteHashes| {
         let (services, ctx, folder, handle) = (services.clone(), ctx.clone(), folder.clone(), handle.clone());
         let drop_temps = running_files.iter().map(String::as_str).chain([litter]).map(|k| ctx.staging_dir.join(k)).collect::<Vec<_>>();
-        async move {
+        // A round that hangs fails the test instead of the gate that runs it.
+        let round = async move {
             for temp in &drop_temps {
                 std::fs::create_dir_all(temp.parent().unwrap()).unwrap();
                 std::fs::write(temp, b"mid-write").unwrap();
@@ -2225,16 +2408,20 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
             let mp = crate::moss_paths::MossPaths::from_moss_dir(ctx.moss_dir.clone());
             super::sweep_staging(&ctx.staging_dir, &previous, crate::build::lifecycle::park_for_rebuild(&mp, false, services.cancellation.protected_outputs()).as_ref());
             let (tx, rx) = test_utils::build_test_coordinator();
+            // Drained while the dispatch sends, as the build's coordinator is:
+            // the ten relinked videos' messages outgrow the channel's buffer.
+            let drain = tokio::spawn(test_utils::drain_into_sealed(rx, previous.clone()));
             tokio::task::spawn_blocking(move || {
                 crate::build::media::video::dispatch_video_conversions(Some(&services), ctx, Some(tx))
             })
             .await
             .unwrap();
-            let sealed: SealedManifest = test_utils::drain_into_sealed(rx, previous.clone()).await;
+            let sealed: SealedManifest = drain.await.unwrap();
             let settled = crate::build::diff_settled_assets(&previous, sealed.site_hashes_view());
             crate::build::media::promise::trigger_media_settle_rerender(&folder, &settled, Some(&previous));
             (sealed.site_hashes_view().clone(), handle.take().is_some())
-        }
+        };
+        async move { tokio::time::timeout(std::time::Duration::from_secs(60), round).await.expect("a rebuild round hung") }
     };
 
     let mut previous = SiteHashes::default();
@@ -2313,7 +2500,7 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
 /// in another process, that entered after that tail swept and died before
 /// sealing. Then a render is put
 /// on screen that nothing has promoted — what a rebuild meets when it starts
-/// before the last tail lands — and build 3 must leave the orphan intact.
+/// before the last tail lands — and build 3 gets no permit to unlink.
 /// The preview may use the immutable prior route while staging is rewritten.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
@@ -2388,10 +2575,14 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     crate::build::seal_phase::settle(&mp).await;
 
     crate::build::lifecycle::show_render(&mp, true);
-    let orphan = mp.staging_dir().join("orphan-2.txt");
-    fs::write(&orphan, "left behind").unwrap();
+    // Build 3's park, asked directly: once build 3 renders, its own seal tail
+    // may sweep staging as the newest render on screen, and that detached tail
+    // races any check of staging made after the build returns.
+    assert!(
+        crate::build::lifecycle::park_for_rebuild(&mp, false, Default::default()).is_none(),
+        "and a rebuild ahead of the promotion gets no permit to unlink"
+    );
     build().await.expect("build 3");
-    assert!(orphan.exists(), "and a rebuild ahead of the promotion unlinks nothing");
     assert_eq!(cell.read().unwrap().dir, mp.staging_dir(), "a ready render returns to staging");
     drained().await;
     crate::system::folder_session::registry().remove(&folder_key);
@@ -3216,7 +3407,7 @@ fn remove_stale_dirs_never_deletes_math_dir() {
 /// walk used to hold a snapshot clone of the whole manifest and re-emit it,
 /// so anything it failed to recognise was swept before persistence — the
 /// deploy manifest shipped to seta missed those paths and prod 404'd
-/// `/resources/orbit-model.html` and `/jupyter/**`.
+/// `/resources/tide-tables.html` and `/jupyter/**`.
 ///
 /// The walk now owns only the static-asset slice, seeded from the PREVIOUS
 /// build's manifest, so it has no way to sweep an entry belonging
@@ -3237,7 +3428,7 @@ async fn test_copy_deferred_assets_preserves_notebook_hash_entries_for_deploy() 
     std::fs::create_dir_all(&output).unwrap();
     std::fs::create_dir_all(moss.join("cache").join("objects")).unwrap();
 
-    let nb_path = "resources/orbit-model.html".to_string();
+    let nb_path = "resources/tide-tables.html".to_string();
     let nb_hash = "deadbeefdeadbeef".to_string();
 
     // What `run_notebook_processing` does in `build_inner`: register the
@@ -3282,7 +3473,7 @@ async fn test_copy_deferred_assets_preserves_notebook_hash_entries_for_deploy() 
 /// deleted on every rebuild because their source is .ipynb but the outputs
 /// have different extensions — matching the webp pattern exactly.
 ///
-/// Regression test for a 404 on /resources/orbit-model.html observed on
+/// Regression test for a 404 on /resources/tide-tables.html observed on
 /// a real site: rebuild → stale cleanup deletes the viewer HTML →
 /// iframe 404 until the next full notebook regeneration completes.
 #[test]
@@ -3295,11 +3486,11 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
     fs::create_dir_all(&jupyter_lab).unwrap();
 
     // Viewer HTML wrapper (sibling of .ipynb at its natural path)
-    fs::write(resources.join("orbit-model.html"), "viewer").unwrap();
+    fs::write(resources.join("tide-tables.html"), "viewer").unwrap();
     // JupyterLite asset file
     fs::write(jupyter_lab.join("index.html"), "lab").unwrap();
     // .ipynb copy (for direct access / JupyterLite load)
-    fs::write(resources.join("orbit-model.ipynb"), "nb").unwrap();
+    fs::write(resources.join("tide-tables.ipynb"), "nb").unwrap();
     // Orphan: not in any preserve-set, must be deleted (proves the
     // function is actually scanning, not no-op'ing).
     fs::write(jupyter_lab.join("orphan.js"), "stale").unwrap();
@@ -3307,18 +3498,18 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
     let mut hashes = SiteHashes::new();
     hashes
         .notebook_outputs
-        .insert("resources/orbit-model.html".to_string());
+        .insert("resources/tide-tables.html".to_string());
     hashes
         .notebook_outputs
         .insert("jupyter/lab/index.html".to_string());
     hashes
         .notebook_outputs
-        .insert("resources/orbit-model.ipynb".to_string());
+        .insert("resources/tide-tables.ipynb".to_string());
 
     remove_stale_files(&dir, &hashes, "test", &crate::build::lifecycle::permit_for_test());
 
     assert!(
-        resources.join("orbit-model.html").exists(),
+        resources.join("tide-tables.html").exists(),
         "notebook viewer HTML should be preserved"
     );
     assert!(
@@ -3326,7 +3517,7 @@ fn test_remove_stale_files_preserves_notebook_outputs() {
         "jupyter asset should be preserved"
     );
     assert!(
-        resources.join("orbit-model.ipynb").exists(),
+        resources.join("tide-tables.ipynb").exists(),
         ".ipynb copy should be preserved"
     );
     assert!(
@@ -4060,7 +4251,7 @@ async fn test_video_outputs_emitted_via_coordinator() {
     let (tx, rx) = test_utils::build_test_coordinator();
 
     // Mirror the runner: send mapped page-tree paths for both .mp4 and .thumb.jpg.
-    for path in &["video/aimeili.mp4", "video/aimeili.thumb.jpg"] {
+    for path in &["video/acrobat.mp4", "video/acrobat.thumb.jpg"] {
         tx.send(EmitMessage::File {
             rel_path: path.to_string(),
             hash: String::new(),
@@ -4075,13 +4266,13 @@ async fn test_video_outputs_emitted_via_coordinator() {
     let sealed = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
 
     assert!(
-        sealed.video_outputs().contains("video/aimeili.mp4"),
-        "sealed manifest should contain mapped 'video/aimeili.mp4', got: {:?}",
+        sealed.video_outputs().contains("video/acrobat.mp4"),
+        "sealed manifest should contain mapped 'video/acrobat.mp4', got: {:?}",
         sealed.video_outputs()
     );
     assert!(
-        sealed.video_outputs().contains("video/aimeili.thumb.jpg"),
-        "sealed manifest should contain mapped 'video/aimeili.thumb.jpg', got: {:?}",
+        sealed.video_outputs().contains("video/acrobat.thumb.jpg"),
+        "sealed manifest should contain mapped 'video/acrobat.thumb.jpg', got: {:?}",
         sealed.video_outputs()
     );
     // VideoOutputs appear in `files` (the deploy wire manifest — every bucket does)
@@ -4089,11 +4280,11 @@ async fn test_video_outputs_emitted_via_coordinator() {
     // (manifest.rs module table: `inner.files` is always yes; `blocking_keys` is no
     // for VideoOutputs).
     assert!(
-        sealed.files().contains_key("video/aimeili.mp4"),
+        sealed.files().contains_key("video/acrobat.mp4"),
         "VideoOutputs must reach files (deploy wire); got: {:?}",
         sealed.files().keys().collect::<Vec<_>>()
     );
-    assert!(!sealed.blocking_keys().contains("video/aimeili.mp4"));
+    assert!(!sealed.blocking_keys().contains("video/acrobat.mp4"));
 }
 
 /// Coordinator round-trip: a no-overrides path round-trips through the
@@ -4139,14 +4330,14 @@ fn test_video_served_path_derivation_with_overrides() {
     dir_overrides.insert("视频".to_string(), "video".to_string());
     dir_overrides.insert("交互".to_string(), "interactive".to_string());
 
-    let source_path = "视频/aimeili.mov";
+    let source_path = "视频/acrobat.mov";
     let mapped = resolve_path_with_overrides(source_path, &dir_overrides);
-    assert_eq!(mapped, "video/aimeili.mov");
+    assert_eq!(mapped, "video/acrobat.mov");
 
     let mp4 = asset_paths::to_mp4(&mapped);
     let thumb = asset_paths::to_thumb(&mapped);
-    assert_eq!(mp4, "video/aimeili.mp4");
-    assert_eq!(thumb, "video/aimeili.thumb.jpg");
+    assert_eq!(mp4, "video/acrobat.mp4");
+    assert_eq!(thumb, "video/acrobat.thumb.jpg");
 
     let nested_source = "交互/sketches/demo.mov";
     let nested_mapped = resolve_path_with_overrides(nested_source, &dir_overrides);
@@ -4359,11 +4550,11 @@ fn stage_write_creates_parents_normalizes_dirs_and_returns_its_hash() {
     let staging = temp.path().join("staging");
 
     let path =
-        crate::build::served_path::ServedPath::from_source("Resources/a/b/Habitable Zone.html")
+        crate::build::served_path::ServedPath::from_source("Resources/a/b/Harbour Light.html")
             .unwrap();
     let hash = stage_write("<html>nb</html>", &path, &staging).unwrap();
 
-    assert!(staging.join("resources/a/b/Habitable Zone.html").exists());
+    assert!(staging.join("resources/a/b/Harbour Light.html").exists());
     assert_eq!(
         hash,
         crate::build::assets::paths::compute_binary_hash(b"<html>nb</html>")
@@ -4411,8 +4602,7 @@ fn test_copy_dir_recursive_copies_all_files() {
 /// `staging/jupyter/` held Dropbox conflicted-copy twins. Registration walked
 /// that directory, so the twins entered the manifest as moss's own output; they
 /// were cloud-evicted, and reading one back to hash it returned EDEADLK, which
-/// classified as a fatal stop and killed every build of that vault
-/// (a large vault, 2026-08-30).
+/// classified as a fatal stop and killed every build of that vault.
 ///
 /// The receipt is what makes that unrepresentable: `copy_dir_recursive` reports
 /// what it copied, so whatever else is sitting in the destination — a twin, a
@@ -6074,7 +6264,7 @@ fn a_build_that_changes_nothing_does_nothing() {
 
     // The colocated case, stated rather than stumbled into. On
     // a real site that was `0ba912901f865c42.jpg` colocated in
-    // `awards/film/s1/assets/` and `awards/film/s2/assets/`: one referrer, two
+    // `annals/film/s1/assets/` and `annals/film/s2/assets/`: one referrer, two
     // staged copies. `make_big_jpeg_at` is deterministic, so this file is
     // byte-identical to `posts/assets/inline.jpg` and the two share ONE cache
     // object while only one of them is referenced — which is what `orphan.jpg`
@@ -6627,6 +6817,7 @@ fn publish_to(dir: &Path, sealed: &crate::build::manifest::SealedManifest, targe
     tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(
         dir,
         sealed,
+        &Default::default(),
         target,
         &crate::deploy::one_shot::HeadlessDeployPorts,
         &history,
@@ -6721,6 +6912,26 @@ fn publish_a_duplicate(dir: &Path) -> (String, String) {
 
 fn built_uid(sealed: &crate::build::manifest::SealedManifest, source: &str) -> String {
     sealed.published_uids().find(|(s, _)| *s == source).and_then(|(_, page)| page.uid.clone()).expect(source)
+}
+
+/// A published page with no uid in its file becomes its own folder, so its
+/// source path changes and its address does not: it is still built under the
+/// uid it was published as, which its comment thread hangs on.
+#[test]
+fn a_page_moved_into_its_own_folder_keeps_the_uid_it_was_published_under() {
+    let (dir, _cleanup) = create_test_dir();
+    fs::write(dir.join("index.md"), "---\ntitle: Home\n---\nHi").unwrap();
+    fs::write(dir.join("About.md"), "---\ntitle: About\n---\nUs").unwrap();
+    let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
+    publish(&dir, &sealed);
+    let published = built_uid(&sealed, "About.md");
+    // The publish may stamp the uid into the file; the record is what must carry it.
+    fs::write(dir.join("About.md"), "---\ntitle: About\n---\nUs").unwrap();
+
+    fs::create_dir(dir.join("About")).unwrap();
+    fs::rename(dir.join("About.md"), dir.join("About/About.md")).unwrap();
+    let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
+    assert_eq!(built_uid(&sealed, "About/About.md"), published);
 }
 
 /// The copy is published under a uid of its own, and its file keeps the uid it
@@ -6826,6 +7037,7 @@ fn a_page_builds_under_the_uid_its_publish_recorded() {
         triples: Some(vec![live]),
         asset_source_to_output: None,
         page_stubs: Default::default(),
+        ..Default::default()
     };
     crate::build::manifest::published_record::save(&paths, &record).unwrap();
     build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
@@ -7024,7 +7236,7 @@ fn a_published_page_holds_its_uid_and_the_next_build_has_nothing_to_publish() {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, "moss:site-1", &ports, &history));
+    tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, &first, &Default::default(), "moss:site-1", &ports, &history));
     for page in ["index.md", "note.md"] {
         let text = fs::read_to_string(dir.join(page)).unwrap();
         assert_eq!(text.lines().filter(|line| line.starts_with("uid:")).count(), 1, "{page}: {text}");
@@ -7053,8 +7265,8 @@ fn the_build_after_a_publish_renders_the_published_generation() {
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
     let publish = |sealed: &crate::build::manifest::SealedManifest| {
         let ports = crate::deploy::one_shot::HeadlessDeployPorts;
-        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, "moss:site-1", &ports, &history));
-        crate::vault::deployment_state::record_publish(folder_path, crate::vault::deployment_state::PublishOutcome {
+        tokio::runtime::Runtime::new().unwrap().block_on(crate::deploy::landed::record_landed(&dir, sealed, &Default::default(), "moss:site-1", &ports, &history));
+        crate::vault::deployment_state::record_publish(folder_path, "moss:site-1", crate::vault::deployment_state::PublishOutcome {
             url: "https://site-1.example.org".to_string(),
             deployed_at: chrono::Utc::now().to_rfc3339(),
             generation_id: Some(sealed.generation_id().to_string()),
@@ -7176,6 +7388,23 @@ fn an_unreadable_config_toml_withholds_the_complete_generation() {
 
     let (promotion, _, _, _) = result.expect("a build with an unreadable config.toml still seals");
     assert!(matches!(promotion, crate::build::ship::Promotion::Withheld(crate::build::ship::WithholdReason::SourcesDownloading)));
+}
+
+/// Settings that arrive while a site is read would otherwise publish what
+/// strangers wrote as the owner's pages.
+#[test]
+fn a_guest_folder_named_after_the_scan_stops_the_build() {
+    let (test_dir, _cleanup) = create_test_dir();
+    let folder_path = test_dir.to_str().unwrap();
+    fs::write(test_dir.join("index.md"), "Hello.\n").unwrap();
+    fs::create_dir_all(test_dir.join("gifts")).unwrap();
+    fs::write(test_dir.join("gifts/a.md"), "<script>x()</script>\n").unwrap();
+    let scanned = scan_folder(folder_path).unwrap();
+    fs::create_dir_all(test_dir.join(".moss")).unwrap();
+    fs::write(test_dir.join(".moss/config.toml"), "[build]\nguest = [\"gifts\"]\n").unwrap();
+    let err = build_test_with_structure(folder_path, scanned).unwrap_err();
+    assert!(err.contains("changed while the site was being read"), "{err}");
+    build_test_promoted_or_withheld(folder_path).unwrap();
 }
 
 /// `footer.md` is the fourth structural source, and the odd one of this

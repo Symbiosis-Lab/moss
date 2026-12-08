@@ -74,7 +74,7 @@ mod tests {
     use moss_core::terms::term_folder_key;
 
     fn place_kind(key: &str) -> TermKind {
-        TermKind { cards: false, key: key.to_string(), fields: vec!["location".to_string()], title: "Places".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default() }
+        TermKind { sort: Vec::new(), roles: Default::default(), cards: false, key: key.to_string(), fields: vec!["location".to_string()], title: "Places".to_string(), titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default() }
     }
 
     fn gaz(toml_str: &str) -> Gazetteer {
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn a_non_place_kind_is_never_filled() {
-        let mut kinds = vec![TermKind {
+        let mut kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string()],

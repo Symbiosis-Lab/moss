@@ -353,6 +353,7 @@ mod tests {
             uid: None,
             channels: Vec::new(),
             inherited: Vec::new(),
+            unread: Vec::new(),
         }
     }
 

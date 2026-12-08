@@ -10,21 +10,21 @@ use std::collections::BTreeMap;
 use crate::ast::shortcode::ShortcodeKind;
 use crate::contract::components::{COMPONENTS, Status};
 use crate::contract::frontmatter::{FrontmatterFieldJson, frontmatter_fields};
-use crate::contract::tokens::Tokens;
+use crate::contract::tokens::{TokenEntry, Tokens};
 
 pub const DESCRIBE_SCHEMA_VERSION: u32 = 6;
 pub const MOSS_HTML_VERSION: u32 = 1;
 
 #[derive(Serialize)]
-pub struct DescribePayload<'a> {
+pub struct DescribePayload {
     pub describe_schema_version: u32,
     pub moss_html_version: u32,
     pub moss_binary_version: &'static str,
-    pub tokens: BTreeMap<&'a str, Vec<TokenJson<'a>>>,
+    pub tokens: BTreeMap<String, Vec<TokenEntry>>,
     pub components: Vec<ComponentJson>,
     /// Escape-hatch custom properties: the `var(--moss-*, fallback)` hooks
     /// moss's stylesheets read but never declare. Schema v6 added this — the
-    /// theming API both flagship sites actually used, previously undiscoverable.
+    /// theming API custom themes rely on.
     pub custom_properties: Vec<CustomPropJson>,
     /// Structural `data-*` attributes on elements that carry no `moss-*` class
     /// — `<body data-page>`, `<html data-theme>`. Schema v6.
@@ -37,6 +37,8 @@ pub struct DescribePayload<'a> {
     /// moss's own shortcodes, for an editor's completion list. A plugin's
     /// `:::` blocks are its `contributes.blocks`. Additive.
     pub shortcodes: Vec<ShortcodeJson>,
+    /// The same list under the name the docs use. Additive.
+    pub blocks: Vec<ShortcodeJson>,
     /// Every language code that makes a directory or filename suffix a
     /// language edition (`zh-hant/about.md`, `about.zh-hans.md`).
     ///
@@ -84,6 +86,10 @@ pub struct PluginHookInfo {
     pub arity: &'static str,
     /// The name of the context struct passed to the hook function.
     pub context: &'static str,
+    /// The manifest declaration that makes moss call this hook (e.g.
+    /// "contributes.channel.syndication"). Capabilities are derived from
+    /// `contributes`, so this is what a plugin writes, not a capability name.
+    pub capability: &'static str,
 }
 
 /// Plugin manifest field entry emitted in `manifest_fields`.
@@ -106,7 +112,7 @@ pub struct ManifestFieldInfo {
 ///
 /// Describes one key under `[site]` in `.moss/config.toml`. Populated by
 /// moss-build's `cli::describe`.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct SiteSettingInfo {
     /// Key name under `[site]`.
     pub name: &'static str,
@@ -181,16 +187,9 @@ pub fn shortcodes() -> Vec<ShortcodeJson> {
         .collect()
 }
 
-#[derive(Serialize)]
-pub struct TokenJson<'a> {
-    pub name: &'a str,
-    pub value: &'a str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dark_value: Option<&'a str>,
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    pub type_hint: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<&'a str>,
+/// The token table by group, as `moss describe` lists it.
+pub fn token_table(tokens: &Tokens) -> BTreeMap<String, Vec<TokenEntry>> {
+    tokens.groups.iter().map(|g| (g.name.clone(), g.entries.clone())).collect()
 }
 
 #[derive(Serialize)]
@@ -288,7 +287,7 @@ pub struct MigrationJson {
 }
 
 fn retired_rows() -> Vec<RetiredJson> {
-    use crate::contract::retired::{Migrate, RETIRED};
+    use crate::contract::retired::{Migrate, RetiredKind, RETIRED};
     RETIRED
         .iter()
         .map(|r| RetiredJson {
@@ -299,28 +298,14 @@ fn retired_rows() -> Vec<RetiredJson> {
             aliased: r.aliased,
             note: r.note,
             deprecated_on: r.deprecated_on,
-            migration: (r.migrate != Migrate::Gone).then(|| MigrationJson { id: r.id(), keeps_look: r.keeps_look() }),
+            migration: (r.migrate != Migrate::Gone && r.kind != RetiredKind::Command).then(|| MigrationJson { id: r.id(), keeps_look: r.keeps_look() }),
         })
         .collect()
 }
 
-impl<'a> DescribePayload<'a> {
-    pub fn new(tokens: &'a Tokens) -> Self {
-        let mut tokens_map: BTreeMap<&str, Vec<TokenJson>> = BTreeMap::new();
-        for group in &tokens.groups {
-            let entries: Vec<TokenJson> = group
-                .entries
-                .iter()
-                .map(|t| TokenJson {
-                    name: &t.name,
-                    value: &t.value,
-                    dark_value: t.dark_value.as_deref(),
-                    type_hint: t.type_hint.as_deref(),
-                    description: t.description.as_deref(),
-                })
-                .collect();
-            tokens_map.insert(&group.name, entries);
-        }
+impl DescribePayload {
+    pub fn new(tokens: &Tokens) -> Self {
+        let tokens_map = token_table(tokens);
 
         let authorable: std::collections::HashSet<&'static str> =
             ShortcodeKind::all().map(|k| k.root_class()).collect();
@@ -380,6 +365,7 @@ impl<'a> DescribePayload<'a> {
             frontmatter: frontmatter_fields(),
             retired: retired_rows(),
             shortcodes: shortcodes(),
+            blocks: shortcodes(),
             languages: crate::home::known_language_codes(),
             // Populated by moss-build's CLI layer (`cli::describe`), which
             // has access to moss-build's own plugin types. Callers using

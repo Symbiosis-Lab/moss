@@ -76,14 +76,8 @@ fn every_vector_with_math_survives_to_rendered_html() {
     let raw = include_str!("../fixtures/math-delimiters.vectors.json");
     let fixture: Vectors = serde_json::from_str(raw).expect("vectors fixture must parse");
 
-    let config = moss_core::ast::ParseConfig {
-        math: true,
-        ..Default::default()
-    };
-
     for v in &fixture.vectors {
-        let doc = moss_core::ast::parse_with_config(&v.input, &config);
-        let html = moss_core::ast::render_document(&doc, &moss_core::ast::DefaultHooks::new());
+        let html = super::math_parsing::render(&v.input, true);
 
         assert_eq!(
             html.matches(r#"class="moss-math""#).count(),
@@ -107,5 +101,23 @@ fn every_vector_with_math_survives_to_rendered_html() {
                 v.input
             );
         }
+    }
+}
+
+#[test]
+fn the_package_copy_matches() {
+    let copy = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/moss-syntax/fixtures/math-delimiters.vectors.json"
+    );
+    match std::fs::read_to_string(copy) {
+        Ok(text) => assert_eq!(text, include_str!("../fixtures/math-delimiters.vectors.json")),
+        // Published crate sources do not include the editor package.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/moss-syntax")).is_dir() {
+                panic!("editor math delimiter fixture missing: {copy}");
+            }
+        }
+        Err(error) => panic!("cannot read {copy}: {error}"),
     }
 }

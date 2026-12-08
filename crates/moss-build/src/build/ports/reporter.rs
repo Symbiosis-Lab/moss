@@ -323,12 +323,12 @@ impl BuildReporter for StdoutReporter {
                 }
             }
             // `cli_warn!`, not `cli_eprintln!`: this line says content is
-            // missing from the build, so it must also COUNT — printed through
+            // missing from the site, so it must also COUNT — printed through
             // `cli_eprintln!` it would leave `--strict` green.
             PipelineEvent::PluginNeedsConnection { plugin, .. } => {
                 cli_warn!(
                     "{plugin} is not connected for this folder; its content will be \
-                     skipped. Connect it in moss, or re-run with --no-plugins."
+                     skipped. Connect it in moss."
                 );
             }
         }

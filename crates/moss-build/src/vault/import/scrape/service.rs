@@ -182,9 +182,9 @@ mod tests {
             title: Some("笔记".into()),
             ..Default::default()
         };
-        let fm = generate_frontmatter(&meta, "https://book.douban.com/review/8218385/");
+        let fm = generate_frontmatter(&meta, "https://book.douban.com/review/1234567/");
         assert!(
-            fm.contains("origin: \"https://book.douban.com/review/8218385/\"\n"),
+            fm.contains("origin: \"https://book.douban.com/review/1234567/\"\n"),
             "expected an origin field pointing at the source; got:\n{fm}"
         );
         assert!(

@@ -1,0 +1,54 @@
+{
+  "signals": {
+    "address": "https://{host}/publish/post/{id}",
+    "answers": [
+      { "on": "load", "method": "GET", "path": "/api/v1/drafts/{id}", "id": "post.id", "state": "post.is_published", "url": "post.canonical" }
+    ],
+    "states": { "draft": ["false"], "published": ["true"], "scheduled": ["later"] }
+  },
+  "recordings": {
+    "id": "123456789",
+    "draft_load": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "123456789", "state": "false", "url": null }],
+    "published_load": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "123456789", "state": "true", "url": "https://www.news.example/p/my-post" }]
+  },
+  "listed": {
+    "signals": {
+      "address": "https://{host}/publish/post/{id}",
+      "answers": [{ "on": "load", "method": "GET", "path": "/api/v1/drafts/{id}", "id": "included.*.entityUrn", "id_as": "urn:li:fsd_firstPartyArticle:{id}", "state": "included.*.state", "url": "included.*.permalink", "url_as": "https://www.news.example/pulse/{url}/" }],
+      "states": { "draft": ["DRAFT", "AUTOSAVED"], "published": ["PUBLISHED"] }
+    },
+    "recordings": {
+      "id": "123456789",
+      "draft_load": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "urn:li:fsd_firstPartyArticle:123456789", "state": "DRAFT", "url": null }],
+      "published_load": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "urn:li:fsd_firstPartyArticle:123456789", "state": "PUBLISHED", "url": "my-post-x1" }]
+    },
+    "answer": { "data": { "*elements": ["urn:li:fsd_firstPartyArticle:123456789"] }, "included": [
+      { "entityUrn": "urn:li:fsd_profile:ACoAAB", "firstName": "My private name" },
+      { "$type": "com.linkedin.common.VectorImage", "rootUrl": "https://media.news.example/" },
+      { "entityUrn": "urn:li:fsd_firstPartyArticle:123456789", "title": "My private title", "state": "DRAFT", "permalink": null }
+    ] },
+    "seen": [
+      { "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "urn:li:fsd_firstPartyArticle:123456789", "state": "DRAFT", "url": null },
+      { "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "urn:li:fsd_profile:ACoAAB", "state": null, "url": null }
+    ]
+  },
+  "cases": {
+    "published": {
+      "answer": { "post": { "id": 123456789, "title": "My private title", "is_published": true, "canonical": "https://www.news.example/p/my-post" } },
+      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "123456789", "state": "true", "url": "https://www.news.example/p/my-post" }]
+    },
+    "scheduled": {
+      "answer": { "post": { "id": 123456789, "title": "My private title", "is_published": "later", "canonical": null } },
+      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "123456789", "state": "later", "url": null }]
+    },
+    "draft": {
+      "answer": { "post": { "id": 123456789, "title": "My private title", "is_published": false, "canonical": null } },
+      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": "123456789", "state": "false", "url": null }]
+    },
+    "unread": {
+      "answer": { "article": { "id": 123456789, "title": "My private title", "live": true } },
+      "seen": [{ "method": "GET", "path": "/api/v1/drafts/123456789", "status": 200, "id": null, "state": null, "url": null }],
+      "others": ["GET www.news.example/api/*/drafts/{id}#article.id"]
+    }
+  }
+}

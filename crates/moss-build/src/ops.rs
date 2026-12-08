@@ -58,10 +58,8 @@ impl HostPorts {
         let mut services = crate::types::services::BuildServices::headless_for(folder_path);
         services.reporter = carrier.clone();
         HostPorts {
-            shell_attached: false,
+            shell: None,
             site_dir: None,
-            metadata_dedup: None,
-            scan_events: None,
             events: carrier.clone(),
             announcer: Arc::new(serve::events::CarrierAnnouncer { reporter: carrier.clone() }),
             spawner: Arc::new(crate::build::ports::spawner::TokioSpawner),
@@ -158,7 +156,7 @@ impl BuildArgs {
 
     /// [`BuildArgs::parse`] with the working directory passed in. With no
     /// folder, the site is the one containing `cwd`, found by the same walk
-    /// `moss history` uses.
+    /// `moss versions` uses.
     pub fn parse_in(args: &[String], cwd: &std::path::Path) -> Result<BuildArgs, String> {
         let mut folder: Option<&str> = None;
         let mut flags = BuildFlags::default();

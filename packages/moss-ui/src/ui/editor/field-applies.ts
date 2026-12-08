@@ -1,18 +1,42 @@
-import { t } from "../i18n/index";
-import type { FieldDefinition, PageFacts, PagePosition } from '@symbiosis-lab/moss-ui';
+import { chipLabel, displayable, getLocale, t } from "../i18n/index";
+import type { FieldDefinition, PageFacts } from '@symbiosis-lab/moss-ui';
 
-export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {} };
+export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {}, unread: [], folders: [] };
 
-/** A field with no `applies_when` applies everywhere. */
+/** A field with no `applies_when` applies everywhere, and a fact not known yet rules nothing out. */
 export function appliesHere(
   def: Pick<FieldDefinition, 'applies_when'> | null,
-  position: PagePosition | null,
+  { position, folders }: PageFacts,
   values: Record<string, unknown>,
 ): boolean {
   const when = def?.applies_when;
-  if (!when || !position) return true;
-  return when.some((c) =>
-    'position' in c ? c.position === position : values[c.set] != null && values[c.set] !== '');
+  if (!when) return true;
+  return when.some((c) => {
+    if ('in' in c) return !folders.length || folders.includes(c.in);
+    if (!position) return true;
+    if ('position' in c) return c.position === position;
+    const value = values[c.set];
+    return value != null && value !== '' && value !== false;
+  });
+}
+
+/** The label in the interface language, else in its other script, else the English one, else any. */
+function labelIn(labels: Record<string, string> | null | undefined): string | undefined {
+  const given = Object.entries(labels ?? {}).map(([tag, label]) => [tag.toLowerCase(), label]);
+  const locale = getLocale(), language = locale.split('-')[0];
+  const label = given.find(([tag]) => tag === locale) ?? given.find(([tag]) => tag.split('-')[0] === language)
+    ?? given.find(([tag]) => tag === 'en') ?? given[0];
+  return label && displayable(label[1]);
+}
+
+/** What a field is called: the site's own label for it, else moss's, else its key. */
+export function fieldLabel(def: Pick<FieldDefinition, 'labels'> | null | undefined, key: string): string {
+  return labelIn(def?.labels) ?? chipLabel(key);
+}
+
+/** What a choice's value reads as: its label, or the value where it has none. */
+export function choiceText<T>(def: Pick<FieldDefinition, 'enum_labels'> | null | undefined, value: T): T | string {
+  return (typeof value === 'string' ? labelIn(def?.enum_labels?.[value]) : undefined) ?? value;
 }
 
 /** The trailing "auto: …" on an add-list row, or null when the build picks nothing. */

@@ -138,7 +138,7 @@ pub(super) fn split_lines(doc: &mut Document, captioned: &dyn Fn(&[Inline]) -> O
                 Some(next) => meta.source_line.map(|line| line + next - 1),
                 None => meta.source_end_line,
             };
-            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset), source_end_line });
+            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset), source_end_line, ..meta });
         }
     }
     doc.blocks = blocks;

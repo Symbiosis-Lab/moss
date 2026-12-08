@@ -25,7 +25,7 @@ use crate::vault::fs::PluginPath;
 /// Detection uses `moss_core::home::detect_home_file_in_folder()`.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ProjectFileEntry {
-    /// Relative path from project root (e.g., "文字/无用之旅/无用之旅.md")
+    /// Relative path from project root (e.g., "文字/无名之旅/无名之旅.md")
     pub path: String,
     /// Whether this file is the home/index file for its parent folder
     pub is_home: bool,
@@ -142,7 +142,7 @@ pub fn annotate_home_files_marked(
 /// `notes/a.md` must see `notes/a.md` back when listing) and any
 /// string-keyed lookups built on `/`-shaped paths.
 pub fn portable_rel_path(rel: &Path) -> String {
-    moss_core::slug::normalize_separators(&rel.to_string_lossy())
+    moss_core::slug::slashed(rel)
 }
 
 /// Build a plugin storage file path.
@@ -599,7 +599,7 @@ pub fn list_site_files_with_sizes_impl(project_path: &std::path::Path) -> Vec<Si
 
 /// A site file's key in the manifest: forward slashes, no leading `./`.
 fn sandboxed_key(relative_path: &str) -> String {
-    relative_path.replace('\\', "/").trim_start_matches("./").to_string()
+    moss_core::slug::normalize_separators(relative_path).trim_start_matches("./").to_string()
 }
 
 #[cfg(test)]
@@ -644,8 +644,8 @@ mod annotate_tests {
     #[test]
     fn test_annotate_home_files_self_named_folder_note() {
         let paths = vec![
-            "\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}.md".to_string(),
-            "\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
+            "\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}.md".to_string(),
+            "\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
         ];
         let result = annotate_home_files(&paths, "");
         assert!(result[0].is_home, "self-named folder note should be home");
@@ -686,8 +686,8 @@ mod annotate_tests {
     #[test]
     fn test_annotate_home_files_nested_folders() {
         let paths = vec![
-            "\u{6587}\u{5b57}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}.md".to_string(),
-            "\u{6587}\u{5b57}/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
+            "\u{6587}\u{5b57}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}.md".to_string(),
+            "\u{6587}\u{5b57}/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6cf0}\u{56fd}.md".to_string(),
             "\u{6587}\u{5b57}/\u{65e5}\u{672c}/index.md".to_string(),
             "\u{6587}\u{5b57}/\u{65e5}\u{672c}/\u{4eac}\u{90fd}.md".to_string(),
         ];

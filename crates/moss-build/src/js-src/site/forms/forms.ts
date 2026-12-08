@@ -1,7 +1,7 @@
 import { autoHydrate, claim, inPreview, lockSlotWidth, setState } from '../subscribe/hosted-form.js';
 import { hydrateSubscribeForm } from '../subscribe/subscribe.js';
 import { solveCaptcha } from '../subscribe/captcha.js';
-import { clearField, controls, copy, markField } from './fields.js';
+import { checkForm, clearField, copy, goTo, markField, watchForm } from './fields.js';
 
 type Answer = {
   ok?: boolean;
@@ -39,8 +39,7 @@ function showFieldErrors(form: HTMLFormElement, fields: Record<string, string>):
     markField(form, box, code === 'required' ? 'required' : 'format');
     refused.push(box);
   });
-  const first = refused[0] && controls(refused[0])[0];
-  if (first) first.focus();
+  if (refused[0]) goTo(refused[0]);
   return refused.length > 0;
 }
 
@@ -133,19 +132,49 @@ export function prefill(form: HTMLFormElement, search: string): void {
 export function hydrateForm(form: HTMLFormElement, search: string = window.location.search): void {
   if (!claim(form)) return;
   prefill(form, search);
+  watchForm(form);
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (root(form).dataset.state === 'loading') return;
-    void send(form);
+    if (checkForm(form)) void send(form);
   });
-  const clear = (e: Event) => {
-    const box = (e.target as HTMLElement).closest<HTMLElement>('[data-field]');
-    if (box && (e.target as HTMLElement).getAttribute('aria-invalid')) clearField(box);
-  };
-  form.addEventListener('input', clear);
-  form.addEventListener('change', clear);
 }
 
-// The one script for every moss form: a request form and a subscribe form.
+/**
+ * A form a plugin or theme draws itself opts in with `data-moss-check` and the
+ * field markup: moss checks it first, and a refused submit never reaches the
+ * form's own handler. Bound on the document, so a form drawn after load is
+ * covered; `invalid` catches a form drawn after the last sweep, whose browser
+ * check would otherwise run first and show only its bubble.
+ */
+export function watchCheckedForms(doc: Document = document): void {
+  doc.addEventListener(
+    'submit',
+    (e) => {
+      const form = e.target as HTMLFormElement;
+      if (!form.matches?.('form[data-moss-check]') || checkForm(form)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+  doc.addEventListener(
+    'invalid',
+    (e) => {
+      const form = (e.target as HTMLInputElement).form;
+      if (!form?.matches('form[data-moss-check]')) return;
+      e.preventDefault();
+      if (!form.noValidate) {
+        watchForm(form);
+        checkForm(form);
+      }
+    },
+    true,
+  );
+}
+
+// The one script for every moss form: a request form, a subscribe form, and any form that asks to be checked.
 autoHydrate<HTMLFormElement>('form[data-moss-form]', (f) => hydrateForm(f));
 autoHydrate<HTMLFormElement>('form.moss-subscribe-form[data-moss-hosted="true"]', hydrateSubscribeForm);
+autoHydrate<HTMLFormElement>('form[data-moss-check]', (f) => claim(f) && watchForm(f));
+if (typeof document !== 'undefined') watchCheckedForms();

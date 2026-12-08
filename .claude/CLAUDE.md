@@ -4,10 +4,10 @@ Read [ARCHITECTURE.md](../ARCHITECTURE.md) before creating or moving any file �
 
 ## This repository is public
 
-This is the MIT-licensed public half of moss (`moss-core`, `moss-build`, `moss-cli`, `packages/`). Everything committed here is visible to the world. Before writing anything (code, comments, commit messages, docs):
+This is moss: the engine and the command line (`moss-core`, `moss-build`, `moss-cli`), the desktop app (`moss-desktop`, `moss-server`, `apps/desktop`) and `packages/`, MIT-licensed. Everything committed here is visible to the world. Before writing anything (code, comments, commit messages, docs):
 
 - No paths from outside this repository, and no names of other repositories.
-- No internal ADR ids or design-doc paths (`docs/decisions/…`, `docs/archive/…`) — they live in the private desktop repo and a stranger can't open them. Keep the claim and reword it to stand on its own. `25dc7f1f` removed about 560 of these, and a change prepared the same day re-added two from text it had copied before that commit.
+- No internal ADR ids or design-doc paths (`docs/decisions/…`, `docs/archive/…`) — they live in a private repository and a stranger can't open them. Keep the claim and reword it to stand on its own. `25dc7f1f` removed about 560 of these, and a change prepared the same day re-added two from text it had copied before that commit.
 - No client, site, or person names.
 - No internal issue/tracker numbers — they resolve against the wrong tracker for a stranger reading this repo, or don't resolve at all.
 - No vocabulary from the private work process: plan stage or task labels ("Stage 3", "Task A5"), the names of review passes ("the thermo review"), "the design doc", or the filenames of private documents (even a bare name like `proving-a-change.md`). Say the technical reason itself. In one batch on 2026-09-29, four of seven commits leaked terms like these after the bullets above had been read, because none of those bullets names them.
@@ -26,7 +26,7 @@ On a branch, test the crate you touched, narrowed to what you changed: `cargo te
 
 Two checks of generated files run at the landing gate and in the pre-push hook, but not in a narrowed test run, so run both before a branch is landed: `MOSS_BIN=target/debug/moss-cli node scripts/sync-reference.mjs --check` (the reference pages `moss describe` generates, such as a hook's row) and `cargo test -p moss-build --lib the_bindings_page_css` (the bindings page's stylesheet). A stale file found at the gate sends the batch back through the whole gate. In November 2026 that happened to two batches in a row.
 
-Build output is checked byte-for-byte by a snapshot suite: `cargo test -p moss-build --test snapshot_tests`. Regenerate its fixtures deliberately, never to silence a failure you haven't read, with `SNAPSHOTS=overwrite cargo test -p moss-build --test snapshot_tests`.
+Build output is checked byte-for-byte by a snapshot suite: `cargo test -p moss-build --test snapshot_tests`. Regenerate its fixtures deliberately, never to silence a failure you haven't read, with `SNAPSHOTS=overwrite cargo test -p moss-build --test snapshot_tests`. The desktop app keeps a second set of snapshot fixtures under `apps/desktop/tests/fixtures/*/expected`, so a change to published-page CSS or markup regenerates those too: `SNAPSHOTS=overwrite cargo test -p moss-desktop --test it snapshot_tests -- --test-threads=1`. In December 2026 a batch passed every moss-build snapshot and went red at the landing gate on the desktop set, which still held the old stylesheet.
 
 A change to published-page CSS, a site script (the places explorer, embeds) or the markup they read also runs `scripts/render-gates.sh`, which builds real sites and checks layout and paint in chromium and webkit. Neither `cargo test` nor the snapshots can see either. A gate that pins behaviour you changed on purpose is updated in the same change, with the reason in the commit; otherwise the code is wrong. In October 2026 a run of map changes landed with green unit and snapshot suites, and about fourteen render gates failed only at the release check.
 
@@ -54,7 +54,7 @@ If it's red because your change grew something and that growth is deliberate, us
 node scripts/ratchet.mjs accept prod_lines_per_file "<reason>" --path <file>
 ```
 
-The reason must say why the growth is worth it, in at least 15 characters; `wip`, the row name or the path alone are refused. Include the printed `Ratchet-Accept: <row> <key> — <reason>` line(s) in your commit message; a `commit-msg` hook checks for it whenever the baseline file is staged. If your change only shrank something, run `tighten` instead — it lowers the baseline, drops entries and dispositions that no longer apply, and never raises it.
+The reason must say why the growth is worth it, in at least 15 characters; `wip`, the row name or the path alone are refused. On structural rows (`prod_lines_per_file`, `direct_deps_per_crate`, `children_per_dir`, `seam_surface`), the reason must also include `[offset: ...]` or `[consolidation: M-nnn]`. Include the printed `Ratchet-Accept: <row> <key> — <reason>` line(s) in your commit message; a `commit-msg` hook checks for it whenever the baseline file is staged. If your change only shrank something, run `tighten` instead — it lowers the baseline, drops entries and dispositions that no longer apply, and never raises it.
 
 Hooks live in `.githooks/` and install automatically via `pnpm install`'s `prepare` script. If they aren't active, `git config core.hooksPath .githooks` from the repo root wires them in.
 

@@ -1,0 +1,15 @@
+{
+  "scopeName": "moss.fence.injection",
+  "injectionSelector": "L:text.html.markdown -meta.embedded -markup.fenced_code",
+  "patterns": [
+    {
+      "comment": "Mirrors FENCE in src/authoring-core.ts, plus a capture for the colons",
+      "match": "^(:::)\\s*([A-Za-z][\\w-]*)?(.*)$",
+      "captures": {
+        "1": { "name": "keyword.control.moss-fence" },
+        "2": { "name": "entity.name.tag.moss-block" },
+        "3": { "name": "string.unquoted.moss-block-args" }
+      }
+    }
+  ]
+}

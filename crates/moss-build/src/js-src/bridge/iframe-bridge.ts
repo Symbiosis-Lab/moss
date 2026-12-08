@@ -14,10 +14,10 @@
 
 import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter } from "./morph-guard";
+import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { FOCUS_FRACTION, getSourceLine, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
+import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
 import { installBlueprintFallback } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
@@ -28,7 +28,7 @@ import { installContextMenu } from "./context-menu";
 import { installPoint } from "./point";
 import { installReach, type ReachRequest } from "./reach";
 import { installPlainTabReload } from "./plain-tab-reload";
-import { installSelectionSync, resolveSourceTarget } from "./source-target";
+import { installSelectionSync, queryIn, resolveSourceTarget } from "./source-target";
 import { installCaptureResponder } from "./capture/responder";
 
 (function () {
@@ -212,6 +212,9 @@ import { installCaptureResponder } from "./capture/responder";
 
   const reach = installReach(window);
 
+  const find = (selector: string, file: unknown): Element | null =>
+    file === undefined ? document.querySelector(selector) : queryIn(document, selector, typeof file === "string" ? file : null);
+
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "moss-rpc-call") return;
 
@@ -248,8 +251,9 @@ import { installCaptureResponder } from "./capture/responder";
           result = document.title;
           break;
 
+        // A trailing file argument (null: the page's own) limits the match to what was written in that file.
         case "document.querySelector":
-          const qsEl = document.querySelector(args[0] as string);
+          const qsEl = find(args[0] as string, args[1]);
           result = qsEl ? serializeElement(qsEl) : null;
           break;
 
@@ -286,7 +290,7 @@ import { installCaptureResponder } from "./capture/responder";
 
         case "element.setStyle":
           const [styleSelector, styleProp, styleValue] = args as [string, string, string];
-          const styleEl = document.querySelector(styleSelector) as HTMLElement;
+          const styleEl = find(styleSelector, args[3]) as HTMLElement;
           if (!styleEl) throw new Error(`Element not found: ${styleSelector}`);
           styleEl.style.setProperty(styleProp, styleValue);
           result = true;
@@ -376,23 +380,7 @@ import { installCaptureResponder } from "./capture/responder";
             break;
           }
 
-          // Search both data-source-line and data-source-range elements
-          const els = document.querySelectorAll('[data-source-line], [data-source-range]');
-          let best: Element | null = null;
-          let bestLine = 0;
-          let next: Element | null = null;
-          let nextLine = Infinity;
-          for (const el of els) {
-            const l = getSourceLine(el);
-            if (l <= targetLine && l > bestLine) {
-              bestLine = l;
-              best = el;
-            }
-            if (l > targetLine && l < nextLine) {
-              nextLine = l;
-              next = el;
-            }
-          }
+          const { best, bestLine, next, nextLine } = anchorsAround(document, targetLine);
           if (best) {
             // ── "Do not move if you do not have to" ────────────────────────
             //
@@ -1098,7 +1086,8 @@ import { installCaptureResponder } from "./capture/responder";
         // own child list and WebKit forbids (`NotSupportedError`). Per-region
         // keeps every mutation inside <head>/<body>. Unchanged nodes — the
         // injected bridge <script>, every <link>/<style> — are matched and
-        // REUSED (no script re-exec, no CSS reflash). See idiomorph's
+        // REUSED (no script re-exec, no CSS reflash); a renamed stylesheet is
+        // held until its successor loads (holdOutgoingSheets). See idiomorph's
         // morphOuterHTML + normalizeParent.
         //
         // Hand over a DocumentFragment, NOT an innerHTML STRING.
@@ -1125,11 +1114,13 @@ import { installCaptureResponder } from "./capture/responder";
         };
         const tally = morphCounter();
         const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
+        holdOutgoingSheets(doc.head);
         Idiomorph.morph(document.head, fragmentOf(doc.head), {
           morphStyle: "innerHTML",
           ignoreActiveValue: true,
           callbacks,
         });
+        releaseOutgoing();
         // idiomorph leaves the focused element's children unmorphed under
         // ignoreActiveValue; a click focuses <main tabindex="-1">, so keep it for typing only.
         const active = document.activeElement as HTMLElement | null;

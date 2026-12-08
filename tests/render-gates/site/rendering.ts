@@ -27,3 +27,17 @@ export async function untilRendering(page: Page): Promise<void> {
     )
     .toBe(true);
 }
+
+/**
+ * Until the world map's canvas, wider than `previous` px, is on screen; returns
+ * its width. A zoom that needs a sharper map replaces the canvas a moment after
+ * the gesture, and WebKit renders no frame while it draws: pass the width from
+ * before the gesture to wait for that too.
+ */
+export async function worldDrawn(page: Page, previous = 0): Promise<number> {
+  const surface = page.locator("canvas.moss-places-world-surface");
+  const width = async (): Promise<number> => ((await surface.count()) === 1 ? surface.evaluate((el) => (el as HTMLCanvasElement).width) : 0);
+  await expect.poll(width, { timeout: 20000 }).toBeGreaterThan(previous);
+  await untilRendering(page);
+  return width();
+}

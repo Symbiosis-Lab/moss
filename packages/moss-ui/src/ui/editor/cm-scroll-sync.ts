@@ -7,6 +7,7 @@
 // based sync. The anchor ID algorithm must match Rust's
 // obsidian_heading_anchor() in crates/moss-core/src/heading/anchor.rs.
 
+import { completionStatus } from '@codemirror/autocomplete';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
 // ── Pure functions (tested directly) ────────────────────────────────────
@@ -143,6 +144,18 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
   return line.number;
 }
 
+/** Room kept at the editor's bottom for the insert pill (36px, and its 16px inset). */
+export const BOTTOM_BAND = 64;
+
+/**
+ * The scroll margin for the title and chips above the text, so line 1 scrolls
+ * to below them. At most half the room: CM6 hides a menu whose caret is in a
+ * margin, so in a short pane a whole title's margin would hide every menu.
+ */
+export function titleMargin(view: Pick<EditorView, 'scrollDOM' | 'contentDOM'>): number {
+  return Math.max(0, Math.min(view.contentDOM.offsetTop, (view.scrollDOM.clientHeight - BOTTOM_BAND) / 2));
+}
+
 /**
  * Scroll the editor so that the given 1-based line number sits at the focus
  * line — `fraction` of the viewport down from the top (default
@@ -157,8 +170,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
  * CM6 does the positioning, because only CM6 can place a line it has not
  * rendered: it renders the target first, then scrolls by its real coordinates
  * (`coordsAtPos` is null for any line outside the rendered viewport). `start` plus a margin puts the line's top `fraction` of the
- * viewport down; the margin is counted from below the scroll margin cm-editor
- * reserves for the title and chips (`contentDOM.offsetTop`), which CM6 adds
+ * viewport down; the margin is counted from below `titleMargin`, which CM6 adds
  * first. (`center` would ignore the margin and land below the middle.)
  *
  * @param view - The CM6 EditorView instance
@@ -168,7 +180,7 @@ export function getFocusLine(view: { scrollDOM: HTMLElement; contentDOM?: HTMLEl
 export function scrollEditorToLine(view: Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch'>, lineNumber: number, fraction: number = FOCUS_FRACTION): void {
   const clampedLine = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
   const pos = view.state.doc.line(clampedLine).from;
-  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - view.contentDOM.offsetTop);
+  const yMargin = Math.max(0, view.scrollDOM.clientHeight * fraction - titleMargin(view));
   view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin }) });
 }
 
@@ -255,6 +267,45 @@ export const roomBelowLastLine = ViewPlugin.fromClass(class {
     });
   }
 });
+
+/**
+ * Keep an open completion menu on screen when the page grows above the caret,
+ * as a picture does when it draws late. CM6 hides a menu whose caret
+ * line has left the visible part, and scrolls back to the caret only on a key:
+ * its own scroll anchor is lost when a second update lands in the frame that
+ * draws it. A caret the person scrolled away from is left alone.
+ */
+export const menuStaysInView = ViewPlugin.fromClass(class {
+  /** The caret's height in the document when it was last visible; null with no menu, or scrolled away from. */
+  caretTop: number | null = null;
+  private gone = false;
+  constructor(readonly view: EditorView) {}
+  update(u: ViewUpdate): void {
+    if (completionStatus(u.state) === null) this.caretTop = null;
+    else this.measure();
+  }
+  measure(): void {
+    this.view.requestMeasure({
+      key: this,
+      read: (v) => {
+        const caret = v.coordsAtPos(v.state.selection.main.head);
+        const pane = v.scrollDOM.getBoundingClientRect();
+        const margins = v.state.facet(EditorView.scrollMargins).map((m) => m(v));
+        const top = pane.top + Math.max(0, ...margins.map((m) => m?.top ?? 0));
+        const bottom = pane.bottom - Math.max(0, ...margins.map((m) => m?.bottom ?? 0));
+        return caret && { top: caret.top - pane.top + v.scrollDOM.scrollTop, shown: caret.bottom > top && caret.top < bottom };
+      },
+      write: (caret) => {
+        const was = this.caretTop;
+        this.caretTop = caret?.shown ? caret.top : null;
+        if (!caret || caret.shown || was === null || Math.abs(caret.top - was) < 1) return;
+        // CM6 refuses a dispatch inside its measure.
+        queueMicrotask(() => { if (!this.gone) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head) }); });
+      },
+    });
+  }
+  destroy(): void { this.gone = true; }
+}, { eventObservers: { scroll() { if (this.caretTop !== null) this.measure(); } } });
 
 type RevealView = Pick<EditorView, 'scrollDOM' | 'contentDOM' | 'state' | 'dispatch' | 'lineBlockAt' | 'documentTop' | 'focus'>;
 
@@ -384,6 +435,13 @@ export function findRuleLine(
     i++;
   }
   return null;
+}
+
+/** The 1-based line of the first declaration of the custom property `token` (`--moss-color-text`), or null. */
+export function findTokenLine(source: string, token: string): number | null {
+  const declaration = new RegExp(`^\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`);
+  const index = source.split('\n').findIndex((line) => declaration.test(line));
+  return index < 0 ? null : index + 1;
 }
 
 /** Markdown formatting markers to strip when searching for preview text in source. */

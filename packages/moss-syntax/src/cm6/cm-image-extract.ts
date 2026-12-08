@@ -223,14 +223,17 @@ export function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | null
  */
 export interface FolderEmbedParams {
   style?: string;
-  sort?: 'date' | 'date-asc' | 'weight' | 'title';
+  sort?: 'date' | 'date-asc' | 'order' | 'title';
   depth?: string;
   group?: string;
   limit?: number;
 }
 
 /** `sort:` values the build recognises; anything else clears the axis. */
-const SORT_AXES = new Set(['date', 'date-asc', 'weight', 'title']);
+// `weight` is the older name of `order`, read as it.
+const SORT_AXES = new Map<string, NonNullable<FolderEmbedParams['sort']>>([
+  ['date', 'date'], ['date-asc', 'date-asc'], ['order', 'order'], ['weight', 'order'], ['title', 'title'],
+]);
 
 /**
  * Parse the `key:value,key:value` pothole of a folder embed.
@@ -256,7 +259,7 @@ export function parseFolderParams(raw: string): FolderEmbedParams {
     const v = rustTrim(tok.slice(colon + 1));
     switch (k) {
       case 'limit': out.limit = parseUsize(v); break;
-      case 'sort': out.sort = SORT_AXES.has(v) ? (v as FolderEmbedParams['sort']) : undefined; break;
+      case 'sort': out.sort = SORT_AXES.get(v); break;
       case 'style': out.style = v; break;
       case 'depth': out.depth = v; break;
       case 'group': out.group = v; break;
@@ -298,36 +301,13 @@ function parseUsize(v: string): number | undefined {
  * The parsed folder pothole of an embed, or **null** when this is not a
  * wikilink embed.
  *
- * Null for a markdown image `![](/awards/)` on purpose: the build dispatches a
+ * Null for a markdown image `![](/annals/)` on purpose: the build dispatches a
  * folder-listing marker only from the `![[…]]` form, so that form lists
  * nothing and a card must not claim otherwise.
  */
 export function folderParamsFromEmbed(parts: EmbedParts): FolderEmbedParams | null {
   if (parts.syntax !== 'wikilink-embed') return null;
   return parseFolderParams(parts.pothole ?? '');
-}
-
-/** Chip order is fixed so two embeds with identical semantics render
- *  identically regardless of typing order. */
-const CHIP_ORDER = ['style', 'sort', 'depth', 'group', 'limit'] as const;
-
-/**
- * Canonical `key:value` chips for a parsed pothole.
- *
- * Derived from the PARSED params, never from the raw text: a token the build
- * silently drops produces no chip, and that absence is the diagnostic.
- * `limit:0` is omitted because the build's truncation guard is `n > 0` — a
- * zero limit does nothing.
- */
-export function folderChips(p: FolderEmbedParams): string[] {
-  const out: string[] = [];
-  for (const key of CHIP_ORDER) {
-    const v = p[key];
-    if (v === undefined) continue;
-    if (key === 'limit' && v === 0) continue;
-    out.push(`${key}:${v}`);
-  }
-  return out;
 }
 
 // ── The linked-embed unit ────────────────────────────────────────────

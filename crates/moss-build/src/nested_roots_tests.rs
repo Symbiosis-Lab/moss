@@ -404,7 +404,22 @@ fn classify_home_system_special_and_filesystem_root() {
         RootClass::SystemSpecial("Downloads".into())
     );
     assert_eq!(classify_root(Path::new("/"), Some(home)), RootClass::FilesystemRoot);
+    // Whole-drive shapes that are not `/` itself.
+    assert_eq!(classify_root(Path::new("/Volumes"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive"), Some(home)), RootClass::FilesystemRoot);
+    assert_eq!(classify_root(Path::new("/Users"), Some(home)), RootClass::SystemSpecial("Users".into()));
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    assert_eq!(
+        classify_root(&icloud, Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
+    assert_eq!(
+        classify_root(&home.join("Library/Mobile Documents"), Some(home)),
+        RootClass::CloudProviderRoot { provider: "iCloud Drive".into() }
+    );
     // Deep normal folders stay normal.
+    assert_eq!(classify_root(&icloud.join("blog"), Some(home)), RootClass::Normal);
+    assert_eq!(classify_root(Path::new("/Volumes/Archive/blog"), Some(home)), RootClass::Normal);
     assert_eq!(
         classify_root(&home.join("Sites/blog"), Some(home)),
         RootClass::Normal
@@ -490,6 +505,31 @@ fn sync_copy_names_of_any_entry() {
     }
     for name in ["cache", "cached 2", "cache-host", "cache.removed-20261030", "cache (a/b)", "cache ()"] {
         assert!(!is_sync_copy_of(name, "cache"), "{name}");
+    }
+    assert!(is_sync_copy("My Book 2"), "the mark is read from the end, not the first space");
+}
+
+#[test]
+fn a_file_copy_names_its_original_and_how_it_was_marked() {
+    use CopyKind::*;
+    for (name, original, kind) in [
+        ("About 2.md", "About.md", Numbered),
+        ("About (1).md", "About.md", Numbered),
+        ("About (conflicted copy 2026-12-03).md", "About.md", Marked),
+        ("About (Ana's conflicted copy 2026-12-03).md", "About.md", Marked),
+        ("About (conflicted copy 2026-12-03 101010).md", "About.md", Marked),
+        ("About.sync-conflict-20261203-101010-ABCDEFG.md", "About.md", Marked),
+        ("My Book 2.md", "My Book.md", Numbered),
+        ("Recipe (vegan).md", "Recipe.md", Annotated),
+        ("state 2.toml", "state.toml", Numbered),
+        ("cursor 2", "cursor", Numbered),
+        ("v1.5 2", "v1.5", Numbered),
+        (".moss.sync-conflict-20261203-101010-ABCDEFG", ".moss", Marked),
+    ] {
+        assert_eq!(file_copy_of(name), Some((original.to_string(), kind)), "{name}");
+    }
+    for name in ["About.md", "Chapter2.md", "About 2a.md", ".md", "About ().md"] {
+        assert_eq!(file_copy_of(name), None, "{name}");
     }
 }
 

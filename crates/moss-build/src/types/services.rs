@@ -43,8 +43,10 @@ use super::runtime::{
 /// 4. Background task converts videos and emits `asset_ready` events
 #[derive(Debug, Clone)]
 pub struct BackgroundContext {
-    /// Title-only sharing cards planned during HTML rendering.
+    /// Sharing cards planned during HTML rendering.
     pub og_requests: Vec<crate::build::page::og_card::deferred::CardRequest>,
+    /// Pages left on the stage as an unsealed render wrote them.
+    pub(crate) carried_unsealed: std::collections::HashSet<String>,
     /// The feeds, llms.txt and sitemap.xml, written after the preview paints.
     pub(crate) site_files: Option<crate::build::feeds::site_files::SiteFiles>,
     /// Videos that need MOV→MP4 conversion
@@ -110,7 +112,7 @@ pub struct BackgroundContext {
     /// already reassigns `video_items` here the same way).
     pub carried_advisories: Vec<crate::advisory::Advisory>,
     /// The build's one members policy, for the source copy.
-    pub members_policy: moss_core::frontmatter::member_cascade::MemberCascade,
+    pub source_policy: moss_core::frontmatter::source_policy::SourcePolicy,
     /// One hash per source file for this build's asset walk and media lanes.
     pub(crate) source_oids: std::sync::Arc<crate::build::cache::source_oids::SourceOids>,
 }
@@ -123,6 +125,7 @@ impl BackgroundContext {
     pub(crate) fn for_test() -> Self {
         Self {
             og_requests: Vec::new(),
+            carried_unsealed: Default::default(),
             site_files: None,
             video_items: Vec::new(),
             image_items: Vec::new(),
@@ -140,7 +143,7 @@ impl BackgroundContext {
             notebook_files: Vec::new(),
             rung_plan: Default::default(),
             carried_advisories: Vec::new(),
-            members_policy: Default::default(),
+            source_policy: Default::default(),
             source_oids: Default::default(),
         }
     }

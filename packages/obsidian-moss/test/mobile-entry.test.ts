@@ -37,11 +37,14 @@ it("imports main and loads on mobile with Electron and every Node module forbidd
   const events: Record<string, (...args: unknown[]) => void> = {};
   const files = [{ path: "page.md" }];
   const hidden: Record<string, string> = {};
+  const write = vi.fn();
   const app = {
     vault: {
+      configDir: ".obsidian",
       adapter: {
         exists: async (path: string) => path in hidden,
         read: async (path: string) => hidden[path],
+        write,
         stat: async (path: string) => Object.keys(hidden).some((key) => key.startsWith(`${path}/`)) ? { type: "folder" }
           : path in hidden ? { type: "file" } : null,
       },
@@ -53,7 +56,12 @@ it("imports main and loads on mobile with Electron and every Node module forbidd
     metadataCache: { on: () => ({}) },
   };
   const plugin = new sandbox.module.exports.default(app);
+  const registeredTypes: [string, string][] = [];
+  (plugin as unknown as { registerPropertyType: (name: string, type: string) => void }).registerPropertyType = (name, type) => {
+    registeredTypes.push([name, type]);
+  };
   await plugin.onload();
+  expect(registeredTypes).toEqual([]);
   expect(plugin.commands.map((command) => command.id)).toEqual(["show-fields", "preview-page"]);
   expect(sandbox.desktopLoaded).toBe(false);
   // Not a moss folder: no editor aid and no field to suggest.
@@ -68,6 +76,8 @@ it("imports main and loads on mobile with Electron and every Node module forbidd
   // The vault is the moss folder, so its name carries the mark.
   expect(vaultName.marked).toBe(true);
   expect(plugin.siteOf("page.md")!.schema.fields.has("title")).toBe(true);
+  expect(registeredTypes).toContainEqual(["draft", "checkbox"]);
+  expect(write).not.toHaveBeenCalled();
   expect(plugin.siteOf("page.md")!.site.check("page.md", "[[new]]")).toContain("unresolved link");
   files.push({ path: "new.md" });
   events.create();

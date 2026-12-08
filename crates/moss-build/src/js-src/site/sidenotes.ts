@@ -50,10 +50,11 @@ const ALL_NOTES: Record<Lang, string> = {
 function noteBody(note: HTMLElement): Node[] {
   const clone = note.cloneNode(true) as HTMLElement;
   // The return arrow points home from the endnote list; from the margin it
-  // would point at the line the reader is already on.
+  // would point at the line the reader is already on. The endnote number is
+  // replaced by `.moss-sidenote-number` on the margin aside.
   clone
-    .querySelectorAll("a.moss-footnote-backref")
-    .forEach((a) => a.remove());
+    .querySelectorAll("a.moss-footnote-backref, .moss-footnote-number")
+    .forEach((el) => el.remove());
   // Every id in here already exists on the canonical note. Taking the
   // children rather than the clone itself covers the root's own id too.
   clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
@@ -104,7 +105,9 @@ function alignToColumn(asides: HTMLElement[]): void {
     const columnRight = column.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
     // The note's right edge is its paragraph's plus the reserve (its negative margin).
     const paraRight = aside.getBoundingClientRect().right + parseFloat(style.marginRight);
-    return Math.max(0, columnRight - paraRight);
+    // On a theme's wide frame the column ends far past the paragraph: stop at the window's edge.
+    const room = document.documentElement.clientWidth - aside.getBoundingClientRect().right;
+    return Math.max(0, Math.min(columnRight - paraRight, room));
   });
   asides.forEach((aside, i) => {
     if (shifts[i] >= 0.5) aside.style.translate = `${shifts[i]}px 0`;
@@ -560,12 +563,13 @@ export function initSidenotes(arrive = true): void {
       addEventListener("scroll", onScroll, { passive: true });
     }
 
-    // The only control inside the sheet is the backref. A note is text to
-    // read, not a target to hit: making one clickable would put a silent
-    // hitbox under every line the reader is in the middle of.
+    // The only return controls inside the sheet are the backref and the note
+    // number. A note's body is text to read, not a target to hit: making the
+    // whole item clickable would put a silent hitbox under every line the
+    // reader is in the middle of.
     section.addEventListener("click", (e) => {
       const back = (e.target as Element).closest<HTMLAnchorElement>(
-        "a.moss-footnote-backref",
+        "a.moss-footnote-backref, a.moss-footnote-number",
       );
       if (back && lifted) {
         // The sheet stays up: the reader checks the passage against the note.

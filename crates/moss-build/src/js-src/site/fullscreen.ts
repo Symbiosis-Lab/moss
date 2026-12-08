@@ -52,8 +52,8 @@ const COLLAGE_LINK = ".moss-grid[data-collage] figure.moss-image > a[href]";
 const TRIGGERS = `.media-item, .moss-gallery-link, ${PICTURES}`;
 
 const LIGHTBOX = `<button class="lightbox-close" aria-label="Close">&times;</button>
-<div class="lightbox-content"><img class="lightbox-image" src="" alt="" hidden /><video class="lightbox-video" controls playsinline hidden></video><iframe class="lightbox-iframe" hidden></iframe></div>
-<div class="lightbox-caption"><p class="lightbox-title"></p><a class="lightbox-article-link" href="" hidden></a></div>
+<div class="lightbox-content"><img class="lightbox-image" alt="" hidden /><video class="lightbox-video" controls playsinline hidden></video><iframe class="lightbox-iframe" hidden></iframe></div>
+<div class="lightbox-caption"><p class="lightbox-title"></p><a class="lightbox-article-link" hidden></a></div>
 <button class="lightbox-nav lightbox-prev" aria-label="Previous">&lsaquo;</button>
 <button class="lightbox-nav lightbox-next" aria-label="Next">&rsaquo;</button>`;
 
@@ -166,13 +166,18 @@ const LIGHTBOX = `<button class="lightbox-close" aria-label="Close">&times;</but
     holdPageScroll("fullscreen", true);
   }
 
+  // Stops an embed playing. An empty src is invalid and resolves to the page itself.
+  function unload(iframe: HTMLIFrameElement): void {
+    if (iframe.hasAttribute("src")) iframe.src = "about:blank";
+  }
+
   function close(): void {
     const lightbox = lightboxEl();
     lightbox.hidden = true;
     holdPageScroll("fullscreen", false);
     lightbox.querySelector<HTMLVideoElement>(".lightbox-video")?.pause();
     const iframe = lightbox.querySelector<HTMLIFrameElement>(".lightbox-iframe");
-    if (iframe) iframe.src = "";
+    if (iframe) unload(iframe);
     // Return focus to the picture the reader was last looking at: the one
     // that opened the viewer, or the one they stepped to.
     triggers[currentIndex]?.focus();
@@ -194,7 +199,7 @@ const LIGHTBOX = `<button class="lightbox-close" aria-label="Close">&times;</but
     }
     if (iframe) {
       iframe.hidden = true;
-      iframe.src = "";
+      unload(iframe);
     }
 
     switch (item.type) {
@@ -231,7 +236,8 @@ const LIGHTBOX = `<button class="lightbox-close" aria-label="Close">&times;</but
       titleEl.hidden = (titleEl.textContent || "").trim() === "";
     }
     if (articleLink) {
-      articleLink.href = item.articleUrl;
+      if (item.articleUrl) articleLink.href = item.articleUrl;
+      else articleLink.removeAttribute("href");
       articleLink.hidden = !item.articleUrl;
       // The build writes both labels in the page's language; a viewer the script built has neither.
       const label = item.toPage ? articleLink.dataset.pageLabel : articleLink.dataset.articleLabel;

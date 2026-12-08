@@ -91,7 +91,7 @@ fn test_challenge_detected_via_body_markers() {
     assert!(is_edge_challenge(None, body));
 }
 
-/// A genuine moss-seta JSON error must pass through unchanged so support
+/// A genuine seta JSON error must pass through unchanged so support
 /// still sees the authored reason — never mislabeled as a security check.
 #[test]
 fn test_json_api_error_is_not_a_challenge() {
@@ -394,9 +394,9 @@ fn test_client_creation_uses_env_var() {
         .lock()
         .unwrap_or_else(|e| e.into_inner());
     let identity = test_identity();
-    std::env::set_var("MOSS_SETA_URL", "https://moss-seta-test.fly.dev");
+    std::env::set_var("MOSS_SETA_URL", "https://seta-test.example.com");
     let client = MossSetaClient::with_identity(&identity);
-    assert_eq!(client.base_url, "https://moss-seta-test.fly.dev");
+    assert_eq!(client.base_url, "https://seta-test.example.com");
     std::env::remove_var("MOSS_SETA_URL");
 }
 
@@ -505,9 +505,9 @@ fn test_new_uses_env_var() {
     let _env = crate::ENV_TEST_MUTEX
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    std::env::set_var("MOSS_SETA_URL", "https://moss-seta-test.fly.dev");
+    std::env::set_var("MOSS_SETA_URL", "https://seta-test.example.com");
     let client = MossSetaClient::new();
-    assert_eq!(client.base_url, "https://moss-seta-test.fly.dev");
+    assert_eq!(client.base_url, "https://seta-test.example.com");
     assert!(client.identity.is_none());
     std::env::remove_var("MOSS_SETA_URL");
 }
@@ -1093,6 +1093,7 @@ fn auth_status_test_client(base_url: &str) -> MossSetaClient {
         base_url: MossSetaClient::validate_url(base_url),
         identity: None,
         wire: Default::default(),
+        deploy_gzip: Default::default(),
     }
 }
 

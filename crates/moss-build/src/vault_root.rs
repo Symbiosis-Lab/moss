@@ -322,7 +322,7 @@ impl VaultTarget {
             .filter(|rel| !rel.as_os_str().is_empty())
             // Windows `strip_prefix` yields backslash-separated relative paths; normalize
             // to `/` so target_file uses the build convention.
-            .map(|rel| moss_core::slug::normalize_separators(&rel.to_string_lossy()));
+            .map(moss_core::slug::slashed);
         Ok(Self {
             root,
             target_file,

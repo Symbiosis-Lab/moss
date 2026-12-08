@@ -90,7 +90,10 @@ async fn test_generation_403_not_in_setas_words_stays_an_error() {
 async fn test_generation_404_is_not_found_and_401_stays_an_error() {
     let server = StandIn::json(404, r#"{"error":"Site not found"}"#).await;
     let result = client_for(&server).generation("her-blog", None).await;
-    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound)), "{result:?}");
+    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound { by_service: true })), "{result:?}");
+    let server = StandIn::new(404, &[("content-type", "text/html")], |_, _| "<html><body>Not found</body></html>".to_string()).await;
+    let result = client_for(&server).generation("her-blog", None).await;
+    assert!(matches!(result, Ok(crate::seta::sites::Generation::NotFound { by_service: false })), "{result:?}");
     let server = StandIn::json(401, r#"{"error":"Invalid signature"}"#).await;
     let result = client_for(&server).generation("her-blog", None).await;
     assert!(matches!(result, Err(crate::seta::client::SetaError::Api { status: 401, .. })), "{result:?}");
@@ -120,7 +123,7 @@ async fn list_upload_sessions_treats_404_as_no_sessions() {
     assert!(result.unwrap().is_empty(), "404 must produce an empty list");
 }
 
-/// The wire shape, pinned against moss-seta's `listUploadSessions`.
+/// The wire shape, pinned against seta's `listUploadSessions`.
 #[tokio::test]
 async fn list_upload_sessions_parses_the_server_shape() {
     let server = StandIn::json(200, r#"[{"uploadId":"u-1","filePath":"audio/dreamin.mp3","size":8910888,"offset":4194304}]"#).await;
@@ -136,7 +139,7 @@ async fn list_upload_sessions_parses_the_server_shape() {
 }
 
 /// 200 with a real generation_id → the id, and when it went live in the
-/// server's Unix seconds (what `moss deploy`'s stale-copy check compares).
+/// server's Unix seconds (what `moss publish`'s stale-copy check compares).
 #[tokio::test]
 async fn test_live_generation_200_carries_id_and_deployed_at() {
     let server = StandIn::json(200, r#"{"generation_id":"abc123def456abcd","deployed_at":1718000000}"#).await;

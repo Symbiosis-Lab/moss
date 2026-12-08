@@ -81,8 +81,8 @@ pub struct ArticleInfo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub untitled: bool,
 
-    /// A page reached only by its link (`search_engines: false`): no copy of
-    /// it goes anywhere, whatever its channel choices say.
+    /// A page reached only by its link (`search_engines: false`), or one of a
+    /// plain folder: no copy of it goes anywhere, whatever its channel choices say.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden_from_search_engines: bool,
 }
@@ -254,7 +254,7 @@ impl ArticleMap {
     }
 
     /// Every page with a source file, as `(pretty URL key, source path,
-    /// title)`. The URL key is the map's own form (`awards/a`, `awards/`, ``
+    /// title)`. The URL key is the map's own form (`annals/a`, `annals/`, ``
     /// for home); [`Self::canonical_url`] turns it into the deployed path.
     /// The one enumeration the editor's URL index and the link-target
     /// completion both read, so the two can never disagree on what a
@@ -269,7 +269,7 @@ impl ArticleMap {
             }))
     }
 
-    /// The deployed path for a map key: `/awards/a/`, `/` for home.
+    /// The deployed path for a map key: `/annals/a/`, `/` for home.
     pub fn canonical_url(key: &str) -> String {
         let key = key.trim_matches('/');
         if key.is_empty() { "/".to_string() } else { format!("/{key}/") }
@@ -555,7 +555,7 @@ pub fn build_article_map(
             uid: doc.uid.clone(),
             syndicate: doc.channels(),
             untitled: doc.untitled,
-            hidden_from_search_engines: doc.hidden_from_search_engines(),
+            hidden_from_search_engines: doc.kept_from_channels(),
         };
         map.articles.insert(pretty_url, article_info);
     }

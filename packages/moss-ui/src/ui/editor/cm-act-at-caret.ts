@@ -10,7 +10,8 @@
 import { EditorView, keymap } from '@codemirror/view';
 import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
-import { blockEmbedOnLine, embedAt } from './cm-block-embeds';
+import { embedAt } from './cm-block-embeds';
+import { blockEmbedOnLine } from './cm/embed/embed-lines';
 import { commentParsedField, openCommentPopover } from './cm-comment';
 import { openCardAt } from './cm-reference-card';
 import { referenceSiteAt } from './cm-link-nav';

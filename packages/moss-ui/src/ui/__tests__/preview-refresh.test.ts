@@ -32,7 +32,6 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     setNavigationResultListener: vi.fn(),
     setPreviewRequirementListener: vi.fn(),
     // PreviewManager wires the device-mode change listener (zoom re-apply).
-    setDeviceModeChangeListener: vi.fn(),
   },
 }));
 
@@ -50,6 +49,7 @@ vi.mock("../preview/preview-hairline", () => ({
   PreviewHairline: vi.fn().mockImplementation(() => ({
     cancelPendingDissolve: vi.fn(),
     handOverToPaint: vi.fn(),
+    paintLeft: vi.fn(),
     dissolveAfter: vi.fn(),
     setBuildProgress: vi.fn(),
     complete: vi.fn((cb?: () => void) => cb?.()),

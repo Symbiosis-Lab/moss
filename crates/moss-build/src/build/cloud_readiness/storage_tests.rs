@@ -163,7 +163,8 @@ fn availability_detached_waiters_share_native_call_and_emit_one_recovery_arrival
     assert_eq!(pool.snapshot().in_flight, 1);
     *gate.0.lock().unwrap() = true;
     gate.1.notify_all();
-    wait_until(|| pool.snapshot().in_flight == 0);
+    // The detached call's result is replaced by one queued rerun for the folder; the arrival lands when that rerun settles.
+    wait_until(|| { let snapshot = pool.snapshot(); snapshot.in_flight == 0 && snapshot.waiting == 0 });
     assert_eq!(pool.take_structural_arrivals(root.path()).wake_count(), 1);
     assert_eq!(pool.take_structural_arrivals(root.path()).wake_count(), 0);
 }

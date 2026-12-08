@@ -26,13 +26,20 @@ import {
   type StyleAidOptions,
 } from '@symbiosis-lab/moss-syntax/cm6';
 import { createApplyEmbedWidth } from './embed-width';
-import { followFilePath, followTarget, linkNavExtension, navigateToLinkTarget, navigateToReference, chordTrackingExtension } from './cm-link-nav';
+import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
+import { builtPageSource } from './cm/embed/popover/page-body';
+import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateAnswered, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
-import { insertBarExtension, type InsertBarHooks } from './cm-insert-bar';
+import { insertBarExtension } from './cm-insert-bar';
+import { mediaHooksFacet, type MediaHooks } from './cm/media-insert';
+import { closeInsertMenu, ownFolderPage } from './cm-slash-menu';
+import { frontMatterApart } from './cm/fence-insert';
 import { quietChromeExtension } from './editor-quiet-chrome';
 import { expandDerivedExtension, expandViaBackend } from './expand-derived/extension';
 import { blockEmbedsExtension, type ResolveEmbedFn, type NavigateLinkFn, type CanFollowLinkFn } from './cm-block-embeds';
+import { embedTilesExtension } from './cm/embed/embed-tiles';
 import type { ResolveImageFn } from './cm-block-embed-widgets';
 import { actAtCaretExtension } from './cm-act-at-caret';
 import { createReferenceResolver, type FileEventsCoordinator } from './cm-reference-resolver';
@@ -44,21 +51,26 @@ import {
   currentArticleCardProvider, isCurrentArticleMapAt, openCardAt, closeCard, withLinkControls, type CurrentArticleCardData, type CardProvider,
 } from './cm-reference-card';
 import { problemCardAugmenter, problemsExtension } from './cm-problems';
-import { toRelative } from './path-domain';
+import { toAbsolute, toRelative } from './path-domain';
 import { pasteExtension, type PasteOptions } from './cm-paste';
 import { assetBustQuery } from './asset-bust';
 import { sourceAssetUrl } from './source-asset-url';
 import { jsonEditingExtension } from './cm-json';
 import { osDropCaret, blockDropCursor } from './cm-os-drop-caret';
 import { clearOutsideWashLater, outsideWashOf, revealFlashExtension } from './cm-reveal-flash';
-import { roomBelowLastLine } from './cm-scroll-sync';
-import { dropExtension, type DestinationFor } from './cm-drop';
-import { focusPointExtension, pictureActExtension, pictureAtCaretField, heroWordsExtension, sourceMarkdownExtensions } from './cm';
+import { BOTTOM_BAND, menuStaysInView, roomBelowLastLine, titleMargin } from './cm-scroll-sync';
+import { dropExtension, type RefFor } from './cm-drop';
+import { caretLineExtension } from './cm/caret-line';
+import { focusPointExtension } from './cm/focus-point';
+import { heroWordsExtension } from './cm/hero-words';
+import { pictureActExtension } from './cm/picture-act';
+import { pictureAtCaretField } from './cm/picture-context';
+import { sourceMarkdownExtensions } from './cm/source-extensions';
 import { host as uiHost } from "../host";
-import { tokenReach, type TokenReach } from './cm/token-reach';
+import { tokenReach } from './cm/token-reach';
 import { engine } from '../engine';
 
-export { MARKDOWN_EXTENSIONS } from './cm';
+export { MARKDOWN_EXTENSIONS } from './cm/source-extensions';
 
 /** Resolve a unified-cache reference envelope to a renderable image, or
  *  undefined. Reads the `resolved` ResolvedAsset off the (text, is_embed:true)
@@ -87,10 +99,10 @@ export function resolveCachedImage(
   };
 }
 
-/** `reach` goes with CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
-function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, reach: TokenReach): Extension {
+/** Reach is built for CSS only: the preview finds a token's rule in the theme's stylesheets, never in a template's `<style>`. */
+function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePath: string | undefined, currentPath: () => string, tokenTable: StyleAidOptions['tokenTable']): Extension {
   switch (fileType) {
-    case 'html': return [html(), styleEditing()];
+    case 'html': return [html(), styleEditing(undefined, tokenTable)];
     case 'javascript': {
       const ext = filePath?.split('.').pop()?.toLowerCase();
       return javascript({
@@ -98,7 +110,10 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
         jsx: ext === 'jsx' || ext === 'tsx',
       });
     }
-    case 'css': return [css(), styleEditing(reach.onScrub), reach.extension];
+    case 'css': {
+      const reach = tokenReach(currentPath, uiHost.bus);
+      return [css(), styleEditing(reach.onScrub, tokenTable), reach.extension];
+    }
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
     case 'plain': return [];
@@ -106,11 +121,12 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
 }
 
 /** The style aid in theme CSS and templates' `<style>`: colour swatches and the picker, and the widget under a token's line; each pick is one undo step. */
-function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
+function styleEditing(onScrub?: StyleAidOptions['onScrub'], tokenTable?: StyleAidOptions['tokenTable']): Extension {
   return [
     styleAid({
       writeAnnotations: () => [isolateHistory.of('full')],
       onScrub,
+      tokenTable,
       strings: {
         pick: () => t('editor.colour_pick'),
         token: (name, value) => t('editor.colour_token', { name, value }),
@@ -120,6 +136,7 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
         faces: (name) => t('editor.style_faces', { name }),
         steps: (name) => t('editor.style_steps', { name }),
         value: (name) => t('editor.style_value', { name }),
+        palette: () => t('editor.style_palette'),
       },
     }),
     // ⌘K acts on what is at the caret, as it opens a link's card in a page: the picker at a colour, else the token's widget.
@@ -133,6 +150,12 @@ function styleEditing(onScrub?: StyleAidOptions['onScrub']): Extension {
 // updates to schedule a spurious save.
 const externalUpdate = Annotation.define<true>();
 
+/** Whether an update changed what the file holds: a pending insert's own typing does not. */
+function changesCommitted(update: ViewUpdate): boolean {
+  return !(pendingOf(update.startState) || pendingOf(update.state))
+    || committedText(update.startState) !== committedText(update.state);
+}
+
 // `applyEmbedWidth` lives in embed-width.ts as a factory over `setImageWidth`,
 // so cm-reference-card.ts's width-preset actions use the SAME function. This
 // module builds the one real instance from the engine command, uses it below
@@ -143,6 +166,9 @@ export const applyEmbedWidth = createApplyEmbedWidth(async (md, width) => {
   const r = await engine.setImageWidth(md, width);
   return r.status === 'ok' ? r.data : md;
 });
+
+/** An edit that ends a gesture (an instrument's write, a grip's drop) is saved at once rather than after the typing pause. */
+export const endsGesture = (tr: Transaction): boolean => tr.isUserEvent('input.instrument') || tr.isUserEvent('move.line.drop');
 
 export interface CmEditorOptions {
   content: string;
@@ -188,6 +214,12 @@ export interface CmEditorOptions {
    * Required for link/asset resolution.
    */
   getFromFile?: () => string;
+  /** Creates a page or folder for the open page and returns the reference to it, or null when none was made: behind the problem card's "Create page" and the pending insert's Create rows. */
+  createPageForLink?: (title: string, kind?: 'page' | 'folder') => Promise<string | null | void>;
+  /** The build's token table, from the engine's bootstrap. */
+  tokenTable?: StyleAidOptions['tokenTable'];
+  /** Whether the open file is its folder's home as the tree lists it (`EntryRecord.isHome`). */
+  getIsHome?: () => boolean;
   /**
    * Getter for the absolute project root (vault folder), or `null` when no
    * folder is open. Threaded into the reference card's link/image providers
@@ -212,7 +244,7 @@ export interface CmEditorOptions {
    * editor-main, per file-first architecture); the comment action is wired
    * here from cm-comment. See cm-insert-bar.ts.
    */
-  insertBar?: Omit<InsertBarHooks, 'onComment'>;
+  insertBar?: MediaHooks;
   /** The host draws its bottom band (undo, redo, the insert bar) over the editor's foot, whatever the file. */
   bottomBand?: boolean;
   /**
@@ -235,16 +267,18 @@ export interface CmEditorOptions {
    */
   pasteImage?: PasteOptions['saveImage'];
   /**
-   * A project file's standard-form destination from the open page, for the
-   * embeds a drop, paste or Media pick inserts (cm-drop.ts `DestinationFor`).
+   * A project file's path from the open page and its embed, for what a drop,
+   * paste or Media pick inserts (cm-drop.ts `RefFor`).
    */
-  destinationFor?: DestinationFor;
+  refFor?: RefFor;
   /**
    * Optional EditorFileEvents coordinator. When provided, it is threaded into
    * the reference resolver so all FileChanged/AssetReady subscriptions flow
    * through ONE shared coordinator rather than each subsystem self-subscribing.
    */
   fileEvents?: FileEventsCoordinator;
+  /** Writes a save still waiting, so a rebuild shows it. */
+  saveNow?: () => Promise<unknown>;
   /**
    * Resolve file-tree entry IDs to project-relative paths for the internal
    * tree→editor drop (cm-drop.ts). Called with an array of entry
@@ -304,7 +338,6 @@ export class CmEditor {
     const fromFile = options.getFromFile?.();
     const fileType = fromFile ? detectFileType(fromFile) : 'markdown';
     const isMarkdown = fileType === 'markdown';
-    const hasInsertBar = isMarkdown && !!options.insertBar;
 
     const extensions: Extension[] = [
       this.heldCompartment.of([]),
@@ -316,11 +349,12 @@ export class CmEditor {
       // which REPLACES dropCursor() for tree→editor drags.
       ...(isMarkdown ? [] : [dropCursor()]),
       search({ top: false }),
-      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, tokenReach(() => options.getFromFile?.() ?? '', uiHost.bus)), mossHighlightExtension()]),
+      ...(fileType === 'markdown' ? [] : [languageExtension(fileType, fromFile, () => options.getFromFile?.() ?? '', options.tokenTable), mossHighlightExtension()]),
       // Single-click reveal wash from the preview (any file type — a css/js
       // file opened via a page's asset link maps clicks too).
       ...revealFlashExtension(),
       roomBelowLastLine,
+      menuStaysInView,
       EditorView.lineWrapping,
       ...(options.onHistoryKey
         ? [
@@ -343,24 +377,11 @@ export class CmEditor {
         const external = update.transactions.some(tr => tr.annotation(externalUpdate));
         if (external) return;
         if (update.selectionSet || update.docChanged) options.onCaretMove?.();
-        if (update.docChanged) options.onChange(update.transactions.some((tr) => tr.isUserEvent('input.instrument')));
+        if (update.docChanged && changesCommitted(update)) options.onChange(update.transactions.some(endsGesture));
       }),
-      // Tell CM6's scrollIntoView about the editor heading we re-parent
-      // into `.cm-scroller`. Without this, `view.dispatch({ scrollIntoView: true })`
-      // for line 1 thinks the line is fully visible at scrollTop=0 even
-      // though the heading is covering it. With this, CM6 reserves the
-      // top `headingHeight` px as a margin, so the cursor scrolls below
-      // the heading. Returning null when there's no heading keeps the
-      // default (no margin).
-      EditorView.scrollMargins.of(view => {
-        const top = view.contentDOM.offsetTop;
-        // Keep the caret clear of the fixed bottom band (36px pill + 16px
-        // inset) so typing near the viewport bottom never puts fresh text
-        // under it.
-        const bottom = hasInsertBar || options.bottomBand ? 64 : 0;
-        if (top <= 0 && bottom <= 0) return null;
-        return { top: Math.max(0, top), bottom };
-      }),
+      // The title sits in `.cm-scroller` above the text; the band below keeps
+      // the caret clear of the fixed insert pill.
+      EditorView.scrollMargins.of(view => ({ top: titleMargin(view), bottom: options.bottomBand ? BOTTOM_BAND : 0 })),
       // ArrowUp escape into the title (Obsidian inline-title parity — the mirror
       // of the heading's ArrowDown-descend). When the caret is an EMPTY cursor
       // on line 1 and a title is wired, ArrowUp hands off to `onEscapeTop`
@@ -427,7 +448,7 @@ export class CmEditor {
         return el;
       }));
       // Paste verbs: bare-URL-over-selection → link; clipboard image → save+insert.
-      extensions.push(pasteExtension({ saveImage: options.pasteImage, destinationFor: options.destinationFor }));
+      extensions.push(pasteExtension({ saveImage: options.pasteImage, refFor: options.refFor }));
 
       // Reference resolver (#3) — the ONE push adapter routing BOTH embeds and
       // links through the shared `classify_reference` kernel. It owns the single
@@ -445,28 +466,18 @@ export class CmEditor {
           fileEvents: options.fileEvents,
         });
         extensions.push(...refResolver.extension);
-        // `kind`-routing for the live-preview: look up the embed-context
-        // envelope and hand the classified tag (+ resolved source URL for
-        // video/audio) to the image-block builder. The `src` field enables the
-        // native player path in MediaEmbedBlockWidget. It is always a
-        // moss-source:// URL produced by sourceAssetUrl — never raw user input.
+        // The classified tag, plus the resolved source URL for video/audio so the
+        // widget can draw a native player. The URL is always a moss-source://
+        // URL produced by sourceAssetUrl, never raw user input.
         resolveEmbed = (target) => {
           const env = refResolver.resolvedCache.get(target, true);
           if (!env) return undefined;
           const kind = env.kind.kind;
-          // Forward the source URL for playable media kinds so the widget can
-          // render a native <video>/<audio> element. Other kinds get no `src`
-          // (the placeholder card path).
-          // Followable exactly when the envelope names a source file — one
-          // predicate, so the card's affordance and the click agree.
-          const follow = followFilePath(env)
-            ? () => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); }
-            : undefined;
           if ((kind === 'video' || kind === 'audio') && env.resolved?.request_url) {
             const bustQuery = assetBustQuery(env.resolved.request_url);
-            return { kind, src: sourceAssetUrl(env.resolved.request_url, bustQuery), follow };
+            return { kind, src: sourceAssetUrl(env.resolved.request_url, bustQuery) };
           }
-          return { kind, folder: env.folder, follow };
+          return { kind };
         };
 
         // Every content problem (missing, moved, mismatched, ambiguous) as one
@@ -478,8 +489,9 @@ export class CmEditor {
             const page = options.getFromFile?.();
             const root = options.getProjectRoot?.();
             if (!page || !root) return null;
-            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.insert ?? null;
+            return (await uiHost.assetRefForPath?.(absolutePath, toRelative(page, root)))?.row.insert ?? null;
           }),
+          createPage: options.createPageForLink,
           projectRoot: () => options.getProjectRoot?.() ?? null,
         }));
         // Cmd+Click nav reads `resolved_path` off the same envelopes; the
@@ -527,6 +539,13 @@ export class CmEditor {
         const pickOpts = { pagePath: () => options.getFromFile?.() ?? '', projectRoot: () => options.getProjectRoot?.() ?? null };
         extensions.push(
           referenceCardExtension(),
+          embedPopoverExtension({
+            resolved: refResolver.resolvedCache,
+            open: (target) => { navigateToReference(refResolver.resolvedCache, { text: target, isEmbed: true }); },
+            setWidth: (view, from, width) => { void applyEmbedWidth(view, from, width); },
+            page: builtPageSource({ file: pathOpts.fromFile, saveNow: options.saveNow, fileEvents: options.fileEvents }),
+            pick: pickOpts,
+          }),
           chordTrackingExtension(),
           ...(options.getCurrentArticle ? [cardProviders.of(currentArticleCardProvider(options.getCurrentArticle))] : []),
           cardProviders.of(assetCardProvider(refResolver.resolvedCache, { ...pickOpts, applyWidth: applyEmbedWidth })),
@@ -560,11 +579,13 @@ export class CmEditor {
         canFollowLink,
         onSetWidth: (from, _to, width) => { void applyEmbedWidth(this.view, from, width); },
       }));
+      extensions.push(embedTilesExtension({ resolveImage, resolveEmbed }));
       const currentFile = () => options.getFromFile?.() ?? '';
       const host = uiHost.bus;
       extensions.push(pictureAtCaretField);
       extensions.push(focusPointExtension({ path: currentFile, host, resolveImage }));
       extensions.push(heroWordsExtension(currentFile, host));
+      extensions.push(caretLineExtension(currentFile, host));
       extensions.push(expandDerivedExtension({ label: () => t('editor.expand_derived'), getFrontmatter: options.getFrontmatter, applyFrontmatter: options.applyFrontmatter, onFacts: options.onDerivedFacts, expand: expandViaBackend(engine.expandDerived, () => options.getFromFile?.()) }));
       extensions.push(actAtCaretExtension());
       extensions.push(shortcodeBlockExtension({
@@ -572,6 +593,7 @@ export class CmEditor {
         // where t() used to be called), so a locale switch stays live.
         strings: {
           legacyDividerLabel: () => t('shortcode.divider.legacy_label'),
+          cellLabel: (n) => t('shortcode.divider.cell', { n: String(n) }),
           legacyDividerTooltip: () => t('shortcode.divider.legacy_tooltip'),
         },
       }));
@@ -592,7 +614,7 @@ export class CmEditor {
       if (options.resolveEntries) {
         extensions.push(dropExtension({
           resolveEntries: options.resolveEntries,
-          destinationFor: options.destinationFor ?? (async () => null),
+          refFor: options.refFor ?? (async () => null),
         }));
       }
     }
@@ -602,10 +624,11 @@ export class CmEditor {
     // UI is enabled (default).
     if (isMarkdown && options.insertBar) {
       extensions.push(insertBarExtension({
-        ...options.insertBar,
-        destinationFor: options.destinationFor,
         onComment: options.comments !== false ? insertCommentAndEdit : undefined,
       }));
+      extensions.push(mediaHooksFacet.of({ ...options.insertBar, refFor: options.refFor }));
+      extensions.push(ownFolderPage.of(() => options.getIsHome?.() ?? false));
+      extensions.push(frontMatterApart.of(() => Object.keys(options.getFrontmatter?.() ?? {}).length > 0));
       // Same gate as the insert bar: the composer's body editor sets no
       // options.insertBar and has no band/path-bar/file-tree to fade.
       extensions.push(quietChromeExtension());
@@ -620,6 +643,14 @@ export class CmEditor {
     // so there is no competing instance.
     if (isMarkdown && options.wikilinkComplete) {
       const wl = options.wikilinkComplete;
+      if (options.createPageForLink) {
+        extensions.push(pendingCreateHook.of(pendingCreateFrom(options.createPageForLink)), pendingCreateDestination.of(async () => {
+          const page = options.getFromFile?.();
+          const root = options.getProjectRoot?.();
+          const dest = page && root ? await engine.pageDestination(toAbsolute(page, root)) : null;
+          return dest?.status === 'ok' ? dest.data.dir : null;
+        }));
+      }
       extensions.push(wikilinkCompleteExtension({
         ...wl,
         // Metadata for the preview card CM6 renders beside the HIGHLIGHTED
@@ -668,7 +699,12 @@ export class CmEditor {
   }
 
   getContent(): string {
-    return this.view.state.doc.toString();
+    return committedText(this.view.state);
+  }
+
+  /** A range in `getContent()` as a range in the document. */
+  docRange(r: { from: number; to: number }): { from: number; to: number } {
+    return committedRangeToDoc(this.view.state, r);
   }
 
   /** This file's text, selection and undo history, for `restore` when it is opened again. */
@@ -696,9 +732,10 @@ export class CmEditor {
    * whole-document replace remaps every undo event to an empty change, which
    * CM6's history then prunes. Restores DOM focus if the editor had it.
    */
-  applyExternal(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyExternal(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wasFocused = view.hasFocus;
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({
@@ -715,12 +752,21 @@ export class CmEditor {
    * of a kept outside edit): an ordinary edit, in the undo history and saved
    * like typing, with the changed lines washed so it shows where it landed.
    */
-  applyOwnEdit(changes: ChangeSet): void {
-    if (changes.empty) return;
+  applyOwnEdit(committedChanges: ChangeSet): void {
+    if (committedChanges.empty) return;
     const view = this.view;
+    const changes = committedChangesToDoc(view.state, committedChanges);
     const wash = outsideWashOf(changes, changes.apply(view.state.doc));
     view.dispatch({ changes, effects: wash ? [wash] : [], userEvent: 'input' });
     if (wash) clearOutsideWashLater(view);
+  }
+
+  /** Ends a pending insert, keeping its typed words as text, so a save that follows writes them (closing the page, quitting). A create in flight answers first; otherwise it ends at once. */
+  cancelPendingInsert(): Promise<void> | void {
+    const end = () => { if (pendingOf(this.view.state)) closeInsertMenu(this.view); };
+    const answered = pendingCreateAnswered(this.view);
+    if (answered) return answered.then(end);
+    end();
   }
 
   destroy(): void {

@@ -8,7 +8,7 @@
 
 use super::{html_escape, CHECK_SVG};
 use crate::i18n::{t, Language};
-use moss_core::ast::{FieldKind, FormField, FormShortcode};
+use moss_core::ast::{FieldKind, FormAction, FormField, FormShortcode};
 
 fn input_type(kind: FieldKind) -> &'static str {
     match kind {
@@ -88,7 +88,7 @@ pub(crate) fn render_field(form: &str, f: &FormField, lang: Language) -> String 
             )
         }
         FieldKind::Checkbox => format!(
-            "  <div class=\"moss-form__field\" data-field=\"{name}\">\n    <div class=\"moss-form__choice\"><input type=\"checkbox\" value=\"on\"{attr}><label for=\"{id}\">{label}{optional}</label></div>{help}{error}\n  </div>"
+            "  <div class=\"moss-form__field\" data-field=\"{name}\">\n    <div class=\"moss-form__choice\"><input type=\"checkbox\" value=\"yes\"{attr}><label for=\"{id}\">{label}{optional}</label></div>{help}{error}\n  </div>"
         ),
         kind => {
             let control = match kind {
@@ -113,29 +113,24 @@ pub(crate) fn render_field(form: &str, f: &FormField, lang: Language) -> String 
 /// The form's HTML. With no `endpoint` the form is marked pending: a published
 /// page hides it, and moss's preview shows it with sending simulated.
 pub fn render_form(form: &FormShortcode, lang: Language, endpoint: Option<&str>) -> String {
-    let Some(name) = form.name.as_deref() else { return String::new() };
+    let FormAction::Entry { name: Some(name), next } = &form.action else { return String::new() };
     let (action, pending) = super::hosted_action(endpoint.map(|e| format!("{e}/{name}")));
-    let next = html_escape(form.next.as_deref().unwrap_or(""));
+    let next = html_escape(next.as_deref().unwrap_or(""));
     let label = form.button.as_deref().filter(|b| !b.is_empty()).map(html_escape).unwrap_or_else(|| t(lang, "form_send").to_string());
     let fields = form.fields.iter().map(|f| render_field(name, f, lang)).collect::<Vec<_>>().join("\n");
-    let copy = copy_block(
-        lang,
-        &[
-            ("required", "form_required"),
-            ("format", "form_format"),
-            ("invalid", "form_invalid"),
-            ("rate_limited", "form_rate_limited"),
-            ("unknown_form", "form_unknown"),
-            ("network", "form_network"),
-        ],
-    );
+    let keys: Vec<(&str, &str)> = REFUSAL_COPY
+        .iter()
+        .copied()
+        .chain([("invalid", "form_invalid"), ("rate_limited", "form_rate_limited"), ("unknown_form", "form_unknown"), ("network", "form_network")])
+        .collect();
+    let copy = copy_block(lang, &keys);
     format!(
         r#"<div class="moss-form" data-state="idle"{pending}>
 <form method="post" action="{action}" data-moss-form="{name}" data-next="{next}">
 {fields}
   <input type="hidden" name="_next" value="{next}">
 {button}
-  <p class="moss-form__status" aria-live="polite"></p>
+  <p class="moss-form__status" id="{name}-status" aria-live="polite"></p>
 {copy}
 </form>
 </div>"#,
@@ -158,8 +153,23 @@ pub(super) fn button_slot(label: &str) -> String {
     )
 }
 
+/// The words every form's refused press can show: a field's reason and the "still to fill in" line.
+const REFUSAL_COPY: &[(&str, &str)] = &[
+    ("required", "form_required"),
+    ("format", "form_format"),
+    ("email", "form_email"),
+    ("pick_one", "form_pick_one"),
+    ("left", "form_left"),
+    ("sep", "name_separator"),
+];
+
+/// [`REFUSAL_COPY`] as a form's hidden words.
+pub(crate) fn refusal_copy(lang: Language) -> String {
+    copy_block(lang, REFUSAL_COPY)
+}
+
 /// The hidden words the form script shows, one `data-copy` span per `(key, i18n key)`.
-pub(super) fn copy_block(lang: Language, keys: &[(&str, &str)]) -> String {
+pub(crate) fn copy_block(lang: Language, keys: &[(&str, &str)]) -> String {
     let spans = keys.iter().map(|(k, key)| format!(r#"<span data-copy="{k}">{}</span>"#, t(lang, key))).collect::<String>();
     format!("  <div hidden>{spans}</div>")
 }

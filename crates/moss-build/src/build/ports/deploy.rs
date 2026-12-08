@@ -27,9 +27,8 @@
 //! host-surface ratchet was added after. The whole directory moves to the crate
 //! root in the pipeline move; it moves as one.
 //!
-//! Crossed here 2026-09-09 ahead of track C4d, which gives `moss deploy` a
-//! headless route. Two implementors since: the app (`deploy::app_seam::AppPorts`)
-//! and the empty one every windowless publish takes
+//! Two implementors: the app (`deploy::app_seam::AppPorts`) and the empty one
+//! every windowless publish takes
 //! (`deploy::one_shot::HeadlessDeployPorts`).
 
 use std::path::Path;
@@ -90,9 +89,9 @@ pub trait DeployPorts: Send + Sync {
     /// this generation is live, and does the public address reach the site —
     /// without blocking the publish's own return.
     ///
-    /// Design §4a's two probes, called from `push.rs` right after
-    /// `record_landed` returns (task 4-6 moved this past landing: the page
-    /// rows below only exist once landing has computed them). This crate
+    /// The two probes, called from `push.rs` right after `record_landed`
+    /// returns, because the page rows below only exist once landing has
+    /// computed them. This crate
     /// cannot fold them into a verdict: `classify_moss_verification` and the
     /// `PublishVerdict` event it feeds live in the desktop app's stack-serving
     /// verification code, beside the

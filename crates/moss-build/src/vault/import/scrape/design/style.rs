@@ -21,7 +21,8 @@ use url::Url;
 
 use super::facts::sel;
 use crate::build::components::color_extract::{colour, Rgba};
-use crate::build::theme_lint::{declarations, split_top_level, strip_comments, style_rules, weight_of, ROOT_PX};
+use moss_core::css::{declarations, split_top_level, strip_comments, style_rules};
+use crate::build::theme_lint::{weight_of, ROOT_PX};
 
 /// The browser's own defaults that change a fact when a site leaves them alone.
 const USER_AGENT_SHEET: &str =
@@ -184,7 +185,7 @@ fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontF
                 continue;
             }
             let Some(dark_only) = scheme_of(&rule.conditions) else { continue };
-            let selectors: Vec<Selector> = split_top_level(rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
+            let selectors: Vec<Selector> = split_top_level(&rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
             if !selectors.is_empty() {
                 rules.push(Rule { selectors, declarations, dark_only });
             }

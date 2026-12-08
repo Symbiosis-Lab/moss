@@ -123,9 +123,9 @@ async fn a_crawl_writes_the_sites_chrome_beside_its_pages() {
     assert!(logo.starts_with("assets/imported/") && logo.ends_with(".svg"), "{logo}");
     assert_eq!(read(out, logo), SVG);
 
-    for (rel, weight) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
+    for (rel, order) in [("about.md", 1), ("work.md", 2), ("contact.md", 3)] {
         let note = read(out, rel);
-        assert!(note.contains(&format!("\nnav: true\nweight: {weight}\n---\n")), "{rel}:\n{note}");
+        assert!(note.contains(&format!("\nnav: true\norder: {order}\n---\n")), "{rel}:\n{note}");
     }
 
     let footer = read(out, "footer.md");
@@ -246,8 +246,8 @@ async fn pages_the_menu_does_not_show_are_kept_out_of_the_nav_bar() {
 
     crawl(&site, out).await;
 
-    for (rel, weight) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
-        assert!(read(out, rel).contains(&format!("\nnav: true\nweight: {weight}\n")), "{rel}");
+    for (rel, order) in [("a.md", 1), ("b.md", 2), ("c.md", 3)] {
+        assert!(read(out, rel).contains(&format!("\nnav: true\norder: {order}\n")), "{rel}");
     }
     for rel in ["d.md", "e.md", "f.md"] {
         assert!(read(out, rel).contains("\nnav: false\n---\n"), "{rel}");

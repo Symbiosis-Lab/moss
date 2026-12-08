@@ -16,7 +16,7 @@ function pageWithOneNote(): void {
   document.body.innerHTML = `
     <p>Body<sup class="moss-footnote-ref" id="fnref-1" tabindex="-1"><a href="#fn-1" role="doc-noteref">1</a></sup>.</p>
     <section class="moss-footnotes" role="doc-endnotes"><ol>
-      <li id="fn-1" tabindex="-1"><p>The note. <a class="moss-footnote-backref" href="#fnref-1">&#8617;</a></p></li>
+      <li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>The note. <a class="moss-footnote-backref" href="#fnref-1">&#8617;</a></p></li>
     </ol></section>`;
 }
 
@@ -55,7 +55,7 @@ describe("initSidenotes", () => {
     expect(document.querySelectorAll("#fn-1")).toHaveLength(1);
   });
 
-  it("drops the return arrow, which belongs to the endnote list", () => {
+  it("drops the return arrow and note number, which belong to the endnote list", () => {
     pageWithOneNote();
     initSidenotes();
 
@@ -63,7 +63,13 @@ describe("initSidenotes", () => {
       document.querySelectorAll(".moss-sidenote .moss-footnote-backref"),
     ).toHaveLength(0);
     expect(
+      document.querySelectorAll(".moss-sidenote .moss-footnote-number"),
+    ).toHaveLength(0);
+    expect(
       document.querySelectorAll(".moss-footnotes .moss-footnote-backref"),
+    ).toHaveLength(1);
+    expect(
+      document.querySelectorAll(".moss-footnotes .moss-footnote-number"),
     ).toHaveLength(1);
   });
 

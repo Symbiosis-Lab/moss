@@ -10,10 +10,10 @@ pub mod build_shared;
 pub mod credits;
 pub mod empty_home;
 pub mod html;
-pub mod image_util;
 pub mod incremental;
 pub mod lang_roots;
 pub mod uid_dedup;
+pub mod drive_copies;
 
 // Enumerated re-exports for symbols with external callers.
 

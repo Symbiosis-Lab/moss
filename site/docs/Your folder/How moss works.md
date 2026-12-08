@@ -1,36 +1,44 @@
 ---
 title: How moss works
 url: how-moss-works
+translationKey: docs-how-moss-works
 uid: b4d68dc8
-weight: 1
+order: 1
 description: "How a folder of files becomes a website."
-goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]"]
+goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]", "[[Sites in several languages]]"]
 ---
 
-moss turns a folder into a website, with nothing to set up first.
+Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**.
 
-![[Intro to moss.mp4|100%|A one-minute tour of moss: make a folder your website, write a first post, start from a starter folder, and publish.]]
+![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
+
+[▶](#scene=write-and-preview)
 
 ## Open a folder
 
-Make a folder and name it after your site. Right-click it and choose **Preview Website**, or open moss and pick the folder. The preview opens with the editor beside it.
+In moss
+: Open folder
+: On a Mac, in Finder: right-click the folder › Preview Website
 
-In an empty folder the editor offers **Start writing**, which makes your home page, a **Starter** to begin from an example site, a **URL** to [[Bringing a site in|bring a site in]], or a **Plugin** to connect a service.
+Make a folder, name it after your site and open it.[^obsidian] The site opens with the editor beside it, and follows as you write.[^divider]
 
-The preview already has light and dark styles, and updates as you write. Drag the divider to give the editor or the preview the whole window.
+In an empty folder, choose how to begin:
+
+- **Start writing** makes your home page, the front of your site.
+- **Template** copies an example site into your folder for you to rewrite. **See demo site** shows it first.
+- **URL** [[Bringing a site in|brings in]] a site you already have.
+- **Plugin** connects a service ([[Plugins]]).
 
 ![[new folder.mp4|loop|100%|Create a new folder and a site]]
 
-### Start from a starter
+## What's in the folder
 
-Choose **Starter**, browse the starters, and open **See demo site** to look through one in full. **Use this starter** copies its pages into your folder for you to rewrite as your own.
+- A file is a page, and a folder is a section of the site ([[Folders and pages]]).
+- You write in [[The editor]], or in any app that opens plain text ([[Markdown]]).
+- Pictures, films and other files go in the folder too ([[Media and files]]).
+- The look is kept apart from your pages ([[Themes]]).
 
-## Folders and files become pages
+[^obsidian]: Writing in Obsidian? Make the folder inside your vault.
+[^divider]: Drag the divider to give the editor or the preview the whole window.
 
-Every `.md` file becomes a page and every folder a section; [[Folders and pages]] has the addresses.
-
-## What moss does for you
-
-moss turns your Markdown into pages and prepares your pictures and videos for the web, keeping what it makes in a hidden `.moss/` folder; nothing else in your folder changes. Preview and Publish make the same site, so what you see is what goes online.
-
-To change how the site looks, [[Themes|write a theme]]; for something moss doesn't do, [[Plugins|write a plugin]].
+Details: [[Folders and addresses]]

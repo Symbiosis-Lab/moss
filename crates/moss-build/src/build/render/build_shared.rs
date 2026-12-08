@@ -39,6 +39,7 @@ pub struct BuildShared<'d> {
     /// `data-when`, its listing cards, the ordering) reads this, so a build
     /// that crosses an event's end cannot disagree with itself.
     pub now: chrono::NaiveDateTime,
+    pub(crate) listing_counts: crate::build::folder_embed::ListingCounts,
 }
 
 impl<'d> BuildShared<'d> {
@@ -51,6 +52,7 @@ impl<'d> BuildShared<'d> {
             calendar: Default::default(),
             theme_modules: ThemeModules::default(),
             now,
+            listing_counts: Default::default(),
         }
     }
 }
@@ -107,11 +109,29 @@ impl FolderIndexPlan {
         input_evidence: &crate::build::cloud_ledger::InputEvidence,
         make_document: impl Fn(&str) -> ParsedDocument,
     ) -> Self {
+        // A folder whose `index.html` is copied verbatim already has its page.
+        let verbatim: HashSet<String> =
+            verbatim_dirs
+                .iter()
+                .filter_map(|dir| {
+                    let mapped = crate::build::scan::page_map::resolve_path_with_overrides(
+                        &format!("{dir}/index.html"),
+                        dir_overrides,
+                    );
+                    mapped.strip_suffix("/index.html").map(str::to_string)
+                })
+                .collect();
+
         // A folder is a candidate when a page sits somewhere beneath it, or
         // when it is a term's page. A folder of files alone has nothing to
         // list. A listed partial counts: it is a row in its folder's listing.
+        // The row of a folder's own `index.html` does not: an app deep in a
+        // folder of files would publish a page for every folder above it.
+        let is_folder_row = |doc: &ParsedDocument| {
+            doc.slot_only && doc.url_path.strip_suffix("/index.html").is_some_and(|dir| verbatim.contains(dir))
+        };
         let mut candidates: BTreeSet<String> = BTreeSet::new();
-        for doc in documents.iter().filter(|d| (!d.slot_only || d.is_pageless_entry()) && d.url_path != "index.html") {
+        for doc in documents.iter().filter(|d| (!d.slot_only || (d.is_pageless_entry() && !is_folder_row(d))) && d.url_path != "index.html") {
             let parts: Vec<&str> = doc.url_path.split('/').collect();
             for depth in 1..parts.len().saturating_sub(1) {
                 candidates.insert(parts[..depth].join("/"));
@@ -119,6 +139,7 @@ impl FolderIndexPlan {
         }
         let term_pages: HashSet<String> = terms.synthetic_folder_keys().into_iter().collect();
         candidates.extend(term_pages.iter().cloned());
+        candidates.extend(folder_index_keys(&project.dirs, dir_overrides).filter(|(dir, _)| project.plain.is_guest_root(dir)).map(|(_, key)| key));
 
         // A pending authored index or a directory whose only pages are
         // pending must not be replaced by a finished synthetic page.
@@ -152,19 +173,6 @@ impl FolderIndexPlan {
                 });
                 pending_only || authored_index_pending || nothing_to_show
             }).map(|(_, key)| key).collect();
-
-        // A folder whose `index.html` is copied verbatim already has its page.
-        let verbatim: HashSet<String> =
-            verbatim_dirs
-                .iter()
-                .filter_map(|dir| {
-                    let mapped = crate::build::scan::page_map::resolve_path_with_overrides(
-                        &format!("{dir}/index.html"),
-                        dir_overrides,
-                    );
-                    mapped.strip_suffix("/index.html").map(str::to_string)
-                })
-                .collect();
 
         // A passthrough folder is served as the author laid it out: pages
         // inside it render, but it and the folders within get no listing.
@@ -229,6 +237,18 @@ impl FolderIndexPlan {
             FolderIndexEntry { folder, document_index }
         }).collect();
         crate::build::types::mark_hidden_folders(documents);
+        let guest_folders: HashSet<String> = folder_index_keys(&project.dirs, dir_overrides)
+            .filter(|(dir, _)| project.plain.is_guest_folder(dir)).map(|(_, key)| key).collect();
+        for doc in documents.iter_mut() {
+            doc.guest = match &doc.source_path {
+                Some(path) => project.plain.is_guest(path),
+                None => doc.url_path.strip_suffix("/index.html").is_some_and(|key| guest_folders.contains(key)),
+            };
+            // The listing of a guest folder holds the pages of the guest folders named below it.
+            if doc.guest && matches!(doc.kind, moss_core::PageKind::Folder) {
+                doc.children_depth = Some("all".to_string());
+            }
+        }
         // A storage folder's listing is not written; its address forwards home.
         passthrough_stubs.extend(project.storage_folders.iter().map(|f| (format!("{f}/"), "/".to_string()))); // allow:served-path-url-construct (the address the listing had, the redirect source)
         Self { entries, passthrough_stubs }
@@ -301,17 +321,25 @@ pub(super) fn withhold_shadowed_bodies(
         .map(|f| crate::build::scan::page_map::resolve_path_with_overrides(&f.path, dir_overrides))
         .collect();
     for doc in documents.iter_mut().filter(|d| !d.slot_only && owned.contains(&d.url_path)) {
-        let Some(source) = &doc.source_path else { continue };
-        if !doc.content.trim().is_empty() {
-            crate::build::cli_output::log_warn_problem!(
-                "`{source}` has text, but it is never published because the HTML document at {} owns the page",
-                crate::build::served_path::served_address(&doc.url_path)
-            );
-        }
-        doc.content.clear();
-        doc.html_content.clear();
+        let address = doc.url_path.clone();
+        withhold_body(doc, &address);
     }
     owned
+}
+
+/// Drop a document's body because the HTML document at `address` is what
+/// readers get, reporting one that was not empty.
+pub(crate) fn withhold_body(doc: &mut ParsedDocument, address: &str) {
+    let Some(source) = &doc.source_path else { return };
+    if !doc.content.trim().is_empty() {
+        crate::build::cli_output::log_warn_problem!(
+            "`{source}` has text, but it is never published because the HTML document at {} owns the page",
+            crate::build::served_path::served_address(address)
+        );
+    }
+    doc.content.clear();
+    doc.html_content.clear();
+    doc.hero_html = None;
 }
 
 /// The old addresses of language-tree homes whose `index.md` used to be

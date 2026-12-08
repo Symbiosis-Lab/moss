@@ -1,6 +1,6 @@
 # Importing and redesigning a site
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 Use this when an existing website should become a moss site that looks better than the original. It is not a faithful port (that is `moss guide importing`) and not a new site from nothing (`moss guide example`). A brief that asks for the owner's own design to carry over ("follow her design", "keep the look", "she is a designer") is a faithful port even when it says "redesign": the original, measured, is the target, and a vision, a prototype or a dark mode the original lacks is a deviation the owner has to ask for. The result has two halves, and both are the deliverable:
 
@@ -60,7 +60,7 @@ Then, in your own session, read the six files and the screenshots and write two 
 
 ## 3. Research
 
-Choose the candidates yourself: eight to twelve of the best sites of the same kind, five to eight in the same aesthetic from any field, and the relevant entries from [the list below](#design-references). Choose about a third more than you need: archives, libraries and government sites often refuse automated browsers, and a refused candidate is skipped, never worked around. Then dispatch one small task per candidate with the same rubric, so the answers line up in one table: the URL; whether it loaded; the one pattern it does best; how that pattern would apply here; and its aesthetic in a phrase, plus three more: its first impression (what the first screen does, concretely), how the site shows its own work, and one thing to avoid. Design references are searched locally first and fetched otherwise. Take patterns and name where each came from. Never copy one site's design. A hard part that belongs to a print or craft tradition (vertical Chinese or Japanese setting, an illuminated book, a mounted scroll, a manuscript and its transcription) takes its prior art from that tradition: its written standards (W3C clreq and jlreq for vertical text), its books and editions, and the sites that actually practise it. Sites that only share the subject do not count, and moves drawn from them are invented. A number a task quotes (a coefficient, a measurement, a deadline) is checked against its primary source before the vision uses it; a task's recollection is a lead, not a fact.
+Research as `moss guide design`, "Research before the first line of CSS" says, with its rubric, its design references and its rule for a hard part from a print or craft tradition, and a library the person keeps looked at first. Dispatch one small task per candidate with that rubric, so the answers line up in one table. A number a task quotes (a coefficient, a measurement, a deadline) is checked against its primary source before the vision uses it; a task's recollection is a lead, not a fact.
 
 ## 4. The vision
 
@@ -76,7 +76,7 @@ Strongest tier, with everything above in hand. Write `<Site> design/vision.md`:
 - **The fate of every lost widget:** a frame of the hosted page with a link under it, an embed, a contact route, or nothing, with the reason.
 - **The templates the owner needs.** The folder the owner keeps editing is part of the design, as much as the page visitors see on launch day. List every kind of page the owner will add more than about once a year (an event, a production, a news item, a team member), and for each one write in `<Site> design/templates.md` what the owner fills in, in the owner's words, which folder the new page goes in, and every place it must then appear (the home page, a listing, the calendar, the other language) without the owner editing any other file. A list that grows belongs to a folder and a listing, never written out by hand on the home page.
 
-Put the system (type scale, palette for light and dark, spacing, image treatment, and the layout of each kind of page) in `<Site> design/DESIGN.md`, in the DESIGN.md format listed under [Design references](#design-references): tokens in its front matter, rationale in prose. Its tokens map onto moss's `--moss-*` tokens in step 5, and its linter checks contrast.
+Put the system (type scale, palette for light and dark, spacing, image treatment, and the layout of each kind of page) in `<Site> design/DESIGN.md`, in the DESIGN.md format (`moss guide design`, "Design references"): tokens in its front matter, rationale in prose. Its tokens map onto moss's `--moss-*` tokens in step 5, and its linter checks contrast.
 
 End `DESIGN.md` with a **decision register**: every decision the build must keep, numbered (S1, R1, L1…) and each stated so a screenshot can confirm it. Include the decisions that live only in the prototype's stylesheet, which are the easiest to lose: how rules group content (which run edge to edge to separate chapters and which stay inset to separate items), what aligns to what, which rhythm separates sections. After the prototype is built, read its stylesheet once more for any such decision the register lacks.
 
@@ -119,11 +119,7 @@ Stop when the vision is reached or every remaining gap sits in the last row. Che
 
 - `moss build --strict` passes. `moss list --json` holds every imported page except deliberate removals, and every old address still resolves or redirects.
 - Review a build of the committed tree, not of a working folder: copy it from version control into a fresh folder and build that. Anything untracked in the folder (a draft, a stray file) is in your build and not in the next person's.
-- Check contrast in three modes, light, dark by the system setting and dark by the site's own toggle, on every page, with zero failures below WCAG AA. A page checked in one dark mode can fail in the other. A site with a fixed `color_scheme` has one mode; a dark mode is something the design has, not something the check implies, so a site whose original has none gets none unless the owner asks.
-- Check every page at 1440, 1024, 768, 430, 390, 360 and 320 px in chromium and webkit for text that meets other text and for sideways scroll. A desktop rule that places a paragraph in a grid column can outrank the phone reset and run a heading into it, which a check of scroll and broken images does not see. Look yourself at one laptop width between 1024 and 1280, where side-by-side columns are narrowest before they stack.
-- Count the marks on every link: one underline, or one rule, never both. The current page's nav link is where they stack, since moss already marks it with a rule; a screenshot shows the two only as a heavier line (2026-11-07: a review accepted "heavier", and the owner found two underlines on a phone). Read each link's computed `text-decoration-line`, bottom border, box shadow and `::after` rather than judging it by eye, and check that the current link's text sits on its siblings' line.
-- At 390px, read the spacing as a whole. The gaps come from a few steps of one scale (moss's `--moss-space-*` sizes, under names in `:root` that say what each step separates); every label and heading sits nearer to what it labels than to what came before it; the parts of one item (a year, a title, a journal) sit closer together than one item does to the next; no stretch of empty page appears that the design did not mean; and a link or control standing on its own is at least 44px tall (vertical padding on an inline link grows the target without moving the line). A site can match its prototype and still fail this, when the prototype does.
-- Render and look at every state a reader can reach, not only the page as it loads: a form submitted, waiting, succeeded and failed, a list that is empty, a menu open. Drive each one in the browser (answer the form's request with a stub, never a real service), screenshot it at 390 and 1280px, and measure what a state draws: a mark meant to be round has equal width and height, and a mark set beside a line of text is no taller than that line (2026-11-07: a subscribe form's success check showed as an oval twice its message's height on a live site, because every check looked only at the loaded page and asked whether the mark had `border-radius: 50%`).
+- Pass the review in `moss guide design`, "Review the result": its machine checks and its phone review.
 - Fix a defect anyone can see before anyone is shown the site. A list of known issues holds only what moss cannot yet do.
 - Read the home page and one item page element by element, defaults included, and name the audience row each serves (step 4). An element with no row is removed before handover.
 - Measure the frame on every kind of page, not only the designed ones: the space under the header, whether a title shows, and the favicon.
@@ -137,56 +133,3 @@ Stop when the vision is reached or every remaining gap sits in the last row. Che
 - Run Lighthouse on the published address, phone and desktop, for each kind of page, and read the failing audits, not the score. The usual findings on a redesign: font files several times the size the design needs (a variable font spanning weights the theme never sets; cut each to the weights in use), text that moves when the web font arrives (give the stack a system font resized to the web font's width), a first picture that waits behind those fonts, and media that all loads at once. Check the response headers of one page, one stylesheet, one image, one font and one video range request: each should come compressed where it can be, from the CDN's cache, with a cache lifetime that fits how its address changes.
 - Run these checks on the address the owner will open, not only on the local build.
 - Hand the owner the folder, plus from `<Site> design/` the vision, the gap list, and what each lost widget became.
-
-## Design references
-
-Search for a local copy first, and fetch the URL only when there is none. A local copy is an agent skill installed under the name given (in your harness's skills or plugins folder), a checkout of the repository, or the npm package. Grep its text for the question at hand rather than reading it whole. Prefer the machine-readable entries (a skill, a guideline in markdown, an `llms.txt`) over galleries. Galleries are for direction, structure and type; take patterns from them and never copy a site. A gallery that refuses automated requests is skipped, not routed around. Fonts must carry a licence that allows self-hosting (OFL, or terms you have read).
-
-**Agent design skills and guidelines**
-
-| Reference | Local name | Use it for |
-|---|---|---|
-| [frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design) | skill `frontend-design` | Committing to a bold, specific direction instead of the generic template look |
-| [Impeccable](https://github.com/pbakaus/impeccable) ([docs](https://impeccable.style)) | skill `impeccable` | Critique and audit passes on a draft (`critique`, `audit`, `distill`, `bolder`, `quieter`), with detectors for machine-made tells |
-| [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) | repo `web-interface-guidelines` | A checklist for focus, forms, motion and content, to review finished pages against |
-| [UI Skills](https://github.com/ibelick/ui-skills) ([registry](https://www.ui-skills.com)) | skill `baseline-ui` | Small focused skills for baseline polish and motion |
-| [DESIGN.md](https://github.com/google-labs-code/design.md) | npm `@google/design.md` | The format for the vision's system: tokens in front matter, rationale in prose. `npx @google/design.md lint DESIGN.md` checks contrast |
-| [awesome-design-md](https://github.com/VoltAgent/awesome-design-md) | repo `awesome-design-md` | DESIGN.md write-ups of real brand sites, to learn how a direction becomes tokens |
-| [Anthropic skills](https://github.com/anthropics/skills) | skill `theme-factory` | Palette and type presets to start a system from |
-
-**AI design tools with something to browse**
-
-| Reference | Use it for |
-|---|---|
-| [Google Stitch](https://stitch.withgoogle.com) | Generating alternative directions and exporting their tokens as DESIGN.md |
-| [v0 templates](https://v0.app/templates) | Layout patterns for common page kinds |
-| [Framer templates](https://www.framer.com/marketplace/templates/) | Well-made marketing and portfolio layouts to study |
-| [Relume components](https://www.relume.ai/components) | A taxonomy of page sections, to check nothing a visitor expects is missing |
-
-**Galleries**
-
-| Reference | Use it for |
-|---|---|
-| [Minimal Gallery](https://minimal.gallery) | Restrained, typographic sites |
-| [Typewolf](https://www.typewolf.com) | Real font pairings, named per site |
-| [Fonts In Use](https://fontsinuse.com) | Type in context, in print and on the web |
-| [Awwwards](https://www.awwwards.com/websites/) | The current edge of motion and interaction |
-| [Hoverstat.es](https://hoverstat.es), [Httpster](https://httpster.net) | Interaction ideas and a broad current sample |
-
-**Type and colour**
-
-| Reference | Use it for |
-|---|---|
-| [Google Fonts](https://fonts.google.com) | Open-licence families to download and self-host |
-| [Velvetyne](https://www.velvetyne.fr), [Collletttivo](https://www.collletttivo.it) | Open-source display faces with character; confirm each family's licence |
-| [Fontshare](https://www.fontshare.com) | Free commercial faces under their own licence, which you read first |
-| [OKLCH picker](https://oklch.com) | Picking colours in a perceptually even space for light and dark pairs |
-| [Radix Colors](https://www.radix-ui.com/colors) | Twelve-step scales with matched light and dark values |
-
-**Quality**
-
-| Reference | Use it for |
-|---|---|
-| [WCAG 2.2 quick reference](https://www.w3.org/WAI/WCAG22/quickref/) | The accessibility criteria the handover checks |
-| [APCA in a nutshell](https://git.apcacontrast.com/documentation/APCA_in_a_Nutshell.html) | A second opinion on contrast, especially for large display type |
-| [Core Web Vitals](https://web.dev/articles/vitals) | Performance targets |

@@ -1,6 +1,10 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn all_page() -> PageFeatures {
+    PageFeatures { scroll_rows: true, ..PageFeatures::default() }
+}
+
 fn all_on() -> SiteAssets {
     SiteAssets {
         callouts: true,
@@ -20,12 +24,15 @@ fn all_on() -> SiteAssets {
         marquee: true,
         event_ends: true,
         video_ladder: true,
+        theme_script: true,
         places_explorer: true,
+        bars: true,
         map_layers: true,
         colophon_credit: false,
         field_places: true,
         diagrams: true,
-        theme_hr: false,
+        code: true,
+        theme_takes: Default::default(),
         stream: true,
         country_map: true,
     }
@@ -124,7 +131,7 @@ fn gates_change_which_scripts_ship() {
     assert!(off.contains("theme"), "'theme' must ship regardless of config");
     assert!(off.contains("nav-owned"), "every masthead's owner is read before the first paint");
     // And the gated ones are genuinely absent.
-    for gated in ["preview", "heading-anchor", "math-copy", "search", "fullscreen", "share-card", "selection"] {
+    for gated in ["preview", "heading-anchor", "math-copy", "code-copy", "search", "fullscreen", "share-card", "selection"] {
         assert!(!off.contains(gated), "'{gated}' must not ship when its gate is off");
     }
 }
@@ -137,6 +144,7 @@ fn each_gate_reads_a_distinct_fact() {
         (&["preview"], |a| a.link_preview = true),
         (&["heading-anchor"], |a| a.heading_anchors = true),
         (&["math-copy"], |a| a.math = true),
+        (&["code-copy"], |a| a.code = true),
         (&["event-ends"], |a| a.event_ends = true),
         (&["search"], |a| a.search = true),
         (&["selection", "share-card"], |a| a.selection_tools = true),
@@ -190,7 +198,7 @@ fn names_are_unique_and_valid_served_paths() {
 /// count was a proxy for the real invariant and only ever fired on adding one.
 #[test]
 fn every_lazy_chunk_is_an_es_module() {
-    let lazy: Vec<&SiteScript> = SITE_SCRIPTS.iter().filter(|s| s.load == Load::Lazy).collect();
+    let lazy: Vec<&SiteScript> = SITE_SCRIPTS.iter().filter(|s| s.load.is_imported()).collect();
     assert!(!lazy.is_empty(), "the lazy-chunk mechanism has no users left");
     for script in lazy {
         assert!(
@@ -208,7 +216,7 @@ fn every_lazy_chunk_is_an_es_module() {
 /// the whole file.
 #[test]
 fn eager_bundles_are_not_es_modules() {
-    for script in SITE_SCRIPTS.iter().filter(|s| s.load != Load::Lazy) {
+    for script in SITE_SCRIPTS.iter().filter(|s| !s.load.is_imported()) {
         // A positive check on the last non-empty line, not a disjunction of
         // negatives: `!ends_with(…) || !contains(…)` passes vacuously the
         // moment esbuild emits `export {a};` with a space, which is exactly
@@ -282,7 +290,7 @@ fn asking_for_an_unregistered_script_panics() {
 #[test]
 fn shell_tags_follow_the_table_in_order() {
     let resolver = crate::build::assets::paths::PathResolver::new();
-    let block = ScriptAssets::resolve().shell_tags(&all_on(), &resolver);
+    let block = ScriptAssets::resolve().shell_tags(&all_on(), Some(&all_page()), &resolver);
     let names: Vec<&str> = block
         .lines()
         .filter(|l| l.contains("<script"))
@@ -313,14 +321,25 @@ fn shell_tags_omit_what_the_gates_turn_off() {
     let resolver = crate::build::assets::paths::PathResolver::new();
     let scripts = ScriptAssets::resolve();
     assert_eq!(
-        scripts.shell_tags(&SiteAssets::default(), &resolver),
+        scripts.shell_tags(&SiteAssets::default(), None, &resolver),
         "",
         "an all-false asset set must produce an empty block, not empty tags"
     );
     let one = SiteAssets { math: true, ..SiteAssets::default() };
-    let block = scripts.shell_tags(&one, &resolver);
+    let block = scripts.shell_tags(&one, None, &resolver);
     assert_eq!(block.matches("<script").count(), 1, "one fact on, one tag: {block}");
     assert!(block.contains("/_moss/js/math-copy."), "and it must be math-copy: {block}");
+}
+
+/// A theme's chunk is named on the `mossTheme` tag only, and only when the
+/// theme has a script to call it.
+#[test]
+fn the_bot_check_is_named_for_themes_with_a_script() {
+    let scripts = ScriptAssets::resolve();
+    let themed = SiteAssets { theme_script: true, ..SiteAssets::default() };
+    assert!(scripts.theme_api_attrs(&themed).starts_with(" data-bot-check=\"/_moss/js/bot-check."));
+    assert_eq!(scripts.theme_api_attrs(&SiteAssets::default()), "");
+    assert_eq!(scripts.lazy_chunk_attrs(&themed), "");
 }
 
 /// The lazy chunk has no `<script src>` to ask for. `tag` refusing is what

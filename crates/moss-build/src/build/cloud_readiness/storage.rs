@@ -16,7 +16,6 @@ pub enum StorageOperation {
     /// `WalkDir` reports the affected path but does not say which syscall
     /// failed; keep that uncertainty explicit.
     WalkEntry,
-    CacheRemove,
     CacheRead,
     CacheMkdir,
     CacheWrite,
@@ -97,7 +96,6 @@ impl fmt::Display for StorageFailure {
             StorageOperation::ReadDirNext => "reading next directory entry",
             StorageOperation::EntryMetadata => "reading directory-entry metadata",
             StorageOperation::WalkEntry => "walking directory entry",
-            StorageOperation::CacheRemove => "removing invalid cache record",
             StorageOperation::CacheRead => "reading current cache record",
             StorageOperation::CacheMkdir => "creating cache shard",
             StorageOperation::CacheWrite => "writing owned cache candidate",
@@ -345,7 +343,7 @@ pub(crate) fn await_publication_in(pool: &crate::build::cloud_prefetch::Prefetch
 /// while constructing this owned request.
 pub(crate) fn directory_operation(path: &Path, project: &Path, show_internal: bool) -> Operation {
     let root = path.to_path_buf();
-    let parent_policy = path.strip_prefix(project).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let parent_policy = path.strip_prefix(project).map(moss_core::slug::slashed).unwrap_or_default();
     std::sync::Arc::new(move || {
             use crate::build::cloud_readiness::{StorageFailure, StorageOperation};
             let raw = crate::build::cloud_readiness::collect_directory_entries(&root, |p| std::fs::read_dir(p))?;
@@ -402,7 +400,12 @@ pub(crate) fn await_operation(
     let managed_context = managed_context(path);
     #[cfg(test)]
     let deadline = if deadline == UNTIL_CANCELLED { deadline } else { test_faults().roots.get(path).copied().unwrap_or(deadline) };
-    if managed_context && !crate::platform::dataless_reads_fail_fast() {
+    let reads_fail_fast = crate::platform::dataless_reads_fail_fast();
+    // A planted fault models a provider whose reads wait, whatever I/O policy
+    // the test process inherited from its parent (macOS defaults to fail-fast).
+    #[cfg(test)]
+    let reads_fail_fast = reads_fail_fast && !test_faults().roots.contains_key(path);
+    if managed_context && !reads_fail_fast {
         let operation = match policy { OperationPolicy::EditorDirectory { .. } => StorageOperation::ReadDirOpen, OperationPolicy::SourceWalk | OperationPolicy::SweepWalk { .. } => StorageOperation::WalkEntry, OperationPolicy::WatchTargets => StorageOperation::ReadDirOpen, OperationPolicy::CachePublication { .. } => StorageOperation::CachePublish };
         let waiting = Arc::new(StorageFailure::new(Some(path.to_path_buf()), operation,
             io::Error::new(io::ErrorKind::WouldBlock, "waiting for the cloud directory operation")));

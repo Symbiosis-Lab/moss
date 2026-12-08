@@ -29,7 +29,7 @@ use super::parser::{parse_fragment_with_config, ParseConfig};
 use crate::page::block_names::BlockName;
 use super::shortcode::{
     BlockShortcode, ButtonItem, ButtonsShortcode, GalleryItem, GalleryShortcode, GridShortcode,
-    RecentShortcode, Shortcode, ShortcodeSource, SourceFragment, SubscribeShortcode,
+    RecentShortcode, Shortcode, ShortcodeSource, SourceFragment,
 };
 use super::url::Url;
 use crate::resolve::md_extract::{
@@ -112,7 +112,7 @@ pub(crate) fn fragment_parts(doc: Document) -> (Vec<Block>, Vec<BlockMeta>, Diag
 /// fragment lines.
 pub(crate) fn config_at_body_line<'a>(config: &ParseConfig<'a>, body_line: usize) -> ParseConfig<'a> {
     ParseConfig {
-        source_line_offset: config.source_line_offset + body_line,
+        source_lines: config.source_lines.map(|lines| lines.from_line(body_line)),
         warning_line_offset: config.warning_line_offset + body_line,
         ..*config
     }
@@ -126,7 +126,10 @@ pub(crate) fn source_fragment(
     raw: &str,
     metas: Vec<BlockMeta>,
 ) -> SourceFragment {
-    let first = config.emit_source_lines.then(|| config.source_line_offset + body_line + 1);
+    let first = config.emit_source_lines.then(|| {
+        let line = body_line + 1;
+        config.source_lines.and_then(|lines| lines.origin(line)).map_or(line, |origin| origin.line as usize)
+    });
     SourceFragment {
         first_line: first,
         last_line: first.map(|f| f + raw.lines().count().saturating_sub(1)),
@@ -184,12 +187,6 @@ fn parse_shortcode_by_name(
     config: &ParseConfig,
 ) -> (Option<Shortcode>, Diagnostics) {
     match name {
-        "subscribe" => {
-            let mut sc = parse_subscribe_args(args);
-            let mut problems = Vec::new();
-            sc.fields = super::extract_form::parse_fields("`:::subscribe`", &["scope", "lang", "return", "_hp"], body, &mut problems);
-            (Some(Shortcode::Subscribe(sc)), Diagnostics { warnings: problems, ..Default::default() })
-        }
         "buttons" => {
             let (sc, warnings) = parse_buttons_body(args, body);
             (Some(Shortcode::Buttons(sc)), Diagnostics { warnings, ..Default::default() })
@@ -269,8 +266,8 @@ fn parse_shortcode_by_name(
             (Some(Shortcode::Grid(sc)), warns)
         }
         "recent" => (Some(Shortcode::Recent(parse_recent_args(args, body))), Diagnostics::default()),
-        "form" => {
-            let (form, problems) = super::extract_form::parse_form(args, body);
+        "subscribe" | "form" => {
+            let (form, problems) = super::extract_form::parse_form(name == "subscribe", args, body);
             (Some(Shortcode::Form(form)), Diagnostics { warnings: problems, ..Default::default() })
         }
         _ => (None, Diagnostics::default()),
@@ -381,7 +378,7 @@ fn parse_grid(args: &str, body: &str, config: &ParseConfig) -> (GridShortcode, O
     } else {
         super::attrs::parse_attrs(attr_block).unwrap_or_default()
     };
-    let classes = parsed.class_string();
+    let classes = parsed.grid_class_string();
     let id = parsed.id.clone();
     let width = parsed.width.map(str::to_string);
     let scroll = parsed.scroll;
@@ -1519,36 +1516,6 @@ fn extract_wikilink(s: &str) -> Option<(String, String)> {
     };
     let (path, suffix) = crate::resolve::fuzzy_path::split_url_path(&r.text);
     Some((text, format!("{path}{}", super::resolve_urls::slug_wikilink_suffix(suffix))))
-}
-
-/// Parse `:::subscribe {placeholder="..." button="..."}` into a typed struct.
-///
-/// Reads `placeholder` and `button` from the attribute block; ignores
-/// classes/id (the renderer uses fixed `moss-subscribe` chrome). Body
-/// must be empty under the unified grammar — caller is responsible for
-/// surfacing a deprecation warning if non-empty.
-fn parse_subscribe_args(args: &str) -> SubscribeShortcode {
-    // Empty args produce an empty AttrBlock; both fields stay None
-    // and the renderer falls back to language defaults.
-    let parsed = match super::attrs::parse_attrs(args) {
-        Ok(b) => b,
-        Err(_) => return SubscribeShortcode::default(),
-    };
-    let placeholder = parsed
-        .get("placeholder")
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let button = parsed
-        .get("button")
-        .filter(|s| !s.is_empty())
-        .map(str::to_string);
-    let members = parsed.get("members").and_then(crate::frontmatter::members::Members::restricted);
-    SubscribeShortcode {
-        placeholder,
-        button,
-        members,
-        fields: Vec::new(),
-    }
 }
 
 /// The sentinel HTML comment used to mark an extracted shortcode in the

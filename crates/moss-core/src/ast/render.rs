@@ -15,6 +15,7 @@ use super::footnotes::{self, FootnoteCtx};
 use super::hooks::{escape_attr, escape_text, HeadingMarks, RenderHooks};
 use super::node::{Block, ColumnAlignment, Fold, Inline};
 use super::url::Url;
+use crate::i18n::passage::{render_text, Passage, PassageMarks};
 
 /// Resolved (post-detection) per-column alignment used only for table HTML
 /// emission. Distinct from [`ColumnAlignment`] (the source-faithful AST value):
@@ -143,7 +144,7 @@ pub fn render_document<H: RenderHooks>(doc: &Document, hooks: &H) -> String {
     let mut fnotes = FootnoteCtx::for_document(&doc.blocks);
     for (i, block) in doc.blocks.iter().enumerate() {
         let meta = doc.block_meta.get(i).copied().unwrap_or_default();
-        render_located_block(hooks, &mut out, block, &meta, &mut fnotes);
+        render_located_block(hooks, &mut out, block, &meta, &doc.source_files, &mut fnotes);
     }
     footnotes::render_section(hooks, &mut out, &doc.blocks, &mut fnotes);
     out
@@ -171,9 +172,10 @@ pub fn render_block_with_meta<H: RenderHooks + ?Sized>(
     out: &mut String,
     block: &Block,
     meta: &BlockMeta,
+    files: &[String],
     fnotes: &mut FootnoteCtx,
 ) {
-    render_located_block(hooks, out, block, meta, fnotes);
+    render_located_block(hooks, out, block, meta, files, fnotes);
 }
 
 /// A plugin block's element around its body. Without an element the body
@@ -229,10 +231,11 @@ pub fn render_blocks_with_meta<H: RenderHooks + ?Sized>(
     blocks: &[Block],
     metas: &[BlockMeta],
 ) {
+    let _scope = hooks.passages().map(|marks| marks.inside());
     let mut fnotes = FootnoteCtx::default();
     for (i, block) in blocks.iter().enumerate() {
         let meta = metas.get(i).copied().unwrap_or_default();
-        render_located_block(hooks, out, block, &meta, &mut fnotes);
+        render_located_block(hooks, out, block, &meta, &[], &mut fnotes);
     }
 }
 
@@ -245,7 +248,14 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
     blocks: &[Block],
     fnotes: &mut FootnoteCtx,
 ) {
+    let _scope = hooks.passages().map(|marks| marks.inside());
+    let mut mark: Option<&Block> = None;
     for block in blocks {
+        if matches!(block, Block::SourceMark { .. }) {
+            mark = Some(block);
+            continue;
+        }
+        let start = out.len();
         // Nested blocks render without source-line annotations (the
         // legacy transform_events emitted `data-source-line` on the
         // outer `<ul>`/`<ol>`/`<blockquote>` and inner `<li>` only —
@@ -253,13 +263,21 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
         // for now; the iframe-bridge consumer picks the outer wrapper
         // when no inner annotation exists.
         render_block(hooks, out, block, &BlockMeta::default(), fnotes);
+        if let Some(Block::SourceMark { file, host, line, end }) = mark.take() {
+            let mut attrs = format!(r#" data-source-line="{line}""#);
+            if end > line {
+                attrs.push_str(&format!(r#" data-source-end="{end}""#));
+            }
+            attrs.push_str(&file_attrs(file, *host));
+            insert_on_first_tag(out, start, &attrs);
+        }
     }
 }
 
 /// The inlines of a block list that is one bare paragraph: a tight list item or
 /// definition, which renders without a `<p>`.
-fn tight_inlines(blocks: &[Block]) -> Option<&[Inline]> {
-    match blocks {
+pub(super) fn tight_inlines(blocks: &[Block]) -> Option<&[Inline]> {
+    match super::node::without_marks(blocks).as_slice() {
         [Block::Paragraph(inlines)] => Some(inlines),
         _ => None,
     }
@@ -271,11 +289,40 @@ fn render_located_block<H: RenderHooks + ?Sized>(
     out: &mut String,
     block: &Block,
     meta: &BlockMeta,
+    files: &[String],
     fnotes: &mut FootnoteCtx,
 ) {
     let start = out.len();
     render_block(hooks, out, block, meta, fnotes);
     push_source_end_attr(out, start, meta);
+    push_source_file_attr(out, start, meta, files);
+}
+
+/// Name the file a block was written in, and the page line of the embed that
+/// brought it in, on the first element the block emitted: its `data-source-line`
+/// counts that file's lines, and a typed embed's outer element carries its own
+/// file. A block written in the page itself gets nothing.
+fn push_source_file_attr(out: &mut String, start: usize, meta: &BlockMeta, files: &[String]) {
+    let Some(file) = files.get(meta.source_file as usize).filter(|f| meta.source_file != 0 && !f.is_empty()) else { return };
+    insert_on_first_tag(out, start, &file_attrs(file, meta.source_host));
+}
+
+/// ` data-source-file` and, when the embed's page line is known, ` data-source-host`.
+fn file_attrs(file: &str, host: u32) -> String {
+    let mut attrs = format!(r#" data-source-file="{}""#, crate::media::html_escape_attr(file));
+    if host > 0 {
+        attrs.push_str(&format!(r#" data-source-host="{host}""#));
+    }
+    attrs
+}
+
+/// Put `attrs` on the first element `out` holds from byte `start` on.
+fn insert_on_first_tag(out: &mut String, start: usize, attrs: &str) {
+    let Some(block) = out.get(start..) else { return };
+    let bytes = block.as_bytes();
+    let Some(tag) = (0..bytes.len().saturating_sub(1)).find(|&i| bytes[i] == b'<' && bytes[i + 1].is_ascii_alphabetic()) else { return };
+    let name = bytes[tag + 1..].iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'-').count();
+    out.insert_str(start + tag + 1 + name, attrs);
 }
 
 /// Add ` data-source-end="M"` beside the `data-source-line="N"` the block
@@ -311,21 +358,23 @@ fn render_block<H: RenderHooks + ?Sized>(
             named_id,
         } => {
             let mut content = String::new();
-            render_inlines(hooks, &mut content, children, fnotes);
-            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), permalinks_off: fnotes.permalinks_off(), named: *named_id && numbered_from.is_none() };
+            render_inlines(hooks, &mut content, children, fnotes, None);
+            let marks = HeadingMarks { id: id.as_deref(), legacy_id: legacy_id.as_deref(), contents_end: *contents_end, contents_label: contents_label.as_deref(), named: *named_id && numbered_from.is_none() };
             hooks.render_heading(out, *level, marks, meta.source_line, &content);
             out.push('\n');
         }
         Block::Paragraph(children) => {
+            let passage = classify_passage(hooks, children);
             out.push_str("<p");
             if let Some(class) = hooks.paragraph_class(children) {
                 out.push_str(" class=\"");
                 out.push_str(class);
                 out.push('"');
             }
+            out.push_str(&passage.attrs);
             push_source_line_attr(out, meta.source_line);
             out.push('>');
-            render_inlines(hooks, out, children, fnotes);
+            render_passage_inlines(hooks, out, children, fnotes, passage.preserve_han);
             out.push_str("</p>\n");
         }
         Block::Callout {
@@ -437,9 +486,9 @@ fn render_block<H: RenderHooks + ?Sized>(
                 // Single-paragraph items render their inline content inline
                 // (no extra <p>). Mirrors pulldown-cmark's "tight list" output.
                 let inline_body = tight_inlines(item_blocks);
-                let tight = inline_body.is_some();
+                let passage = inline_body.map_or_else(Passage::default, |inlines| classify_passage(hooks, inlines));
                 if let Some(inlines) = inline_body {
-                    render_inlines(hooks, &mut item, inlines, fnotes);
+                    render_passage_inlines(hooks, &mut item, inlines, fnotes, passage.preserve_han);
                 } else {
                     render_blocks_with(hooks, &mut item, item_blocks, fnotes);
                 }
@@ -451,7 +500,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                 // output. Prefixing first made every non-tight item look
                 // non-empty, which forced `hoist_emptied` to `.trim()` — and
                 // that trim deleted whitespace the author typed.
-                if !tight {
+                if inline_body.is_none() {
                     item.insert(0, '\n');
                 }
                 kept += 1;
@@ -462,8 +511,12 @@ fn render_block<H: RenderHooks + ?Sized>(
                 // emitted `data-source-line` on `<li>` for proportional
                 // scroll-sync interpolation between editor and preview.
                 body.push_str("<li");
+                body.push_str(&passage.attrs);
                 let item_line = item_source_lines.get(idx).copied().flatten();
                 push_source_line_attr(&mut body, item_line);
+                if let Some(Block::SourceMark { file, host, .. }) = item_blocks.first() {
+                    body.push_str(&file_attrs(file, *host));
+                }
                 body.push('>');
                 body.push_str(&item);
                 body.push_str("</li>\n");
@@ -554,7 +607,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                     out.push_str("<th");
                     out.push_str(cell_class(col));
                     out.push('>');
-                    render_inlines(hooks, out, cell, fnotes);
+                    render_inlines(hooks, out, cell, fnotes, None);
                     out.push_str("</th>");
                 }
                 out.push_str("</tr>\n</thead>\n");
@@ -570,7 +623,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                         out.push_str("<td");
                         out.push_str(cell_class(col));
                         out.push('>');
-                        render_inlines(hooks, out, cell, fnotes);
+                        render_inlines(hooks, out, cell, fnotes, None);
                         out.push_str("</td>");
                     }
                     out.push_str("</tr>\n");
@@ -604,13 +657,13 @@ fn render_block<H: RenderHooks + ?Sized>(
         }
         Block::DefinitionTitle(children) => {
             out.push_str("<dt>");
-            render_inlines(hooks, out, children, fnotes);
+            render_inlines(hooks, out, children, fnotes, None);
             out.push_str("</dt>\n");
         }
         Block::DefinitionDefinition(children) => {
             out.push_str("<dd>");
             if let Some(inlines) = tight_inlines(children) {
-                render_inlines(hooks, out, inlines, fnotes);
+                render_inlines(hooks, out, inlines, fnotes, None);
             } else {
                 out.push('\n');
                 render_blocks_with(hooks, out, children, fnotes);
@@ -621,6 +674,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             hooks.render_shortcode(out, sc, meta.source_line);
             out.push('\n');
         }
+        Block::SourceMark { .. } => {}
         Block::ThematicBreak => {
             out.push_str("<hr");
             push_source_line_attr(out, meta.source_line);
@@ -737,7 +791,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                     // Defensive: a non-Image inline in a Figure violates
                     // the parser-enforced shape, but the renderer must
                     // still emit something rather than crash.
-                    render_inline(hooks, img_out, image, fnotes);
+                    render_inline(hooks, img_out, image, fnotes, None);
                 }
             }
             // A linked picture: the link holds the image, never the caption.
@@ -752,7 +806,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             if let Some(cap_inlines) = caption {
                 if !cap_inlines.is_empty() {
                     out.push_str("<figcaption>");
-                    render_inlines(hooks, out, cap_inlines, fnotes);
+                    render_inlines(hooks, out, cap_inlines, fnotes, None);
                     out.push_str("</figcaption>");
                 }
             }
@@ -813,6 +867,9 @@ fn render_block<H: RenderHooks + ?Sized>(
             render_blocks_with(hooks, out, children, fnotes);
         }
         Block::Other(html) => {
+            if let Some(marks) = hooks.passages() {
+                marks.raw_html(html);
+            }
             out.push_str(html);
         }
     }
@@ -855,6 +912,10 @@ fn hoist_emptied(children: &[Block], rendered: &str) -> bool {
     !children.is_empty() && rendered.is_empty()
 }
 
+pub(super) fn classify_passage<'a, H: RenderHooks + ?Sized>(hooks: &'a H, inlines: &[Inline]) -> Passage<'a> {
+    hooks.passages().map_or_else(Passage::default, |marks| marks.classify(&super::plain_text::passage_text(inlines)))
+}
+
 /// Append ` data-source-line="N"` to `out` when `source_line` is `Some`.
 /// No-op otherwise.
 ///
@@ -880,18 +941,30 @@ fn push_source_line_attr(out: &mut String, source_line: Option<usize>) {
 /// endnote section of its own.
 pub fn render_inlines_html<H: RenderHooks + ?Sized>(hooks: &H, inlines: &[Inline]) -> String {
     let mut out = String::new();
-    render_inlines(hooks, &mut out, inlines, &mut FootnoteCtx::default());
+    render_inlines(hooks, &mut out, inlines, &mut FootnoteCtx::default(), None);
     out
 }
 
-pub(super) fn render_inlines<H: RenderHooks + ?Sized>(
+pub(super) fn render_passage_inlines<H: RenderHooks + ?Sized>(
     hooks: &H,
     out: &mut String,
     inlines: &[Inline],
     fnotes: &mut FootnoteCtx,
+    preserve_han: Option<&PassageMarks>,
+) {
+    let _scope = preserve_han.map(PassageMarks::inside);
+    render_inlines(hooks, out, inlines, fnotes, preserve_han);
+}
+
+fn render_inlines<H: RenderHooks + ?Sized>(
+    hooks: &H,
+    out: &mut String,
+    inlines: &[Inline],
+    fnotes: &mut FootnoteCtx,
+    preserve_han: Option<&PassageMarks>,
 ) {
     for inline in inlines {
-        render_inline(hooks, out, inline, fnotes);
+        render_inline(hooks, out, inline, fnotes, preserve_han);
     }
 }
 
@@ -900,9 +973,10 @@ fn render_inline<H: RenderHooks + ?Sized>(
     out: &mut String,
     inline: &Inline,
     fnotes: &mut FootnoteCtx,
+    preserve_han: Option<&PassageMarks>,
 ) {
     match inline {
-        Inline::Text(t) => out.push_str(&escape_text(t)),
+        Inline::Text(t) => render_text(out, t, preserve_han),
         Inline::Link {
             url,
             title: _title,
@@ -922,13 +996,13 @@ fn render_inline<H: RenderHooks + ?Sized>(
                     out.push_str(r#"<a href=""#);
                     out.push_str(&escape_attr(s));
                     out.push_str(r#"">"#);
-                    render_inlines(hooks, out, children, fnotes);
+                    render_inlines(hooks, out, children, fnotes, preserve_han);
                     out.push_str("</a>");
                     return;
                 }
             };
             let mut content = String::new();
-            render_inlines(hooks, &mut content, children, fnotes);
+            render_inlines(hooks, &mut content, children, fnotes, preserve_han);
             // Pass the `is_wikilink` flag directly to the hook; the resolved
             // `UrlKind` must stay intact (`AssetNewtab` wikilinks keep their
             // `target="_blank" rel="noopener"`), so the hook receives both
@@ -965,27 +1039,27 @@ fn render_inline<H: RenderHooks + ?Sized>(
         }
         Inline::Emphasis(children) => {
             out.push_str("<em>");
-            render_inlines(hooks, out, children, fnotes);
+            render_inlines(hooks, out, children, fnotes, preserve_han);
             out.push_str("</em>");
         }
         Inline::Strong(children) => {
             out.push_str("<strong>");
-            render_inlines(hooks, out, children, fnotes);
+            render_inlines(hooks, out, children, fnotes, preserve_han);
             out.push_str("</strong>");
         }
         Inline::Code(c) => {
             out.push_str("<code>");
-            out.push_str(&escape_text(c));
+            render_text(out, c, preserve_han);
             out.push_str("</code>");
         }
         Inline::Strikethrough(children) => {
             out.push_str("<del>");
-            render_inlines(hooks, out, children, fnotes);
+            render_inlines(hooks, out, children, fnotes, preserve_han);
             out.push_str("</del>");
         }
         Inline::Mark(children) => {
             out.push_str("<mark>");
-            render_inlines(hooks, out, children, fnotes);
+            render_inlines(hooks, out, children, fnotes, preserve_han);
             out.push_str("</mark>");
         }
         Inline::FootnoteRef(label) => footnotes::render_marker(hooks, out, label, fnotes),
@@ -1014,17 +1088,23 @@ fn render_inline<H: RenderHooks + ?Sized>(
             // through to a raw push.
             match super::math_text::math_node_parts(html) {
                 Some((tex, display)) => hooks.render_math(out, &tex, display, html),
-                None => out.push_str(html),
+                None => {
+                    if let Some(marks) = preserve_han {
+                        marks.raw_html(html);
+                    }
+                    out.push_str(html);
+                }
             }
         }
     }
 }
 
+/// The wrapper is for what stands over the block without scrolling with it, as the copy button does.
 fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_line: Option<usize>) {
     // `tabindex`: a long line scrolls the block sideways, and only a
     // focusable box can be scrolled from the keyboard, as a table's
     // wrapper can.
-    out.push_str("<pre tabindex=\"0\"");
+    out.push_str("<div class=\"moss-code\"><pre tabindex=\"0\"");
     push_source_line_attr(out, source_line);
     out.push('>');
     match lang {
@@ -1036,7 +1116,7 @@ fn push_code_block(out: &mut String, lang: Option<&str>, value: &str, source_lin
         None => out.push_str("<code>"),
     }
     out.push_str(&escape_text(value));
-    out.push_str("</code></pre>\n");
+    out.push_str("</code></pre></div>\n");
 }
 
 #[cfg(test)]

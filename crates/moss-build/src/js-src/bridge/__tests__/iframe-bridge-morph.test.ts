@@ -183,12 +183,57 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(document.getElementById("keep")).not.toBeNull();
   });
 
-  test("morphs <head> content (e.g. a changed stylesheet href) in place", () => {
-    document.head.innerHTML = `<link rel="stylesheet" href="/site.css?v=1">`;
+  test("a changed stylesheet keeps the old sheet applied until the new one has loaded", () => {
+    // Rewriting the href in place drops the old sheet, and with it a token's scrubbed value, before the
+    // new sheet applies: for a frame the page showed the core ink.
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    const core = document.head.querySelector('link[href="/_moss/style.c1.css"]');
+    const old = document.head.querySelector('link[href="/_moss/theme/style.A.css"]');
     applyMorph(
-      `<html><head><link rel="stylesheet" href="/site.css?v=2"></head><body></body></html>`,
+      `<html><head><link rel="stylesheet" href="/_moss/style.c1.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
     );
-    expect(document.head.querySelector("link")!.getAttribute("href")).toBe("/site.css?v=2");
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    expect(document.head.querySelector('link[href="/_moss/style.c1.css"]')).toBe(core);
+    expect(document.head.querySelector('link[href="/_moss/theme/style.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/style.c1.css", "/_moss/theme/style.B.css"]);
+  });
+
+  test("a rebuild that adds a sheet as well as renaming one holds the old sheet for its own successor", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/_moss/theme/style.A.css">`;
+    applyMorph(
+      `<html><head><link rel="stylesheet" href="/_moss/extra.X.css"><link rel="stylesheet" href="/_moss/theme/style.B.css"></head><body></body></html>`,
+    );
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.A.css", "/_moss/theme/style.B.css"]);
+    document.head.querySelector('link[href="/_moss/extra.X.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toContain("/_moss/theme/style.A.css");
+    document.head.querySelector('link[href="/_moss/theme/style.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/_moss/extra.X.css", "/_moss/theme/style.B.css"]);
+  });
+
+  test("a rebuild that renames nothing keeps holding the old sheet while the new one loads", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    const old = document.head.querySelector('link[href="/t.A.css"]');
+    const head = `<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`;
+    applyMorph(head);
+    applyMorph(head);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.A.css", "/t.B.css"]);
+    expect(document.head.querySelector('link[href="/t.A.css"]')).toBe(old);
+    document.head.querySelector('link[href="/t.B.css"]')!.dispatchEvent(new Event("load"));
+    expect(hrefs()).toEqual(["/t.B.css"]);
+  });
+
+  test("a sheet that fails to load still lets the old one go, and a rebuild before the load replaces it", () => {
+    document.head.innerHTML = `<link rel="stylesheet" href="/t.A.css">`;
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.B.css"></head><body></body></html>`);
+    applyMorph(`<html><head><link rel="stylesheet" href="/t.C.css"></head><body></body></html>`);
+    const hrefs = () => Array.from(document.head.querySelectorAll("link"), (l) => l.getAttribute("href"));
+    expect(hrefs()).toEqual(["/t.B.css", "/t.C.css"]);
+    document.head.querySelector('link[href="/t.C.css"]')!.dispatchEvent(new Event("error"));
+    expect(hrefs()).toEqual(["/t.C.css"]);
   });
 
   test("recreated elements keep correct-case localNames in every namespace (createNode uses localName, not tagName)", () => {
@@ -757,5 +802,35 @@ describe("shipped morph with focus inside the page", () => {
       expect(q.value).toBe("typed");
       expect([q.selectionStart, q.selectionEnd]).toEqual([2, 2]);
     } finally { close(); }
+  });
+});
+
+describe.runIf(bundleExists)("shipped bridge answers in the page's own lines and elements", () => {
+  const PAGE_HTML =
+    '<html><head></head><body><h1 data-source-line="1">Title</h1>' +
+    '<div data-source-file="notes/part.md" data-source-host="4"><p data-source-line="3"><img id="theirs"></p></div>' +
+    '<p data-source-line="6"><img id="ours"></p></body></html>';
+
+  async function ask(method: string, ...args: unknown[]) {
+    const { w, replies, start } = await framedPage(PAGE_HTML);
+    start();
+    w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-rpc-call", id: 1, method, args } }));
+    const reply = replies.find((r) => r?.type === "moss-rpc-result" && r.id === 1);
+    return { w, reply };
+  }
+
+  it("a line of the page is not matched by an embedded block that has the same line in its own file", async () => {
+    const { w, reply } = await ask("scrollToSourceLine", 3, false, false, false);
+    try { expect(reply).toMatchObject({ result: 1, error: undefined }); } finally { w.close(); }
+  });
+
+  it("a selector with the page's file argument finds and restyles only the page's own element", async () => {
+    const found = await ask("document.querySelector", "img", null);
+    try { expect(found.reply.result.attributes.id).toBe("ours"); } finally { found.w.close(); }
+    const styled = await ask("element.setStyle", "img", "object-position", "10% 20%", null);
+    try {
+      expect(styled.w.document.getElementById("ours")!.style.objectPosition).toBe("10% 20%");
+      expect(styled.w.document.getElementById("theirs")!.style.objectPosition).toBe("");
+    } finally { styled.w.close(); }
   });
 });

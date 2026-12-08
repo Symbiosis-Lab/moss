@@ -303,11 +303,24 @@ pub(crate) fn page_json_ld(
         return Ok(Some(event));
     }
     if is_article_page {
-        // Schema.org headline is chrome; use the plain-text label.
-        return Ok(Some(build_schema_json_ld(
+        let mut article = schema_article(
             &d.label, description, &page_meta_url(d, site_url)?, site_name,
             d.date.as_deref(), cover, d.tags.as_deref().unwrap_or(&[]), site_url, &d.citations,
-        )));
+        );
+        let authors: Vec<_> = d.author.iter().map(|name| name.trim()).filter(|name| !name.is_empty()).map(|name| {
+            let mut author = serde_json::json!({ "name": name });
+            if let Some(url) = d.author_urls.get(name) {
+                let url = if site_url.is_deployed() { site_url.to_absolute(url) } else { url.clone() };
+                author["url"] = url.into();
+            }
+            author
+        }).collect();
+        match authors.as_slice() {
+            [] => {}
+            [author] => article["author"] = author.clone(),
+            _ => article["author"] = authors.into(),
+        }
+        return Ok(Some(ld_script(&article)));
     }
     Ok(is_homepage.then(|| build_schema_website(site_name, description, homepage_url, lang_tag)))
 }
@@ -327,6 +340,20 @@ pub fn build_schema_json_ld(
     site_url: &SiteUrl,
     citations: &[moss_core::ast::quote_source::QuoteSource],
 ) -> String {
+    ld_script(&schema_article(title, description, url, site_name, date, cover, tags, site_url, citations))
+}
+
+fn schema_article(
+    title: &str,
+    description: &str,
+    url: &str,
+    site_name: &str,
+    date: Option<&str>,
+    cover: Option<&CoverRef>,
+    tags: &[String],
+    site_url: &SiteUrl,
+    citations: &[moss_core::ast::quote_source::QuoteSource],
+) -> serde_json::Value {
     let mut o = serde_json::json!({
         "@context": "https://schema.org",
         "@type": "Article",
@@ -351,7 +378,7 @@ pub fn build_schema_json_ld(
             .map(|c| serde_json::json!({"@type": "CreativeWork", "name": c.text, "url": c.href}))
             .collect();
     }
-    ld_script(&o)
+    o
 }
 
 /// Generate Schema.org `WebSite` JSON-LD for the homepage: the site's entity

@@ -53,7 +53,7 @@ fn mag_from(html: &str, url: &str) -> Option<Value> {
         .cloned()
 }
 
-/// The mag's URL identity segment (`uri`, e.g. "4612303") and where it
+/// The mag's URL identity segment (`uri`, e.g. "2000002") and where it
 /// appears in the request URL. Everything hangs off this: page URLs are
 /// siblings under it, and snapshot URLs must contain it (same-account
 /// scope, design ruling #3).

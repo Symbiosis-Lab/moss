@@ -16,6 +16,7 @@
 use super::hooks::{collapse_tag_adjacent_newlines, escape_attr, RenderHooks};
 use super::node::{lone_italic, Block, Inline};
 use super::shortcode::GridShortcode;
+use crate::i18n::passage::{is_han, is_kana, reads_as_japanese};
 use crate::inert_regions::{tag_end, VOID_ELEMENTS};
 
 /// A `:::grid` block's serialized pieces: the opening `<div class="moss-grid"
@@ -435,7 +436,10 @@ fn render_quote<H: RenderHooks + ?Sized>(hooks: &H, out: &mut String, quote: &Bl
     }
     out.push('>');
     let from = out.len();
-    super::render::render_blocks_with_meta(hooks, out, std::slice::from_ref(quote), &[]);
+    {
+        let _scope = hooks.passages().filter(|_| matches!(script, Some(Cjk::Japanese))).map(|marks| marks.under_lang());
+        super::render::render_blocks_with_meta(hooks, out, std::slice::from_ref(quote), &[]);
+    }
     // Attributes the quote's own rendering cannot know: a cite from the source
     // line (a dash line of its own was cited while rendering), and `lang` on
     // the quote alone, so the source line is not read as Japanese.
@@ -459,9 +463,7 @@ enum Cjk {
     Japanese,
 }
 
-/// The CJK script a quote is written in, when most of its letters are Han or
-/// kana. A tenth of the Han and kana being kana means Japanese; fewer is a
-/// Chinese quote that happens to hold a の.
+/// The CJK script a quote is written in, when most of its letters are Han or kana.
 fn cjk_script(quote: &Block) -> Option<Cjk> {
     let Block::BlockQuote(children) = quote else {
         return None;
@@ -470,17 +472,18 @@ fn cjk_script(quote: &Block) -> Option<Cjk> {
     for block in children {
         let Block::Paragraph(inlines) = block else { continue };
         for c in super::plain_text::inlines_to_plain_text(inlines).chars() {
-            match c as u32 {
-                0x3040..=0x30FF => kana += 1,
-                0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2A6DF => han += 1,
-                _ if c.is_alphabetic() => other += 1,
-                _ => {}
+            if is_kana(c) {
+                kana += 1;
+            } else if is_han(c) {
+                han += 1;
+            } else if c.is_alphabetic() {
+                other += 1;
             }
         }
     }
     if han + kana <= other {
         None
-    } else if kana * 10 >= han + kana {
+    } else if reads_as_japanese(han, kana) {
         Some(Cjk::Japanese)
     } else {
         Some(Cjk::Chinese)

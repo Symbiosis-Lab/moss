@@ -2,7 +2,8 @@
 //! from the same home election the page map uses.
 use std::collections::HashSet;
 use std::path::Path;
-use moss_core::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
+use moss_core::frontmatter::plain_folders::PlainFolders;
+use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
 use moss_core::frontmatter::members::{public_source, Members};
 use crate::build::scan::{classify, page_map, path_collision::{logical_path, nfc_name_order, on_disk}};
 use crate::types::content::FileInfo;
@@ -54,7 +55,7 @@ impl FileAccess {
 /// so do a notebook, which its own viewer serves, and the stylesheets,
 /// scripts and fonts a public version draws with. Every other file beneath
 /// the cascade is gated by where it sits, so renaming it cannot open it.
-pub(crate) fn file_access(policy: &MemberCascade, rel_path: &str) -> FileAccess {
+pub(crate) fn file_access(policy: &SourcePolicy, rel_path: &str) -> FileAccess {
     use moss_core::resolve::ext_kind::{reference_kind_for_ext, ExtKind};
     if classify::is_page_path(Path::new(rel_path)) { return FileAccess::Public; }
     let Some(access) = policy.inherited(rel_path).filter(|access| *access != Members::Public) else { return FileAccess::Public };
@@ -72,7 +73,7 @@ pub(crate) fn file_access(policy: &MemberCascade, rel_path: &str) -> FileAccess 
 
 /// The scripts a members folder publishes to everyone, in the order given:
 /// each that gets an address and is public only by its kind.
-pub(crate) fn public_scripts<'a>(files: impl IntoIterator<Item = &'a FileInfo>, policy: &MemberCascade) -> Vec<String> {
+pub(crate) fn public_scripts<'a>(files: impl IntoIterator<Item = &'a FileInfo>, policy: &SourcePolicy) -> Vec<String> {
     files.into_iter().map(|file| file.path.as_str())
         .filter(|path| !crate::build::render::is_ignored_root_theme_file(path) && crate::build::served_path::ServedPath::from_source(path).is_ok())
         .filter(|path| file_access(policy, path) == FileAccess::PublicByKind(PublicKind::Script))
@@ -103,7 +104,7 @@ pub(crate) fn has_gated_version(public_view: &str, source: &str) -> bool {
 /// source, any file only members may read; in the `whole` source of a page
 /// with a members-only version, a file its own readers may not read.
 pub(crate) fn gated_embeds(
-    policy: &MemberCascade,
+    policy: &SourcePolicy,
     source_path: &str,
     public_source: &str,
     whole: Option<&str>,
@@ -119,7 +120,7 @@ pub(crate) fn gated_embeds(
 
 /// The embeds in `source` of a gated file whose access is not `allowed`.
 fn embeds_of(
-    policy: &MemberCascade,
+    policy: &SourcePolicy,
     source_path: &str,
     source: &str,
     allowed: Option<Members>,
@@ -147,7 +148,7 @@ fn embeds_of(
 /// The members checks a build makes once it has read its pages: stop on an
 /// embed its readers may not read, then name each script a members folder
 /// publishes to everyone and record the list for the publish summary.
-pub(crate) fn check_build(folder: &str, embeds: &[String], files: &[FileInfo], policy: &MemberCascade) -> Result<(), String> {
+pub(crate) fn check_build(folder: &str, embeds: &[String], files: &[FileInfo], policy: &SourcePolicy) -> Result<(), String> {
     refuse_gated_embeds(embeds)?;
     let scripts = public_scripts(files, policy);
     for path in &scripts {
@@ -175,17 +176,25 @@ pub fn page_restricted(root: &Path, rel_path: &str) -> bool {
     let path = on_disk(root, &rel);
     if crate::build::icloud::is_evicted(&path) { return true; }
     let Ok(content) = std::fs::read_to_string(path) else { return true };
+    let plain = plain_folders(root);
+    let content = SourcePolicy::default().with_plain(plain.clone(), []).plain_source(&rel, &content).into_owned();
     restricted(own_access(&public_source(&content)), || {
         let root = crate::vault::paths::VaultRoot::resolve(root);
-        load(&site_pages(root.path()), &root, &crate::build::icloud::is_evicted).inherited(&rel)
+        load(&site_pages(root.path(), &plain), &root, &crate::build::icloud::is_evicted).inherited(&rel)
     })
 }
 
+/// The folders the settings name as plain, for a reader outside the build.
+/// Settings that cannot be read fail the build, so nothing is published under them.
+pub(crate) fn plain_folders(root: &Path) -> PlainFolders {
+    crate::build::site_config::read_project_config(&root.to_string_lossy()).and_then(|config| config.plain_folders()).unwrap_or_default()
+}
+
 /// The pages a build of `root` scans, in its walk's order.
-fn site_pages(root: &Path) -> Vec<FileInfo> {
-    let layer_sources = crate::config::map_layers::declared_sources(root);
+fn site_pages(root: &Path, plain: &PlainFolders) -> Vec<FileInfo> {
+    let walk = classify::SiteWalk::new(root, plain);
     walkdir::WalkDir::new(root).sort_by(nfc_name_order).into_iter()
-        .filter_entry(|e| classify::left_out_with_layer_sources(e, root, &layer_sources).is_none())
+        .filter_entry(|e| walk.left_out(e).is_none())
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_file() && classify::is_page_path(e.path()))
         .map(|e| {
@@ -204,19 +213,20 @@ pub(crate) fn config_declares_members(root: &Path) -> bool {
 
 /// The pages are not read here, so what the last build read of them stands
 /// in as evidence that the site uses members.
-pub(crate) fn load(files: &[FileInfo], root: &crate::vault::paths::VaultRoot, is_evicted: &dyn Fn(&Path) -> bool) -> MemberCascade {
+pub(crate) fn load(files: &[FileInfo], root: &crate::vault::paths::VaultRoot, is_evicted: &dyn Fn(&Path) -> bool) -> SourcePolicy {
     let locate = |p: &str| on_disk(Path::new(root.path()), p);
     // No reserved folders: a home they would displace still restricts here.
-    let (overrides, winners) = page_map::elect_homes_with_evicted(files, root, &HashSet::new(), &locate, is_evicted);
-    let scanned = page_map::FrontmatterScanCache::load(&crate::moss_paths::MossPaths::new(root.path()).cache_frontmatter_scan());
+    let plain = plain_folders(root.path());
+    let scanned = page_map::FrontmatterScanCache::load(&crate::moss_paths::MossPaths::new(root.path()).cache_frontmatter_scan(), &plain, []);
+    let (overrides, winners) = page_map::elect_homes_with_evicted(files, root, &HashSet::new(), &locate, is_evicted, &scanned);
     let uses_members = config_declares_members(root.path()) || scanned.declares_members(files);
-    MemberCascade::from_homes(page_map::folder_homes(&winners, &overrides, root.name()).into_iter().map(|home| {
+    SourcePolicy::from_homes(page_map::folder_homes(&winners, &overrides, root.name()).into_iter().map(|home| {
         let path = locate(home);
         let cascade = if is_evicted(&path) { HomeCascade::Pending } else {
-            std::fs::read_to_string(path).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(&text)))
+            std::fs::read_to_string(path).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(&scanned.source_policy.plain_source(home, &text))))
         };
         (home, cascade)
-    }), uses_members)
+    }), uses_members).with_plain_of(&scanned.source_policy)
 }
 
 #[cfg(test)]
@@ -272,7 +282,7 @@ mod tests {
     /// cascade is public by its kind, and nowhere else is it singled out.
     #[test]
     fn a_script_under_a_restricting_cascade_is_public_by_kind() {
-        let policy = |homes: &[(&str, Option<Members>)]| MemberCascade::from_homes(homes.iter().map(|(home, access)| (*home, HomeCascade::Read(*access))), false);
+        let policy = |homes: &[(&str, Option<Members>)]| SourcePolicy::from_homes(homes.iter().map(|(home, access)| (*home, HomeCascade::Read(*access))), false);
         let notes = policy(&[("notes/index.md", Some(Members::Subscribers)), ("notes/open/index.md", Some(Members::Public)), ("ledger/index.md", Some(Members::Paid))]);
         let script = FileAccess::PublicByKind(PublicKind::Script);
         assert_eq!(file_access(&notes, "notes/detail.js"), script);

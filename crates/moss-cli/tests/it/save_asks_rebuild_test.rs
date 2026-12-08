@@ -46,6 +46,15 @@ fn serve() -> Site {
 /// waited for as far as the first stderr line holding `ready`, which must
 /// carry the server's address.
 fn spawn(notes: usize, ready: &str) -> Site {
+    spawn_filled("info", ready, |site| {
+        for i in 0..notes {
+            std::fs::write(site.join(format!("notes/note-{i}.md")), format!("Note {i}.\n")).unwrap();
+        }
+    })
+}
+
+/// As [`spawn`], the site's folder finished by `fill` and moss logging at `level`.
+fn spawn_filled(level: &str, ready: &str, fill: impl Fn(&Path)) -> Site {
     let home = tempfile::tempdir().unwrap();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("real/site/notes")).unwrap();
@@ -53,15 +62,14 @@ fn spawn(notes: usize, ready: &str) -> Site {
     let site = root.path().join("alias/site");
     std::fs::write(site.join("index.md"), PAGE).unwrap();
     std::fs::write(site.join("album.md"), ALBUM).unwrap();
-    for i in 0..notes {
-        std::fs::write(site.join(format!("notes/note-{i}.md")), format!("Note {i}.\n")).unwrap();
-    }
+    fill(&site);
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_moss-cli"));
     command
         .args(["build"])
         .arg(&site)
         .args(["--serve", "--watch", "--no-plugins"])
+        .env("MOSS_LOG_LEVEL", level)
         .env("MOSS_TEST_WATCH_BLIND", "1")
         .env("MOSS_TEST_SWEEP_TICK_MS", "600000");
     let child = spawn_piped(command, home.path());
@@ -201,6 +209,34 @@ fn a_save_made_during_the_first_build_is_built_by_its_own_request() {
     let lines = site.child.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let at = |needle: &str| lines.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("no {needle:?} line:\n{}", lines.join("\n")));
     assert!(at("Rebuild asked by save") < at("build.summary"), "premise: the save was made during the first build:\n{}", lines.join("\n"));
+}
+
+/// A save while the pictures encode reads their size from the scan's own
+/// record and leaves colour and blur to the background: decoding every picture
+/// again in front of the save is the cost a served watch exists to avoid.
+#[test]
+fn a_save_during_the_picture_batch_decodes_no_picture() {
+    let pictures: String = (0..4).map(|i| format!("![n{i}](media/n{i}.png)\n\n")).collect();
+    let site = spawn_filled("debug", "Access at", |site| {
+        std::fs::create_dir(site.join("media")).unwrap();
+        for i in 0..4 {
+            noise_png(&site.join(format!("media/n{i}.png")), 2000, 0x85EB_CA6B + i);
+        }
+        std::fs::write(site.join("index.md"), format!("{PAGE}\n{pictures}")).unwrap();
+    });
+    wait_for_line(&site.child.stderr, "File watcher active", Duration::from_secs(300))
+        .unwrap_or_else(|| panic!("the watcher never started; stderr:\n{}", joined(&site.child.stderr)));
+    let from = site.child.stderr_len();
+    site.save(&format!("{pictures}Saved sentence."), &hash_of(&site.site.join("index.md")));
+    wait_for_line(&site.child.stderr, "trigger=content", Duration::from_secs(120))
+        .unwrap_or_else(|| panic!("the save never rebuilt; stderr:\n{}", joined(&site.child.stderr)));
+
+    let lines = site.child.stderr.lock().unwrap_or_else(std::sync::PoisonError::into_inner)[from..].to_vec();
+    let built = lines.iter().position(|l| l.contains("trigger=content")).unwrap();
+    let before = |needle: &str| lines[..built].iter().filter(|l| l.contains(needle)).cloned().collect::<Vec<_>>();
+    assert!(before("Image conversion complete").is_empty(), "premise: the save was built while the pictures encoded");
+    let decoded = before("Media meta cache miss for");
+    assert!(decoded.is_empty(), "the save decoded pictures the background is encoding: {decoded:?}");
 }
 
 /// The page named the picture before it was in the folder, so no later save

@@ -1,6 +1,6 @@
 //! Pure reading of term kinds and their name-list fields.
 use std::collections::BTreeMap;
-use crate::page::site_config::{read, ConfigValue};
+use crate::page::site_config::{read, read_count, ConfigValue};
 use super::{AUTHOR_NS, TAGS_NS};
 
 /// The two built-in namespaces and the field each one carries by default.
@@ -10,7 +10,7 @@ use super::{AUTHOR_NS, TAGS_NS};
 pub const BUILTIN_DEFAULT_FIELDS: [(&str, &str); 2] = [(AUTHOR_NS, "author"), (TAGS_NS, "tags")];
 
 /// The keys of a `[terms.<key>]` table, for `moss describe`.
-pub const KIND_KEY_RULES: [&str; 10] = [
+pub const KIND_KEY_RULES: [&str; 12] = [
     "`fields`: the frontmatter name-list fields that feed the kind. `[terms.tags]` and `[terms.authors]` may leave it out and keep their built-in field.",
     "`title`: the kind's name, text or a table of text per language.",
     "`count`: a term card's count wording with `{n}`, text, a table per language, or false to hide it.",
@@ -19,8 +19,10 @@ pub const KIND_KEY_RULES: [&str; 10] = [
     "`line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.",
     "`cards`: true shows the kind's names on listing cards.",
     "`nav`: true adds the kind's root page to the nav bar.",
-    "`weight`: an integer placing the kind's nav entry among the pages by weight.",
+    "`order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).",
     "`landscape`: `\"detail\"` makes a place-typed kind draw from the pack in `.moss/maps/`.",
+    "`shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.",
+    "`sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.",
 ];
 
 /// One `[terms.<key>]` table, or a built-in kind no table declared, before
@@ -63,6 +65,10 @@ pub struct RawKind {
     /// `[terms.<key>] landscape`, unvalidated: the place map's loader reads
     /// it. `None` when the key is absent and for the two built-ins.
     pub landscape: Option<String>,
+    /// `[terms.<key>] shapes`: the site's files of region borders, one or a list.
+    pub shapes: Vec<String>,
+    /// `[terms.<key>] sort`, the term names in order. Empty when absent.
+    pub sort: Vec<String>,
 }
 
 impl RawKind {
@@ -82,10 +88,7 @@ impl RawKind {
             &format!("{path} fields entry"), "text", warnings)).collect();
         let titles = read(table.get("title"), ConfigValue::labels,
             &format!("{path} title"), "text or a table of text per language", warnings);
-        let counts = read(table.get("count"), |value| match value {
-            ConfigValue::Bool(false) => Some(vec![("en".to_string(), String::new())]),
-            other => other.labels(),
-        }, &format!("{path} count"), "text, a table of text per language, or false", warnings);
+        let counts = read_count(table.get("count"), &format!("{path} count"), warnings);
         let flag = |name: &str, warnings: &mut Vec<String>| read(table.get(name), ConfigValue::boolean,
             &format!("{path} {name}"), "true or false", warnings);
         Some(Self {
@@ -93,12 +96,18 @@ impl RawKind {
             fields,
             keeps_builtin_field,
             titles: titles.unwrap_or_default(),
-            counts: counts.unwrap_or_default(),
+            counts,
             kind_type: read(table.get("type"), |v| v.text().cloned(), &format!("{path} type"), "text", warnings),
             explorer: flag("explorer", warnings),
             line: flag("line", warnings),
             cards: flag("cards", warnings),
             landscape: read(table.get("landscape"), |v| v.text().cloned(), &format!("{path} landscape"), "text", warnings),
+            shapes: read(table.get("shapes"), |v| match v.array() {
+                Some(list) => list.iter().map(|f| f.text().cloned()).collect(),
+                None => v.text().map(|f| vec![f.clone()]),
+            }, &format!("{path} shapes"), "a path or a list of paths", warnings).unwrap_or_default(),
+            sort: read(table.get("sort"), |v| v.array().map(|items| items.iter().filter_map(|i| i.text().cloned()).collect()),
+                &format!("{path} sort"), "a list of term names", warnings).unwrap_or_default(),
         })
     }
 }
@@ -124,7 +133,7 @@ pub(crate) fn with_builtins(declared: &[RawKind], disabled: &[String]) -> Vec<Ra
             titles: Vec::new(),
             counts: Vec::new(),
             kind_type: None,
-            explorer: None, line: None, cards: None, landscape: None,
+            explorer: None, line: None, cards: None, landscape: None, shapes: Vec::new(), sort: Vec::new(),
         });
         let fields = if disabled.iter().any(|d| d == field) { Vec::new() } else { vec![field.to_string()] };
         kinds.push(RawKind { fields, ..base });

@@ -1374,25 +1374,25 @@ mod tests {
     fn a_slugged_folder_is_found_under_its_output_url() {
         let img = banded(SKY, GROUND, 0.7);
         let meta = MediaMetadata {
-            path: "評選/art.png".into(),
+            path: "年鑑/art.png".into(),
             dimensions: Some((160, 70)),
             ..Default::default()
         };
-        let overrides = std::collections::HashMap::from([("評選".to_string(), "awards".to_string())]);
-        let lookup = MediaDimensionLookup::new(&[meta], &[], &overrides, None, &Default::default()).with_grounds(vec![("評選/art.png".to_string(), Ground::from_image(&img))]);
-        let attrs = ink_attributes(Some(&lookup), "/awards/art.png", None, plain(Some("top"), Backing::Auto, false));
+        let overrides = std::collections::HashMap::from([("年鑑".to_string(), "annals".to_string())]);
+        let lookup = MediaDimensionLookup::new(&[meta], &[], &overrides, None, &Default::default()).with_grounds(vec![("年鑑/art.png".to_string(), Ground::from_image(&img))]);
+        let attrs = ink_attributes(Some(&lookup), "/annals/art.png", None, plain(Some("top"), Backing::Auto, false));
         assert!(attrs.contains("data-words="), "{attrs}");
     }
 
     #[test]
     fn a_picture_in_a_non_ascii_folder_is_found_under_its_encoded_url() {
         let meta = MediaMetadata {
-            path: "評選/art.png".into(),
+            path: "年鑑/art.png".into(),
             dimensions: Some((160, 70)),
             ..Default::default()
         };
-        let lookup = MediaDimensionLookup::new(&[meta], &[], &Default::default(), None, &Default::default()).with_grounds(vec![("評選/art.png".to_string(), Ground::from_image(&banded(SKY, GROUND, 0.7)))]);
-        let attrs = ink_attributes(Some(&lookup), "/%E8%A9%95%E9%81%B8/art.png", None, plain(None, Backing::Never, false));
+        let lookup = MediaDimensionLookup::new(&[meta], &[], &Default::default(), None, &Default::default()).with_grounds(vec![("年鑑/art.png".to_string(), Ground::from_image(&banded(SKY, GROUND, 0.7)))]);
+        let attrs = ink_attributes(Some(&lookup), "/%E5%B9%B4%E9%91%91/art.png", None, plain(None, Backing::Never, false));
         assert!(attrs.contains("data-words="), "{attrs}");
     }
 

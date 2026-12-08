@@ -22,6 +22,7 @@
 //! type-checked guarantee like BUILTIN_FIELDS' compile-time mirror. The
 //! limitation is documented in the spec § Source 2.
 
+mod bars;
 mod country_map;
 mod forms;
 mod places;
@@ -236,13 +237,19 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-list-axis",
                 values: &["date", "weight", "title"],
                 default: "title",
-                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
+                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
             },
             DataAttr {
                 name: "data-list-holds",
                 values: &["entries", "collections", "mixed"],
                 default: "entries",
                 description: "What the listing's cards stand for, on every layout: `entries` (pages), `collections` (folders and terms, each drawn with a count of what it holds), or `mixed`. A folder with nothing to count is drawn as a page and counts as an entry. Use it to style a listing of folders apart from a listing of pages: `.moss-cards[data-list-holds=\"collections\"]`.",
+            },
+            DataAttr {
+                name: "data-list-folder",
+                values: &[],
+                default: "",
+                description: "The address of the folder a folder listing lists, in the form `body[data-path]` takes (`/reading/`, `/de/reading/`), on every page that draws or embeds it; absent on a hand-picked `:::grid`. Scope a kind of listing by its folder, `.moss-cards[data-list-folder=\"/reading/\"]`, rather than by the page it sits on.",
             },
             DataAttr {
                 name: "data-list-has-covers",
@@ -256,9 +263,15 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "Boolean presence flag: emitted on a `data-layout=\"list\"` listing drawn with `children_style: lead`. The first card leads (picture beside its words on a wide screen, stacked on a phone) and the rest form a register of three columns with no pictures. Use `[data-lead]` in CSS to restyle it.",
             },
+            DataAttr {
+                name: "data-poster",
+                values: &[],
+                default: "",
+                description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it.",
+            },
         ],
         example_html: r#"<div class="moss-cards-container">
-  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-has-covers>
+  <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>
     <a class="moss-card" href="...">...</a>
     <a class="moss-card" href="...">...</a>
   </div>
@@ -266,7 +279,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {.summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
+        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
     },
     ComponentEntry {
         class: "moss-cards-container",
@@ -277,13 +290,13 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-embed",
                 values: &[],
                 default: "",
-                description: "Boolean presence flag: emitted only for a body `![[folder/|…]]` embed, never for the frontmatter-synthesized listing (homepage / folder index) — both render through the same `generate_children`, so this is the one thing in the markup that tells them apart. CSS uses it to give an embedded listing ordinary block rhythm (`--moss-space-md`, matching `.moss-gallery`) instead of the larger section-break margin the trailing automatic listing keeps.",
+                description: "Present on a listing embedded in a page's text (`![[folder/|…]]`), absent on the listing moss draws at the end of a home page or folder. An embedded listing takes the space of an ordinary block (`--moss-space-md`) instead of the larger space above a section.",
             },
             DataAttr {
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). Same placement vocabulary every other embed kind reads off its pipe segment (`![[/journal/|wide]]`). See spec § P9.",
+                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). Same placement vocabulary every other embed kind reads off its pipe segment (`![[/journal/|wide]]`).",
             },
         ],
         example_html: r#"<div class="moss-cards-container moss-align-right" style="width:40%" data-embed>
@@ -292,7 +305,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[/journal/|align-right|40%]]",
         status: Status::Confirmed,
         since: "1",
-        description: "Outer wrapper around `.moss-cards` that carries `container-type: inline-size` so the grid can use `@container` queries instead of viewport `@media` queries. Layout-agnostic — wraps any `data-layout` variant. A body embed also reads the same placement vocabulary every other embed kind does: `data-width`, a `moss-align-left` / `moss-align-right` float class, and a content-relative size as inline `style=\"width:NN%\"`, which replaces the `data-width` token when both are written — the frontmatter-synthesized listing never carries any of the three.",
+        description: "The wrapper around `.moss-cards` in every layout, and the container its container queries measure (`container-type: inline-size`). A listing embedded in a page's text also carries its placement here: `data-width`, a `moss-align-left` or `moss-align-right` class, or a size as inline `style=\"width:NN%\"`, which replaces `data-width` when both are written. The listing moss draws at the end of a page carries none of the three.",
     },
     // -------------------------------------------------------------------
     // Cards family — current emitted vocabulary.
@@ -322,7 +335,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Bare co-class on a minimal year group, alongside the prefixed name. Retained because themes in the wild key on it.",
+        description: "A second class on `.moss-cards-minimal-year-group`, for themes that use the shorter name.",
     },
     ComponentEntry {
         class: "moss-cards-minimal-year-group--summary",
@@ -333,13 +346,19 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "BEM modifier on `.moss-cards-minimal-year-group`. Applied to year groups that should render in collapsed summary form (e.g. past years on a blog index).",
+        description: "On a `.moss-cards-minimal-year-group` drawn collapsed, such as a past year on a blog's index.",
     },
     ComponentEntry {
         class: "moss-card",
         kind: "instance",
         parent: "moss-cards",
         data_attrs: &[
+            DataAttr {
+                name: "data-shape",
+                values: &["grid", "list", "minimal"],
+                default: "",
+                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
+            },
             DataAttr {
                 name: "data-linkblog",
                 values: &[],
@@ -356,7 +375,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-external",
                 values: &[],
                 default: "",
-                description: "Presence flag: emitted IFF the card was built from a `:::grid` cell whose link leaves the site — the owner's \"one card kind\" decision (2026-09), replacing the differently-shaped `.moss-grid-card.link-preview` shell (see that entry, now `Retired`). Always paired with `target=\"_blank\" rel=\"noopener\"`. The card's kicker shows the domain (with `.moss-card-kicker-favicon` when one is cached); its cover is the author's own image when the cell carried one, else the plain no-cover placeholder — a fetched title never displaces authored content.",
+                description: "Present on a card drawn from a `:::grid` cell whose link leaves the site; the link then carries `target=\"_blank\" rel=\"noopener\"`. The kicker shows the link's domain, with its icon (`.moss-card-kicker-favicon`) when moss has one. The cover is the cell's own picture, or the plain placeholder when it has none.",
             },
             DataAttr {
                 name: "data-when",
@@ -369,7 +388,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "v1 collapsed shape — single canonical instance class inside `.moss-cards`. Layout-specific styling targets `.moss-cards[data-layout=X] .moss-card`. Tag is `<a>` for ordinary cards and `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.",
+        description: "One card in a listing, in every layout; it says its shape as `data-shape` (`grid`, `list` or `minimal`), so style one shape with `.moss-card[data-shape=X]`, which reaches it whichever route drew it. The element is an `<a>` for ordinary cards and a `<div>` for linkblog cards (`[data-linkblog]`). A card whose cover is a picture moss read carries the picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), for a theme that lays cards out by each cover's shape.",
     },
     ComponentEntry {
         class: "moss-card-link",
@@ -380,7 +399,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0.16",
-        description: "The title link of an event card whose page has `tickets:` or `online:`, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.",
+        description: "The title link of a card with its own `.moss-card-action` links, which then is not one whole-card anchor. Its `::after` stretches over the card, so the card is still one click target; the card carries `position: relative`.",
     },
     ComponentEntry {
         class: "moss-card-cover",
@@ -409,7 +428,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[work/|style:summary,pictures:5,motion:marquee]]",
         status: Status::Confirmed,
         since: "0.22",
-        description: "The strip that slides sideways: inside a `.moss-card-pictures[data-motion=\"marquee\"]` (`motion:marquee`) or a `.moss-gallery[data-motion=\"marquee\"]` (`:::gallery marquee`). It holds two `.moss-marquee-set`s and is translated by one set's width, so the loop has no seam. Written once as markup; the stylesheet and marquee.js decide whether it moves, and a strip whose set is narrower than its box does not.",
+        description: "The strip that slides sideways: inside a `.moss-card-pictures[data-motion=\"marquee\"]` (`motion:marquee`) or a `.moss-gallery[data-motion=\"marquee\"]` (`:::gallery marquee`). It holds two `.moss-marquee-set`s and moves by one set's width, so the loop has no seam. A strip whose set is narrower than its box does not move.",
     },
     ComponentEntry {
         class: "moss-marquee-control",
@@ -420,7 +439,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0.22",
-        description: "The one button on a page that pauses and resumes every sliding strip, so a reader can stop the motion for good (WCAG 2.2.2). Added by marquee.js before the first strip that moves, never by the build; its label switches between \"Pause motion\" and \"Play motion\" and the choice is remembered across pages. Hidden when no strip moves, under prefers-reduced-motion and in print. A theme may restyle it but should keep it visible.",
+        description: "The one button on a page that pauses and resumes every sliding strip, so a reader can stop the motion for good (WCAG 2.2.2). moss's script adds it before the first strip that moves; its label switches between \"Pause motion\" and \"Play motion\" and the choice is remembered across pages. Hidden when no strip moves, under prefers-reduced-motion and in print. A theme may restyle it but should keep it visible.",
     },
     ComponentEntry {
         class: "moss-marquee-set",
@@ -461,17 +480,6 @@ const CORE: &[ComponentEntry] = &[
         description: "Modifier applied to `.moss-card-cover` when no cover media is available.",
     },
     ComponentEntry {
-        class: "moss-card-content",
-        kind: "instance",
-        parent: "moss-card",
-        data_attrs: &[],
-        example_html: r#"<div class="moss-card-content">...</div>"#,
-        example_markdown: "",
-        status: Status::Confirmed,
-        since: "1",
-        description: "Text content slot inside a grid-layout `.moss-card` (kicker + title + meta). A card with a cover has a tinted content band (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.",
-    },
-    ComponentEntry {
         class: "moss-card-row",
         kind: "instance",
         parent: "moss-card",
@@ -491,7 +499,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Text body slot of a list-layout `.moss-card`.",
+        description: "The card's text: kicker, meta, title, subtitle and description, on every shape. A `grid` card with a cover has a tinted band here (`--moss-cover-color`) with white title, meta and description (`--moss-cover-ink`). A theme that clears that band with `--moss-cover-color: transparent` sets `--moss-cover-ink` to its own text colour, or the text is white on the page.",
     },
     ComponentEntry {
         class: "moss-card-title",
@@ -513,7 +521,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Type-aware metadata slot (date for articles, count for folders, domain for links), with the page's resolved place appended after its date when `location:` names one — a bare folder's count never gets a place of its own, but a folder with its own `date:` (on its home page) shows that date and place first, then its article count after them. Renders ABOVE the title in horizontal mode — filling the kicker position when the explicit `kicker` slot is unset. To the right of the title in vertical CJK mode (the horizontal kicker position transposed). Meta IS the visual kicker, with the same uppercase overline treatment.",
+        description: "The line above the title of a `.moss-card`: the date of an article, the number of pages in a folder, the domain of a link. An article's place follows its date when `location:` names one; a folder with its own `date:` shows that date and place, then its count. In vertical type it stands to the right of the title.",
     },
     ComponentEntry {
         class: "moss-stream",
@@ -575,7 +583,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "moss-stream-item",
         data_attrs: &[],
-        example_html: r#"<p class="moss-stream-date"><a class="u-url" href="/posts/a/"><time class="dt-published" datetime="2026-01-02">January 2, 2026</time></a></p>"#,
+        example_html: r#"<p class="moss-stream-date"><a class="u-url" href="/posts/a/"><time class="dt-published" datetime="2026-01-02">Jan 2, 2026</time></a></p>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0.16",
@@ -653,6 +661,17 @@ const CORE: &[ComponentEntry] = &[
         description: "One credited name on a listing card, with its role inside. `data-term` is the term kind's key and `data-value` the slug of the name, the one its term page has in its address, so `.moss-card:has(.moss-credit[data-term=\"marks\"][data-value=\"wanted\"])` selects the cards that credit the term `Wanted` in the `marks` kind.",
     },
     ComponentEntry {
+        class: "moss-card-action",
+        kind: "instance",
+        parent: "moss-card",
+        data_attrs: &[],
+        example_html: r#"<a class="moss-card-action" href="https://example.org/apply">Apply<span class="visually-hidden"> for Spring Prize</span></a>"#,
+        example_markdown: "",
+        status: Status::Confirmed,
+        since: "1",
+        description: "A card's own link after its meta, beside the title link (`.moss-card-link`): an open event's `tickets:` and its `online:` (which keep `.moss-event-link .moss-event-tickets` / `.moss-event-online`), then each declared url field with `card = true` and `text` that holds a web address, labelled with that text. A field with `until` names a date field, and its link is gone once that day has passed.",
+    },
+    ComponentEntry {
         class: "moss-card-field",
         kind: "instance",
         parent: "moss-card-meta",
@@ -661,7 +680,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link; a text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
+        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
     },
     ComponentEntry {
         class: "moss-credit-role",
@@ -694,7 +713,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Favicon inline before the domain, on a `[data-external]` card's kicker — emitted only when one is cached for the link. Same `ImageContext::Favicon` synthesis the retired `.link-preview-favicon` used (bare `<img>`, no manifest, no `<picture>`, no LQIP).",
+        description: "The linked site's icon before the domain, in the kicker of a `[data-external]` card. Absent when moss has no icon for the link.",
     },
     ComponentEntry {
         class: "moss-card-permalink",
@@ -705,7 +724,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Author's-archive link mark (★, U+2605) emitted INSIDE `.moss-card-kicker` for linkblog cards (those whose child page has `external_url:`). The card title links to the external canonical (publisher); the `★` links to the local archival copy at the page's slug. Reads as part of the kicker line — \"Publisher · Year ★\". Semantically distinct from Daring-Fireball's linkblog ★ (which marks discussion permalink alongside commentary) — here the local copy is the same content preserved for resilience and stable bylines, not added commentary. Putting `<a>★</a>` inside the kicker is valid because linkblog cards emit `<div class=\"moss-card\" data-linkblog>` (not `<a>`) as the outer element — see the `data-linkblog` attribute described on `.moss-card`.",
+        description: "The ★ in the kicker of a linkblog card, a card whose page has `external_url:`. The card's title links to the publisher; the ★ links to the copy of the piece on this site. It reads as part of the kicker line: \"Publisher · Year ★\".",
     },
     ComponentEntry {
         class: "moss-card-title-link",
@@ -716,7 +735,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Anchor wrapping the `.moss-card-title` `<h3>` on linkblog cards. Ordinary cards have the whole-card `<a class=\"moss-card\">` as the link target — but linkblog cards switch the outer to `<div>` so the kicker can host a nested `★` anchor, which means the title needs its own anchor to stay clickable. Same canonical-URL target as the other inner anchors (`moss-card-cover-link`, `moss-card-description-link`).",
+        description: "The link around the title of a linkblog card. An ordinary card is one link as a whole; a linkblog card is a `<div>`, so its title, cover and description each link to the publisher and the ★ in its kicker links to the copy on this site.",
     },
     ComponentEntry {
         class: "moss-card-cover-link",
@@ -890,7 +909,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Bare co-class beside `moss-prefix-link-title`, the counterpart of `date` on the prefix span. Both predate the prefixed names and are still emitted for themes that key on them.",
+        description: "A second class on `moss-prefix-link-title`, as `date` is on the prefix span.",
     },
     ComponentEntry {
         class: "moss-prefix-link-suffix",
@@ -919,7 +938,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "> [!note]\n> Body...",
         status: Status::Confirmed,
         since: "0",
-        description: "Obsidian-style callout. The Obsidian-compat `.callout` class is co-emitted; type lives on `data-type` (v1).",
+        description: "An Obsidian callout (`> [!note]`). It also carries the class `callout`; its type is in `data-type`.",
     },
     ComponentEntry {
         class: "callout",
@@ -930,14 +949,14 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-type",
                 values: crate::ast::node::CALLOUT_TYPES,
                 default: "note",
-                description: "v1 callout type. Theme authors target `.callout[data-type=...]` to style by variant. Authors may also write the aliases tldr, summary, hint, important, check, done, help, faq, caution, attention, fail, missing, error, cite and pending, which render as the type they stand for; any other name renders as note and warns.",
+                description: "The callout's type. Style one with `.callout[data-type=...]`. Authors may also write the aliases tldr, summary, hint, important, check, done, help, faq, caution, attention, fail, missing, error, cite and pending, which render as the type they stand for; any other name renders as note and warns.",
             },
         ],
         example_html: r#"<div class="moss-callout callout" data-type="note">...</div>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Obsidian-compat class co-emitted on every callout for theme parity. Type lives on `data-type` (v1).",
+        description: "The class Obsidian gives a callout, on every callout beside `moss-callout`, so a theme written for Obsidian reaches it. Its type is in `data-type`.",
     },
     ComponentEntry {
         class: "moss-accordion",
@@ -990,19 +1009,19 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-type",
                 values: &["audio", "video", "pdf", "notebook", "table", "iframe", "3d"],
                 default: "",
-                description: "v1 embed kind. Set on the embed element. Theme authors target `.moss-embed[data-type=...]`.",
+                description: "The embed's kind, on the embed element. Style one with `.moss-embed[data-type=...]`.",
             },
             DataAttr {
                 name: "data-loop",
                 values: &[],
                 default: "",
-                description: "Ambient background video: autoplay + muted + loop + playsinline, controls off. Authored as `![[clip.mp4|loop]]`. Boolean presence flag (value is empty). JS reads it to apply the reduced-motion guard and mount the pause/play toggle.",
+                description: "Present on a background video: it starts by itself, muted, and loops, with no controls (`![[clip.mp4|loop]]`). moss's script adds a pause button and keeps the video still for a reader who asks for reduced motion.",
             },
             DataAttr {
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). See spec § P9.",
+                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen).",
             },
             DataAttr {
                 name: "data-provider",
@@ -1015,7 +1034,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[clip.mp4|loop]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Base class on every typed embed. Kind on `data-type` (v1), including `audio` and `video`. Ambient video: add `data-loop` via `![[clip.mp4|loop]]`. `.moss-embed-audio` and `.moss-embed-video` still ride alongside as co-classes on the element (see their own entries) — `.moss-embed-pdf` / `-notebook` / `-table` / `-iframe` / `-3d` are the retired ones, collapsed into `data-type`.",
+        description: "An embed of any kind, which is in `data-type`. An audio or video embed also carries `.moss-embed-audio` or `.moss-embed-video`. A background video is `![[clip.mp4|loop]]`, which adds `data-loop`.",
     },
     ComponentEntry {
         class: "moss-derived",
@@ -1071,7 +1090,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[report.pdf|wide|A caption]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Wraps a captioned non-image embed (video, audio, pdf, iframe, 3D model, folder listing), the way `.moss-image` wraps a captioned image. Carries the caption's `<figcaption>` and, because it is the outermost element, the embed's `data-width`, float class AND any content-relative size (inline `style=\"width:NN%\"`) — the embed element inside keeps `.moss-embed` and its `data-type`, and fills the figure at `width:100%` rather than carrying any placement of its own.",
+        description: "Wraps an embed with a caption that is not an image (video, audio, PDF, iframe, 3D model, folder listing), as `.moss-image` wraps an image. It holds the `<figcaption>` and carries the embed's `data-width`, its `moss-align-*` class and its size (`style=\"width:NN%\"`); the `.moss-embed` inside keeps its `data-type` and fills it.",
     },
     ComponentEntry {
         class: "moss-embed-pending",
@@ -1082,7 +1101,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Co-class on `.moss-embed` while the embedded file is still coming down from iCloud Drive. moss neither waits for the download nor bakes in an error box: it asks for the file, says plainly that it is still arriving, and lets the watcher rebuild the page when it lands. The default CSS does not style this — it is a hook for themes that want to mark the placeholder as provisional.",
+        description: "On an `.moss-embed` whose file is still downloading from iCloud Drive. It says so in place of the file, and moss rebuilds the page when the file arrives. moss gives it no style of its own.",
     },
     ComponentEntry {
         class: "moss-embed-audio",
@@ -1093,7 +1112,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[track.mp3]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Co-class alongside `.moss-embed` on every audio element — kept, unlike the other kind co-classes, which collapsed into `data-type`. The default CSS keys off `[data-type=audio]` rather than this class, so it is a hook for themes, not a style dependency.",
+        description: "On every audio embed, beside `.moss-embed`. moss's own styles use `[data-type=audio]`; this class is there for themes.",
     },
     ComponentEntry {
         class: "moss-embed-video",
@@ -1104,7 +1123,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[clip.mp4]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Co-class alongside `.moss-embed` on every video element — kept, unlike the other kind co-classes, which collapsed into `data-type`. The default CSS keys off `[data-type=video]` rather than this class, so it is a hook for themes, not a style dependency. Its `poster` is the video's 800-pixel thumbnail (`clip.thumb.jpg`); inside a `:::hero` it is `clip.poster.jpg` instead, the same frame at the video's own size (up to 1920x1080), once the build has cut it, because a hero shows the poster across the whole window until the video plays.",
+        description: "On every video embed, beside `.moss-embed`. moss's own styles use `[data-type=video]`; this class is there for themes. Its `poster` is the video's 800-pixel thumbnail (`clip.thumb.jpg`); inside a `:::hero` it is `clip.poster.jpg` instead, the same frame at the video's own size (up to 1920x1080), because a hero shows the poster across the whole window until the video plays.",
     },
     ComponentEntry {
         class: "moss-embed-ipynb",
@@ -1115,7 +1134,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Alias of `.moss-embed-notebook`; consolidation pending.",
+        description: "On an embedded Jupyter notebook.",
     },
     ComponentEntry {
         class: "moss-embed-error",
@@ -1151,7 +1170,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). See spec § P9. Emitted from the authoring shortcode (e.g. `:::hero {full}` -> `data-width=\"screen\"`); on article children, site.css sizes the band via the content-width escape. The hero itself escapes by DOM position (outside `<main>`), not by these rules.",
+                description: "The hero's width: the text column (`body`), wider than the text (`wide`), the page (`page`) or the window (`screen`). Set by the block's own word, such as `:::hero {full}` for `screen`. A hero that opens the page stands outside `<main>` and is the window's width already.",
             },
             DataAttr {
                 name: "data-slides",
@@ -1163,7 +1182,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-hero-tone",
                 values: &["light"],
                 default: "",
-                description: "Marks a hero whose image is pale enough (scan-cached dominant colour above 0.4 relative luminance) that white overlay text cannot clear 4.5:1 over it. site.css responds by removing the legibility scrim and setting the overlay text DARK — a pale image needs no scrim to carry dark type, and darkening it hard enough to carry white type (this rule used to reach 0.78 black) greys out the picture the author chose. Applies to the two overlaid layouts; mobile-stacked text sits on `--moss-cover-color` and stays white. Emitted only when the hero also carries overlay text. Absent = mid-tone or dark image, no overlay, or an unparseable colour — all keep white type over the default ramp.",
+                description: "Marks a hero whose picture is so pale that white text on it would not reach 4.5:1. moss then takes away the shade over the picture and sets the words dark. It applies where the words lie on the picture; on a phone, where they are stacked below it, they keep `--moss-cover-ink`. Only on a hero with words on the picture. Absent on a mid-tone or dark picture, where the words are white over a shade.",
             },
             DataAttr {
                 name: "data-mobile",
@@ -1193,7 +1212,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-captioned",
                 values: &[],
                 default: "",
-                description: "Present when the hero carries `caption=\"…\"`. Such a hero is a photograph on display rather than a backdrop for overlay text, and a caption that names a subject is a promise the subject is in frame — so site.css shows the whole image instead of the default crop-to-fill: the box takes the picture's own shape, centred, bounded by `--moss-hero-max-height` rather than filling the frame. Put the crop back on the image itself (`image=\"cover.jpg|cover top\"` — the value must be quoted, since an unquoted one ends at `|`), which lands as an inline style and wins.",
+                description: "Present on a hero with a `caption=\"…\"`. Its picture is shown whole instead of cropped to fill: the box takes the picture's own shape, centred, no taller than `--moss-hero-max-height`. To crop it all the same, say so on the image: `image=\"cover.jpg|cover top\"`, in quotes, since an unquoted value ends at `|`.",
             },
             DataAttr {
                 name: "data-words",
@@ -1247,7 +1266,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-fit",
                 values: &["plate"],
                 default: "",
-                description: "Emitted from `:::hero {.plate}` (the `.plate` token is a trigger, not a class a theme has to style — moss reads it and emits this attribute instead). A plate is an artwork, manuscript or photograph reproduction that must be shown WHOLE: never cropped, and never enlarged past the pixels it was delivered at. site.css drops the `--moss-hero-max-height` cap and sizes the image at its own intrinsic size (`inline-size: auto; block-size: auto`, `object-fit: contain`), shrunk to fit the column but never stretched past it — unlike plain `data-captioned`, which still bounds the frame at the default cap and can upscale a wide image into it. The `sizes=` attribute on the inner `<img>` moves with it (`SIZES_HERO_PLATE`, a fixed value ≥ the deploy cap) so the srcset ladder fetches the base rung instead of a viewport-sized one that then gets stretched. Use `.plate` instead of a caption/plain hero when the object's own aspect ratio — not the layout's — must drive its displayed size, e.g. a 7.6:1 handscroll that a 100vw-derived `sizes=` would otherwise blur.",
+                description: "Set by `:::hero {.plate}`, for a reproduction of an artwork, manuscript or photograph that must be shown whole: never cropped, and never enlarged past its own pixels. `--moss-hero-max-height` does not apply; the picture has its own size, shrunk to fit the column. A hero with only a `caption=` is also shown whole, but within the height cap, and a small picture may be enlarged. Use `.plate` when the object's own shape must decide its size, such as a long handscroll.",
             },
         ],
         example_html: r#"<section class="moss-hero" data-width="page">
@@ -1256,7 +1275,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::hero {image=cover.jpg}\n:::\n\n:::hero {image=cover.jpg full mobile=overlay}\n# Title over the image\n:::\n\n:::hero {from=\"work/|when:upcoming\" image=cover.jpg}\n# Between seasons\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "Hero banner section at the top of a page (cover image + title). `alt=\"…\"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. v1 adds `data-width` for author-controlled sizing. `from=\"<folder>/|<embed options>\"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own `image=` and words show only when the listing is empty.",
+        description: "The hero: a picture or video with words, usually at the top of a page. `alt=\"…\"` on the fence describes the picture; without it (and without an alt on a `![…](…)` or `![[…]]` embed) the picture is decorative. `data-width` is its width. `from=\"<folder>/|<embed options>\"` draws the hero from the first page of that listing (its picture, title, event line, description and a link); the hero's own `image=` and words show only when the listing is empty.",
     },
     ComponentEntry {
         class: "moss-hero-content",
@@ -1404,7 +1423,7 @@ const CORE: &[ComponentEntry] = &[
 ",
         status: Status::Confirmed,
         since: "0",
-        description: "One background slide of a multi-image hero. Emitted only when the hero has 2+ images; slides crossfade ambiently via site.css keyed on the section's data-slides. First slide is the reduced-motion static fallback.",
+        description: "One picture of a hero with two or more, which fade into each other. Under reduced motion the first one stays.",
     },
     ComponentEntry {
         class: "moss-image",
@@ -1415,13 +1434,13 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-aspect",
                 values: &["portrait", "square", "auto", "scroll"],
                 default: "auto",
-                description: "Image aspect-ratio hint. `scroll` is the one wired value (`asset_paths::is_scroll_shape`: wider than 4x its height, or taller than 3x its width — a handscroll or hanging scroll) and carries a default presentation: a fixed-height, horizontally-scrollable strip under horizontal typesetting (site.css), or the full column height as part of the page's own horizontal scroll under vertical typesetting (vertical.css) — no nested scroller there. It lives on the inner `<picture>`/`<img>`, not this figure wrapper, and applies the same way to a bare (non-figure) image. It does not apply inside a `:::grid` card, where the image is fitted to its cell. `portrait`/`square` remain an unwired follow-up.",
+                description: "`scroll` on a picture wider than 4 times its height or taller than 3 times its width, such as a handscroll or a hanging scroll. It is shown as a strip of fixed height that scrolls sideways; on a page set in vertical type it takes the full column height and scrolls with the page. The attribute is on the `<picture>` or `<img>`, not on this figure, and works the same on an image with no figure. In a `:::grid` card the picture is fitted to its cell instead. moss does not set `portrait` or `square`.",
             },
             DataAttr {
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). See spec § P9.",
+                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen).",
             },
         ],
         example_html: r#"<figure class="moss-image" style="width:55%"><img src="..." alt="..." /></figure>"#,
@@ -1472,7 +1491,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[photo.jpg|align-left]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Floats an embed element to the left of body text (editorial runaround) — an image, a captioned figure (`.moss-image`, `.moss-embed-figure`), a bare `.moss-embed`, or a `.moss-cards-container` listing. Defaults max-width to 50% on desktop unless the element carries its own `data-width` or content-relative size, and collapses to a full-width, unfloated block below 48rem regardless. CSS `:has()` escalates an image's float to its wrapping `<figure class=\"moss-image\">` when present; every other kind carries the class on its own outermost element already. Mirrors WordPress's `alignleft` convention.",
+        description: "Floats an embed to the left with the text running around it: an image, a captioned figure (`.moss-image`, `.moss-embed-figure`), a bare `.moss-embed`, or a `.moss-cards-container` listing. It takes at most half the column on a wide screen unless it has its own `data-width` or size, and below 48rem it is a full-width block. The class is on the embed's outermost element, except that an image in a figure carries it on the `<img>` and the figure floats.",
     },
     ComponentEntry {
         class: "moss-align-right",
@@ -1483,7 +1502,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[photo.jpg|align-right]]",
         status: Status::Confirmed,
         since: "0",
-        description: "Floats an embed element to the right of body text (editorial runaround) — an image, a captioned figure (`.moss-image`, `.moss-embed-figure`), a bare `.moss-embed`, or a `.moss-cards-container` listing. Symmetric counterpart to `.moss-align-left`. Mirrors WordPress's `alignright` convention.",
+        description: "Floats an embed to the right with the text running around it, as `.moss-align-left` does to the left.",
     },
     ComponentEntry {
         class: "moss-article-title",
@@ -1546,11 +1565,11 @@ const CORE: &[ComponentEntry] = &[
         kind: "standalone",
         parent: "",
         data_attrs: &[],
-        example_html: r#"<p class="moss-key-figure" data-field="figure"><data value="1382">1,382</data> <span>flats</span></p>"#,
+        example_html: r#"<p class="moss-key-figure" data-field="figure"><data value="1250">1,250</data> <span>flats</span></p>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "A large number under the page title for a declared field whose `place` is `key-figure`: the count in a `<data value>` element, then its noun. One paragraph per such field, in declaration order. Emitted only on a page that has a value for it.",
+        description: "A large number under the page title for a declared field whose `place` is `key-figure`: the count in a `<data value>` element, then its noun; any other value, such as a word or a date, is one `<span>`, so `.moss-key-figure > span:only-child` styles it. One paragraph per such field, in declaration order. Emitted only on a page that has a value for it.",
     },
     ComponentEntry {
         class: "moss-facts",
@@ -1622,12 +1641,42 @@ const CORE: &[ComponentEntry] = &[
         class: "moss-heading-anchor",
         kind: "instance",
         parent: "",
-        data_attrs: &[],
-        example_html: r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##,
+        data_attrs: &[
+            DataAttr {
+                name: "data-copied",
+                values: &[],
+                default: "",
+                description: "Set by the script for a moment after a press.",
+            },
+            DataAttr {
+                name: "data-wide-end",
+                values: &[],
+                default: "",
+                description: "Written by the build where the heading ends in a full-width closing mark, such as 》 or 」.",
+            },
+            DataAttr {
+                name: "data-fits",
+                values: &["yes", "no"],
+                default: "",
+                description: "Set by the script. `no` leaves the mark out: the space beside the heading is narrower than the mark reaches, or the heading ends in an author's element and the theme lays it out with flex or grid.",
+            },
+        ],
+        example_html: r##"<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##,
         example_markdown: "## Setup",
         status: Status::Emerging,
         since: "1",
-        description: "Clickable permalink appended inside an author-written body heading that carries a slug id; links to the heading's `#`-fragment. The element is EMPTY — the `#` a reader sees is drawn by `site.css` as `::after` content, so selecting a heading never copies it. A page shows the marks when at least two of its sections hold 80 words of running text, the home page like any other; a heading whose id the author named, `## Setup {#setup}`, carries one on any page. Never emitted for a level-1 heading (a page's own title, not a section of it — the `id` is still there, so an existing `#title` link still resolves), nor for a display title: the auto-injected `moss-article-title` H1 and a `:::hero` overlay heading get none, and a `:::grid` cell heading gets one only when its id is named. `[site] heading_anchors = false` turns every mark off.",
+        description: "The `#` link at the end of a section heading in a page's text, pointing at that heading. The element is empty and the `#` is drawn by the stylesheet, so selecting a heading never copies it. A press copies the address, and `data-copied` is on the mark while it shows a check. The page's title, other level-1 headings and the headings in a `:::hero` have none, and a heading in a `:::grid` cell has one only when its id is named, `## Setup {#setup}`. `[site] heading_anchors = false` turns every mark off.",
+    },
+    ComponentEntry {
+        class: "moss-heading-end",
+        kind: "instance",
+        parent: "",
+        data_attrs: &[],
+        example_html: r##"<h2 id="setup">How to <em>set up</em><span class="moss-heading-end"> a site<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##,
+        example_markdown: "## How to *set up* a site",
+        status: Status::Emerging,
+        since: "1",
+        description: "A section heading's last run of text in one box with its `moss-heading-anchor`, so a heading a theme lays out with `flex` or `grid` has no extra item. A heading that ends in a link, emphasis or code has none, and its mark is the heading's own child. Unstyled.",
     },
     ComponentEntry {
         class: "moss-nobreak",
@@ -1652,7 +1701,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). See spec § P9.",
+                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen).",
             },
             DataAttr {
                 name: "data-columns",
@@ -1664,7 +1713,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-scroll",
                 values: &[],
                 default: "",
-                description: "Presence flag: emitted from the bare `scroll` keyword (`:::grid N {scroll}`) whenever there's more than one cell. Keeps the row on one line — the reader drags it sideways instead of it wrapping or collapsing. Always paired with `tabindex=\"0\"` (keyboard-scrollable, same affordance as `.moss-table-scroll`, though the runtime script removes it again on a screen wide enough that the row isn't actually scrollable); also gets `role=\"region\"` plus an escaped `aria-label` naming the row for assistive tech — the author's own `label=\"…\"` text when they wrote one, else the nearest preceding heading's text, or neither attribute when no name is available at all.",
+                description: "Present on a `:::grid N {scroll}` with more than one cell. The row stays on one line and the reader moves it sideways. It takes the keyboard (`tabindex=\"0\"`) while there is something to scroll. It is named for screen readers with `role=\"region\"` and an `aria-label`: the author's `label=\"…\"`, else the text of the nearest heading before it; with neither, it has no role or label.",
             },
             DataAttr {
                 name: "data-fits",
@@ -1703,7 +1752,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::grid 2\nLeft cell\n+++\nRight cell\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "Generic grid container. Classes on the fence that moss reads: `no-cards`, `summary`. `summary` REPLACES this container rather than decorating it: the fence emits `.moss-cards-container > .moss-cards[data-layout=\"list\"]` instead, so a `.moss-grid` never reaches the page and a column count is dropped — `scroll` is dropped the same way when both are written on one fence. v1 adds `data-width` (P9); a later release adds `data-scroll`.",
+        description: "The container of a `:::grid`. Two words on the fence change what moss draws. `no-cards` sets `data-kind` on its cells. `summary` draws a listing instead, `.moss-cards-container > .moss-cards[data-layout=\"list\"]`, so no `.moss-grid` reaches the page and a column count or `scroll` on the same fence is ignored. `data-width` is the grid's width; `data-scroll` marks a scrolling row.",
     },
     ComponentEntry {
         class: "moss-grid-card",
@@ -1714,7 +1763,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-kind",
                 values: &["link", "friend", "card"],
                 default: "card",
-                description: "v1 grid-card variant. Expressed through this `data-kind` attribute, which replaced the classes `.link-card`, `.friend-card` and `.no-cards`.",
+                description: "What kind of card the cell is.",
             },
             DataAttr {
                 name: "data-cover-color",
@@ -1750,7 +1799,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-width",
                 values: &["body", "wide", "page", "screen"],
                 default: "body",
-                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen). See spec § P9.",
+                description: "Display width — text-column (body), wider than text (wide), page-width (page), or viewport-width (screen).",
             },
             DataAttr {
                 name: "data-columns",
@@ -1777,7 +1826,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::gallery\nphoto.jpg\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "Image gallery container. v1 adds `data-width` (P9).",
+        description: "The container of a `:::gallery`. `data-width` is its width.",
     },
     ComponentEntry {
         class: "moss-gallery-item",
@@ -1821,7 +1870,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-style",
                 values: &["default", "inverted"],
                 default: "default",
-                description: "v1 button-row style. Theme authors target `.moss-buttons[data-style=...]`.",
+                description: "The row's style. Style one with `.moss-buttons[data-style=...]`.",
             },
         ],
         example_html: r#"<div class="moss-buttons" data-style="inverted">
@@ -1830,7 +1879,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::buttons\n[Get started](https://example.com)\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "Container for a row of `.moss-btn` buttons. v1: the inverted variant is on `data-style=\"inverted\"`.",
+        description: "A row of `.moss-btn` buttons. The inverted row is `data-style=\"inverted\"`.",
     },
     // -------------------------------------------------------------------
     // Button primitive (used by subscribe + general CTAs).
@@ -1844,7 +1893,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-role",
                 values: &["default", "primary", "secondary"],
                 default: "default",
-                description: "v1 button role. Theme authors target `.moss-btn[data-role=...]`.",
+                description: "What the button does. Style one with `.moss-btn[data-role=...]`.",
             },
         ],
         example_html: r#"<button class="moss-btn" data-role="primary">
@@ -1853,7 +1902,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Generic button primitive. Role on `data-role` (v1). A `:::buttons` link that leaves the site carries `target=\"_blank\" rel=\"noopener\"` and ends in a `.visually-hidden` span saying, in the page's language, that it opens in a new tab.",
+        description: "A button. Its role is in `data-role`. A `:::buttons` link that leaves the site carries `target=\"_blank\" rel=\"noopener\"` and ends in a `.visually-hidden` span saying, in the page's language, that it opens in a new tab.",
     },
     ComponentEntry {
         class: "moss-btn__label",
@@ -1993,7 +2042,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Marks the `<script>` moss injects into `<head>` when a page carries a subscribe form. It is a handle, not a styling hook — a theme or a test uses it to find (or suppress) moss's own subscribe behaviour without matching on script contents.",
+        description: "On the `<script>` moss adds to `<head>` of a page with a subscribe form. It has no look; a script can find or remove moss's own by it.",
     },
     ComponentEntry {
         class: "moss-subscribe-form",
@@ -2010,31 +2059,31 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-button-override",
                 values: &["true"],
                 default: "true",
-                description: "Emitted only when the author sets the button label (`:::subscribe{button=\"...\"}`). Signals subscribe.ts to leave the label as authored instead of overwriting it with the language-default copy.",
+                description: "Present when the author wrote the button's label (`:::subscribe{button=\"...\"}`), which then stays as written instead of following the page's language.",
             },
             DataAttr {
                 name: "data-placeholder-override",
                 values: &["true"],
                 default: "true",
-                description: "Emitted only when the author sets the field's hint (`:::subscribe{placeholder=\"...\"}`). Signals subscribe.ts to leave the placeholder as authored instead of overwriting it with the language-default copy.",
+                description: "Present when the author wrote the field's hint (`:::subscribe{placeholder=\"...\"}`), which then stays as written instead of following the page's language.",
             },
             DataAttr {
                 name: "data-moss-hosted",
                 values: &["true"],
                 default: "true",
-                description: "Marks moss-hosted (seta) forms hydrated by subscribe.ts. Absent on 3rd-party provider forms.",
+                description: "Present on a form that moss's own host answers. Absent on another provider's form.",
             },
             DataAttr {
                 name: "data-state",
                 values: &["idle", "loading", "success", "error"],
                 default: "idle",
-                description: "Runtime submit state machine, driven by subscribe.ts. Emitted as `idle`; theme authors target `.moss-subscribe-form[data-state=...]`.",
+                description: "Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Style one with `.moss-subscribe-form[data-state=...]`.",
             },
             DataAttr {
                 name: "data-moss-pending",
                 values: &["true"],
                 default: "true",
-                description: "Pre-first-publish pending wiring (`action=\"#\"`, no site_id yet). Hidden on published pages (body without `data-moss-preview`) by one rule in site.css, shared with `.moss-form`, so a pending form never faces real readers.",
+                description: "Present until the site's first publish gives the form an address to send to. Such a form shows in the preview and is hidden on a published page.",
             },
         ],
         example_html: r#"<form class="moss-subscribe-form">...</form>"#,
@@ -2148,7 +2197,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Series navigation bar (prev/next/collection) on the pages of a folder whose home page sets `series:` (`true` or a list). Ordering the folder with `sort:` or `weight:` does not draw it.",
+        description: "Series navigation bar (prev/next/collection) on the pages of a folder whose home page sets `series:` (`true` or a list). Ordering the folder with `sort:` or `order:` does not draw it.",
     },
     ComponentEntry {
         class: "moss-series-nav-links",
@@ -2310,7 +2359,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Generic form input primitive.",
+        description: "A text field.",
     },
     ComponentEntry {
         class: "moss-field",
@@ -2335,7 +2384,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Label primitive for `.moss-field`. Modifier `--small` for compact form.",
+        description: "The label of a `.moss-field`. `.moss-label--small` is a smaller one.",
     },
     ComponentEntry {
         class: "moss-link",
@@ -2346,7 +2395,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Inline-link primitive (resets `<button>` chrome too). Use `--subtle` for muted variant.",
+        description: "A link in running text, or a button drawn as one. `--subtle` is a muted variant.",
     },
     ComponentEntry {
         class: "moss-field--inline",
@@ -2360,7 +2409,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "BEM modifier on `.moss-field` for horizontal label+input layout (used by settings UI primitives).",
+        description: "On a `.moss-field` whose label and input stand on one line.",
     },
     ComponentEntry {
         class: "moss-label--small",
@@ -2371,7 +2420,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "BEM modifier on `.moss-label` for compact form (used by services settings rows).",
+        description: "On a smaller `.moss-label`.",
     },
     ComponentEntry {
         class: "moss-info-grid",
@@ -2385,7 +2434,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Two-column aligned label+value rows (CSS grid with `display: contents` children). Used by the deployment settings panel; ships in the default theme so authors can reuse the layout.",
+        description: "Rows of a label and a value in two aligned columns.",
     },
     ComponentEntry {
         class: "moss-row",
@@ -2399,7 +2448,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Horizontal flex row of equal-flex `.moss-field` children. Form-row layout helper shipped in the default theme.",
+        description: "A row of `.moss-field`s of equal width.",
     },
     ComponentEntry {
         class: "moss-input--boxed",
@@ -2468,7 +2517,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Comments surface (per-site SQLite backend or Artalk legacy).",
+        description: "The comments under a page: the thread and the form.",
     },
     ComponentEntry {
         class: "comment-form-slot",
@@ -2479,7 +2528,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Placeholder the comment form is rendered into. Kept distinct from the form itself so a reply form can be moved between slots without re-rendering the form.",
+        description: "The place on the page where the comment form is drawn. A reply moves the form to another one.",
     },
     ComponentEntry {
         class: "comment-form",
@@ -2512,7 +2561,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Live region announcing the result of a comment submission. an assertive live region is deliberate: the reader has just acted and is waiting on the answer.",
+        description: "The line that says whether a comment was sent, read aloud by screen readers at once.",
     },
     ComponentEntry {
         class: "comment-form-submit",
@@ -2563,7 +2612,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Floating link-preview popover injected at `document.body` level by the runtime `preview.js`. Fetches `/_moss/previews.json` and renders a hover card with title, description, and excerpt for internal links. Opens only for an internal wikilink written inside a body paragraph of the page's main content; links in a hero, figure or caption, card or card grid, list, navigation, header or footer never open it. Set `[site].link_preview = false` in `.moss/config.toml` to turn hover previews off; `preview.js` and `_moss/previews.json` are then not written. Default `true`.",
+        description: "The card that opens when a reader points at an internal link, with the linked page's title, description and opening words. It opens only for a wikilink in a paragraph of the page's main text; links in a hero, figure or caption, card or card grid, list, navigation, header or footer never open it. `[site].link_preview = false` in `.moss/config.toml` turns it off.",
     },
     ComponentEntry {
         class: "moss-preview-title",
@@ -2634,7 +2683,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Wraps the moss mark inside `.moss-colophon` — the mark is substituted whole, so the class and `aria-hidden` sit on a wrapper rather than on the `<svg>`. Owns the mark's size here (1.25rem) and its resting quiet — the mark inherits the link's muted colour until the credit is hovered or focused, when it takes the ink `.moss-mark` names for the ground. Beside an archival edition block (archival.css) it is 1rem, inked at rest, and closes the edition line. Decorative; the link's `aria-label` carries the accessible name.",
+        description: "The moss mark in the line `.moss-colophon`, 1.25rem wide. It rests in the line's muted colour and takes its own colours when the credit is hovered or focused. On a site with `[site] archival = true` it is 1rem, in its own colours at rest, and closes the edition line. Decorative: the link's `aria-label` carries the name.",
     },
     ComponentEntry {
         class: "moss-colophon-label",
@@ -2678,7 +2727,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "The moss mark wherever moss draws it: black or near-white ink with the green drop lifted on a dark ground, never the muted colour of wording beside it. Its rules live in `mark.css`, which the app's launcher shares; the colophon's `.moss-colophon-icon` is the one instance in a built site. Size is the surface's to set, and so is any quieting — a surface may repaint the mark by setting `--moss-mark-paint` / `--moss-mark-drop-paint`, and time the change with `--moss-mark-fade`.",
+        description: "The moss mark: black ink on a light ground and near-white on a dark one, with a green drop. A built site draws it once, in `.moss-colophon-icon`. To recolour it set `--moss-mark-paint` and `--moss-mark-drop-paint` together, and `--moss-mark-fade` for how long the change takes.",
     },
     ComponentEntry {
         class: "moss-wordmark",
@@ -2700,7 +2749,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "App-shell frame surface (preview chrome).",
+        description: "On `<html>` while the page shows in the moss app's preview. Never on a published page.",
     },
     ComponentEntry {
         class: "moss-mobile-frame",
@@ -2711,7 +2760,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Runtime marker the preview bridge adds to `<html>` when the shell is in mobile device-preview mode. The shell now owns chrome clearance by insetting the preview iframe, so no CSS keys off this class and it currently has no effect; it is retained as a revert path and may be removed.",
+        description: "On `<html>` while the moss app's preview shows the page at phone size. Nothing in moss's styles uses it, and it is never on a published page.",
     },
     ComponentEntry {
         class: "main-nav",
@@ -2722,7 +2771,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Top site navigation bar. Legacy non-`moss-` prefix kept for theme parity.",
+        description: "The site's navigation bar, in the header.",
     },
     // The article masthead and nav interior. Legacy non-`moss-` prefixes, kept
     // for theme parity like `main-nav` above.
@@ -2740,7 +2789,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "chrome",
         parent: "",
         data_attrs: &[],
-        example_html: r#"<div class="date-line"><span class="date">March 3, 2026</span><div class="font-anchor">...</div></div>"#,
+        example_html: r#"<div class="date-line"><span class="date">Mar 3, 2026</span><div class="font-anchor">...</div></div>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -2751,7 +2800,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "date-line",
         data_attrs: &[],
-        example_html: r#"<span class="date">March 3, 2026</span>"#,
+        example_html: r#"<span class="date">Mar 3, 2026</span>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -2845,7 +2894,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0.16",
-        description: "The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta.",
+        description: "The `tickets` link, which also carries `.moss-event-link`. An event card with `tickets:` in a listing carries one too, after its meta, as a `.moss-card-action`.",
     },
     ComponentEntry {
         class: "moss-event-online",
@@ -3058,7 +3107,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "main-nav",
         data_attrs: &[],
-        example_html: r#"<a href="/awards/" class="breadcrumb-segment">評選</a>"#,
+        example_html: r#"<a href="/annals/" class="breadcrumb-segment">年鑑</a>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -3173,7 +3222,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "nav-left",
         data_attrs: &[],
-        example_html: r#"<span class="breadcrumb-label">評選</span>"#,
+        example_html: r#"<span class="breadcrumb-label">年鑑</span>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -3184,7 +3233,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "nav-left",
         data_attrs: &[],
-        example_html: r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page"><span class="breadcrumb-label">末代女礦工</span></span>"#,
+        example_html: r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page"><span class="breadcrumb-label">末代燈塔人</span></span>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -3331,7 +3380,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Floating navigation island: a one-line bar, aligned to the text column, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, the markup is emitted on a page with a breadcrumb trail whose sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). A page of two headings over a card grid and a few links gets no island. It then shows only where the rendered page has two or more of those headings. `contents: pictures` brings it regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
+        description: "Floating navigation island: a one-line bar, aligned to the text column, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = \"none\"`, which pins it instead (see `data-header`). On a site that opted in, every page with a breadcrumb trail has it. It carries the sections button where the page's sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). `contents: pictures` brings the island and the button regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.",
     },
     ComponentEntry {
         class: "moss-nav-island-bar",
@@ -3360,7 +3409,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "moss-nav-island-trail",
         data_attrs: &[],
-        example_html: r#"<span class="breadcrumb-segment moss-nav-island-current" aria-current="page">末代女礦工</span>"#,
+        example_html: r#"<span class="breadcrumb-segment moss-nav-island-current" aria-current="page">末代燈塔人</span>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
@@ -3375,7 +3424,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Stands in for the ancestor levels the trail had to drop. Opens the levels menu on click; names them on hover via `data-tooltip`. Never opens on hover — a touch device has none, and that is the width where folding happens.",
+        description: "The button that stands for the ancestor pages the trail has no room for. It names them on hover and lists them when pressed.",
     },
     ComponentEntry {
         class: "moss-nav-island-actions",
@@ -3386,7 +3435,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Button cluster at the island's end edge. Holds the sections button only — theme, language and search stay in the masthead. Under `[site].header = \"none\"` there is no masthead: the sections button sits directly in the bar after the site's name, and the `.nav-icons` cluster that carries those controls follows the island.",
+        description: "Button cluster at the island's end edge. Holds the sections button only, and is absent without one — theme, language and search stay in the masthead. Under `[site].header = \"none\"` there is no masthead: the sections button sits directly in the bar after the site's name, and the `.nav-icons` cluster that carries those controls follows the island.",
     },
     ComponentEntry {
         class: "moss-nav-island-sections",
@@ -3397,7 +3446,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Opens this page's section list. Present in an emitted island unless it is a `[site].header = \"none\"` island on a page whose sections are too short to list; an island only ever shows the button on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = \"none\"`, where the island stays and the button always names the section).",
+        description: "Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = \"none\"`, where the island stays and the button always names the section).",
     },
     ComponentEntry {
         class: "moss-nav-island-section-name",
@@ -3418,13 +3467,13 @@ const CORE: &[ComponentEntry] = &[
             name: "data-island-menu",
             values: &["levels", "sections"],
             default: "levels",
-            description: "Which of the two menus this is: the folded ancestor levels, or the page's sections.",
+            description: "Which of the two menus this is: the trail's own (`levels`: the folded ancestor levels, or a folder's pages), or the page's sections. The site runtime makes the first; it is absent from emitted HTML.",
         }],
         example_html: r#"<div class="moss-nav-island-menu" data-island-menu="sections">…</div>"#,
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Popover opened by `.moss-nav-island-more` or `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.",
+        description: "Popover opened by `.moss-nav-island-more`, by a folder's word in the trail (`data-path-menu`) or by `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.",
     },
     ComponentEntry {
         class: "moss-breadcrumb-more",
@@ -3435,7 +3484,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "The masthead trail's counterpart to `.moss-nav-island-more`: stands in for the ancestor levels the trail folded, opens the levels menu on click, names them on hover via `data-tooltip`. Emitted (hidden) only when the trail has a middle to fold — three or more crumbs.",
+        description: "The button in the header's trail that stands for the ancestor pages it has no room for. It names them on hover and lists them when pressed. Present, hidden, on a trail of three or more steps.",
     },
     ComponentEntry {
         class: "moss-breadcrumb-menu",
@@ -3446,7 +3495,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Popover listing the masthead trail's folded ancestor levels, opened by `.moss-breadcrumb-more`. A sibling of `.nav-left` (which clips its own overflow), positioned against `.nav-content`. Same shape as `.moss-nav-island-menu`.",
+        description: "Popover of the masthead's trail: the folded ancestor levels, opened by `.moss-breadcrumb-more`, or a folder's pages, opened by its word (`data-path-menu`). A sibling of `.nav-left` (which clips its own overflow), positioned against `.nav-content`. Same shape as `.moss-nav-island-menu`. Made by the site runtime; absent from emitted HTML.",
     },
     ComponentEntry {
         class: "moss-nav-island-progress",
@@ -3641,7 +3690,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::recent {count=5 since=\"2026-01-01\"}\n:::\n",
         status: Status::Emerging,
         since: "0",
-        description: "Auto-generated list of recent posts. Sorted newest-first; date and description slots are filled per child. No default CSS in the bundled theme — theme authors style it freely. IMPORTANT: emitted by the EMAIL/newsletter path only. On a web page, `:::recent` renders its fallback body as ordinary markdown and emits no list, because the per-page processor has no access to the build's aggregate document slice; a `:::recent` block with an empty body therefore produces nothing at all on a web page. To list posts on a page today, rely on the automatic child listing a folder home emits (`moss-cards`), and give any `:::recent` block a fallback body.",
+        description: "The list a `:::recent` block draws in an email: the newest posts first, with their dates and descriptions. On a web page `:::recent` draws its own body as ordinary text and no list, so give it a body. To list posts on a page, embed the folder (`![[journal/]]`) or use the listing a folder's home page ends with.",
     },
     ComponentEntry {
         class: "moss-recent__date",
@@ -3652,7 +3701,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Per-entry date slot inside `.moss-recent` (BEM child). Format is `YYYY-MM-DD`, derived from frontmatter `date`. Empty string when the post lacks a parseable date.",
+        description: "The date of one entry in `.moss-recent`, as `YYYY-MM-DD`. Empty when the post has no date moss can read.",
     },
     ComponentEntry {
         class: "moss-recent__desc",
@@ -3663,7 +3712,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "0",
-        description: "Per-entry description slot inside `.moss-recent` (BEM child). Sourced from frontmatter `description`; empty when unset.",
+        description: "The description of one entry in `.moss-recent`, from the post's `description:`. Empty when it has none.",
     },
     // -------------------------------------------------------------------
     // Ambient loop video — JS-injected wrapper + toggle (§3.5).
@@ -3679,7 +3728,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-paused",
                 values: &[],
                 default: "",
-                description: "Boolean presence flag set by ambient-video.ts when the video is paused (user-initiated or reduced-motion guard). CSS uses `[data-paused]` to keep the toggle visible.",
+                description: "Present while the video is paused, by the reader or because they ask for reduced motion. The pause button stays visible then.",
             },
         ],
         example_html: r#"<div class="moss-ambient-video">
@@ -3689,7 +3738,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "![[clip.mp4|loop]]",
         status: Status::Emerging,
         since: "1",
-        description: "JS-injected wrapper around a `video[data-loop]` element. Provides the positioning context for `.moss-ambient-toggle` and the `[data-paused]` state hook. Not emitted by the Rust synthesizer — ambient-video.ts creates it at init.",
+        description: "The box around a background video (`video[data-loop]`) that holds its pause button. Added by moss's script, not in the built HTML.",
     },
     ComponentEntry {
         class: "moss-ambient-toggle",
@@ -3700,7 +3749,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Chrome-free pause/play toggle button for ambient loop videos. Injected by ambient-video.ts. Keyboard-focusable; `aria-label` toggles between \"Pause video\" and \"Play video\". Visible on hover/focus of `.moss-ambient-video` and always visible when `[data-paused]`. Satisfies WCAG 2.2.2 Level A (Pause, Stop, Hide).",
+        description: "The button that pauses and plays a background video (WCAG 2.2.2). Added by moss's script. It shows while `.moss-ambient-video` is hovered or focused, and always while the video is paused; its label switches between \"Pause video\" and \"Play video\".",
     },
     // -------------------------------------------------------------------
     // LaTeX math. P1 emits the escaped source in a marked
@@ -3717,14 +3766,14 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-moss-math",
                 values: &["inline", "display"],
                 default: "inline",
-                description: "Which delimiter produced the equation: `inline` for `$…$`, `display` for `$$…$$`. Carries the distinction to CSS and to the typesetter so neither has to re-derive it from context — a theme can select on it today to centre display math; moss ships no math stylesheet of its own yet, so both variants currently inherit plain `<code>` styling.",
+                description: "Which delimiter produced the equation: `inline` for `$…$`, `display` for `$$…$$`. It is there whether the equation is drawn or shown as its source.",
             },
         ],
         example_html: r#"<code class="moss-math" data-moss-math="inline">$E = mc^2$</code>"#,
         example_markdown: "Energy $E = mc^2$.",
         status: Status::Emerging,
         since: "1",
-        description: "A LaTeX equation. In P1 the element holds the author's own markdown source — `$` / `$$` delimiters included — HTML-escaped: an honest fallback that never shows a blank where an equation was written, and never deletes the delimiters of prose that merely looked like math. Requires `[site].math` (default on).",
+        description: "A LaTeX equation, drawn as an inline `<svg>` when the site is built. An equation moss cannot draw is a `<code>` holding its source, `$` signs included. `[site].math = false` turns equations off.",
     },
     ComponentEntry {
         class: "moss-math-scroll",
@@ -3735,7 +3784,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "$$E = mc^2$$",
         status: Status::Emerging,
         since: "1",
-        description: "Horizontal-scroll container the build path wraps around typeset display math (`svg.moss-math[data-moss-math=\"display\"]`). On a narrow viewport a wide equation scrolls inside this box at its natural size rather than shrinking to unreadability or pushing the page into horizontal overflow. Emitted only by P2's typeset path; the P1 `<code>` fallback is never wrapped. A display SVG left unwrapped still cannot overflow the page — it falls back to scaling down via `max-width: 100%`.",
+        description: "The box around a display equation (`$$…$$`). An equation wider than the screen scrolls inside it at its own size. An equation shown as its source has no such box.",
     },
     // -------------------------------------------------------------------
     // Diagrams drawn from fenced `mermaid` blocks at build time.
@@ -3820,6 +3869,52 @@ const CORE: &[ComponentEntry] = &[
         status: Status::Emerging,
         since: "1",
         description: "Horizontal-scroll wrapper the renderer emits around every Markdown table and every CSV/TSV embed (`.moss-embed[data-type=\"table\"]`). Keeps the `<table>` semantically intact (unlike a `display:block` table, which breaks column layout and assistive-tech table semantics) while letting a wide table scroll inside its own box instead of pushing the page into horizontal overflow. `tabindex=\"0\"` makes an overflowing table keyboard-scrollable.",
+    },
+    ComponentEntry {
+        class: "moss-code",
+        kind: "container",
+        parent: "",
+        data_attrs: &[],
+        example_html: r#"<div class="moss-code"><pre tabindex="0"><code class="language-sh">moss build</code></pre></div>"#,
+        example_markdown: "```sh\nmoss build\n```",
+        status: Status::Emerging,
+        since: "1",
+        description: "Wraps every fenced or indented code block, so the copy button stays in the corner while a long line scrolls inside `pre`. It carries the space above and below the block; the box itself is drawn on the `pre` inside.",
+    },
+    ComponentEntry {
+        class: "moss-code-line",
+        kind: "instance",
+        parent: "",
+        data_attrs: &[],
+        example_html: r#"<p class="moss-code-line"><code>moss build</code></p>"#,
+        example_markdown: "`moss build`",
+        status: Status::Emerging,
+        since: "1",
+        description: "A paragraph that is one code span and nothing else, drawn as a block line with a copy button at its end. The opening paragraph of a list item has the class and keeps the look of inline code: there the code is the term its item describes.",
+    },
+    ComponentEntry {
+        class: "moss-copy",
+        kind: "instance",
+        parent: "",
+        data_attrs: &[
+            DataAttr {
+                name: "data-done",
+                values: &[],
+                default: "",
+                description: "The word shown once copied, in the page's language.",
+            },
+            DataAttr {
+                name: "data-copied",
+                values: &[],
+                default: "",
+                description: "Set from the press until the word goes back, or until the browser refuses the copy.",
+            },
+        ],
+        example_html: r#"<button type="button" class="moss-copy" aria-label="Copy" data-done="Copied"></button>"#,
+        example_markdown: "",
+        status: Status::Emerging,
+        since: "1",
+        description: "The copy button a script adds inside `.moss-code` and `.moss-code-line`. Its words are drawn from its attributes, so selecting a block never copies them. `.moss-copy { display: none }` takes it off a site.",
     },
     ComponentEntry {
         class: "moss-scroll-dots",
@@ -3935,8 +4030,8 @@ const CORE: &[ComponentEntry] = &[
         parent: "moss-table-scroll",
         data_attrs: &[],
         example_html: r#"<th class="moss-col-right">订阅数</th>
-<td class="moss-col-right">1,457,776</td>"#,
-        example_markdown: "| Subs |\n| --: |\n| 1,457,776 |",
+<td class="moss-col-right">1,234,567</td>"#,
+        example_markdown: "| Subs |\n| --: |\n| 1,234,567 |",
         status: Status::Emerging,
         since: "1",
         description: "Right-aligned table cell (`<th>`/`<td>`). Applied to a whole column when the author right-aligned it in GFM (`|--:|`) or when the column auto-detects as numeric, so figures register on their trailing digits. Pairs with the table's `font-variant-numeric: tabular-nums`.",
@@ -3980,7 +4075,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Emerging,
         since: "1",
-        description: "Site-search overlay. Not emitted by the build — the client runtime (`_moss/js/search.<hash>.js`, shipped only when the build wrote a Pagefind index) constructs this subtree lazily on the first open, so a reader who never searches downloads no index and materializes no DOM. Opened by the nav's `.nav-search-btn`, by `/`, or by ⌘K/Ctrl+K. BEM children carry the interior: `__backdrop` (translucent page-coloured scrim, not an opaque modal takeover), `__panel` (top-anchored at 18vh, fixed 18px radius at any height), `__field`/`__input`, `__progress` (1px accent hairline, delayed 200ms so fast queries never flash it), `__seam` (hairline inset by the corner radius), `__status` (idle / no-matches line, sharing one vertical slot with the results so the panel never jumps), `__results`/`__row`/`__link`/`__title`/`__excerpt`. Selection is a 2px `--moss-color-ui-accent` left border plus a ~4% accent tint — never a solid fill block. `<mark>` inside `__excerpt` is Pagefind's own term highlighting, restyled to colour emphasis rather than a highlighter box.",
+        description: "The search box that opens over the page. Added by moss's script the first time a reader opens it, with the search button, `/`, ⌘K or Ctrl+K, so it is not in the built HTML. Its parts are `__backdrop` (the page dimmed behind it), `__panel`, `__field` and `__input`, `__progress` (a thin line shown while a search takes longer than 200ms), `__seam` (the line under the field), `__status` (the line shown before a search and when nothing matches) and `__results`, with `__row`, `__link`, `__title` and `__excerpt` for each result. The selected result has a 2px `--moss-color-ui-accent` edge on its left and a faint tint. A `<mark>` in `__excerpt` is the matched word.",
     },
     ComponentEntry {
         class: "moss-footnotes",
@@ -3989,7 +4084,7 @@ const CORE: &[ComponentEntry] = &[
         data_attrs: &[],
         example_html: r##"<section class="moss-footnotes" role="doc-endnotes">
 <ol>
-<li id="fn-1" tabindex="-1"><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
+<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>The note. <a class="moss-footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="Back to reference 1">&#8617;&#xFE0E;</a></p>
 </li>
 </ol>
 </section>"##,
@@ -4007,7 +4102,18 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The in-body footnote marker: a superscript number linking down to its note. The number is first-reference order, not the author's label, so `[^method]` and `[^1]` both print as ordinals. A second marker for the same note takes id `fnref-N-2`, `fnref-N-3`, … so each has its own back-link.",
+        description: "The marker of a footnote in the text: a raised number that links to the note. Notes are numbered in the order they are first cited, whatever label the author wrote, so `[^method]` and `[^1]` both show a number. A second marker of the same note has the id `fnref-N-2`, the next `fnref-N-3`.",
+    },
+    ComponentEntry {
+        class: "moss-footnote-number",
+        kind: "instance",
+        parent: "moss-footnotes",
+        data_attrs: &[],
+        example_html: r##"<a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a>"##,
+        example_markdown: "Text[^1].\n\n[^1]: The note.",
+        status: Status::Emerging,
+        since: "1",
+        description: "The ordinal in the gutter beside an endnote, drawn via CSS counter. On a cited note it is an anchor to the note's first reference in the text (pointer-only, hidden from keyboard and assistive tech because `.moss-footnote-backref` carries the accessible return link); on an uncited note, or when anchors are disabled, it is a `<span>`.",
     },
     ComponentEntry {
         class: "moss-footnote-backref",
@@ -4018,7 +4124,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The return arrow at the end of a note, linking back to the marker that sent the reader there. One per marker, so a note referenced twice ends with two arrows. A note nobody referenced has none. The arrow carries VARIATION SELECTOR-15 (`&#xFE0E;`) so mobile Chrome renders it as plain text rather than a coloured emoji.",
+        description: "The arrow at the end of a note, which leads back to its marker. A note cited twice ends with two arrows, and one that is never cited has none.",
     },
     ComponentEntry {
         class: "moss-sidenote",
@@ -4029,7 +4135,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "A copy of an endnote, built in the browser by `sidenotes.ts` (never emitted by the build) and inserted immediately after its marker, which is `aria-describedby`-linked to it. Rendered only in a wide viewport's reserved gutter, where it floats beside the line that cites it; at narrow widths it stays display:none and the endnote section itself — lifted as the sticky bottom sheet — is the note's one presentation.",
+        description: "A footnote in the page's margin, beside the line that cites it, on a window wide enough for the gutter. Added by moss's script as a copy of the endnote, just after its marker, which names it with `aria-describedby`. On a narrow window it is not shown, and the endnotes open from the bottom of the window instead.",
     },
     ComponentEntry {
         class: "moss-sidenote-number",
@@ -4051,7 +4157,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The endnote section's heading (localized en/de/zh-hans/zh-hant), inserted by `sidenotes.ts` — the pure renderer has no language. In flow always, not only on the lifted sheet, so the docked list and the sheet are the same pixels. Differentiated from the notes by type, not lines: the display face, small, muted, letter-spaced.",
+        description: "The heading of the endnotes, in the page's language, in the display face, small and muted. Added by moss's script.",
     },
     ComponentEntry {
         class: "moss-footnote-grab",
@@ -4062,7 +4168,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The lifted sheet's grabber: a full-width 24px touch strip drawing the standard pill, honest per iOS's rule because the sheet drags between two detents. A button (aria-label localized en/de/zh-hans/zh-hant), so the drag's destination — the expanded glossary — is equally reachable by tap, keyboard and screen reader. Hidden while the section rests in flow; its opacity rides the dock's `--moss-sheet-away` fade.",
+        description: "The handle at the top of the endnotes while they are open as a sheet. Dragging it opens or closes the sheet; it is also a button, for a tap, the keyboard and screen readers. Hidden while the endnotes are in their place on the page.",
     },
     ComponentEntry {
         class: "moss-footnote-scroller",
@@ -4078,7 +4184,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The wrapper `sidenotes.ts` folds the endnote section's content into at init — layout-neutral in flow, the clipped scroll area on the lifted sheet. `data-scrolly` (present at the expanded detent only) is what re-enables native pan-y scrolling; below it the sheet itself owns every vertical gesture.",
+        description: "The box around the endnotes' content, which scrolls inside the lifted sheet. Added by moss's script. `data-scrolly` is present while the sheet is fully open.",
     },
     ComponentEntry {
         class: "moss-footnotes-cloned",
@@ -4089,7 +4195,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The atomic licence, as a class: set by `sidenotes.ts` only when EVERY note gained a margin twin. Under the same screen-scoped media condition that renders the margin asides, it retires the endnote list from flow, tab order and the accessibility tree — the reader meets each note exactly once. One unclonable note and the class never lands. Print is outside the scope, so paper always gets the list.",
+        description: "On the endnotes when every note also stands in the margin. On a window wide enough for the margin notes the endnotes are then hidden, so a reader meets each note once; in print they always show.",
     },
     ComponentEntry {
         class: "moss-footnotes-lifted",
@@ -4100,7 +4206,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The endnote section as the bottom sheet: `position: sticky; bottom: 0` plus a JS-driven height clip. The section never leaves flow — the peek clips to exactly the tapped note, dragging up expands to a 62vh glossary, and scrolling the page to the section's true place docks it back, chrome fading via `--moss-sheet-away`. One surface; nothing is cloned or re-parented.",
+        description: "On the endnotes while they are open as a sheet at the bottom of the window. It shows the tapped note; dragged up it opens to 62vh with all of them; scrolling to the end of the page puts it back in its place.",
     },
     ComponentEntry {
         class: "moss-footnote-slot",
@@ -4111,7 +4217,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The zero-height placeholder `sidenotes.ts` puts just before the endnote section. While the section is lifted as a sheet its height grows by exactly what the clip took, so the page keeps one length docked and lifted.",
+        description: "An empty box before the endnotes that keeps the page's length the same while they are lifted as a sheet. Added by moss's script.",
     },
     ComponentEntry {
         class: "moss-footnote-landed",
@@ -4122,7 +4228,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "Text[^1].\n\n[^1]: The note.",
         status: Status::Emerging,
         since: "1",
-        description: "The arrival wash, as a class: `:target` cannot reach a margin aside (no note id by design), so `sidenotes.ts` moves this class to whichever element the reader landed on — a margin aside on a `#fn-N` deep link, or the marker a backref returned them to. It fires only for an arrival the reader could not see coming: opening the sheet is not one, because the sheet shows the note. One element carries it at a time; same keyframes and reduced-motion contract as the `li:target` wash.",
+        description: "On the note or marker a reader has just landed on, so that it lights up briefly: a margin note reached by a link to it, or the marker a note's return arrow leads back to. One element carries it at a time. Added by moss's script.",
     },
     // Classes the site JavaScript reads, declared 2026-08-09.
     //
@@ -4145,12 +4251,18 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "The page's own cover image, as a same-origin URL: its `:::hero` image, else its `cover:` frontmatter. Emitted on the `<article>` only, and only when the page has one of those — absent means the page genuinely has no cover, and never the auto-generated og card. The share-card runtime reads it instead of hunting for the cover in the markup; a theme can use `article.container[data-share-cover]` to tell a page that has a cover picture from one that does not.",
             },
+            DataAttr {
+                name: "data-address",
+                values: &[],
+                default: "",
+                description: "On a `<p>` or `<li>` of a Chinese page whose text holds a web or e-mail address, not on this element. It has no value. moss sets such a passage ragged, since a justified line before an address that cannot break is pulled apart. A passage written in another language than its page carries a `lang` instead, empty when moss is not sure which language it is; select it with `:not(:lang(zh))`.",
+            },
         ],
         example_html: r#"<article class="container" data-share-cover="/img/cover.webp">…</article>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The reading-width wrapper. It is the `<article>` on a page or post, and also the `<nav class=\"main-nav container\">` — one class, one measure, so the masthead lines up with the text under it. Site JS treats `article.container` as \"the current document\": immersive mode promotes its direct-child iframes, and the share card reads its `data-share-cover`.",
+        description: "The box that holds a page to its reading width. It is the `<article>` of a page, and also the `<nav class=\"main-nav container\">`, so the header lines up with the text under it; `article.container` is the article alone.",
     },
     ComponentEntry {
         class: "nav-content",
@@ -4161,7 +4273,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The row inside the nav bar that holds `.nav-left` and `.nav-right`. It is the box the responsive nav measures itself against: when the two groups no longer fit on one line, `nav-split.ts` sets `data-nav-split` on this element and the links move to a second row; it first tries `data-nav-compact`, which draws the outer and toggle gaps in so a row that overflows by a few pixels stays on one line.",
+        description: "The row in the navigation bar that holds `.nav-left` and `.nav-right`. When the two no longer fit on one line, moss first draws the gaps in (`data-nav-compact`), then moves the links to a second row (`data-nav-split`).",
     },
     ComponentEntry {
         class: "font-anchor",
@@ -4194,7 +4306,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The button that opens the reading-size pills. Its second class tracks the chosen size (`size-std` by default); moss's own theme no longer sizes the closed glyph by it (the trigger is one fixed size regardless of the reader's scale), but the co-class remains, so a theme can still restyle the trigger per size without reading state from JS.",
+        description: "The button that opens the reading-size choices. Its second class is the chosen size (`size-std` by default), for a theme that wants to show it; moss's own button looks the same at every size.",
     },
     ComponentEntry {
         class: "size-std",
@@ -4216,7 +4328,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The still frame stacked over a video cover. It is what the reader sees until they hover: `card-video.ts` fades this image out and starts the `<video>` underneath, and fades it back in on leave. Emitted only for video covers, inside `.moss-card-cover` or `.moss-collection-cover`.",
+        description: "The still picture over a video cover, inside `.moss-card-cover` or `.moss-collection-cover`. It fades out and the video plays while the cover is hovered.",
     },
     ComponentEntry {
         class: "media-item",
@@ -4232,7 +4344,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "One tile on the media-collection page. `fullscreen.ts` collects these in document order to build the lightbox playlist, so their order on the page is the order the arrows step through.",
+        description: "One tile on a media collection page. The viewer steps through the tiles in their order on the page.",
     },
     ComponentEntry {
         class: "lightbox-content",
@@ -4243,14 +4355,14 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The stage of the media-collection lightbox. Holds all three players at once; `fullscreen.ts` unhides whichever one matches the opened item's `data-type` and leaves the others hidden.",
+        description: "The middle of the media collection's viewer. It holds an image, a video and an embed, and shows the one that matches the opened tile.",
     },
     ComponentEntry {
         class: "lightbox-image",
         kind: "instance",
         parent: "lightbox-content",
         data_attrs: &[],
-        example_html: r#"<img class="lightbox-image" src="" alt="" hidden />"#,
+        example_html: r#"<img class="lightbox-image" alt="" hidden />"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -4294,7 +4406,7 @@ const CORE: &[ComponentEntry] = &[
         kind: "instance",
         parent: "",
         data_attrs: &[],
-        example_html: r#"<a class="lightbox-article-link" href="">View in article →</a>"#,
+        example_html: r#"<a class="lightbox-article-link" href="/notes/pier/">View in article →</a>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
@@ -4342,7 +4454,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The `<summary>` that opens and closes the comment thread. Its `<span>` holds the count, which the client rewrites as comments arrive — so the span is a contract of its own, not decoration.",
+        description: "The `<summary>` that opens and closes the comment thread. Its `<span>` holds the number of comments, which changes as they arrive.",
     },
     ComponentEntry {
         class: "comments-icon",
@@ -4375,7 +4487,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The top-level comment thread, rendered server-side at build time and then hydrated in place. New comments are appended here by the client rather than replacing the list, so server-rendered and live comments share one shape.",
+        description: "The comments under a page, top level. They are in the built page, and new ones are added to the list.",
     },
     ComponentEntry {
         class: "comment-item",
@@ -4389,7 +4501,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "One comment. Holds a `.comment-header`, a `.comment-body`, and — if it has replies — a nested `.comment-replies`. The `data-comment-*` pair is how the client matches a live comment to the one already on the page instead of rendering it twice.",
+        description: "One comment: a `.comment-header`, a `.comment-body` and, when it has replies, a `.comment-replies`.",
     },
     ComponentEntry {
         class: "comment-header",
@@ -4422,7 +4534,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "The commenter's name, linked to the URL they supplied. Always carries `rel=`nofollow ugc`` — the link is reader-supplied content, not an endorsement by the site.",
+        description: "The commenter's name, linked to the URL they supplied. Always carries `rel=\"nofollow ugc\"`: the link is reader-supplied content, not an endorsement by the site.",
     },
     ComponentEntry {
         class: "comment-date",
@@ -4452,7 +4564,7 @@ const CORE: &[ComponentEntry] = &[
         parent: "comment-item",
         data_attrs: &[
             DataAttr { name: "data-reply-id", values: &[], default: "", description: "The comment being replied to." },
-            DataAttr { name: "data-reply-name", values: &[], default: "", description: "Display name of its author, used to prefill the form." },
+            DataAttr { name: "data-reply-name", values: &[], default: "", description: "Display name of its author, to fill the reply form." },
         ],
         example_html: r#"<button type="button" class="comment-reply-btn" data-reply-id="12" data-reply-name="Yi">↩︎ Reply</button>"#,
         example_markdown: "",
@@ -4634,7 +4746,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Full-screen viewer for a media collection. Ships `hidden` and `tabindex=`-1`` so it is out of the tab order until opened.",
+        description: "Full-screen viewer for a media collection. Hidden, and out of the tab order, until it is opened.",
     },
     ComponentEntry {
         class: "lightbox-caption",
@@ -4656,7 +4768,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Previous/next control in the lightbox. Carries a direction co-class (`lightbox-prev` / `lightbox-next`) and always an `aria-label`, since the visible glyph is a chevron.",
+        description: "The previous and next buttons of the viewer. Each also carries `lightbox-prev` or `lightbox-next`, and an `aria-label`.",
     },
     ComponentEntry {
         class: "latest-sidebar",
@@ -4700,7 +4812,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Set on the `<html>` element of every page when any page of the site sets `sidebar`. No shipped stylesheet reads it; it is a hook for a theme that wants to change page-wide layout on a site that uses sidebars. The page that renders a sidebar also puts `has-sidebar` on its `<main>`, which is what the shipped sidebar layout is keyed to.",
+        description: "On the `<html>` element of every page when any page of the site sets `sidebar`, for a theme that changes the whole site's layout then; moss's own styles don't use it. A page that shows a sidebar has `has-sidebar` on its `<main>`.",
     },
     ComponentEntry {
         class: "wikilink",
@@ -4770,11 +4882,11 @@ const CORE: &[ComponentEntry] = &[
     },
 ];
 
-const TOTAL: usize = CORE.len() + forms::ENTRIES.len() + country_map::ENTRIES.len() + places::ENTRIES.len();
+const TOTAL: usize = CORE.len() + bars::ENTRIES.len() + forms::ENTRIES.len() + country_map::ENTRIES.len() + places::ENTRIES.len();
 
 /// The family slices laid end to end, so the table keeps one public name and
 /// type while each family's rows live in a file of their own.
-const fn concat(parts: [&[ComponentEntry]; 4]) -> [ComponentEntry; TOTAL] {
+const fn concat(parts: [&[ComponentEntry]; 5]) -> [ComponentEntry; TOTAL] {
     let mut out = [parts[0][0]; TOTAL];
     let (mut at, mut part) = (0, 0);
     while part < parts.len() {
@@ -4789,7 +4901,7 @@ const fn concat(parts: [&[ComponentEntry]; 4]) -> [ComponentEntry; TOTAL] {
     out
 }
 
-const ALL: [ComponentEntry; TOTAL] = concat([CORE, forms::ENTRIES, country_map::ENTRIES, places::ENTRIES]);
+const ALL: [ComponentEntry; TOTAL] = concat([CORE, bars::ENTRIES, forms::ENTRIES, country_map::ENTRIES, places::ENTRIES]);
 
 pub const COMPONENTS: &[ComponentEntry] = &ALL;
 

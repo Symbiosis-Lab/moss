@@ -1,0 +1,59 @@
+/* The embed popover (popover-shell.ts): hung from its line, a sheet from the bottom on a narrow screen. */
+.moss-popover {
+  position: fixed;
+  z-index: var(--z-overlay);
+  width: min(420px, calc(100vw - 16px));
+  max-height: min(70vh, 560px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--moss-color-bg);
+  color: var(--moss-color-text);
+  border: 1px solid var(--moss-border-medium);
+  border-radius: var(--moss-radius-sm);
+  box-shadow: var(--moss-elevation-2);
+  font: 13px var(--moss-font-ui, system-ui);
+  outline: none;
+}
+.moss-popover-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--moss-border-light);
+}
+.moss-popover-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.moss-popover-kind { color: var(--moss-color-text-secondary); font-size: 12px; margin-inline-end: auto; white-space: nowrap; }
+.moss-popover-btn {
+  padding: 2px 8px;
+  min-height: 26px;
+  border-radius: var(--moss-radius-sm);
+  color: var(--moss-color-accent);
+  background: none;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.moss-popover-btn:hover { background: var(--moss-hover-overlay); }
+.moss-popover-btn[aria-pressed="true"] { background: var(--moss-accent-light); font-weight: 600; }
+.moss-popover-done { display: none; }
+.moss-popover-body { padding: 12px; overflow: auto; }
+.moss-popover-width-box { position: relative; min-height: 48px; padding: 8px; box-sizing: border-box; outline: 1px solid var(--moss-border-light); overflow: hidden; }
+.moss-popover-width-box .asset-preview-media { width: 100%; }
+.moss-popover-width-box .cm-lp-image-handle { opacity: 1; color: var(--moss-color-text-secondary); filter: none; }
+.moss-popover-missing p { margin: 0 0 8px; }
+/* The buttons' own padding lines their text up with the sentence. */
+.moss-popover-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -8px; }
+.moss-popover-page { display: block; width: 100%; min-height: 48px; border: 0; background: var(--moss-color-bg); }
+.moss-popover[data-placement="sheet"] {
+  inset: auto 0 0 0;
+  width: auto;
+  max-height: 72vh;
+  border-width: 1px 0 0;
+  border-radius: var(--moss-radius-sm) var(--moss-radius-sm) 0 0;
+  animation: moss-popover-sheet 0.18s ease-out;
+}
+.moss-popover[data-placement="sheet"] .moss-popover-done { display: inline-flex; align-items: center; }
+.moss-popover[data-placement="sheet"] .moss-popover-btn { min-height: 44px; min-width: 44px; justify-content: center; }
+@keyframes moss-popover-sheet { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .moss-popover[data-placement="sheet"] { animation: none; } }

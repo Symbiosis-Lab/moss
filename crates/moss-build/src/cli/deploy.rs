@@ -1,4 +1,4 @@
-//! `moss deploy` — publish a folder from a terminal, in either binary.
+//! `moss publish` — publish a folder from a terminal, in either binary.
 //!
 //! [`run`] is the open binary's whole command; the app enters at [`publish`]
 //! from `startup::headless::intercept`, having already parsed the same
@@ -78,7 +78,7 @@ fn printing() -> Arc<dyn DeploySink> {
     Arc::new(PrintingSink::default())
 }
 
-/// The `moss deploy` flags, parsed once for both binaries.
+/// The `moss publish` flags, parsed once for both binaries.
 ///
 /// Same reason `moss build`'s live in [`crate::ops::BuildFlags`]: two argument
 /// parsers holding one policy drift silently, and the two here are decisions
@@ -121,8 +121,8 @@ pub struct DeployFlags {
     /// `--json`, with `--dry-run`: print the dry run as JSON, every list in
     /// full, for a script or an agent.
     pub json: bool,
-    /// `--retry-copies=<channel>`: send again the copies on that channel whose
-    /// last send stopped before the network answered.
+    /// `--retry-copies=<channel>`: send again the copies on that channel that
+    /// the network refused or whose last send stopped before it answered.
     pub retry_copies: Vec<String>,
     /// `--copies-of=<file>`: send only this page's copies this run; with
     /// `--retry-copies`, a copy handed to the author is handed over again.
@@ -144,9 +144,9 @@ pub struct DeployFlags {
     pub take_over: bool,
 }
 
-/// A parsed `moss deploy` command line.
+/// A parsed `moss publish` command line.
 ///
-/// [`Self::parse`] takes everything after `moss deploy` and is the only place
+/// [`Self::parse`] takes everything after `moss publish` and is the only place
 /// either binary reads a deploy argument. `Err` is the whole text to print on
 /// stderr before exiting 1 — usage for a missing folder, an `error:` line for
 /// anything the command does not accept.
@@ -202,7 +202,7 @@ impl DeployArgs {
                 }
                 a => {
                     if folder.is_some() {
-                        return Err("error: deploy takes one folder".to_string());
+                        return Err("error: publish takes one folder".to_string());
                     }
                     folder = Some(a);
                 }
@@ -215,7 +215,7 @@ impl DeployArgs {
             return Err("error: --connect runs the check itself; it goes alone, or with --to".into());
         }
         if flags.json && !flags.dry_run && !flags.check && !flags.connect {
-            return Err("error: --json goes with --dry-run, --check or --connect; a deploy itself prints the published address".to_string());
+            return Err("error: --json goes with --dry-run, --check or --connect; a publish itself prints the published address".to_string());
         }
         if flags.dry_run && flags.to.is_some() {
             return Err("error: --dry-run doesn't cover your own server yet; --check says whether moss can publish there".into());
@@ -246,7 +246,7 @@ impl DeployArgs {
     }
 }
 
-/// `args` is everything after `moss deploy`.
+/// `args` is everything after `moss publish`.
 pub fn run(args: &[String]) -> i32 {
     let parsed = match DeployArgs::parse(args) {
         Ok(parsed) => parsed,
@@ -257,43 +257,40 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     let root = VaultRoot::resolve(&parsed.folder);
-    let path = std::path::Path::new(root.as_str());
-    if let Err(code) = check_folder(path, &parsed.folder) {
-        return code;
-    }
-
-    let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
-    report(
-        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags),
-        &parsed.folder,
-        parsed.flags.json,
-    )
+    let path = root.path();
+    let result = validate_folder(path, &parsed.folder).and_then(|()| {
+        let route = DeployRoute::resolve(path, parsed.flags.prebuilt.as_deref());
+        publish(path, &route, &crate::cli::host::cli_host_ports, &parsed.flags)
+    });
+    report(result, &parsed.folder, parsed.flags.json)
 }
 
-/// The two refusals that precede any route decision, shared so the app binary
-/// cannot answer them differently.
+/// Check the folder before route selection, reporting refusals on stderr.
 ///
 /// `display` is the folder as the user typed it, because a resolved absolute
 /// path in an error about a folder that does not exist names something the
 /// user never wrote.
 pub fn check_folder(path: &std::path::Path, display: &str) -> Result<(), i32> {
+    validate_folder(path, display).map_err(|message| report(Err(message), display, false))
+}
+
+fn validate_folder(path: &std::path::Path, display: &str) -> Result<(), String> {
     if !path.is_dir() {
-        eprintln!("error: folder does not exist: {}", display);
-        return Err(1);
+        return Err(format!("folder does not exist: {display}"));
     }
-    // Refuse a folder that belongs to an existing vault, contains moss sites
-    // below it, or is drive/home-shaped.
-    if let Err(msg) = crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "deploy") {
-        eprintln!("error: {}", msg);
-        return Err(1);
-    }
-    Ok(())
+
+    crate::cli::site_guard::guard_cli_open(&path.to_string_lossy(), "publish")
+}
+
+#[test]
+fn check_folder_keeps_the_host_exit_code_contract() {
+    let _: fn(&std::path::Path, &str) -> Result<(), i32> = check_folder;
 }
 
 /// Run a resolved route to completion on its own runtime.
 ///
 /// Both binaries call this, which is the point: since C4g the app's
-/// `moss deploy` is not a second implementation of publish-from-a-terminal but
+/// `moss publish` is not a second implementation of publish-from-a-terminal but
 /// the same one, reached through `startup::headless::intercept`. `host_ports`
 /// is the only thing that differs — the app supplies the real plugin runtime
 /// and its config writers, the open binary a headless store.
@@ -369,7 +366,7 @@ pub fn publish(
     }))
 }
 
-/// What `moss deploy` does once its process-wide setup is done: describe the
+/// What `moss publish` does once its process-wide setup is done: describe the
 /// publish for `--dry-run`, otherwise run the route's own send. Apart from
 /// [`publish`] so a test can reach it without installing the headless logger
 /// and plugin admission, which are global to the process.
@@ -516,8 +513,7 @@ async fn server_route(
         accept_stale_content: flags.accept_stale_content,
         ..Default::default()
     };
-    let (landed, published) = check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await?;
-    Ok(DeployReport::Push(PushResult::Success { url: landed.url, files_uploaded: published.uploaded, files_removed: published.removed }))
+    check::build_and_publish(folder, host_ports, plugins, overrides, flags.take_over, &keys, sink).await.map(DeployReport::Push)
 }
 
 /// A check as the terminal shows it: the key line to add first (a refused
@@ -526,11 +522,11 @@ fn check_lines(checked: &crate::deploy::direct::check::Checked, folder: &str) ->
     let mut lines: Vec<String> = checked.authorized_key.iter().cloned().collect();
     lines.extend(checked.steps.iter().map(|s| format!("{} {}", if s.passed { "✓" } else { "✗" }, s.text)));
     if let Some(fingerprint) = &checked.trust {
-        lines.push(format!("To trust it: moss deploy {folder} --check --trust {fingerprint}"));
+        lines.push(format!("To trust it: moss publish {folder} --check --trust {fingerprint}"));
     }
     use crate::deploy::direct::sftp::Refusal;
     match checked.steps.last().and_then(|s| s.refusal.as_ref()) {
-        Some(Refusal::KeyRefused { .. }) => lines.push(format!("To add it with your own ssh key: moss deploy {folder} --connect")),
+        Some(Refusal::KeyRefused { .. }) => lines.push(format!("To add it with your own ssh key: moss publish {folder} --connect")),
         Some(Refusal::NeedsPassword { .. } | Refusal::PasswordRefused { .. } | Refusal::KeysOnly { .. }) => {
             lines.push("Add the line above to ~/.ssh/authorized_keys on the server.".into())
         }
@@ -541,7 +537,7 @@ fn check_lines(checked: &crate::deploy::direct::check::Checked, folder: &str) ->
 
 /// Turn a publish outcome into what the terminal sees and the exit code.
 ///
-/// The URL is the only thing on stdout, so `$(moss deploy .)` is the site
+/// The URL is the only thing on stdout, so `$(moss publish .)` is the site
 /// address and nothing else; progress and errors are stderr.
 /// `json` is `--json`: the dry run, or any failure, printed as JSON instead.
 pub fn report(result: Result<DeployReport, String>, folder_display: &str, json: bool) -> i32 {
@@ -551,7 +547,7 @@ pub fn report(result: Result<DeployReport, String>, folder_display: &str, json: 
         return code;
     }
     match result {
-        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed })) => {
+        Ok(DeployReport::Push(PushResult::Success { url, files_uploaded, files_removed, .. })) => {
             println!("{}", url);
             eprintln!("{}", published_line(folder_display, &url, files_uploaded, files_removed));
             eprint!("{}", removed_by_author(folder_display));
@@ -651,13 +647,13 @@ fn json_report(result: &Result<DeployReport, String>) -> (String, i32) {
         Ok(DeployReport::Checked(checked)) => {
             (serde_json::to_string_pretty(checked).expect("a check serializes"), if checked.passed() { 0 } else { 1 })
         }
-        Ok(_) => (super::list::json_error("--json describes a dry run, and this was a deploy"), 1),
+        Ok(_) => (super::list::json_error("--json describes a dry run, and this was a publish"), 1),
         Err(e) => (super::list::json_error(e), 1),
     }
 }
 
 fn usage() -> String {
-    super::commands::help_for("deploy").expect("deploy is in the command table")
+    super::commands::help_for("publish").expect("publish is in the command table")
 }
 
 #[cfg(test)]
@@ -843,7 +839,7 @@ mod removal_flag_tests {
     }
 }
 
-/// `moss deploy --dry-run`, through the same `publish` and `report` the
+/// `moss publish --dry-run`, through the same `publish` and `report` the
 /// command runs. The fixture's last publish listed `feed.xml`, which this
 /// build does not produce, so a real deploy of it would be refused.
 #[cfg(test)]
@@ -1363,7 +1359,7 @@ mod dry_run_tests {
         let name = crate::vault::paths::VaultRoot::resolve(fx.dir.path()).name().to_string();
         let host = crate::deploy::sign_in_host(&fx.dir.path().to_string_lossy(), Some("dry-test"));
         assert!(host.starts_with("dry-test."), "the site's address, not the service: {host}");
-        let expected = format!("{name} isn't signed in to {host}. Sign it in: moss deploy {} --email <address>", fx.dir.path().display());
+        let expected = format!("{name} isn't signed in to {host}. Sign it in: moss publish {} --email <address>", fx.dir.path().display());
         let err = fx.run(false).await.expect_err("a lost key must refuse");
         assert_eq!(err, expected);
         assert_eq!(crate::identity::Identity::read_pubkey(fx.dir.path()), pubkey, "the old key stays named");
@@ -1508,7 +1504,7 @@ mod dry_run_tests {
     }
 }
 
-/// `moss deploy --email` reaches the verification through `dispatch`, the
+/// `moss publish --email` reaches the verification through `dispatch`, the
 /// function every deploy goes through after the flags are parsed.
 #[cfg(test)]
 mod email_wiring_tests {

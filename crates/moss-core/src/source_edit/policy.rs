@@ -91,6 +91,9 @@ pub enum LeftOut {
     /// A folder a `[map.layers.<name>]` table names as its `source`: the
     /// layer's raw plates, read by the build and never published.
     LayerSource,
+    /// A file in a `[build] plain` or `guest` folder that is neither a page nor
+    /// a picture as those folders take them, and why.
+    NotPlain(&'static str),
 }
 
 /// The site walk's rule for one entry, `depth` levels below the site folder (a
@@ -276,9 +279,23 @@ pub fn special_file_kind(rel_path: &str, page_settings_dirs: &HashSet<String>) -
             return Some(SpecialFileKind::NotFound);
         }
     }
-    let is_index_page = is_page_path(Path::new(name))
-        && Path::new(name).file_stem().and_then(|s| s.to_str()).is_some_and(crate::home::is_index_stem);
-    (is_index_page && page_settings_dirs.contains(dir)).then_some(SpecialFileKind::PageSettings)
+    // A root or language-tree home may use any index name; its election decides.
+    let is_settings = if dir.is_empty() || crate::home::is_known_language_code(dir) {
+        is_page_path(Path::new(name))
+            && Path::new(name).file_stem().and_then(|s| s.to_str()).is_some_and(crate::home::is_index_stem)
+    } else {
+        is_folder_settings(rel_path)
+    };
+    (is_settings && page_settings_dirs.contains(dir)).then_some(SpecialFileKind::PageSettings)
+}
+
+/// Whether a file is named as the settings of the `index.html` beside it, in a
+/// folder that is neither the project root nor a language tree's. Only
+/// `index.md`: a README beside an app is a page about it.
+pub fn is_folder_settings(rel_path: &str) -> bool {
+    rel_path.rsplit_once('/').is_some_and(|(dir, name)| {
+        !crate::home::is_known_language_code(dir) && name.eq_ignore_ascii_case("index.md")
+    })
 }
 
 
@@ -336,11 +353,21 @@ pub fn slot_from_filename(rel_path: &str) -> Option<&'static str> {
 /// Welcome mail source at a language-tree root.
 pub const WELCOME_EMAIL_FILE: &str = "welcome-email.md";
 
-/// Index pages that supply settings for an explicitly copied HTML file.
-/// Only the project root and language-tree roots keep their markdown home
-/// beside a verbatim index. Config entries apply in order, including negation;
-/// directory passthrough alone does not declare an exact HTML file.
+/// Folders whose `index.md` holds the settings of the `index.html` beside it,
+/// which is copied as written. At the project root and a language-tree root
+/// that takes an exact `[build].passthrough` entry (config entries apply in
+/// order, including negation), and there the `index.md` stays the home. Any
+/// other folder holding its own `index.html` qualifies by that alone: its
+/// `index.md` is the settings of the folder's row in its parent's listing.
 pub fn page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet<String> {
+    let mut dirs = exact_page_settings_dirs(config, existing_files);
+    let html: Vec<&str> = existing_files.iter().copied().filter(|p| p.ends_with("/index.html")).collect();
+    let roots = compute_passthrough_roots(&html, config);
+    dirs.extend(verbatim_index_dirs(html, &roots).into_iter().filter(|d| !crate::home::is_known_language_code(d)));
+    dirs
+}
+
+fn exact_page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet<String> {
     let mut exact = HashSet::new();
     for entry in config {
         let (negated, path) = match entry.strip_prefix('!') {
@@ -361,8 +388,11 @@ pub fn page_settings_dirs(config: &[String], existing_files: &[&str]) -> HashSet
 
 /// The site-relative passthrough subtree roots: every non-root folder holding
 /// an `index.html` or `index.htm`, then the `[build].passthrough` entries in
-/// order. An entry adds a folder root, or an exact listed HTML file; a `!`
-/// entry removes one. Folder roots carry a trailing `/`, exact files do not.
+/// order. An entry adds a folder root, or an exact listed HTML or markdown
+/// file; a `!` entry removes one. Folder roots carry a trailing `/`, exact
+/// files do not. Every root is copied byte for byte, so a markdown file named
+/// by its own entry is a file, not a page; markdown inside a folder root still
+/// renders.
 pub fn compute_passthrough_roots(html_files: &[&str], config_entries: &[String]) -> HashSet<String> {
     let mut roots = HashSet::new();
     for file in html_files {
@@ -376,7 +406,7 @@ pub fn compute_passthrough_roots(html_files: &[&str], config_entries: &[String])
         // Paths are root-relative: a leading `/` in config would never match.
         let normalized = raw.trim_matches('/');
         if normalized.is_empty() { continue; }
-        let key = if html_files.contains(&normalized) { normalized.to_string() } else { format!("{normalized}/") };
+        let key = if html_files.contains(&normalized) || is_page_path(Path::new(normalized)) { normalized.to_string() } else { format!("{normalized}/") };
         if negate { roots.remove(&key); } else { roots.insert(key); }
     }
     roots
@@ -402,6 +432,16 @@ pub fn reserved_home_dirs<'a>(html_files: impl IntoIterator<Item = &'a str>, pas
     let mut dirs = verbatim_index_dirs(html_files, passthrough_roots);
     dirs.retain(|d| !(crate::home::is_known_language_code(d) && passthrough_roots.contains(&format!("{d}/index.html"))));
     dirs
+}
+
+/// Whether `path` becomes a page of the site: page source, unless a
+/// passthrough entry names the file itself, which publishes it byte for byte
+/// (see [`compute_passthrough_roots`]). The build, the editor's page map and
+/// address lookup and the rename planner ask this, so they agree on a site's
+/// pages. A folder's home election reads one folder without the site's
+/// config, so it does not.
+pub fn is_site_page(path: &str, roots: &HashSet<String>) -> bool {
+    is_page_path(Path::new(path)) && !roots.contains(path)
 }
 
 /// Whether `path` is inside a passthrough root: under a folder root (the

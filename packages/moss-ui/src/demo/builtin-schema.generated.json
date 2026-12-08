@@ -1,0 +1,1872 @@
+{
+  "frontmatter": {
+    "fields": {
+      "also_in": {
+        "default": null,
+        "description": "Cross-list this page in other folder listings",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": {
+          "default": null,
+          "description": null,
+          "enum_values": null,
+          "format": null,
+          "items": null,
+          "priority": 0,
+          "required": false,
+          "type": "string",
+          "widget": null
+        },
+        "label": "Cross-list In",
+        "label_key": "chip.also_in.label",
+        "priority": 98,
+        "required": false,
+        "type": "array",
+        "widget": "tag-input"
+      },
+      "author": {
+        "default": null,
+        "description": "Author name, or a list of names for co-authors. A single string is kept verbatim ('A and B' stays one entry). Each name gets a page in its term kind's namespace listing their works (default /authors/<slug>/, claimable with author_page:), and names repeated in byline: become links to it. Turn the built-in pages off with [terms].author = false, or move the field into a declared [terms.<key>] kind. Captured by moss import from JSON-LD / OpenGraph.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.author.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 70,
+        "required": false,
+        "type": "oneof",
+        "widget": "tag-input"
+      },
+      "author_page": {
+        "default": null,
+        "description": "This page IS the author page for a name: true claims the page's own title, a string claims that name. It hosts the author's works listing, replaces the generated page in the kind's own namespace, and author mentions site-wide link here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.author_page.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 92,
+        "required": false,
+        "type": "oneof",
+        "widget": "checkbox"
+      },
+      "breadcrumb": {
+        "default": null,
+        "description": "Breadcrumb style. Home page: true shows the trail in the header on every page, false hides it, and label hides the trail and shows each page's parent section as a small link above its title instead. Other pages: false hides the breadcrumb on this page only; true and label do nothing.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.breadcrumb.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": [
+              "label"
+            ],
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "select"
+          }
+        ],
+        "priority": 86,
+        "required": false,
+        "type": "oneof",
+        "widget": "union"
+      },
+      "byline": {
+        "default": null,
+        "description": "Credit lines shown under the page title — articles and folder-index pages alike — one row per line (or per list entry). Rendered as inline markdown, so a row may carry links. A display string, not structured data — moss makes no machine claim about who did what, and this is independent of `author`.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.byline.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-area"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 76,
+        "required": false,
+        "type": "oneof",
+        "widget": "text-area"
+      },
+      "cascade": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "Frontmatter values to push to all descendant pages; the page that declares it is not included, so set the value on it directly too",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label_key": "chip.cascade.label",
+        "priority": 96,
+        "required": false,
+        "type": "object",
+        "widget": "code-editor"
+      },
+      "children": {
+        "default": true,
+        "description": "Whether to render child pages below content. Accepts true/false or a wikilink like [[News]] to render a specific folder's articles.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Pages",
+        "items": null,
+        "label_key": "chip.children.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "wikilink-picker"
+          }
+        ],
+        "priority": 60,
+        "required": false,
+        "type": "oneof",
+        "widget": "union"
+      },
+      "children_count": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page. Unset, the cards say what `[site] children_count` says.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Card Count",
+        "label_key": "chip.children_count.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 88,
+        "required": false,
+        "type": "oneof",
+        "widget": "union"
+      },
+      "children_covers": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Keep only pages with a cover or a first picture. \"only\" — e.g. the home page of an artist's site lists the latest works that have a picture. Absent = no filter.",
+        "enum_values": [
+          "only"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Covers",
+        "label_key": "chip.children_covers.label",
+        "priority": 87,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_depth": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Whether to include only immediate children or all descendants. Unset, the homepage lists all and every other page lists direct children. On a folder whose `series:` is on, `all` also carries its previous and next links through the subfolders",
+        "enum_values": [
+          "direct",
+          "all"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Depth",
+        "label_key": "chip.children_depth.label",
+        "priority": 81,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_group": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year",
+        "enum_values": [
+          "year",
+          "none",
+          "upcoming"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Group",
+        "label_key": "chip.children_group.label",
+        "priority": 80,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_in": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Where to render the children feed: body (after page content, default) or sidebar (right rail).",
+        "enum_values": [
+          "body",
+          "sidebar"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Feed Slot",
+        "label_key": "chip.children_in.label",
+        "priority": 86,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_limit": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Cap the feed at N items. If truncated, a 'More →' link is added. Absent = no cap.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Limit",
+        "label_key": "chip.children_limit.label",
+        "priority": 82,
+        "required": false,
+        "type": "integer",
+        "widget": "number-input"
+      },
+      "children_listed": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Where this folder's pages are listed. `here` keeps every page under the folder out of the listings that flatten the folders above it (the home's whole-tree listing, a parent's `children_depth: all`); the folder's own listing, feed, sitemap and search still have them, and a direct listing of the parent still shows the folder's own page. Unset or `everywhere`, they appear in those listings",
+        "enum_values": [
+          "everywhere",
+          "here"
+        ],
+        "format": null,
+        "group": "Child Pages",
+        "items": null,
+        "label": "Listed In",
+        "label_key": "chip.children_listed.label",
+        "priority": 87,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_more": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Wikilink to a page the 'More →' link should point at when children_limit truncates the feed. Fires even when the feed is listing this page's own folder. `none` draws no link.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "More Link",
+        "label_key": "chip.children_more.label",
+        "priority": 87,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "children_motion": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "With children_pictures on a summary listing, slide each row's strip of pictures sideways in a loop (\"marquee\"), rows alternating direction. Pauses on hover and focus, and stays still for readers who ask for less motion. Absent = a still strip.",
+        "enum_values": [
+          "marquee"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Motion",
+        "label_key": "chip.children_motion.label",
+        "priority": 85,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_pictures": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "On a summary listing, draw up to N of each page's own pictures (2 to 12) as a strip, in place of its one cover: a work feed with a strip of each project's pictures. Absent = one cover.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Pictures",
+        "label_key": "chip.children_pictures.label",
+        "priority": 86,
+        "required": false,
+        "type": "integer",
+        "widget": "number-input"
+      },
+      "children_style": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id",
+        "enum_values": [
+          "list",
+          "summary",
+          "lead",
+          "grid",
+          "poster",
+          "stream"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "Child Layout",
+        "label_key": "chip.children_style.label",
+        "priority": 70,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "children_when": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          },
+          {
+            "set": "children"
+          }
+        ],
+        "default": null,
+        "description": "Keep only events that have ended (\"past\") or not (\"upcoming\"); a page with no start or date is past, and an event whose start is empty or unreadable is in neither. Applied before children_limit. Absent = no filter.",
+        "enum_values": [
+          "past",
+          "upcoming"
+        ],
+        "format": null,
+        "group": "Child Styles",
+        "items": null,
+        "label": "When",
+        "label_key": "chip.children_when.label",
+        "priority": 87,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "chrome": {
+        "applies_when": [
+          {
+            "position": "page"
+          },
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "`none` draws this page without the site's header, floating nav island and footer, for a landing page that stands alone. The page keeps its title, the language, search and theme controls at its top, and the colophon. Absent or `site` keeps the site's frame.",
+        "enum_values": [
+          "site",
+          "none"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Site frame",
+        "label_key": "chip.chrome.label",
+        "priority": 96,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "colophon": {
+        "default": null,
+        "description": "Credit lines shown at the foot of the page — where the piece first ran, contributor biographies, production credits. Same shapes and inline-markdown rendering as `byline`; the difference is only where it lands. Everything a reader does not need before the piece belongs here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.colophon.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-area"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 78,
+        "required": false,
+        "type": "oneof",
+        "widget": "text-area"
+      },
+      "color": {
+        "applies_when": [
+          {
+            "position": "page"
+          },
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "Section accent colour (`#rgb` or `#rrggbb`). On a folder's home page the colour applies to that page and every page under the folder, down to a nested folder that sets its own. On an ordinary page it applies to that page alone, over its folder's colour. Pages carry it as `--moss-section-color` on `<body>`, with the folder's name in `data-section` (an ordinary page in no coloured folder: its own name); no default style uses it",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Section colour",
+        "priority": 90,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "comments": {
+        "default": null,
+        "description": "Per-page comment opt-in/out",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.comments.label",
+        "priority": 97,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "content_width": {
+        "default": null,
+        "description": "Page width: default (42 reading sizes, 756px at 18px) for prose, wide (50 reading sizes, 900px at 18px) for grids/tables, full (the site max width) for dashboards, screen (the full column, with top-level grids and bands as wide as the window)",
+        "enum_values": [
+          "wide",
+          "full",
+          "screen"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Width",
+        "label_key": "chip.content_width.label",
+        "priority": 77,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "contents": {
+        "default": null,
+        "description": "`pictures` puts a small picture of each section in the contents list in the left margin of a wide screen. At rest the list is the usual ruler of short dashes; hovering it (or tabbing into it) magnifies it in place, each name on one line, and the row under the pointer shows its section's picture after its name and is the one a click follows. Where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, the text column narrows to keep a lane free for the list and the floating bar stays away; elsewhere the column is unchanged and the bar is the contents. The nav island's sections panel carries the same pictures. Absent keeps the plain ruler. Independently of this field, `contents=end` on a fenced div (`::: {screen contents=end}`) or a heading (`## Proposals {contents=end}`) marks where the main sections stop: the ruler lists only the sections before it and steps aside once it passes the middle of the window",
+        "enum_values": [
+          "pictures"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Contents",
+        "label_key": "chip.contents.label",
+        "priority": 96,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "country_map": {
+        "default": null,
+        "description": "Marks this page's markdown table as a country map: `shapes` names the site's GeoJSON or TopoJSON file of borders (or a list of them), since moss draws none of its own, `by` names the column whose value colours each country (the first column names the country), optional `within` draws only the features whose parent it names, `levels` lists that column's values lowest first (each a string or `{name, text}` with the advice shown when a row has no extra columns), optional `unrated` is the text shown for a country with no row, and optional `action: {label, link}` adds a link to the panel, with `{country}` in `link` replaced by the URL-encoded country name, and `search: false` turns off the search field above the map (on by default; it finds every place in the `shapes` file by its names or code). The page's `date` is the map's as-of stamp; `as_of: today` shows the visitor's date instead. Embed it elsewhere with `![[page|style:map]]`.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.country_map.label",
+        "priority": 95,
+        "required": false,
+        "type": "object",
+        "widget": "code-editor"
+      },
+      "cover": {
+        "default": null,
+        "description": "The page's listing picture: a path, or `false` for none. Listing and grid cards show it, and a folder home or a page that claims a name draws it beside its title; a leaf page does not draw it in its body. With no cover, listings use the page's own first picture (opening hero, else the first figure, gallery or grid-cell picture in the body)",
+        "enum_values": null,
+        "file_kinds": [
+          "Image",
+          "Video",
+          "Iframe"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.cover.label",
+        "priority": 54,
+        "required": false,
+        "type": "string",
+        "widget": "file-picker"
+      },
+      "date": {
+        "default": null,
+        "description": "Publication date (YYYY-MM-DD)",
+        "enum_values": null,
+        "format": "date",
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.date.label",
+        "priority": 30,
+        "required": false,
+        "type": "string",
+        "widget": "date-picker"
+      },
+      "description": {
+        "default": null,
+        "description": "Page excerpt for SEO meta, og:description, and list previews",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.description.label",
+        "priority": 20,
+        "required": false,
+        "type": "string",
+        "widget": "text-area"
+      },
+      "draft": {
+        "default": null,
+        "description": "Shown in the preview only: never published, and hidden from all listings, feeds, and navigation",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.draft.label",
+        "priority": 92,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "editor": {
+        "default": null,
+        "description": "Editor name, or a list of names for co-editors, feeding whichever term kind's `fields` names \"editor\" ([terms.<key>] fields = [\"editor\", ...] in .moss/config.toml). Same shapes and behaviour as author:.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.editor.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 71,
+        "required": false,
+        "type": "oneof",
+        "widget": "tag-input"
+      },
+      "editor_page": {
+        "default": null,
+        "description": "This page IS the editor page for a name: true claims the page's own title, a string claims that name. It hosts the editor's works listing, replaces the generated page in the kind's own namespace, and editor mentions site-wide link here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.editor_page.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 95,
+        "required": false,
+        "type": "oneof",
+        "widget": "checkbox"
+      },
+      "end": {
+        "applies_when": [
+          {
+            "set": "start"
+          }
+        ],
+        "default": null,
+        "description": "When the event ends, same forms as `start`. For an all-day event the last day is included: `end: 2026-11-03` runs through the 3rd. Must not be before `start`.",
+        "enum_values": null,
+        "format": "event-time",
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.end.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "external_url": {
+        "default": null,
+        "description": "Linkblog target: when set, internal references to this page (cards, link rewrites, canonical, sitemap) point here instead of the local URL. The page is still built locally — direct visits to its slug still work, and the page ends with a link there named by its host unless its body already links there — but the canonical home is elsewhere on the web; `llms.txt` gives that address under the page's heading. Pattern from JSON Feed 1.1. A page that is in the nav bar links to this value there instead, and the value may also be `mailto:`, `tel:`, `#anchor` or `/path#anchor`.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.external_url.label",
+        "priority": 74,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "footer": {
+        "default": null,
+        "description": "Show as a link in the site footer",
+        "enum_values": null,
+        "format": null,
+        "group": "Whole Site",
+        "items": null,
+        "label_key": "chip.footer.label",
+        "priority": 86,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "in_reply_to": {
+        "default": null,
+        "description": "The page this one answers: \"[[name]]\" for a page of this site, or an http(s) address for a post elsewhere.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.in_reply_to.label",
+        "priority": 82,
+        "required": false,
+        "type": "string",
+        "widget": "wikilink-picker"
+      },
+      "jury": {
+        "default": null,
+        "description": "Jury member name, or a list of names, feeding whichever term kind's `fields` names \"jury\" ([terms.<key>] fields = [\"jury\", ...] in .moss/config.toml). Same shapes and behaviour as author:.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.jury.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 72,
+        "required": false,
+        "type": "oneof",
+        "widget": "tag-input"
+      },
+      "jury_page": {
+        "default": null,
+        "description": "This page IS the jury page for a name: true claims the page's own title, a string claims that name. It hosts the juror's works listing, replaces the generated page in the kind's own namespace, and jury mentions site-wide link here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.jury_page.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 101,
+        "required": false,
+        "type": "oneof",
+        "widget": "checkbox"
+      },
+      "lang": {
+        "default": null,
+        "description": "Language code (e.g. en, zh)",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.lang.label",
+        "priority": 56,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "layout": {
+        "default": null,
+        "description": "Template layout override (page or article). On a folder-index page, \"article\" suppresses the auto-inserted cover entirely, even when \"cover\" is set — the body owns its own imagery",
+        "enum_values": [
+          "page",
+          "article"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Layout",
+        "label_key": "chip.layout.label",
+        "priority": 80,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "listed": {
+        "default": null,
+        "description": "When off, hidden from listings, feeds, and sitemap — but still indexed and reachable at its URL",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.listed.label",
+        "priority": 93,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "location": {
+        "default": null,
+        "description": "Place name, or a list of names, feeding whichever term kind's `fields` names \"location\" ([terms.<key>] fields = [\"location\", ...], type = \"place\" in .moss/config.toml). Each name is looked up in .moss/places.toml. Same shapes and behaviour as author:.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.location.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 73,
+        "required": false,
+        "type": "oneof",
+        "widget": "tag-input"
+      },
+      "logo": {
+        "applies_when": [
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "Site logo image path (rendered before site name in nav)",
+        "enum_values": null,
+        "file_kinds": [
+          "Image"
+        ],
+        "format": null,
+        "group": "Whole Site",
+        "items": null,
+        "label_key": "chip.logo.label",
+        "priority": 70,
+        "required": false,
+        "type": "string",
+        "widget": "file-picker"
+      },
+      "map": {
+        "default": null,
+        "description": "This page's own map, on or off: the term map on a place page (shown by default), the locator on a located article (follows the site's `locator` setting).",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.map.label",
+        "priority": 96,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "members": {
+        "default": null,
+        "description": "Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed.",
+        "enum_values": [
+          "public",
+          "subscribers",
+          "paid"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "priority": 81,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "nav": {
+        "default": null,
+        "description": "Whether to show in site navigation. When unset, a page at the site root that would otherwise be navigational still stays out if it has `listed: false`",
+        "enum_values": null,
+        "format": null,
+        "group": "Whole Site",
+        "items": null,
+        "label_key": "chip.nav.label",
+        "priority": 76,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "nav_label": {
+        "default": null,
+        "description": "A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards and feeds keep the title.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.nav_label.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "online": {
+        "applies_when": [
+          {
+            "set": "start"
+          }
+        ],
+        "default": null,
+        "description": "URL to attend the event online.",
+        "enum_values": null,
+        "format": null,
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.online.label",
+        "priority": 87,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "order": {
+        "default": null,
+        "description": "The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.order.label",
+        "priority": 75,
+        "required": false,
+        "type": "integer",
+        "widget": "number-input"
+      },
+      "origin": {
+        "default": null,
+        "description": "The address this page was imported from. Written automatically by `moss import` as provenance, not a claim that the content is also published there — unlike `external_url`, which points a linkblog post at its off-site home. A site that later declares its former domain(s) can use this field to keep that address's old links working.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.origin.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "partial": {
+        "default": null,
+        "description": "Marks a page that exists only to be transcluded into other pages with `![[name]]`: it is never built, so it has no URL and is absent from nav, sitemap, feeds, search and listings (e.g. a reusable inline SVG or a repeated block). With `nav: true` and `external_url`, it is a header nav link to that address and nothing else; with `listed: true`, it is a row in its folder's listings with no page behind it",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.partial.label",
+        "priority": 94,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "place_page": {
+        "default": null,
+        "description": "This page IS the place page for a name: true claims the page's own title, a string claims that name. It hosts the place's works listing, replaces the generated page in the kind's own namespace, and location mentions site-wide link here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.place_page.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 102,
+        "required": false,
+        "type": "oneof",
+        "widget": "checkbox"
+      },
+      "publisher": {
+        "default": null,
+        "description": "Publishing outlet name. Captured by moss import from schema.org publisher (resolved via @id) or OpenGraph site_name.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.publisher.label",
+        "priority": 80,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "rating": {
+        "applies_when": [
+          {
+            "set": "review_of"
+          }
+        ],
+        "default": null,
+        "description": "Author's rating of the reviewed item (1-5)",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.rating.label",
+        "priority": 100,
+        "required": false,
+        "type": "integer",
+        "widget": "number-input"
+      },
+      "reader_controls": {
+        "default": null,
+        "description": "`false` removes the reader's text-size control (the \"Aa\" button beside the date) from a dated page; unset or `true` keeps it. Event pages never draw it. A folder sets it for its pages with cascade.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.reader_controls.label",
+        "priority": 91,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "review_of": {
+        "applies_when": [
+          {
+            "position": "page"
+          }
+        ],
+        "default": null,
+        "description": "URL of item being reviewed (activates review feature)",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Review Of",
+        "label_key": "chip.review_of.label",
+        "priority": 99,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "route": {
+        "default": null,
+        "description": "Draws this page's `location:` places as a route on its place map, in their listed order. No effect on listing maps.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.route.label",
+        "priority": 79,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "search_engines": {
+        "default": null,
+        "description": "When off, the page asks search engines not to index it (noindex) and leaves every listing, feed, the sitemap, tag pages and the site's search, posting no copies; on a folder's home it does the same for everything in the folder, which then only the folder's own listings show. It stays published at its address, for a page reached only by its link",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.search_engines.label",
+        "priority": 93,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "series": {
+        "applies_when": [
+          {
+            "position": "page"
+          },
+          {
+            "position": "folder"
+          }
+        ],
+        "default": null,
+        "description": "Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `order:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position (\"2 / 3\") counts only the pages still in the order, so a series still being published reads its own length, not its planned one.",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Pages",
+        "items": null,
+        "label_key": "chip.series.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "wikilink-list-picker"
+          }
+        ],
+        "priority": 92,
+        "required": false,
+        "type": "oneof",
+        "widget": "union"
+      },
+      "sidebar": {
+        "default": null,
+        "description": "Deprecated. Use children + children_in: sidebar. Wikilink to folder whose children appear in sidebar (e.g. [[News]]).",
+        "enum_values": null,
+        "format": null,
+        "group": "Child Pages",
+        "items": null,
+        "label_key": "chip.sidebar.label",
+        "priority": 98,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "slot": {
+        "default": null,
+        "description": "Named slot to inject this page into (e.g. footer-left). Recognized values are validated at build time.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.slot.label",
+        "priority": 96,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "sort": {
+        "applies_when": [
+          {
+            "position": "folder"
+          },
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "How to sort children in this folder's listing. Use date for newest-first chronological streams, date-asc for the same but oldest first, order for the order pages set with `order:`, title for alphabetical. A list of child stems (e.g. [intro, setup]) declares explicit order. Ordering arranges the listing only; previous and next links come from `series:`.",
+        "enum_values": [
+          "date",
+          "date-asc",
+          "order",
+          "title"
+        ],
+        "format": null,
+        "group": "Child Pages",
+        "items": null,
+        "label_key": "chip.sort.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": [
+              "date",
+              "date-asc",
+              "order",
+              "title"
+            ],
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "select"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 70,
+        "required": false,
+        "type": "oneof",
+        "widget": "select"
+      },
+      "start": {
+        "default": null,
+        "description": "When the event starts, as local wall-clock time where it happens: YYYY-MM-DD for an all-day event, or YYYY-MM-DD HH:MM. No offset or Z; set `timezone` for the zone. A page with `start` is an event; `date` stays the posted date.",
+        "enum_values": null,
+        "format": "event-time",
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.start.label",
+        "priority": 72,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "status": {
+        "applies_when": [
+          {
+            "set": "start"
+          }
+        ],
+        "default": null,
+        "description": "Event status when it is not going ahead as planned: cancelled, postponed, moved-online or rescheduled. Absent means scheduled.",
+        "enum_values": [
+          "cancelled",
+          "postponed",
+          "moved-online",
+          "rescheduled"
+        ],
+        "format": null,
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.status.label",
+        "priority": 83,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "subtitle": {
+        "default": null,
+        "description": "A second line for the page's title, such as the title in another script. The page and its listing cards and rows draw it under the page's title",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Subtitle",
+        "label_key": "chip.subtitle.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "syndicate": {
+        "default": null,
+        "description": "The channels a copy of this page is posted to after it is published, by their ids under [channels.<id>] (bluesky, mastodon). Usually set once for a folder with cascade:. false posts no copy of this page. Each copy's address is then added to syndicated:.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": {
+              "default": null,
+              "description": null,
+              "enum_values": null,
+              "format": null,
+              "items": null,
+              "priority": 0,
+              "required": false,
+              "type": "string",
+              "widget": null
+            },
+            "priority": 0,
+            "required": false,
+            "type": "array",
+            "widget": "tag-input"
+          }
+        ],
+        "priority": 96,
+        "required": false,
+        "type": "oneof",
+        "widget": "tag-input"
+      },
+      "tag_page": {
+        "default": null,
+        "description": "This page IS the tag page for a tag: true claims the page's own title, a string claims that tag. It hosts the tag's listing, replaces the generated page in the kind's own namespace, and tag links site-wide point here.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.tag_page.label",
+        "one_of": [
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "boolean",
+            "widget": "checkbox"
+          },
+          {
+            "default": null,
+            "description": null,
+            "enum_values": null,
+            "format": null,
+            "items": null,
+            "priority": 0,
+            "required": false,
+            "type": "string",
+            "widget": "text-input"
+          }
+        ],
+        "priority": 93,
+        "required": false,
+        "type": "oneof",
+        "widget": "checkbox"
+      },
+      "tagline": {
+        "applies_when": [
+          {
+            "position": "home"
+          }
+        ],
+        "default": null,
+        "description": "A phrase that follows the site name in the home page's browser-tab title and its link-preview title (\"Name - tagline\"). Every other page's title, the nav and the feed keep the plain site name",
+        "enum_values": null,
+        "format": null,
+        "group": "Whole Site",
+        "items": null,
+        "label": "Tagline",
+        "label_key": "chip.tagline.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "tags": {
+        "default": null,
+        "description": "Content tags. Every frontmatter tag gets a page in its term kind's namespace listing the pages that carry it (default /tags/<slug>/; a page anywhere can claim the tag with tag_page: and replace the generated one); turn the built-in pages off with [terms].tags = false, or move the field into a declared [terms.<key>] kind. Inline #hashtags written in the body merge into the emitted article:tag metadata and JSON-LD keywords but derive no pages - they are prose, not cataloguing.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": {
+          "default": null,
+          "description": null,
+          "enum_values": null,
+          "format": null,
+          "items": null,
+          "priority": 0,
+          "required": false,
+          "type": "string",
+          "widget": null
+        },
+        "label_key": "chip.tags.label",
+        "priority": 64,
+        "required": false,
+        "type": "array",
+        "widget": "tag-input"
+      },
+      "tickets": {
+        "applies_when": [
+          {
+            "set": "start"
+          }
+        ],
+        "default": null,
+        "description": "URL where tickets or registration are available.",
+        "enum_values": null,
+        "format": null,
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.tickets.label",
+        "priority": 86,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "timezone": {
+        "applies_when": [
+          {
+            "set": "start"
+          }
+        ],
+        "default": null,
+        "description": "IANA time zone the event's `start`/`end` are in, e.g. Asia/Taipei. Only its Area/City shape is checked.",
+        "enum_values": null,
+        "format": null,
+        "group": "Event",
+        "items": null,
+        "label_key": "chip.timezone.label",
+        "priority": 82,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "title": {
+        "default": null,
+        "description": "Title of the page. Drives the visible heading, <title>, og:title, RSS, nav, breadcrumb, and link cards. Filename is used when this field is missing — by convention, name files after the title in the page's own language and let it fall back. Set to an empty string to suppress the auto-injected page heading.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.title.label",
+        "priority": 10,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "title_block": {
+        "applies_when": [
+          {
+            "position": "page"
+          }
+        ],
+        "default": null,
+        "description": "Where the title block (eyebrow, title, subtitle, date, byline, key figures, facts) goes: after-picture puts it under the body's leading picture, beside-picture next to it (two columns on a wide screen, stacked on a phone). Absent keeps it first. A folder sets it for its pages with cascade.",
+        "enum_values": [
+          "after-picture",
+          "beside-picture"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Title block",
+        "label_key": "chip.title_block.label",
+        "priority": 86,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "translationKey": {
+        "default": null,
+        "description": "Key to link translations of the same content",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Translation Key",
+        "label_key": "chip.translationKey.label",
+        "priority": 94,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      },
+      "typesetting": {
+        "default": "horizontal",
+        "description": "Typesetting direction: horizontal (default) or vertical (right-to-left columns for CJK content)",
+        "enum_values": [
+          "horizontal",
+          "vertical"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Typesetting",
+        "label_key": "chip.typesetting.label",
+        "priority": 76,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
+      "url": {
+        "applies_when": [
+          {
+            "position": "page"
+          },
+          {
+            "position": "folder"
+          }
+        ],
+        "default": null,
+        "description": "Custom URL slug (e.g. `links` → /links/). Pin a stable ASCII slug when the filename isn't one — moss's convention is to name files after the page title in their own language, then pin `url:` here (`隐私.md` + `url: privacy` → /privacy). Keeps `[[wikilinks]]` working across a rename. It is one path segment that renames the page inside its folder (a `/` becomes `-`); to change the folder, move the file and keep the old address with a `[redirects]` entry.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.url.label",
+        "priority": 55,
+        "required": false,
+        "type": "string",
+        "widget": "text-input"
+      }
+    },
+    "internal_fields": [
+      "cover_type",
+      "inferred",
+      "children_source",
+      "_from_sidebar_alias",
+      "home",
+      "analytics",
+      "uid"
+    ]
+  },
+  "generator": "moss",
+  "shortcodes": {
+    "definitions": {},
+    "delimiters": [
+      ":::",
+      ":::"
+    ]
+  },
+  "version": "1.0"
+}

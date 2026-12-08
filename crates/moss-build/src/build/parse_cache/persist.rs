@@ -16,7 +16,7 @@ use crate::build::types::ParsedDocument;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 6);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 9);
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
@@ -62,7 +62,7 @@ struct Rest {
     jury_page: Option<moss_core::terms::TermClaim>,
     place_page: Option<moss_core::terms::TermClaim>,
     term_listing: Option<String>,
-    term_sections: Option<Vec<(Option<String>, Vec<String>)>>,
+    term_sections: Option<Vec<moss_core::terms::lines::TermSection>>,
     place_children: Option<Vec<(String, String, usize)>>,
     place_names: Option<String>,
     card_extras: Option<String>,
@@ -107,6 +107,8 @@ struct Rest {
     embed_deps: Vec<(String, String)>,
     missing_reference_occurrences: Vec<crate::build::types::ReferenceOccurrence>,
     remote_picture_occurrences: Vec<crate::build::types::ReferenceOccurrence>,
+    #[serde(default)]
+    plain: bool,
 }
 
 /// A body plan of HTML, folder-embed sections and inline subscribe forms. A plan
@@ -182,12 +184,12 @@ impl SavedDoc {
             fill_html: _,
             url_path: _,
             date: _,
-            reading_time: _,
+            article_text_count: _,
             slug: _,
             permalink: _,
             label: _,
             nav_label: _,
-            weight: _,
+            order: _,
             analytics: _,
             logo,
             cover: _,
@@ -206,6 +208,7 @@ impl SavedDoc {
             listed: _,
             search_engines: _,
             hidden_home: _,
+            guest: _,
             slot: _,
             slot_only: _,
             description: _,
@@ -229,8 +232,11 @@ impl SavedDoc {
             term_sections,
             place_children,
             term_lines,
+            author_urls: _,
             place_names,
             card_extras,
+            // Drawn only from declared fields, and a page with any is not cached.
+            card_actions: _,
             is_place_namespace_root: _,
             explorer_places_hash,
             passthrough_root,
@@ -309,6 +315,7 @@ impl SavedDoc {
             embed_deps,
             missing_reference_occurrences,
             remote_picture_occurrences,
+            plain,
         } = doc;
         if !translations.is_empty() || !placed_fields.is_empty() || !declared.is_empty() || hero_from.is_some() {
             return None;
@@ -392,6 +399,7 @@ impl SavedDoc {
                 embed_deps: embed_deps.clone(),
                 missing_reference_occurrences: missing_reference_occurrences.clone(),
                 remote_picture_occurrences: remote_picture_occurrences.clone(),
+                plain: *plain,
             },
         })
     }
@@ -464,6 +472,7 @@ impl SavedDoc {
             embed_deps,
             missing_reference_occurrences,
             remote_picture_occurrences,
+            plain,
         } = rest;
         doc.logo = logo;
         doc.card_cover = card_cover;
@@ -530,6 +539,7 @@ impl SavedDoc {
         doc.embed_deps = embed_deps;
         doc.missing_reference_occurrences = missing_reference_occurrences;
         doc.remote_picture_occurrences = remote_picture_occurrences;
+        doc.plain = plain;
         doc
     }
 }
@@ -592,21 +602,21 @@ mod tests {
         assert!(restored.section.is_none());
     }
 
-    /// A cache from before cards kept the opening would read back without it,
-    /// and every card of an undescribed page would lose its text.
+    /// A cache without the article count cannot supply the article header.
     #[test]
-    fn a_cache_from_before_the_opening_was_kept_is_not_read() {
+    fn a_cache_from_before_article_counts_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = ParsedDocument { opening: Some("The opening.".into()), ..Default::default() };
+        let doc = ParsedDocument { article_text_count: 1234, opening: Some("The opening.".into()), ..Default::default() };
         let saved = |doc: &ParsedDocument| Saved {
             generation: "g".into(),
             inputs_fingerprint: String::new(),
             entries: vec![("a.md".into(), SavedEntry { content_hash: String::new(), reads: Vec::new(), doc: SavedDoc::split(doc).unwrap(), problems: Vec::new() })],
         };
-        crate::build::cache::MemoFile::new("parse-cache", 5).write(dir.path(), &saved(&doc));
+        crate::build::cache::MemoFile::new("parse-cache", 7).write(dir.path(), &saved(&doc));
         assert!(read(dir.path(), "g").is_none(), "an old-format cache is a full pass");
         FILE.write(dir.path(), &saved(&doc));
         let kept = read(dir.path(), "g").expect("the current format is read");
+        assert_eq!(kept.entries["a.md"].doc.article_text_count, 1234);
         assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
     }
 

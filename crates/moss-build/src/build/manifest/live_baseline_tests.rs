@@ -33,6 +33,7 @@ fn record(target: &str, pages: &[(&str, &str, &str)]) -> PublishedSnapshot {
         triples: None,
         asset_source_to_output: None,
         page_stubs: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -367,29 +368,10 @@ fn the_recorded_projection_is_the_generations_published_note_ids() {
 
 // ── Migration ───────────────────────────────────────────────────────────
 
-/// The record already says everything the old file said, so the old file is
-/// superseded — and an unreadable superseded file is still superseded. Leaving
-/// it means ~5 MB keeps syncing, and keeps being asked for, forever.
+/// While it is the only baseline, one that cannot be read answers "unknown",
+/// never "nothing published"; the next build imports it if it arrives.
 #[test]
-fn a_superseded_snapshot_goes_even_when_it_cannot_be_read() {
-    let dir = tmp();
-    let paths = MossPaths::new(dir.path());
-    published_record::save(&paths, &record("moss:site-1", &[("a.md", "a/index.html", "aaaa1111")]))
-        .unwrap();
-    std::fs::create_dir_all(paths.deploy_dir()).unwrap();
-    std::fs::write(paths.deployed_article_map(), "not json").unwrap();
-
-    migrate(&paths);
-
-    assert!(!paths.deployed_article_map().exists());
-}
-
-/// The other half of that rule, and the one that matters: an unreadable file
-/// that is still the ONLY baseline stays exactly where it is. Deleting it
-/// destroys the thing this module exists to protect; the next build imports it
-/// if the provider hands it back.
-#[test]
-fn an_unreadable_snapshot_survives_while_it_is_the_only_baseline() {
+fn an_unreadable_snapshot_is_unknown_while_it_is_the_only_baseline() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     std::fs::create_dir_all(paths.deploy_dir()).unwrap();
@@ -397,15 +379,13 @@ fn an_unreadable_snapshot_survives_while_it_is_the_only_baseline() {
 
     migrate(&paths);
 
-    assert!(paths.deployed_article_map().exists(), "the only baseline is never deleted");
     assert_eq!(load(&paths), Baseline::Unreadable(Unreadable::Corrupt));
 }
 
-/// A folder published by a moss that wrote records but no note IDs: the note
-/// IDs move into every record, and only then does the old file go. This is the
-/// arm that keeps the rename baseline across the move.
+/// A folder published by a moss that wrote records but no note IDs: they move
+/// into every record, and from then on the records answer without the old file.
 #[test]
-fn note_ids_move_into_the_record_before_the_old_file_goes() {
+fn note_ids_move_into_the_record() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     let mut old = record("moss:site-1", &[("old.md", "old/page/index.html", "unused")]);
@@ -419,16 +399,18 @@ fn note_ids_move_into_the_record_before_the_old_file_goes() {
     .unwrap();
 
     migrate(&paths);
+    migrate(&paths);
 
-    assert!(!paths.deployed_article_map().exists(), "imported, so superseded");
+    assert!(paths.deployed_article_map().exists(), "the old file stays for a computer that has not updated");
+    std::fs::write(paths.deployed_article_map(), "not json").unwrap();
     let Baseline::Present(live) = load(&paths) else { panic!("the record now answers") };
     assert_eq!(live.urls_by_uid().get("aaaa1111"), Some(&"old/page/"));
 }
 
-/// Nothing to import INTO. The snapshot is still the whole baseline, `load`
-/// reads it directly, and the first landed publish is what retires it.
+/// Nothing to import INTO. The snapshot is still the whole baseline, and `load`
+/// reads it directly.
 #[test]
-fn with_no_record_at_all_the_snapshot_stays() {
+fn with_no_record_at_all_the_snapshot_answers() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     std::fs::create_dir_all(paths.deploy_dir()).unwrap();
@@ -440,7 +422,6 @@ fn with_no_record_at_all_the_snapshot_stays() {
 
     migrate(&paths);
 
-    assert!(paths.deployed_article_map().exists());
     let Baseline::Present(live) = load(&paths) else { panic!("it still answers") };
     assert_eq!(live.urls_by_uid().get("aaaa1111"), Some(&"old/page/"));
 }
@@ -459,51 +440,26 @@ fn a_record_that_cannot_be_opened_is_withheld_not_absent() {
     assert_eq!(load(&paths), Baseline::Unreadable(Unreadable::Withheld));
 }
 
-/// The hazardous migration shape, and the one the two non-negotiables are
-/// about: records exist, none carries a note ID, and the snapshot that does
-/// cannot be read. Nothing may be deleted — the snapshot is still the only
-/// baseline this vault has.
+/// Records without a note ID, and a snapshot that cannot be read: nothing is
+/// imported, and what is live stays unknown.
 #[test]
-fn records_without_note_ids_do_not_license_deleting_an_unreadable_snapshot() {
+fn an_unreadable_snapshot_is_not_imported() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     let mut old = record("moss:site-1", &[("a.md", "a/index.html", "unused")]);
     old.uids.clear();
     published_record::save(&paths, &old).unwrap();
-    std::fs::create_dir_all(paths.deploy_dir()).unwrap();
     std::fs::write(paths.deployed_article_map(), "not json").unwrap();
 
     migrate(&paths);
 
-    assert!(paths.deployed_article_map().exists(), "the only baseline is never deleted");
+    assert_eq!(load(&paths), Baseline::Unreadable(Unreadable::Corrupt));
 }
 
-/// The same rule one step earlier: if the RECORDS cannot be read, this build
-/// cannot show that anything supersedes the snapshot, so it does not get to
-/// delete it either.
+/// A page the records' own output map has never placed is imported with the
+/// address the snapshot gives it.
 #[test]
-fn unreadable_records_license_nothing() {
-    let dir = tmp();
-    let paths = MossPaths::new(dir.path());
-    std::fs::create_dir_all(paths.deploy_records_dir().join("moss-abc.json")).unwrap();
-    std::fs::create_dir_all(paths.deploy_dir()).unwrap();
-    std::fs::write(
-        paths.deployed_article_map(),
-        legacy_bytes(&[("old/page/", "old.md", "aaaa1111")]),
-    )
-    .unwrap();
-
-    migrate(&paths);
-
-    assert!(paths.deployed_article_map().exists());
-}
-
-/// The import is only a supersession for pages the records can place. A page
-/// the record has never mapped survives the import as a note ID pointing
-/// nowhere, so the snapshot stays and `load` unions the two — the alternative
-/// is deleting the last copy of where that page is live.
-#[test]
-fn a_page_no_record_can_place_keeps_the_snapshot_alive() {
+fn a_page_no_record_can_place_keeps_its_address() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     let mut old = record("moss:site-1", &[("a.md", "a/index.html", "unused")]);
@@ -518,21 +474,16 @@ fn a_page_no_record_can_place_keeps_the_snapshot_alive() {
 
     migrate(&paths);
 
-    assert!(
-        paths.deployed_article_map().exists(),
-        "a page the records cannot place is not superseded"
-    );
-    let Baseline::Present(live) = load(&paths) else { panic!("both are readable") };
+    let Baseline::Present(live) = load(&paths) else { panic!("the record answers") };
     let by_uid = live.urls_by_uid();
     assert_eq!(by_uid.get("aaaa1111"), Some(&"a/"));
-    assert_eq!(by_uid.get("bbbb2222"), Some(&"gone/"), "the union keeps it reachable");
+    assert_eq!(by_uid.get("bbbb2222"), Some(&"gone/"));
 }
 
-/// Both copies are read before either is deleted. Deleting the one on the
-/// evidence of the other is the move this module exists to forbid, and the two
-/// files are written by different moss versions, so they need not agree.
+/// Both copies are read before either is imported: they are written by different
+/// moss versions, and once the records carry note IDs neither is read again.
 #[test]
-fn an_unreadable_second_copy_protects_the_readable_first_one() {
+fn an_unreadable_second_copy_holds_the_import() {
     let dir = tmp();
     let paths = MossPaths::new(dir.path());
     let mut old = record("moss:site-1", &[("old.md", "old/page/index.html", "unused")]);
@@ -550,8 +501,11 @@ fn an_unreadable_second_copy_protects_the_readable_first_one() {
 
     migrate(&paths);
 
-    assert!(paths.deployed_article_map().exists(), "read only one, deleted neither");
-    assert!(other.exists());
+    assert_eq!(load(&paths), Baseline::Unreadable(Unreadable::Corrupt));
+    std::fs::write(&other, legacy_bytes(&[("second/", "second.md", "bbbb2222")])).unwrap();
+    migrate(&paths);
+    let Baseline::Present(live) = load(&paths) else { panic!("both are readable") };
+    assert_eq!(live.urls_by_uid().len(), 2);
 }
 
 // ── From the article map ────────────────────────────────────────────────

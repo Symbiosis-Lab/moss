@@ -270,7 +270,7 @@ fn a_finder_alias_in_a_folder_the_disk_spells_decomposed_is_published() {
 /// Integration test: a preserved symlink registers a manifest entry
 /// under MODE_SYMLINK so the deploy uploader will ship it as a symlink
 /// to seta. Without this, the symlink would be silently dropped from
-/// the deploy (the original `cities-heat-map` 404 bug).
+/// the deploy.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn copy_deferred_assets_registers_symlink_in_manifest() {
@@ -290,7 +290,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
     fs::write(source.join("resources/app/index.html"), b"<h1>app</h1>").unwrap();
     // Use the same relative-path target the production code preserves.
     let target = "resources/app";
-    std::os::unix::fs::symlink(target, source.join("cities-heat-map")).unwrap();
+    std::os::unix::fs::symlink(target, source.join("harbor-tide-map")).unwrap();
 
     let ctx = crate::types::services::BackgroundContext {
         source_path: source.clone().to_string_lossy().to_string(),
@@ -315,7 +315,7 @@ async fn copy_deferred_assets_registers_symlink_in_manifest() {
 
     let entry = sealed
         .all_files()
-        .get("cities-heat-map")
+        .get("harbor-tide-map")
         .expect("symlink manifest entry must be registered");
     // `register_with_hash` preserves any existing mode prefix (`100644:` or
     // `120000:`); for entries without a prefix it adds `100644:`. The runner
@@ -1032,6 +1032,56 @@ fn copy_deferred_assets_counts_broken_symlink_in_stats() {
         stats.skipped_symlinks, 1,
         "one broken symlink must be counted in skipped_symlinks; got {}",
         stats.skipped_symlinks,
+    );
+}
+
+/// A preserved symlink inside a directory whose name has capital letters must
+/// survive `AssetWalkTally::prune` and land in the manifest and staging tree
+/// under its lowercased served path.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn copy_deferred_assets_keeps_symlink_in_capitalized_folder() {
+    use crate::build::coordinator::test_utils;
+    use crate::types::content::SiteHashes;
+    use std::fs;
+    use tempfile::TempDir;
+
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join("source");
+    let moss_dir = tmp.path().join(".moss");
+    let staging = moss_dir.join("build/site-stage");
+    fs::create_dir_all(source.join("Data")).unwrap();
+    fs::create_dir_all(source.join("Links")).unwrap();
+    fs::create_dir_all(&staging).unwrap();
+    fs::create_dir_all(moss_dir.join("cache/objects")).unwrap();
+
+    fs::write(source.join("Data/report.txt"), b"report").unwrap();
+    std::os::unix::fs::symlink("../Data/report.txt", source.join("Links/latest.txt")).unwrap();
+
+    let ctx = crate::types::services::BackgroundContext {
+        source_path: source.to_string_lossy().to_string(),
+        staging_dir: staging.clone(),
+        moss_dir: moss_dir.clone(),
+        ..crate::types::services::BackgroundContext::for_test()
+    };
+    let (tx, rx) = test_utils::build_test_coordinator();
+    let stats = tokio::task::spawn_blocking(move || {
+        copy_deferred_assets(&ctx, crate::build::ports::reporter::discarding(), tx, None)
+    })
+    .await
+    .unwrap();
+    let sealed = test_utils::drain_into_sealed(rx, SiteHashes::default()).await;
+
+    assert_eq!(stats.preserved_symlinks, 1, "symlink must be preserved");
+    assert_eq!(
+        sealed.all_files().get("links/latest.txt"),
+        Some(&crate::types::content::symlink_entry("../data/report.txt")),
+        "symlink in capitalized folder must remain in manifest after prune",
+    );
+    assert_eq!(
+        fs::read_link(staging.join("links/latest.txt")).unwrap(),
+        std::path::PathBuf::from("../data/report.txt"),
+        "symlink must be staged under its lowercased directory path",
     );
 }
 
@@ -1755,8 +1805,8 @@ fn spa_test_cache(
 ) -> (crate::build::cache::ObjectStore, crate::build::cache::TransformCache) {
     use crate::build::cache::{ObjectStore, TransformCache};
     let paths = MossPaths::from_moss_dir(tmp.join(".moss"));
-    let objects = ObjectStore::new(paths.cache_objects());
-    let transforms = TransformCache::new(paths.cache_transforms(), ObjectStore::new(paths.cache_objects()));
+    let objects = ObjectStore::new(paths.cache_local_objects());
+    let transforms = TransformCache::new(paths.cache_local_transforms(), ObjectStore::new(paths.cache_local_objects()));
     (objects, transforms)
 }
 

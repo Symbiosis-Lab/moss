@@ -7,17 +7,17 @@
 //! ([`super::parser::parser_options`], `ENABLE_WIKILINKS` included):
 //!
 //! ```text
-//! [![[card.png]]](/awards/x/)
+//! [![[card.png]]](/annals/x/)
 //!   Text("[")
-//!   Start(Image { link_type: Inline, dest_url: "/awards/x/" })
-//!   Text("]") Text("(/awards/x/)")
+//!   Start(Image { link_type: Inline, dest_url: "/annals/x/" })
+//!   Text("]") Text("(/annals/x/)")
 //!   End(Image)
 //! ```
 //!
 //! There is no `Link` node; the `<img>`'s `src` is the *link's* URL, the alt
 //! text is the leftover source, and the wikilink target — `card.png`, the one
 //! thing the author actually named — is gone from the event stream entirely.
-//! The equivalent CommonMark spelling `[![alt](card.png)](/awards/x/)` parses
+//! The equivalent CommonMark spelling `[![alt](card.png)](/annals/x/)` parses
 //! as `Link(Image)`, exactly as authored.
 //!
 //! Because the target is *destroyed*, no post-parse fixup over the typed AST
@@ -33,7 +33,7 @@
 //!    replaces the inner `![[…]]` of every confirmed compound shape with a
 //!    single-token sentinel (`U+E000 <nonce> : <index> U+E001`, private-use
 //!    area — see `OPEN` below for why the nonce is load-bearing). pulldown then
-//!    sees `[<sentinel>](/awards/x/)` — an ordinary inline link with plain
+//!    sees `[<sentinel>](/annals/x/)` — an ordinary inline link with plain
 //!    text inside — and emits `Link(Text)`.
 //! 2. [`restore`] walks the assembled blocks and replaces each sentinel
 //!    `Inline::Text` with the inlines produced by parsing the embed source on
@@ -50,7 +50,7 @@
 //!
 //! Substitution is line-count preserving (the sentinel contains no newline and
 //! replaces a single-line span), which is the invariant `LineLookup` in
-//! `parser.rs` needs — see the identical note on the shortcode placeholder in
+//! `line_map.rs` needs — see the identical note on the shortcode placeholder in
 //! `shortcode_extract.rs`.
 //!
 //! # What is deliberately NOT matched
@@ -173,7 +173,7 @@ pub(super) fn substitute<'a>(markdown: &'a str, nonce: &str) -> (Cow<'a, str>, L
 
 /// The sentinel that stands in for embed `index` during this parse.
 /// `U+E000 <nonce> : <index> U+E001` — no newline, so the substitution is
-/// line-count preserving, which is what `LineLookup` in `parser.rs` needs.
+/// line-count preserving, which is what `LineLookup` needs.
 fn sentinel_for(nonce: &str, index: usize) -> String {
     format!("{OPEN}{nonce}:{index}{CLOSE}")
 }
@@ -257,7 +257,7 @@ pub(super) fn restore(blocks: &mut [Block], embeds: &LinkedEmbeds, config: &Pars
         config: ParseConfig {
             emit_source_lines: false,
             implicit_figure: false,
-            source_line_offset: 0,
+            source_lines: None,
             warning_line_offset: 0,
             math: config.math,
             blocks: None,
@@ -398,7 +398,7 @@ impl Restore<'_> {
             }
             // A shortcode's cells were parsed by their own `parse_document`
             // call and restored there.
-            Block::Shortcode(_) | Block::ThematicBreak => {}
+            Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } => {}
         }
     }
 

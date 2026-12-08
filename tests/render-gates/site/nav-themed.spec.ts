@@ -62,7 +62,7 @@ for (const width of [375, 600, 700, 760]) {
 }
 
 test("a themed trail keeps its link on the trail's row where the tight phone gaps fit it", async ({ page }) => {
-  await open(page, `http://localhost:${gatePort("nav-themed:compact")}/awards/writing/`, 700);
+  await open(page, `http://localhost:${gatePort("nav-themed:compact")}/annals/writing/`, 700);
   // The viewport where trail, link and toggles fit one row only once both the gap before the link and the one
   // before the toggles are at their tight width, read from the one-row masthead (re-read once, should the page
   // padding follow the viewport).

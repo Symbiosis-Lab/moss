@@ -274,7 +274,7 @@ async fn shows(address: &str, name: &str, token: &str) -> bool {
     let url = format!("{}/{name}", address.trim_end_matches('/'));
     let token = token.to_string();
     tokio::task::spawn_blocking(move || {
-        let (builder, _) = crate::system::proxy::proxied_agent_builder(&url, std::time::Duration::from_secs(10), 3);
+        let builder = crate::system::proxy::builder(&url).0.timeout(std::time::Duration::from_secs(10)).redirects(3);
         let body = builder.build().get(&url).call().ok().and_then(|r| r.into_string().ok());
         body.is_some_and(|b| b.trim() == token)
     })
@@ -284,7 +284,7 @@ async fn shows(address: &str, name: &str, token: &str) -> bool {
 
 /// Publish a sealed build to the folder's server, after the gates every
 /// upload passes. Both binaries enter here: the app with the seal its watcher
-/// made, `moss deploy` through [`build_and_publish`]. Records the landing as
+/// made, `moss publish` through [`build_and_publish`]. Records the landing as
 /// every publish does, and returns it with what changed there; its address is
 /// the one the check fetches.
 pub async fn publish_sealed(
@@ -312,7 +312,7 @@ pub async fn publish_sealed(
         dns_target: None,
         addresses: Vec::new(),
     };
-    crate::deploy::landed::record_publish_landed(folder, sealed, &deployment, None, ports).await;
+    crate::deploy::landed::record_publish_landed(folder, sealed, &deployment.method, &deployment, None, ports).await;
     Ok((deployment, published))
 }
 
@@ -320,14 +320,14 @@ pub async fn publish_sealed(
 /// trusted. Asked before the build too, so a refusal costs no build.
 fn publishable(folder: &Path) -> Result<Settings, String> {
     let settings = server::settings(folder)?
-        .ok_or("Set the server first: moss deploy --to deploy@example.com:/var/www/html")?;
+        .ok_or("Set the server first: moss publish --to deploy@example.com:/var/www/html")?;
     if settings.host_key.is_none() {
-        return Err(format!("Check {} first, to trust its key: moss deploy --check", settings.server.host));
+        return Err(format!("Check {} first, to trust its key: moss publish --check", settings.server.host));
     }
     Ok(settings)
 }
 
-/// `moss deploy` to your own server: build the folder, then
+/// `moss publish` to your own server: build the folder, then
 /// [`publish_sealed`].
 pub async fn build_and_publish(
     folder: &Path,
@@ -337,11 +337,18 @@ pub async fn build_and_publish(
     take_over: bool,
     keys: &Keys,
     sink: &Arc<dyn DeploySink>,
-) -> Result<(DeploymentInfo, Published), String> {
+) -> Result<crate::deploy::PushResult, String> {
     let folder_str = folder.to_string_lossy().to_string();
     publishable(folder)?;
     let _session = crate::system::folder_session::register_session(&folder_str);
     let sealed = crate::deploy::one_shot::build_for_publish(folder, host_ports(&folder_str), plugins, &overrides, sink).await?;
+    let sealed = crate::deploy::one_shot::require_sealed(sealed)?;
     let allow = Allow { mass_removal: crate::deploy::mass_remove::removal_accepted(overrides.accept_removals), take_over };
-    publish_sealed(folder, sealed.as_ref(), keys, &crate::deploy::one_shot::HeadlessDeployPorts, sink, allow).await
+    let (landed, published) = publish_sealed(folder, Some(&sealed), keys, &crate::deploy::one_shot::HeadlessDeployPorts, sink, allow).await?;
+    Ok(crate::deploy::PushResult::Success {
+        url: landed.url,
+        files_uploaded: published.uploaded,
+        files_removed: published.removed,
+        generation_id: sealed.generation_id().to_string(),
+    })
 }

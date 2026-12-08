@@ -13,14 +13,11 @@
 # rather than by name, so a gate wrongly filed in GATES_NOBUILD fails loudly
 # there instead of passing having never opened the binary it needed.
 #
-# This is the public half of the desktop repo's own `scripts/render-gates.sh`:
-# only the gates whose subject is a published page's CSS (site.css +
-# cascade).
-# App/editor/preview gates stay in the private desktop repo, because their
-# subject is the desktop app's own chrome, not anything this repo builds.
+# Only the gates whose subject is a published page's CSS (site.css + cascade).
+# The desktop app's own gates run from `apps/desktop/scripts/render-gates.sh`.
 #
 # `moss-cli build` opens no window, so no display wrapper is needed
-# even on Linux — unlike the desktop repo's app-UI gates. Builds are
+# even on Linux — unlike the desktop app's gates. Builds are
 # content-stamped, so a re-run with unchanged fixtures and an unchanged
 # binary skips straight to the assertions. The no-site gates cost seconds
 # either way.
@@ -72,6 +69,7 @@ GATES_BUILD=(
   header-hit-areas
   lightbox-github-shapes
   grid-card-no-cover
+  grid-one-beside
   link-card-cover-slot
   grid-tile-scope
   nav-mobile
@@ -81,7 +79,9 @@ GATES_BUILD=(
   card-cover-ratio
   card-cover-auto
   lead-listing
+  poster-listing
   listing-picture-strip
+  listing-rows
   stream-listing
   marquee
   field-place-end
@@ -95,8 +95,13 @@ GATES_BUILD=(
   hero-tone
   theme-floor-hooks
   hero-overlay-legibility
+  hero-image-property
   heading-anchor
+  code-copy
+  path-menu
   footnote-target
+  note-number
+  margin-notes
   share-card
   notebook-loads
   nav-island
@@ -137,17 +142,21 @@ GATES_BUILD=(
   places-explorer-perf
   places-explorer-vertical
   places-explorer-single
+  places-explorer-region
   footer-end-space
   colophon-credit
   request-form
+  refused-submit
   facts-margin
   closing-picture
   content-grid
   wcag-output
+  reorder-invariance
   archival-footer
   subscribed-state
   subscribe-questions
   subscribe-bodyless
+  theme-bot-check
   type-defaults
   diagrams
   browser-editor
@@ -166,6 +175,7 @@ GATES_NOBUILD=(
   card-video-in-view
   bridge-capture
   iframe-open-url
+  embed-popover
   grid-block-rhythm
   newpage-stall
   term-index-layout
@@ -185,10 +195,11 @@ GATES_NOBUILD=(
   prose-spacing-ladder
   round-marks
   modal-alignment
+  preview-zoom
 )
 
 # Gates that assert timing which fails under load; --jobs runs them alone.
-SERIAL_GATES=(marquee places-explorer-ring browser-editor focus-point address-bar footnote-target)
+SERIAL_GATES=(marquee places-explorer-ring browser-editor focus-point address-bar footnote-target note-number)
 
 # One linear-search helper, not three copies of the same loop. No namerefs —
 # this has to run under macOS's bash 3.2, not just CI's bash 5. `"$@"` after
@@ -361,6 +372,7 @@ if [ "$needs_bin" = true ]; then
       export MOSS_BIN="$PWD/target/release/moss-cli"
     fi
   fi
+  case "$MOSS_BIN" in /*) ;; *) export MOSS_BIN="$PWD/$MOSS_BIN" ;; esac  # gates build from other folders
   test -x "$MOSS_BIN" || {
     echo "no executable moss-cli at $MOSS_BIN — run \`bash scripts/build-moss-cli.sh\` (or \`bash scripts/build-moss-cli.sh --release\`), or set MOSS_BIN" >&2
     echo "  (most gates need no binary: bash scripts/render-gates.sh --group nobuild, or npx playwright test -c playwright/<name>.config.ts)" >&2

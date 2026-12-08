@@ -4,20 +4,17 @@ use super::super::shortcode::{GridShortcode, Shortcode};
 use super::super::url::{Url, UrlKind};
 use super::*;
 
-/// `## Setup` and `## More`, each over a paragraph of 80 words: long enough for permalinks.
-fn two_long_sections() -> Vec<Block> {
-    let heading = |text: &str, id: &str| Block::Heading {
+fn setup_heading() -> Vec<Block> {
+    vec![Block::Heading {
         level: 2,
-        children: vec![Inline::Text(text.into())],
-        id: Some(id.into()),
+        children: vec![Inline::Text("Setup".into())],
+        id: Some("setup".into()),
         legacy_id: None,
         numbered_from: None,
         named_id: false,
         contents_end: false,
         contents_label: None,
-    };
-    let prose = || Block::Paragraph(vec![Inline::Text(vec!["word"; 80].join(" "))]);
-    vec![heading("Setup", "setup"), prose(), heading("More", "more"), prose()]
+    }]
 }
 
 fn render(blocks: Vec<Block>) -> String {
@@ -39,13 +36,13 @@ fn renders_paragraph() {
 #[test]
 fn renders_the_contents_end_marker_on_the_heading_element() {
     let html = render_document(&crate::ast::parser::parse("## Proposals {contents=end}\n"), &DefaultHooks::new());
-    assert!(html.starts_with(r#"<h2 id="proposals" data-contents-end>Proposals"#), "{html}");
+    assert!(html.starts_with(r#"<h2 id="proposals" data-contents-end><span class="moss-heading-end">Proposals"#), "{html}");
 }
 
 #[test]
 fn renders_heading_with_id() {
-    let html = render(two_long_sections());
-    assert!(html.starts_with("<h2 id=\"setup\">Setup<a class=\"moss-heading-anchor\" href=\"#setup\" aria-label=\"Permalink to this section\"></a></h2>\n"), "{html}");
+    let html = render(setup_heading());
+    assert!(html.starts_with("<h2 id=\"setup\"><span class=\"moss-heading-end\">Setup<a class=\"moss-heading-anchor\" href=\"#setup\" aria-label=\"Permalink to this section\"></a></span></h2>\n"), "{html}");
 }
 
 /// A level-1 heading is a page's own title, not a section of it — it never
@@ -135,7 +132,7 @@ fn renders_emphasis_and_strong() {
 #[test]
 fn renders_inline_code_with_escaping() {
     let html = render(vec![Block::Paragraph(vec![Inline::Code("a<b>c".into())])]);
-    assert_eq!(html, "<p><code>a&lt;b&gt;c</code></p>\n");
+    assert_eq!(html, "<p class=\"moss-code-line\"><code>a&lt;b&gt;c</code></p>\n");
 }
 
 #[test]
@@ -223,7 +220,7 @@ fn renders_code_block_with_lang() {
     }]);
     assert_eq!(
         html,
-        "<pre tabindex=\"0\"><code class=\"language-rust\">fn main() {}</code></pre>\n"
+        "<div class=\"moss-code\"><pre tabindex=\"0\"><code class=\"language-rust\">fn main() {}</code></pre></div>\n"
     );
 }
 
@@ -233,7 +230,7 @@ fn renders_code_block_without_lang() {
         lang: None,
         value: "bare".into(),
     }]);
-    assert_eq!(html, "<pre tabindex=\"0\"><code>bare</code></pre>\n");
+    assert_eq!(html, "<div class=\"moss-code\"><pre tabindex=\"0\"><code>bare</code></pre></div>\n");
 }
 
 #[test]
@@ -244,7 +241,7 @@ fn renders_thematic_break() {
 
 #[test]
 fn a_block_over_several_lines_gets_its_end_beside_its_line_and_only_there() {
-    let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6) };
+    let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6), ..Default::default() };
     let para = render_with_meta(vec![Block::Paragraph(vec![Inline::Text("hi".into())])], vec![spans]);
     assert_eq!(para, "<p data-source-line=\"4\" data-source-end=\"6\">hi</p>\n");
     let mut unlined = String::from("<div class=\"moss-chrome\"></div>");
@@ -426,8 +423,8 @@ fn table_auto_right_aligns_numeric_columns_only() {
     let html = render(vec![Block::Table {
         header: text_row(&["播客名称", "订阅数", "更新间隔"]),
         rows: vec![
-            text_row(&["天真不天真", "1,457,776", "17.1天"]),
-            text_row(&["凹凸电波", "1,317,696", "6.9天"]),
+            text_row(&["海风不海风", "1,234,567", "17.1天"]),
+            text_row(&["灯塔电波", "1,211,109", "6.9天"]),
         ],
         alignments: Vec::new(),
         header_source_line: None,
@@ -435,14 +432,14 @@ fn table_auto_right_aligns_numeric_columns_only() {
     }]);
     // Text column: no alignment class on header or body.
     assert!(html.contains("<th>播客名称</th>"), "{html}");
-    assert!(html.contains("<td>天真不天真</td>"), "{html}");
+    assert!(html.contains("<td>海风不海风</td>"), "{html}");
     // Numeric columns (plain and number+unit): header + cells right-aligned.
     assert!(
         html.contains("<th class=\"moss-col-right\">订阅数</th>"),
         "{html}"
     );
     assert!(
-        html.contains("<td class=\"moss-col-right\">1,457,776</td>"),
+        html.contains("<td class=\"moss-col-right\">1,234,567</td>"),
         "{html}"
     );
     assert!(
@@ -517,7 +514,7 @@ fn cell_reads_as_number_matrix() {
     for s in [
         "1",
         "28",
-        "1,457,776",
+        "1,234,567",
         "17.1天",
         "7.1天",
         "99%",
@@ -533,7 +530,7 @@ fn cell_reads_as_number_matrix() {
         "第1名",
         "2020-2021",
         "治愈陪伴",
-        "GIADA迦达",
+        "LUMEN露门",
         "N/A",
         "abc",
     ] {
@@ -1040,11 +1037,11 @@ fn paragraph_emits_data_source_line_when_meta_set() {
 #[test]
 fn heading_emits_data_source_line_through_hook() {
     let html = render_with_meta(
-        two_long_sections(),
-        vec![BlockMeta { source_line: Some(3), ..Default::default() }, BlockMeta::default(), BlockMeta::default(), BlockMeta::default()],
+        setup_heading(),
+        vec![BlockMeta { source_line: Some(3), ..Default::default() }],
     );
     assert!(
-            html.contains(r##"<h2 id="setup" data-source-line="3">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##),
+            html.contains(r##"<h2 id="setup" data-source-line="3"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##),
             "got: {html}"
         );
 }
@@ -1369,7 +1366,7 @@ fn end_to_end_parse_with_config_emits_data_source_line() {
             blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: false,
         hard_line_breaks: false,
@@ -1389,7 +1386,7 @@ fn end_to_end_parse_with_config_emits_data_source_line() {
         "first paragraph should carry data-source-line=3: {html}"
     );
     assert!(
-            html.contains(r##"<h2 id="sub" data-source-line="5">Sub<a class="moss-heading-anchor" href="#sub" aria-label="Permalink to this section"></a></h2>"##),
+            html.contains(r##"<h2 id="sub" data-source-line="5"><span class="moss-heading-end">Sub<a class="moss-heading-anchor" href="#sub" aria-label="Permalink to this section"></a></span></h2>"##),
             "H2 should carry data-source-line=5: {html}"
         );
     assert!(
@@ -1648,17 +1645,17 @@ fn ids_in(html: &str) -> Vec<String> {
 
 #[test]
 fn a_heading_answers_the_id_it_had_before_punctuation_was_dropped() {
-    let html = render_md("## Klein, hell, unter Backsteingewölbe.\n");
-    assert!(html.starts_with("<h2 id=\"klein-hell-unter-backsteingewölbe\">"), "{html}");
-    assert!(html.contains("><span id=\"klein,-hell,-unter-backsteingewölbe.\"></span>Klein, hell,"), "{html}");
+    let html = render_md("## Breit, warm, hinter Möwenfelsen.\n");
+    assert!(html.starts_with("<h2 id=\"breit-warm-hinter-möwenfelsen\">"), "{html}");
+    assert!(html.contains("><span id=\"breit,-warm,-hinter-möwenfelsen.\"></span><span class=\"moss-heading-end\">Breit, warm,"), "{html}");
 }
 
 #[test]
 fn no_alias_when_the_old_and_new_ids_are_equal_or_the_author_named_the_id() {
-    assert!(!render_md("## Opening hours\n").contains("<span"));
-    assert!(!render_md("## Klein, hell. {#raum}\n").contains("<span"));
-    assert!(!render_md("## Release {#v1}\n").contains("<span"));
-    assert!(render_md("## Klein, hell. {#raum}\n").contains("<h2 id=\"raum\""));
+    assert!(!render_md("## Opening hours\n").contains("<span id"));
+    assert!(!render_md("## Breit, warm. {#raum}\n").contains("<span id"));
+    assert!(!render_md("## Release {#v1}\n").contains("<span id"));
+    assert!(render_md("## Breit, warm. {#raum}\n").contains("<h2 id=\"raum\""));
 }
 
 #[test]
@@ -1677,13 +1674,13 @@ fn aliases_keep_the_old_duplicate_numbering_and_never_repeat_an_id() {
 #[test]
 fn the_alias_is_empty_and_leaves_the_heading_the_first_child_of_its_parent() {
     let html = render_md("## Wait, what?\n");
-    assert!(html.starts_with("<h2 id=\"wait-what\"><span id=\"wait,-what?\"></span>Wait, what?"), "{html}");
+    assert!(html.starts_with("<h2 id=\"wait-what\"><span id=\"wait,-what?\"></span><span class=\"moss-heading-end\">Wait, what?"), "{html}");
 }
 
 #[test]
 fn a_named_id_also_answers_the_spelling_a_wikilink_gives_it() {
     let html = render_md("## Release {#v1.2}\n");
-    assert!(html.contains("<h2 id=\"v1.2\"><span id=\"v12\"></span>Release"), "{html}");
+    assert!(html.contains("<h2 id=\"v1.2\"><span id=\"v12\"></span><span class=\"moss-heading-end\">Release"), "{html}");
     assert_eq!(crate::ast::resolve_urls::slug_wikilink_suffix("#v1.2"), "#v12");
 }
 
@@ -1741,25 +1738,31 @@ fn render_by_block(doc: &Document) -> String {
     let mut ctx = footnotes::FootnoteCtx::for_document(&doc.blocks);
     let mut out = String::new();
     for (block, meta) in doc.blocks.iter().zip(&doc.block_meta) {
-        render_block_with_meta(&hooks, &mut out, block, meta, &mut ctx);
+        render_block_with_meta(&hooks, &mut out, block, meta, &[], &mut ctx);
     }
     out
 }
 
 #[test]
-fn a_short_page_keeps_heading_ids_and_shows_no_permalinks() {
-    let doc = parsed(1, 200);
+fn every_heading_shows_its_permalink_whatever_the_page_length() {
+    let doc = parsed(2, 3);
     for html in [render_document(&doc, &DefaultHooks::new()), render_by_block(&doc)] {
-        assert!(html.contains(r#"<h2 id="part-1">Part 1"#), "{html}");
-        assert!(!html.contains("moss-heading-anchor"), "{html}");
+        assert_eq!(html.matches("moss-heading-anchor").count(), 2, "{html}");
+        assert!(html.contains(r##"<h2 id="part-1"><span class="moss-heading-end">Part 1<a class="moss-heading-anchor" href="#part-1" aria-label="Permalink to this section"></a></span></h2>"##), "{html}");
     }
 }
 
 #[test]
-fn a_long_page_shows_permalinks() {
-    let doc = parsed(2, 80);
-    for html in [render_document(&doc, &DefaultHooks::new()), render_by_block(&doc)] {
-        assert_eq!(html.matches("moss-heading-anchor").count(), 2, "{html}");
-        assert!(html.contains(r##"<h2 id="part-1">Part 1<a class="moss-heading-anchor" href="#part-1" aria-label="Permalink to this section"></a></h2>"##), "{html}");
+fn a_paragraph_that_is_one_code_span_is_a_code_line() {
+    let html = |md: &str| {
+        let mut doc = crate::ast::parser::parse(md);
+        super::super::visit::visit_urls_mut(&mut doc, |u| {
+            if let Url::Unresolved(s) = u { *u = Url::resolved(s.clone(), UrlKind::External); }
+        });
+        render_document(&doc, &DefaultHooks::new())
+    };
+    assert_eq!(html("`npm i`\n"), "<p class=\"moss-code-line\"><code>npm i</code></p>\n");
+    for sentence in ["Run `npm i`\n", "`a` `b`\n", "**`a`**\n", "[`a`](https://example.com)\n"] {
+        assert!(!html(sentence).contains("moss-code-line"), "{sentence}");
     }
 }

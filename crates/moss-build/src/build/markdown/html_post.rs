@@ -13,30 +13,29 @@ pub use moss_core::resolve::source::{accept_criticmarkup, strip_percent_comments
 pub(crate) use moss_core::heading::inject_article_title_h1;
 
 /// Prepare a page's source and log warnings with the build's file context.
-pub fn prepare_markdown_source(body: &str, file_path: &str, frontmatter_line_count: usize) -> String {
-    let (source, warnings) = moss_core::resolve::prepare_markdown_source(body, frontmatter_line_count);
+pub fn prepare_markdown_source(
+    body: &str,
+    file_path: &str,
+    frontmatter_line_count: usize,
+    map: &mut Option<moss_core::resolve::embeds::line_map::LineMap>,
+) -> String {
+    let (source, warnings, mapped) = moss_core::resolve::prepare_markdown_source_mapped(body, frontmatter_line_count, map.as_ref());
+    *map = mapped;
     for warning in warnings {
         crate::build::cli_output::cli_warn!("[{}] {}", file_path, warning);
     }
     source
 }
 
-/// Decodes the common HTML entities (`&lt;`, `&gt;`, `&quot;`, `&#39;`,
-/// `&nbsp;` as U+00A0, `&amp;`) in one pass. `&amp;` goes last: decoding it
-/// first would turn `&amp;lt;` into `<` rather than the text `&lt;`. The one
-/// entity decoder: [`strip_html_tags`] and the importer's escaped-HTML builder
-/// fields both use it.
-pub fn decode_html_entities(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", "\u{a0}")
-        .replace("&amp;", "&")
+/// A rewriter that only reads: its output is dropped. One sink type, so the
+/// parser is compiled once for every reader.
+pub(crate) fn html_reader<'h>(settings: lol_html::Settings<'h, '_>) -> lol_html::HtmlRewriter<'h, fn(&[u8])> {
+    fn discard(_: &[u8]) {}
+    lol_html::HtmlRewriter::new(settings, discard)
 }
 
 /// Strips HTML tags from a string, keeping only the text content, decoded with
-/// [`decode_html_entities`]. A block-level tag (`p`, `br`, `div`, `li`,
+/// [`moss_core::html_entities::decode`]. A block-level tag (`p`, `br`, `div`, `li`,
 /// headings, `blockquote`) becomes a space so adjacent paragraphs do not run
 /// together; inline tags leave no gap. Runs of whitespace (a decoded `&nbsp;`
 /// included) collapse to one space and the ends are trimmed.
@@ -70,7 +69,7 @@ pub fn strip_html_tags(html: &str) -> String {
         }
     }
 
-    let decoded = decode_html_entities(&text);
+    let decoded = moss_core::html_entities::decode(&text);
     decoded.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -1191,10 +1190,10 @@ mod tests {
     #[test]
     fn inject_article_title_h1_prepends_heading_with_class() {
         let body = "<p>Hello world.</p>";
-        let result = inject_article_title_h1(body, "AI 带来写作的黄金时代", false, false);
+        let result = inject_article_title_h1(body, "AI 带来园艺的黄金时代", false, false);
         assert_eq!(
             result,
-            "<h1 class=\"moss-article-title\">AI 带来写作的黄金时代</h1>\n<p>Hello world.</p>"
+            "<h1 class=\"moss-article-title\">AI 带来园艺的黄金时代</h1>\n<p>Hello world.</p>"
         );
     }
 

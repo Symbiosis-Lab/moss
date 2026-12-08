@@ -14,16 +14,14 @@
  * the vectors. The rules, as measured (never reasoned from a spec):
  *
  * - An opening `$` must NOT be followed by whitespace (`$ x $` is not math).
- * - A closing `$` must be IMMEDIATELY preceded by a non-whitespace byte.
- *   `$5 and $10` survives only because the second `$` follows a space;
- *   `$5-$10` and `一个$5，两个$10` DO become math (`-` and `，` are
- *   non-whitespace).
+ * - An inline closing `$` must follow non-whitespace and cannot precede an
+ *   ASCII digit. This keeps `$5-$10` as text without excluding `$2x + 1$`.
  * - The FIRST unescaped `$` after the opener is the ONLY closer candidate:
- *   if it is invalid (inline: preceded by whitespace; display: not a `$$`
- *   pair) the whole opener FAILS — the scan does NOT continue to a later
- *   `$` (measured: `$a $b$ c$` → inline "b", not "a $b"; `$$a$b$$` →
- *   inline "a", not display "a$b"; `$$ $ $$` → no math). Escaped `\$` is
- *   skipped entirely and is not a candidate.
+ *   if it is invalid (inline: preceded by whitespace or followed by an ASCII
+ *   digit; display: not a `$$` pair) the whole opener FAILS — the scan does
+ *   NOT continue to a later `$` (measured: `$a $b$ c$` → inline "b", not
+ *   "a $b"; `$$a$b$$` → inline "a", not display "a$b"; `$$ $ $$` → no math).
+ *   Escaped `\$` is skipped entirely and is not a candidate.
  * - Inline `$` math CAN span a soft line break within a paragraph
  *   (measured: `$a\nb$` → InlineMath "a\nb"), so unlike the Wikilink
  *   parser we do NOT bail on newline.
@@ -69,6 +67,10 @@ function isWhitespace(ch: number): boolean {
   return ch === SPACE || ch === TAB || ch === NEWLINE;
 }
 
+function isAsciiDigit(ch: number): boolean {
+  return ch >= 48 && ch <= 57;
+}
+
 /** `$$…$$`: no whitespace rules on either side (the TeX keeps surrounding
  *  spaces/newlines verbatim — `$$ x^2 $$` → " x^2 "). The FIRST unescaped `$`
  *  after the opener is the only closer candidate: it must start a `$$` pair,
@@ -97,11 +99,6 @@ function parseDisplay(cx: InlineContext, pos: number): number {
   return -1; // unclosed: same retry-at-pos+1 fallback as above
 }
 
-/** `$…$`: opener not followed by whitespace; the FIRST unescaped `$` after
- *  the opener is the only closer candidate — preceded by whitespace means the
- *  whole opener FAILS, the scan does NOT continue to a later `$` (measured:
- *  `$a $b$ c$` → inline "b", not "a $b"). May span soft line breaks — see
- *  the module header. */
 function parseInlineMath(cx: InlineContext, pos: number): number {
   const after = cx.char(pos + 1);
   if (after < 0 || isWhitespace(after)) return -1;
@@ -111,7 +108,7 @@ function parseInlineMath(cx: InlineContext, pos: number): number {
     const ch = cx.char(i);
     if (ch === BACKSLASH) { i += 2; continue; } // `\$` is not a candidate
     if (ch === DOLLAR) {
-      if (isWhitespace(cx.char(i - 1))) return -1; // first candidate decides
+      if (isWhitespace(cx.char(i - 1)) || isAsciiDigit(cx.char(i + 1))) return -1; // first candidate decides
       return cx.addElement(cx.elt('InlineMath', pos, i + 1, [
         cx.elt('MathMark', pos, pos + 1),
         cx.elt('MathMark', i, i + 1),

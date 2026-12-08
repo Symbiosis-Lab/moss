@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
-use super::rename_undo::{RenameUndoStore, RENAME_UNDO_CAPACITY};
+use super::rename_undo::RenameUndoStore;
 use super::*;
 use crate::editor::rename_plan::RenameApplyResult;
 
@@ -31,6 +31,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("page_facts", json!({ "filePath": "a.md" })),
         ("page_comments", json!({ "filePath": "a.md" })),
         ("resolve_url_for_file", json!({ "filePath": "a.md" })),
+        ("built_page", json!({ "filePath": "a.md" })),
         ("validate_content", json!({ "filePath": "a.md" })),
         ("get_publish_preflight", json!({ "folderPath": "/open/folder" })),
         ("list_vault_terms", json!({})),
@@ -49,6 +50,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("asset_ref_for_path", json!({ "absPath": "/ignored/a.png", "fromPage": "b.md" })),
         ("list_section_folders", json!({})),
         ("resolve_url_for_folder", json!({ "folderPath": "posts" })),
+        ("page_destination", json!({ "page": "a.md" })),
         ("resolve_expected_url_for_file", json!({ "filePath": "a.md" })),
         ("resolve_asset_url_for_file", json!({ "filePath": "i.png" })),
         ("get_all_pages", json!({})),
@@ -78,7 +80,9 @@ fn samples() -> Vec<(&'static str, Value)> {
         ("derivation_state", json!({})),
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": { "show": "reader" } })),
         ("set_folder_derivation", json!({ "folder": "reports/", "choice": "keep" })),
+        ("declare_field", json!({ "name": "Catalogue Number", "kind": "text" })),
         ("rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "b.md" })),
+        ("create_for_page", json!({ "page": "a.md", "kind": "page", "name": "Idea" })),
         ("move_entries", json!({ "paths": ["a.md"], "targetDir": "posts" })),
         ("scan_references_for_delete", json!({ "paths": ["a.md", "posts"] })),
         ("clean_references_and_delete", json!({ "paths": ["a.md"] })),
@@ -92,6 +96,7 @@ fn samples() -> Vec<(&'static str, Value)> {
             json!({ "projectPath": "/ignored", "id": "v1", "scope": { "kind": "site" }, "mode": "in_place" }),
         ),
         ("save_version", json!({ "projectPath": "/ignored", "label": null })),
+        ("publish_copy_as_page", json!({ "copy": "About 2.md", "original": "About.md" })),
     ]
 }
 
@@ -125,25 +130,26 @@ fn the_tiers_are_disjoint() {
     }
 }
 
-struct TestHost {
+pub(super) struct TestHost {
     /// `None` is a host with no folder open, whose root no command may read.
     root: Option<PathBuf>,
     scope: EditorScope,
-    undo: RenameUndoStore,
+    pub(super) undo: RenameUndoStore,
     dates: crate::editor::filesystem::PublishDateMemo,
-    announced: std::sync::Mutex<Vec<(String, String)>>,
-    withdrawn: std::sync::Mutex<Vec<(String, String)>>,
-    moved: std::sync::Mutex<Vec<(String, String)>>,
+    pub(super) announced: std::sync::Mutex<Vec<(String, String)>>,
+    pub(super) withdrawn: std::sync::Mutex<Vec<(String, String)>>,
+    pub(super) moved: std::sync::Mutex<Vec<(String, String)>>,
     created: std::sync::Mutex<Vec<String>>,
     saved: std::sync::Mutex<Vec<String>>,
     refuses_moss_dir: bool,
+    preview: Option<String>,
 }
 
 impl TestHost {
-    fn site(root: &Path) -> Self {
+    pub(super) fn site(root: &Path) -> Self {
         Self::new(root, EditorScope::Site)
     }
-    fn loose(root: &Path) -> Self {
+    pub(super) fn loose(root: &Path) -> Self {
         Self::new(root, EditorScope::Folder)
     }
     fn without_folder() -> Self {
@@ -158,6 +164,7 @@ impl TestHost {
             announced: Default::default(),
             withdrawn: Default::default(),
             moved: Default::default(),
+            preview: Some("http://localhost:9".into()),
             created: Default::default(),
             saved: Default::default(),
             refuses_moss_dir: false,
@@ -204,6 +211,9 @@ impl CommandHost for TestHost {
     }
     fn served_dir(&self) -> PathBuf {
         self.root().join(".moss")
+    }
+    fn preview_origin(&self) -> Option<String> {
+        self.preview.clone()
     }
     fn publish(&self, _: &MossEvent) {}
     fn saving(
@@ -302,6 +312,7 @@ async fn site_facts_are_refused_in_a_loose_document() {
         ("describe_source_role", json!({ "filePath": "a.md" })),
         ("page_facts", json!({ "filePath": "a.md" })),
         ("resolve_url_for_file", json!({ "filePath": "a.md" })),
+        ("built_page", json!({ "filePath": "a.md" })),
         ("resolve_page_source", json!({ "urlPath": "/a/" })),
         ("list_vault_terms", json!({})),
         ("editor_reference_card", json!({ "fromFile": "b.md", "target": "a.md" })),
@@ -347,7 +358,7 @@ async fn the_editor_reads_answer_from_the_open_site() {
     // allow:raw_write test fixture picture
     std::fs::write(root.join("posts/door.png"), b"png").unwrap();
     let picked: Value = ok(read("asset_ref_for_path", json!({ "absPath": root.join("posts/door.png"), "fromPage": root.join("posts/c.md") })).await).await;
-    assert_eq!(picked["insert"], json!("door.png"), "{picked}");
+    assert_eq!(picked["row"]["insert"], json!("door.png"), "{picked}");
     let folders: Vec<String> = ok(read("list_section_folders", json!({})).await).await;
     assert_eq!(folders, ["drafts", "posts"]);
     let expected: Option<String> = ok(read("resolve_expected_url_for_file", json!({ "filePath": "a.md" })).await).await;
@@ -463,12 +474,12 @@ async fn site_facts_answer_through_a_symlinked_root() {
         url_path: "a/index.html".into(),
         ..Default::default()
     };
-    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None).unwrap();
+    crate::build::emit::inventory::write_inventory(&[doc], &root.join(".moss"), false, "en", None, &Default::default()).unwrap();
     let link = d.path().join("link");
     std::os::unix::fs::symlink(&root, &link).unwrap();
     let host = TestHost::site(&link);
     let facts: Value = ok(session_read::dispatch(&host, "page_facts", json!({ "filePath": "a.md" })).await).await;
-    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone() }));
+    assert_eq!(facts, json!({ "position": "page", "auto": facts["auto"].clone(), "unread": ["children_count"], "folders": ["a.md"] }));
     assert_eq!(facts["auto"]["url"], json!("a"), "{facts}");
     let role: Value = ok(session_read::dispatch(&host, "describe_source_role", json!({ "filePath": "a.md" })).await).await;
     assert_eq!(role["can_be_page"], json!(true), "{role}");
@@ -488,26 +499,36 @@ async fn a_page_whose_name_the_disk_spells_decomposed_finds_its_built_url() {
     assert_eq!(url.as_deref(), Some("/menu/"));
 }
 
+/// The built page is the served file at its address on the running preview; with no preview, no build, or a file a
+/// symlink puts outside the served directory there is none.
+#[cfg(unix)]
 #[tokio::test]
-async fn a_loose_rename_moves_the_file_and_rewrites_no_link() {
+async fn the_built_page_is_the_served_file_at_the_previews_address() {
     let (_d, root) = pages();
-    let host = TestHost::loose(&root);
-    let summary: Value =
-        ok(write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "c.md" })).await).await;
-    assert!(root.join("c.md").exists() && !root.join("a.md").exists());
-    assert_eq!(std::fs::read_to_string(root.join("b.md")).unwrap(), "see [A](a.md)");
-    assert_eq!(summary["undo_id"], json!(""), "{summary}");
-    assert_eq!(*host.announced.lock().unwrap(), vec![("a.md".to_string(), "c.md".to_string())]);
-}
+    std::fs::create_dir_all(MossPaths::new(&root).build_dir()).unwrap();
+    let mut map = crate::build::scan::article_map::ArticleMap::new();
+    map.pages.insert("men\u{fc}/".into(), "a.md".into());
+    map.save(&root.join(".moss")).unwrap();
+    let read = |preview: Option<&str>| {
+        let host = TestHost { preview: preview.map(Into::into), ..TestHost::site(&root) };
+        async move { ok::<Value>(session_read::dispatch(&host, "built_page", json!({ "filePath": "a.md" })).await).await }
+    };
+    assert_eq!(read(Some("http://localhost:9")).await, Value::Null, "nothing built");
 
-#[tokio::test]
-async fn a_site_rename_rewrites_links_and_announces_the_move() {
-    let (_d, root) = pages();
-    let host = TestHost::site(&root);
-    ok::<Value>(write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "c.md" })).await).await;
-    assert!(std::fs::read_to_string(root.join("b.md")).unwrap().contains("c.md"));
-    assert_eq!(*host.announced.lock().unwrap(), vec![("a.md".to_string(), "c.md".to_string())]);
-    assert_eq!(*host.moved.lock().unwrap(), *host.announced.lock().unwrap(), "the host hears the move was made");
+    let dir = root.join(".moss/men\u{fc}");
+    std::fs::create_dir_all(&dir).unwrap();
+    // allow:raw_write test fixture page in the served directory
+    std::fs::write(dir.join("index.html"), "<p>Hi").unwrap();
+    assert_eq!(read(Some("http://localhost:9")).await, json!({ "url": "http://localhost:9/men%C3%BC/", "html": "<p>Hi" }));
+    assert_eq!(read(Some("http://localhost:10")).await["url"], json!("http://localhost:10/men%C3%BC/"), "the port as it is now");
+    assert_eq!(read(None).await, Value::Null, "no preview running");
+
+    let outside = tempfile::tempdir().unwrap();
+    // allow:raw_write test fixture outside the folder
+    std::fs::write(outside.path().join("secret.html"), "secret").unwrap();
+    std::fs::remove_file(dir.join("index.html")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.html"), dir.join("index.html")).unwrap();
+    assert_eq!(read(Some("http://localhost:9")).await, Value::Null, "a symlink out");
 }
 
 #[tokio::test]
@@ -531,100 +552,6 @@ async fn a_translation_made_is_handed_to_the_host() {
     let host = TestHost::site(&root);
     let made: String = ok(write::dispatch(&host, "create_translation", json!({ "sourceAbs": "a.md", "lang": "zh-hans" })).await).await;
     assert_eq!(*host.created.lock().unwrap(), vec![made]);
-}
-
-#[tokio::test]
-async fn a_renamed_picture_is_told_to_the_host() {
-    let (_d, root) = pages();
-    // allow:raw_write test fixture picture in a temp folder
-    std::fs::write(root.join("pic.png"), b"png").unwrap();
-    let host = TestHost::site(&root);
-    ok::<Value>(write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "pic.png", "newPath": "photo.png" })).await).await;
-    assert!(root.join("photo.png").exists());
-    assert_eq!(*host.moved.lock().unwrap(), vec![("pic.png".to_string(), "photo.png".to_string())]);
-}
-
-#[tokio::test]
-async fn undo_announces_the_reverse_move() {
-    let (_d, root) = pages();
-    let host = TestHost::site(&root);
-    let summary: Value =
-        ok(write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "c.md" })).await).await;
-    ok::<Value>(write::dispatch(&host, "undo_rename", json!({ "undoId": summary["undo_id"] })).await).await;
-    assert!(root.join("a.md").exists());
-    assert_eq!(host.announced.lock().unwrap().last(), Some(&("c.md".to_string(), "a.md".to_string())));
-    assert_eq!(host.moved.lock().unwrap().last(), Some(&("c.md".to_string(), "a.md".to_string())));
-}
-
-/// `decoy/x.md` makes `x.md` ambiguous, so the links cannot resolve by unique name.
-#[tokio::test]
-async fn a_batch_move_rewrites_links_to_each_suffixed_page_and_undoes_as_one() {
-    let (_d, root) = pages();
-    for (rel, text) in [("one/x.md", "# one"), ("two/x.md", "# two"), ("decoy/x.md", "# decoy"), ("c.md", "[1](one/x.md) [2](two/x.md)")] {
-        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
-        // allow:raw_write test fixture pages in a temp folder
-        std::fs::write(root.join(rel), text).unwrap();
-    }
-    std::fs::create_dir(root.join("dest")).unwrap();
-    let host = TestHost::site(&root);
-    let summary: Value =
-        ok(write::dispatch(&host, "move_entries", json!({ "paths": ["one/x.md", "two/x.md"], "targetDir": "dest" })).await).await;
-    assert_eq!(std::fs::read_to_string(root.join("dest/x-2.md")).unwrap(), "# two");
-    assert_eq!(std::fs::read_to_string(root.join("c.md")).unwrap(), "[1](dest/x.md) [2](dest/x-2.md)");
-    assert_eq!(summary["edited_link_count"], json!(2), "{summary}");
-    assert_eq!(
-        *host.announced.lock().unwrap(),
-        vec![("one/x.md".to_string(), "dest/x.md".to_string()), ("two/x.md".to_string(), "dest/x-2.md".to_string())]
-    );
-    ok::<Value>(write::dispatch(&host, "undo_rename", json!({ "undoId": summary["undo_id"] })).await).await;
-    assert!(root.join("one/x.md").exists() && root.join("two/x.md").exists());
-    assert_eq!(std::fs::read_to_string(root.join("c.md")).unwrap(), "[1](one/x.md) [2](two/x.md)");
-}
-
-#[tokio::test]
-async fn a_duplicate_lands_beside_its_source_and_never_copies_the_folder_or_outside_it() {
-    let (_d, root) = pages();
-    std::fs::create_dir(root.join("posts")).unwrap();
-    // allow:raw_write test fixture pages in a temp folder
-    std::fs::write(root.join("posts/p.md"), "# p").unwrap();
-    let host = TestHost::site(&root);
-    let copy: String = ok(write::dispatch(&host, "duplicate_entry", json!({ "path": "a.md" })).await).await;
-    assert_eq!(Path::new(&copy), root.join("a-2.md"));
-    assert_eq!(std::fs::read(root.join("a-2.md")).unwrap(), std::fs::read(root.join("a.md")).unwrap());
-    let folder: String = ok(write::dispatch(&host, "duplicate_entry", json!({ "path": "posts" })).await).await;
-    assert_eq!(std::fs::read_to_string(Path::new(&folder).join("p.md")).unwrap(), "# p");
-    for refused in [".", "../elsewhere.md"] {
-        let out = write::dispatch(&host, "duplicate_entry", json!({ "path": refused })).await;
-        assert!(matches!(out, Some(Err(CommandError::Failed(_)))), "{refused}: {out:?}");
-    }
-}
-
-/// A loose rename that cannot happen takes back the move it announced.
-#[tokio::test]
-async fn a_failed_loose_rename_withdraws_its_announcement() {
-    let (_d, root) = pages();
-    let host = TestHost::loose(&root);
-    let out = write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "a.md", "newPath": "no-dir/c.md" })).await;
-    assert!(matches!(out, Some(Err(_))), "{out:?}");
-    assert!(root.join("a.md").exists());
-    assert_eq!(*host.withdrawn.lock().unwrap(), *host.announced.lock().unwrap());
-    assert!(!host.withdrawn.lock().unwrap().is_empty());
-    assert!(host.moved.lock().unwrap().is_empty(), "a move that failed asks for no rebuild");
-}
-
-/// The delete is refused at its first path (outside the folder), after the
-/// clean has run: a site has lost its links to `a.md`, a loose folder keeps
-/// them. Nothing reaches the OS trash.
-#[tokio::test]
-async fn a_loose_delete_leaves_links_to_the_deleted_page() {
-    let args = json!({ "paths": ["a.md"] });
-    let (_d, root) = pages();
-    ok::<Value>(write::dispatch(&TestHost::loose(&root), "clean_references_and_delete", args.clone()).await).await;
-    assert!(!root.join("a.md").exists());
-    assert_eq!(std::fs::read_to_string(root.join("b.md")).unwrap(), "see [A](a.md)");
-    let (_d, root) = pages();
-    ok::<Value>(write::dispatch(&TestHost::site(&root), "clean_references_and_delete", args).await).await;
-    assert!(!std::fs::read_to_string(root.join("b.md")).unwrap().contains("a.md"));
 }
 
 /// A path out of the folder is refused before a batch touches anything, for
@@ -683,39 +610,6 @@ async fn the_preflight_answers_only_for_the_open_folder() {
     assert!(none.is_none());
 }
 
-/// A folder move announces every page under it, the folder's own home page
-/// renamed with it included, and its undo announces the reverse.
-#[tokio::test]
-async fn a_folder_move_announces_each_page_inside_and_undo_reverses_them() {
-    let (_d, root) = pages();
-    std::fs::create_dir_all(root.join("posts/deep")).unwrap();
-    for page in ["posts/posts.md", "posts/deep/c.md"] {
-        // allow:raw_write test fixture pages in a temp folder
-        std::fs::write(root.join(page), "# page").unwrap();
-    }
-    let host = TestHost::site(&root);
-    let summary: Value =
-        ok(write::dispatch(&host, "rename_entry_with_refs", json!({ "oldPath": "posts", "newPath": "essays" })).await).await;
-    let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
-    let mut moved = host.announced.lock().unwrap().clone();
-    moved.sort();
-    assert_eq!(moved, vec![pair("posts/deep/c.md", "essays/deep/c.md"), pair("posts/posts.md", "essays/essays.md")]);
-    host.announced.lock().unwrap().clear();
-    ok::<Value>(write::dispatch(&host, "undo_rename", json!({ "undoId": summary["undo_id"] })).await).await;
-    let mut back = host.announced.lock().unwrap().clone();
-    back.sort();
-    assert_eq!(back, vec![pair("essays/deep/c.md", "posts/deep/c.md"), pair("essays/essays.md", "posts/posts.md")]);
-}
-
-#[test]
-fn an_undo_id_works_once_and_an_unknown_one_not_at_all() {
-    let store = RenameUndoStore::default();
-    let id = store.summarize_and_store(Path::new("/f"), RenameApplyResult::default()).undo_id;
-    assert!(store.take(&id).is_some());
-    assert!(store.take(&id).is_none());
-    assert!(store.take("no-such-id").is_none());
-}
-
 async fn boom(_: &dyn CommandHost, _: NoArgs) -> Result<(), String> {
     panic!("the core exploded")
 }
@@ -725,27 +619,6 @@ async fn a_panicking_command_answers_with_its_name_instead_of_unwinding() {
     let (_d, root) = pages();
     let err = call(&TestHost::site(&root), boom, NoArgs {}).await.unwrap_err();
     assert!(err.contains("`boom`") && err.contains("the core exploded"), "{err}");
-}
-
-#[test]
-fn the_undo_store_keeps_only_the_newest_renames() {
-    let store = RenameUndoStore::default();
-    let ids: Vec<String> = (0..=RENAME_UNDO_CAPACITY)
-        .map(|_| store.summarize_and_store(Path::new("/f"), RenameApplyResult::default()).undo_id)
-        .collect();
-    assert!(store.take(&ids[0]).is_none(), "the oldest is dropped past capacity");
-    assert!(store.take(&ids[RENAME_UNDO_CAPACITY]).is_some());
-}
-
-/// An id minted in one folder does not undo anything once the host is in another.
-#[tokio::test]
-async fn undo_refuses_a_rename_from_another_folder() {
-    let host = TestHost::site(Path::new("/now/open"));
-    let id = host.undo.summarize_and_store(Path::new("/was/open"), RenameApplyResult::default()).undo_id;
-    match write::dispatch(&host, "undo_rename", json!({ "undoId": id })).await {
-        Some(Err(CommandError::Failed(msg))) => assert!(msg.contains("folder has changed"), "{msg}"),
-        other => panic!("expected the folder check to refuse, got {other:?}"),
-    }
 }
 
 const CONTRACT: &str = "../../packages/moss-ui/src/engine.generated.ts";
@@ -848,17 +721,31 @@ fn the_contract_carries_what_the_engine_tells_a_ui() {
     }
 }
 
-#[test]
-fn the_contract_matches_the_command_table() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(CONTRACT);
-    let rendered = render_contract();
+/// `rendered` is what the checked-in file holds, or becomes it under `UPDATE_ENGINE_CONTRACT`.
+#[track_caller]
+fn assert_checked_in(file: &str, rendered: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     if std::env::var_os("UPDATE_ENGINE_CONTRACT").is_some() {
         // allow:raw_write a checked-in source file in this repository, not build output
-        std::fs::write(&path, &rendered).expect("write the contract");
+        std::fs::write(&path, rendered).expect("write the generated file");
         return;
     }
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-    assert!(on_disk == rendered, "{} is stale; regenerate it with UPDATE_ENGINE_CONTRACT=1 cargo test -p moss-build --lib commands::tests::the_contract", path.display());
+    assert!(on_disk == rendered, "{} is stale; regenerate it with UPDATE_ENGINE_CONTRACT=1 cargo test -p moss-build --lib commands::tests::the_", path.display());
+}
+
+#[test]
+fn the_contract_matches_the_command_table() {
+    assert_checked_in(CONTRACT, &render_contract());
+}
+
+/// The built-in field list, for UI code that runs with no engine behind it.
+#[test]
+fn the_built_in_schema_the_ui_carries_is_current() {
+    // Through a `Value`, whose maps are sorted: the schema's own are hash maps.
+    let schema = serde_json::to_value(moss_core::schema::builtin_schema()).expect("serialize the schema");
+    let rendered = format!("{}\n", serde_json::to_string_pretty(&schema).expect("render the schema"));
+    assert_checked_in("../../packages/moss-ui/src/demo/builtin-schema.generated.json", &rendered);
 }
 
 /// moss's own files are judged in any letter case, since a folder's file

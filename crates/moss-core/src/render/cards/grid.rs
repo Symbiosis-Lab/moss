@@ -6,7 +6,7 @@
 //! The input is [`ChildItemProps`], the one reading of a page every card
 //! surface shares (`crate::page::card::props_for`).
 
-use super::{event_card_links, CardPictures};
+use super::{card_links, CardPictures};
 use crate::i18n::Language;
 use crate::media::html_escape;
 use crate::page::card::{ChildItemProps, CoverType};
@@ -68,11 +68,8 @@ pub fn render_item_with_typesetting(
         (Some(url), Some(ct)) => {
             let (cover_path, attrs_str) = crate::media::split_pipe(url);
             let cover_attrs = crate::media::parse_media_attrs(attrs_str);
-            // The link is named by its title (aria-label below), so a cover
-            // with a title is decorative. Without a title the link has no name,
-            // and the cover supplies one.
-            let cover_alt = if props.title.trim().is_empty() { "cover" } else { "" };
-            super::cover_html(cover_path, ct, cover_alt, "moss-card-cover", &cover_attrs, true, pictures.assets(), loading, grid_cell_sizes)
+            // The link is named by its title (aria-label below).
+            super::cover_html(cover_path, ct, super::cover_alt(&props.title, true), "moss-card-cover", &cover_attrs, true, pictures.assets(), loading, grid_cell_sizes)
         }
         _ if list_has_covers => {
             // The description is markdown (`ChildItemProps::description`'s
@@ -138,15 +135,16 @@ pub fn render_item_with_typesetting(
         .map(|d| format!(r#"<p class="moss-card-description"{}>{}</p>"#, super::lang_attr(props.lang.as_ref()), render_description_html_in_link(d)))
         .unwrap_or_default();
 
-    // An event with `tickets:` or `online:` is a `<div>` whose title is the
-    // page link, with its own action links after the meta (see
-    // `event_card_links`). Otherwise the card is one link, whose accessible
+    // A card with its own action links (an event's `tickets:` or `online:`,
+    // a url card field with `text`) is a `<div>` whose title is the page
+    // link, with those links after the meta (see
+    // `card_links`). Otherwise the card is one link, whose accessible
     // name is the title alone: meta, description and the cover's quote are not
     // part of it. An empty title leaves the link unnamed.
-    let event = event_card_links(props, lang);
+    let event = card_links(props, lang);
     let (open, close, title_html, actions_html) = match &event {
         Some(links) => (
-            format!(r#"<div class="moss-card"{}{}>"#, props.root_attrs(), cover_color_attrs),
+            format!(r#"<div class="moss-card" data-shape="grid"{}{}>"#, props.root_attrs(), cover_color_attrs),
             "</div>".to_string(),
             format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), links.title, super::lang_mark(props.lang.as_ref())),
             links.actions.as_str(),
@@ -163,7 +161,7 @@ pub fn render_item_with_typesetting(
             let (open, close) = super::link_or_box(
                 props.url.as_deref(),
                 "div",
-                &format!(r#" class="moss-card"{}{}{}"#, label_attr, props.root_attrs(), cover_color_attrs),
+                &format!(r#" class="moss-card" data-shape="grid"{}{}{}{}"#, props.rel_attr, label_attr, props.root_attrs(), cover_color_attrs),
             );
             (
                 open,
@@ -183,7 +181,7 @@ pub fn render_item_with_typesetting(
     };
 
     format!(
-        r#"{}{}<div class="moss-card-content">{}{}{}{}{}{}</div>{}"#,
+        r#"{}{}<div class="moss-card-body moss-card-content">{}{}{}{}{}{}</div>{}"#,
         open,
         cover_html,
         kicker_html,
@@ -237,21 +235,13 @@ impl CoverLoading {
 /// CJK numeral formatting is applied when `typesetting == Some("vertical")`
 /// and `lang.is_cjk()`.
 ///
-/// `is_embed` — see `folder_embed::generate_children`'s doc comment — stamps
-/// a bare `data-embed` attribute on the `.moss-cards-container` this
-/// function builds, distinguishing a body embed from the frontmatter-
-/// synthesized listing for CSS block-rhythm purposes.
+/// `style:poster` draws the same cards, flagged `data-poster`.
 pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     cards: &[C],
     pictures: &dyn CardPictures,
     lang: Language,
     typesetting: Option<&str>,
-    sort_axis: crate::sort::SortAxis,
-    is_embed: bool,
-    placement: &crate::media::Placement,
-    // The page already has its one eager image elsewhere: no card here is
-    // marked eager, not even the first covered one.
-    lazy_cards: bool,
+    ask: &super::listing::RowsAsk<'_>,
 ) -> String {
     if cards.is_empty() {
         return String::new();
@@ -262,7 +252,7 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // quote slot — see `render_item`'s `list_has_covers` doc.
     let has_covers = cards.iter().any(|c| c.borrow().cover.is_some());
 
-    let mut loading = CoverLoading::new(lazy_cards);
+    let mut loading = CoverLoading::new(ask.lazy_cards);
     let items: String = cards
         .iter()
         .map(|c| {
@@ -276,17 +266,9 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // `.moss-cards-container` carries `container-type: inline-size`, which
     // cannot sit on the grid itself. The CSS picks `--moss-card-min` from the
     // axis and `data-list-has-covers`.
-    let list_attrs = super::list_attrs(sort_axis, super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())));
-    let cover_attr = if has_covers { " data-list-has-covers" } else { "" };
-    let container_attr = if is_embed { " data-embed" } else { "" };
-    // Same emit-nothing-when-empty rule as `components::cards_container`.
-    let place = crate::render::placement::placement_attrs(placement);
-    let align = place.align_suffix();
-
-    format!(
-        r#"<div class="moss-cards-container{}"{}{}{}><div class="moss-cards" data-layout="grid"{}{}>{}</div></div>"#,
-        align, place.data_width_attr, place.size_style_attr, container_attr, list_attrs, cover_attr, items
-    )
+    let facts = super::ListFacts { axis: ask.axis(), holds: super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())), folder: ask.folder, has_covers };
+    let variant = if ask.style == "poster" { super::ListVariant::Poster } else { super::ListVariant::Plain };
+    super::cards_container("grid", variant, ask.is_embed, ask.placement, facts, &items)
 }
 
 /// Renders a bare external grid-cell link through the SAME `.moss-card`
@@ -333,7 +315,7 @@ pub fn render_external_card(
         html_escape(domain)
     );
     format!(
-        r#"<a href="{}" class="moss-card" data-external target="_blank" rel="noopener">{}<div class="moss-card-content">{}<span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
+        r#"<a href="{}" class="moss-card" data-shape="grid" data-external target="_blank" rel="noopener">{}<div class="moss-card-body moss-card-content">{}<span class="moss-card-meta"></span><span class="moss-card-title">{}</span></div></a>"#,
         html_escape(href),
         cover_html,
         kicker_html,

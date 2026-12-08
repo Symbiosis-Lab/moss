@@ -286,9 +286,9 @@ mod tests {
     #[test]
     fn recovers_youtube_watch_from_thumbnail() {
         assert_eq!(
-            youtube_watch_from_thumb("https://i.ytimg.com/vi/sPuJnLOmIJo/maxresdefault.jpg")
+            youtube_watch_from_thumb("https://i.ytimg.com/vi/AbCdEfGhIjK/maxresdefault.jpg")
                 .as_deref(),
-            Some("https://www.youtube.com/watch?v=sPuJnLOmIJo")
+            Some("https://www.youtube.com/watch?v=AbCdEfGhIjK")
         );
         assert_eq!(
             youtube_watch_from_thumb("https://i.ytimg.com/other/x.jpg"),

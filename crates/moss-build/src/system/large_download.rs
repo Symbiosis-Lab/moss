@@ -59,6 +59,16 @@ pub enum Transport {
     Direct,
 }
 
+impl Transport {
+    /// The proxy this attempt goes through: `proxy` on a proxied attempt, none on a direct one.
+    pub fn via(self, proxy: Option<&str>) -> Option<&str> {
+        match self {
+            Transport::Proxy => proxy,
+            Transport::Direct => None,
+        }
+    }
+}
+
 /// Attempt N's route. Odd attempts prefer the system proxy when one exists
 /// (it is usually the fast path on a censored network); even attempts go
 /// direct. With no proxy configured every attempt is direct.
@@ -228,7 +238,7 @@ pub fn fetch_verified(
         std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
     let part = part_path(dest);
-    let has_proxy = crate::system::proxy::resolve_proxy_for_url(url).is_some();
+    let proxy = crate::system::proxy::resolve_proxy_for_url(url);
 
     let mut last_err = String::new();
     for attempt in 1..=MAX_ATTEMPTS {
@@ -237,7 +247,7 @@ pub fn fetch_verified(
             return Ok(());
         }
 
-        let transport = plan_transport(attempt, has_proxy);
+        let transport = plan_transport(attempt, proxy.is_some());
         let offset = resume_offset(&part);
         log::info!(
             "{label} attempt {attempt}/{MAX_ATTEMPTS} via {transport:?}{}",
@@ -248,7 +258,7 @@ pub fn fetch_verified(
             }
         );
 
-        match stream_to_part(url, &part, offset, transport, label, on_progress) {
+        match stream_to_part(url, &part, offset, agent(transport, proxy.as_deref()), label, on_progress) {
             Ok(()) if promote_if_complete(&part, dest, expected_sha256, label)? => return Ok(()),
             Ok(()) => {
                 // The body ended cleanly and the result is still not the
@@ -288,17 +298,14 @@ pub fn part_path(dest: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// One `ureq` agent, built the same way for every outbound request this
-/// module makes: identified as moss, stall-timed rather than duration-timed,
-/// and routed through the system proxy when `transport` calls for it.
-///
-/// Extracted from `stream_to_part` so `fetch_text`/`fetch_bytes` inherit the
-/// same proxy handling instead of a second, hand-rolled `ureq::get` that
-/// would miss it — see `mac-https-proxy-breaks-curl-resolve`.
-fn agent(url: &str, transport: Transport, label: &str) -> ureq::Agent {
+/// The one `ureq` agent this module uses: identified as moss, stall-timed
+/// rather than duration-timed, and routed through `proxy` when `transport`
+/// calls for it.
+fn agent(transport: Transport, proxy: Option<&str>) -> ureq::Agent {
     // A stall timeout, deliberately NOT a total-duration timeout: a 167 MB
     // artifact on a throttled link legitimately takes many minutes.
-    let mut builder = ureq::AgentBuilder::new()
+    crate::system::proxy::builder_via(transport.via(proxy))
+        .0
         // Identify moss, like every other outbound request — see
         // `system::user_agent`. A 167 MB fetch from a censored network is
         // the request most likely to draw a bot challenge, and a challenge page
@@ -306,16 +313,8 @@ fn agent(url: &str, transport: Transport, label: &str) -> ureq::Agent {
         // fails the hash, burning an attempt for a reason nothing here can see.
         .user_agent(&crate::system::user_agent())
         .timeout_connect(Duration::from_secs(CONNECT_SECS))
-        .timeout_read(Duration::from_secs(STALL_SECS));
-    if transport == Transport::Proxy {
-        if let Some(proxy_url) = crate::system::proxy::resolve_proxy_for_url(url) {
-            match ureq::Proxy::new(&proxy_url) {
-                Ok(proxy) => builder = builder.proxy(proxy),
-                Err(e) => log::info!("{label} resolved proxy '{proxy_url}' is invalid ({e})"),
-            }
-        }
-    }
-    builder.build()
+        .timeout_read(Duration::from_secs(STALL_SECS))
+        .build()
 }
 
 /// Fetch `url` as text, retrying across `MAX_ATTEMPTS` alternating transports
@@ -348,11 +347,11 @@ fn fetch_once<T>(
     label: &str,
     read: impl Fn(ureq::Response) -> Result<T, String>,
 ) -> Result<T, String> {
-    let has_proxy = crate::system::proxy::resolve_proxy_for_url(url).is_some();
+    let proxy = crate::system::proxy::resolve_proxy_for_url(url);
     let mut last_err = String::new();
     for attempt in 1..=MAX_ATTEMPTS {
-        let transport = plan_transport(attempt, has_proxy);
-        match agent(url, transport, label).get(url).call() {
+        let transport = plan_transport(attempt, proxy.is_some());
+        match agent(transport, proxy.as_deref()).get(url).call() {
             Ok(resp) => return read(resp),
             Err(e) => {
                 log::info!("{label} attempt {attempt}/{MAX_ATTEMPTS} failed: {e}");
@@ -373,11 +372,11 @@ fn stream_to_part(
     url: &str,
     part: &Path,
     offset: u64,
-    transport: Transport,
+    agent: ureq::Agent,
     label: &str,
     on_progress: Option<&ProgressFn<'_>>,
 ) -> Result<(), String> {
-    let mut req = agent(url, transport, label).get(url);
+    let mut req = agent.get(url);
     if let Some(range) = range_header(offset) {
         req = req.set("Range", &range);
     }

@@ -18,8 +18,7 @@ pub enum Fit<'a> {
     /// asked to make media again.
     Exact,
     /// Kept while it meets today's need. The need is worked out only for an
-    /// entry made with another recipe and not already found to fit today's;
-    /// a need of `None` keeps only an entry already found to fit.
+    /// entry made with another recipe; a need of `None` keeps nothing.
     Kept(&'a dyn Fn() -> Option<Need>),
 }
 
@@ -76,9 +75,6 @@ impl Fit<'_> {
             return true;
         }
         let Fit::Kept(today) = self else { return false };
-        if entry.kept_for.as_ref() == Some(current_params) {
-            return true;
-        }
         let Some(need) = today() else { return false };
         let dims = if need.reads_dims() { crate::build::media::decode::sniff_dimensions(blob).ok() } else { None };
         need.fits(Facts { bytes: entry.size, dims })

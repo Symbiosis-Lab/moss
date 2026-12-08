@@ -211,7 +211,7 @@ fn fetch_from_neodb(url: &str) -> Option<ReviewItem> {
     let (base, api_path) = parse_neodb_url(url)?;
     let api_url = format!("{}{}", base, api_path);
 
-    let response = ureq::get(&api_url)
+    let response = crate::system::proxy::get(&api_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
@@ -230,7 +230,7 @@ fn fetch_via_catalog_search(url: &str, source_label: &str) -> Option<ReviewItem>
         urlencoding::encode(url)
     );
 
-    let response = ureq::get(&search_url)
+    let response = crate::system::proxy::get(&search_url)
         .set("User-Agent", "moss")
         .set("Accept", "application/json")
         .timeout(std::time::Duration::from_secs(10))
@@ -331,10 +331,9 @@ struct Legacy {
     articles: HashMap<String, ReviewItem>,
 }
 
-/// Move the items of the old single file into the per-URL store once, then
-/// remove it, only after every item it held is stored. An item already stored
-/// for its URL is kept. Never writes when the old file is unreadable, so one
-/// still in the cloud is moved when it arrives.
+/// Bring the items of the old single file into the per-URL store. An item
+/// already stored for its URL is kept, and the old file stays: another computer
+/// on the folder can still be reading it.
 pub fn migrate_legacy(project_path: &str) {
     use crate::build::cloud_readiness::{probe_input, Found};
     let moss_dir = moss_dir(project_path);
@@ -344,16 +343,11 @@ pub fn migrate_legacy(project_path: &str) {
         log::warn!("Review: {} does not parse; left in place", path.display());
         return;
     };
-    let mut moved = true;
     for item in legacy.articles.values() {
         if matches!(link_snapshot::read_kind::<ReviewItem>(&moss_dir, Kind::Reviews, &item.source_url, None), Entry::Absent) {
-            moved &= link_snapshot::write_kind(&moss_dir, Kind::Reviews, &item.source_url, item).is_ok();
-        }
-    }
-    if moved {
-        // allow:unlink .moss/data/social/review.json, user data outside staging, removed only once every item it held is stored
-        if let Err(e) = std::fs::remove_file(&path) {
-            log::info!("Review: could not remove {} after moving its items: {e}", path.display());
+            if let Err(e) = link_snapshot::write_kind(&moss_dir, Kind::Reviews, &item.source_url, item) {
+                log::info!("Review: could not keep {}: {e}", item.source_url);
+            }
         }
     }
 }
@@ -820,10 +814,10 @@ mod tests {
         assert_eq!(stored(one.path().to_str().unwrap(), &sample_review().source_url, None), Some(sample_review()));
     }
 
-    /// The single uid-keyed file older moss kept moves into the per-URL store
-    /// and is removed; an item already stored for a URL is kept.
+    /// The single uid-keyed file older moss kept fills the per-URL store and
+    /// stays; an item already stored for a URL is kept.
     #[test]
-    fn the_old_single_file_moves_into_the_per_url_store_once() {
+    fn the_old_single_file_answers_for_an_item_until_one_is_stored() {
         let dir = project();
         let path = dir.path().to_str().unwrap();
         let mut kept = sample_review();
@@ -835,7 +829,7 @@ mod tests {
             "schemaVersion": "2.0.0",
             "updatedAt": "2026-03-27T18:25:10.855Z",
             "articles": {
-                "41109bd2": serde_json::to_value(sample_review()).unwrap(),
+                "4a404b4d": serde_json::to_value(sample_review()).unwrap(),
                 "a0a0a0a0": {"writer_rating": 4, "fetched_at": "2026-03-27T12:44:20.608Z", "source_url": other.source_url, "source": "neodb",
                     "category": null, "title": other.title, "subtitle": other.subtitle, "creator": other.creator, "year": other.year,
                     "publisher": other.publisher, "pages": other.pages, "isbn": other.isbn, "community_rating": null,
@@ -849,7 +843,7 @@ mod tests {
         migrate_legacy(path);
         assert_eq!(stored(path, &kept.source_url, None), Some(kept));
         assert_eq!(stored(path, &other.source_url, None), Some(other));
-        assert!(!old.exists());
+        assert!(old.exists());
     }
 
     /// An item the sync client has not downloaded is requested and held from

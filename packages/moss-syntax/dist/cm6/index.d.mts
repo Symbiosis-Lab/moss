@@ -157,7 +157,7 @@ declare function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | nul
  */
 interface FolderEmbedParams {
   style?: string;
-  sort?: 'date' | 'date-asc' | 'weight' | 'title';
+  sort?: 'date' | 'date-asc' | 'order' | 'title';
   depth?: string;
   group?: string;
   limit?: number;
@@ -180,20 +180,11 @@ declare function parseFolderParams(raw: string): FolderEmbedParams;
  * The parsed folder pothole of an embed, or **null** when this is not a
  * wikilink embed.
  *
- * Null for a markdown image `![](/awards/)` on purpose: the build dispatches a
+ * Null for a markdown image `![](/annals/)` on purpose: the build dispatches a
  * folder-listing marker only from the `![[…]]` form, so that form lists
  * nothing and a card must not claim otherwise.
  */
 declare function folderParamsFromEmbed(parts: EmbedParts): FolderEmbedParams | null;
-/**
- * Canonical `key:value` chips for a parsed pothole.
- *
- * Derived from the PARSED params, never from the raw text: a token the build
- * silently drops produces no chip, and that absence is the diagnostic.
- * `limit:0` is omitted because the build's truncation guard is `n > 0` — a
- * zero limit does nothing.
- */
-declare function folderChips(p: FolderEmbedParams): string[];
 /** A `[…](url)` link whose entire text is one embed — ONE clickable image. */
 interface LinkedEmbed {
   /** The embed that is the link's whole text. */
@@ -332,6 +323,8 @@ interface ShortcodeBlockStrings {
   legacyDividerLabel: () => string;
   /** Tooltip on that label. */
   legacyDividerTooltip: () => string;
+  /** The muted name of a grid's `n`th cell, drawn on the `+++` before it. */
+  cellLabel: (n: number) => string;
 }
 interface ShortcodeBlockInfo {
   from: number;
@@ -350,8 +343,17 @@ interface ShortcodeFence {
   depth: number;
 }
 type Tree = ReturnType<typeof syntaxTree>;
+/** A `+++` that divides a paired block's cells: `from`/`to` is its text on the line, `cell` the number of the cell it opens (the first cell is 1), `block` the name of the block it divides. */
+interface ShortcodeDivider {
+  from: number;
+  to: number;
+  cell: number;
+  block: string;
+}
 interface ShortcodePairs {
   blocks: ShortcodeBlockInfo[];
+  /** Document order. */
+  dividers: ShortcodeDivider[];
   /** Document order. */
   fences: ShortcodeFence[];
 }
@@ -366,6 +368,8 @@ declare const collectShortcodeBlocks: (state: EditorState) => ShortcodeBlockInfo
 declare const shortcodeBlocksIn: (state: EditorState, tree: Tree) => ShortcodeBlockInfo[];
 /** The margin runs of every paired fence, in document order. */
 declare const shortcodeFences: (state: EditorState) => readonly ShortcodeFence[];
+/** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
+declare const shortcodeDividers: (state: EditorState) => readonly ShortcodeDivider[];
 /** Flatten a block tree to a document-ordered list (parent before children). */
 declare function flattenBlocks(blocks: ShortcodeBlockInfo[]): ShortcodeBlockInfo[];
 /**
@@ -467,8 +471,6 @@ interface EditorReferenceResolution {
   message: string | null;
   /** For Ambiguous: all candidate paths. */
   candidates: string[];
-  /** For FolderListing embeds: what the last build listed. */
-  folder: unknown;
 }
 /** The (text, is_embed)-keyed lookup a host's reference cache exposes. */
 interface ReferenceCacheRead {
@@ -586,7 +588,19 @@ declare const footnoteViewPluginForTest: ViewPlugin<{
  */
 declare function footnoteExtension(): Extension;
 //#endregion
+//#region src/style-tokens.d.ts
+/** A build's token table: its tokens by group, names without the `--`. */
+type TokenTable = Readonly<Record<string, readonly {
+  name: string;
+  value: string;
+}[]>>;
+//#endregion
 //#region src/cm6/cm-token-widget.d.ts
+interface Definition {
+  value: string;
+  at: number;
+  count: number;
+}
 interface TokenWidgetStrings {
   /** Accessible name of a font token's faces. */
   faces: (name: string) => string;
@@ -594,6 +608,8 @@ interface TokenWidgetStrings {
   steps: (name: string) => string;
   /** Accessible name of a token's value field. */
   value: (name: string) => string;
+  /** Accessible name of the palette under a colour value on a rule line. */
+  palette: () => string;
 }
 /**
  * `at` is the start of the token line's value. `value` is null when the
@@ -604,6 +620,24 @@ interface TokenScrub {
   at: number;
   value: string | null;
   written?: true;
+}
+/** What the style aid lends its widget: the file's tokens, its colour swatch and picker, its one write and its scrub. */
+interface TokenWidgetHost {
+  swatch: (state: EditorState, from: number, to: number) => {
+    css: string;
+    label: string;
+  } | null;
+  pickColour: (view: EditorView, from: number, to: number) => void;
+  write: (view: EditorView, from: number, to: number, insert: string) => void;
+  scrub: (view: EditorView, scrub: TokenScrub) => void;
+  /** The colour value touching `pos` outside a custom property's own line: the palette's target. */
+  ruleColour: (state: EditorState, pos: number, defs: ReadonlyMap<string, Definition>) => {
+    from: number;
+    to: number;
+  } | null;
+  strings: TokenWidgetStrings;
+  /** The build's token table, for the choices a file does not declare. */
+  tokenTable?: TokenTable;
 }
 //#endregion
 //#region src/cm6/cm-colour.d.ts
@@ -625,6 +659,8 @@ interface StyleAidOptions {
   /** A token line's value as a gesture moves it (the picker, the step slider), and the value the aid writes there. */
   onScrub?: (view: EditorView, scrub: TokenScrub) => void;
   strings?: Partial<StyleAidStrings>;
+  /** The build's token table: its spacing scale is offered as steps for a token the file declares none of, and its colours as the palette. */
+  tokenTable?: TokenWidgetHost['tokenTable'];
 }
 /** A colour value in the document: a literal, or a `var()` that resolves to one. */
 interface ColourValue {
@@ -653,11 +689,14 @@ interface ContrastMark {
  */
 declare function collectContrastMarks(state: EditorState, from?: number, to?: number): ContrastMark[];
 /** The colour value under (or touching) the caret, if any. */
-declare function colourValueAtCaret(state: EditorState): ColourValue | null;
+declare function colourValueAtCaret(state: EditorState, head?: number, colours?: readonly {
+  name: string;
+  value: string;
+}[]): ColourValue | null;
 declare function styleAid(options?: StyleAidOptions): Extension;
 /** The "act at the caret" command, for the host to bind to a key and a menu. */
 declare const styleAidCommand: Facet<(view: EditorView) => boolean, ((view: EditorView) => boolean) | null>;
 /** Open the picker for the colour at the caret, or else move into the token widget under its line; false when there is neither (so a keymap falls through). */
 declare function openStyleAid(view: EditorView): boolean;
 //#endregion
-export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { CMType, ColourValue, ContrastMark, EditorReferenceResolution, EmbedNodeRef, EmbedParts, EmbedSyntax, ExtractedTarget, FolderEmbedParams, FootnoteDeco, FootnoteSite, ImageTarget, LinkedEmbed, PICK_SETTLE_MS, ParsedMark, ReferenceCacheRead, ShortcodeBlockInfo, ShortcodeBlockOptions, ShortcodeBlockStrings, ShortcodeDivider, ShortcodeFence, StyleAidOptions, StyleAidStrings, type TokenScrub, TreeNode, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

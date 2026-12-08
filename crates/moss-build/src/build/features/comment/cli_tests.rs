@@ -249,8 +249,8 @@ fn blocked_lists_hosts_when_counts_are_unavailable() {
         "New comments dropped in the last 90 days:\nquiet.example · 0 dropped\nspam.example · 2 dropped · last 2026-11-23\n"
     );
     assert_eq!(
-        render_blocked(&hosts, Err("no site_id — deploy this folder first (moss deploy <folder>)".into()), false),
-        "quiet.example\nspam.example\nDrop counts unavailable: no site_id — deploy this folder first (moss deploy <folder>)\n"
+        render_blocked(&hosts, Err("no site_id — publish this folder first (moss publish <folder>)".into()), false),
+        "quiet.example\nspam.example\nDrop counts unavailable: no site_id — publish this folder first (moss publish <folder>)\n"
     );
     assert_eq!(render_blocked(&[], Ok(vec![]), false), "No blocked hosts.\n");
     assert_eq!(render_blocked(&[], Ok(vec![]), true), "{\"drops_unavailable\":null,\"hosts\":[]}\n");

@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>moss onboarding card-handler harness</title>
+  <!-- Same relative order editor.css @imports these in: shared primitives
+       BEFORE the per-surface sheets. Order is load-bearing — `.moss-is-busy`
+       and `.moss-folder-mode__card` both set `cursor` at one-class
+       specificity, so whichever sheet comes second wins (see
+       tests/render-gates/app/busy-affordance.spec.ts). -->
+  <link rel="stylesheet" href="/app/editor/onboarding-harness.css" />
+  <style>
+    /* Browser-only harness with the card-handler wiring so the
+       specs exercise the real handler implementations in
+       folder-mode-handlers.ts — not stubs.
+       Mocked bindings + tauri-event still keep the harness browser-only;
+       behaviors that the real Tauri command would perform on disk are
+       captured by spy state on window for the spec to assert. */
+    :root {
+      --moss-titlebar-height: 38px;
+    }
+    body {
+      margin: 0;
+      background: #1a1a1a;
+      color: #e8e8e8;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      padding: 40px;
+    }
+    .stage {
+      position: relative;
+      max-width: 900px;
+      margin: 0 auto;
+      background: var(--moss-color-bg);
+      color: var(--moss-color-text);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      min-height: 720px;
+      display: flex;
+      flex-direction: column;
+    }
+    #moss-editor-cm {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+    }
+    /* Hide hover affordances so deterministic assertions stay stable. */
+    body.harness-frozen .moss-folder-mode__reveal {
+      transition: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div id="moss-editor-cm"></div>
+  </div>
+  <div id="moss-toast-container" role="status" aria-live="polite"></div>
+
+  <script type="module">
+    // ───────────────────────────────────────────────────────────────────
+    // Wire mocked bindings BEFORE importing modules that pull them in.
+    // The mocks here are richer than __mocks__/bindings.ts (which is a
+    // single MOCK_TREE) because the onboarding specs need behavior-level
+    // fidelity: onboardingStartWriting creates a file, startNativeImportTask
+    // materializes imported files, etc. We keep the mocks scoped to the
+    // harness — the existing mock-data.ts is unaffected.
+    // ───────────────────────────────────────────────────────────────────
+
+    /** @typedef {{ path: string, body: string, frontmatter?: Record<string, unknown> }} HarnessFile */
+
+    /** In-memory file system for the harness. Specs read via window.__onbHarness. */
+    const fs = new Map(); // path → HarnessFile
+
+    /** Toast log for the spec to assert on (instead of rendering DOM toasts). */
+    const toasts = [];
+
+    /** Tauri IPC log: each invoke() captured so specs can assert routing. */
+    const invokes = [];
+
+    /** Optional scrape behavior override: spec sets this to simulate happy / zero results. */
+    let scrapeBehavior = {
+      total_pages: 1,
+      pages_to_emit: [{ url: "https://example.com/post", body: "# Imported\n\nFrom harness." }],
+      delay_ms: 0,
+      result_status: "ok", // "ok" | "error"
+      error_message: null,
+    };
+
+    // ─── Mock @tauri-apps/api/event ────────────────────────────────────
+    // Minimal pub/sub keyed by event name. No longer used by the URL-import
+    // path (startNativeImportTask does not emit scrape-progress events —
+    // progress goes to the PanelTask on the Rust side). Still used by
+    // saveEditorContent to drive save-acknowledged listeners.
+    const eventListeners = new Map(); // event → handler[]
+    window.__mockListen = async (event, handler) => {
+      if (!eventListeners.has(event)) eventListeners.set(event, []);
+      eventListeners.get(event).push(handler);
+      return () => {
+        const fns = eventListeners.get(event);
+        if (fns) {
+          const idx = fns.indexOf(handler);
+          if (idx >= 0) fns.splice(idx, 1);
+        }
+      };
+    };
+    window.__mockEmit = async (event, payload) => {
+      for (const fn of eventListeners.get(event) || []) fn({ payload });
+    };
+
+    // ─── Mock bindings.commands.* via a Proxy that captures every call ──
+    const okResult = (data) => ({ status: "ok", data });
+    const errResult = (error) => ({ status: "error", error });
+
+    const commandImpls = {
+      // Onboarding — start writing creates index.md.
+      // The real binding wraps the underlying IPC return in
+      // `{ status: "ok", data: <abs path> }`. We mirror that shape so
+      // the handler under test sees the same `result.data` it would in
+      // production.
+      async onboardingStartWriting(folderPath) {
+        const filePath = `${folderPath}/index.md`;
+        const body = "# Welcome\n\nStart writing here.\n";
+        fs.set(filePath, { path: filePath, body });
+        return okResult(filePath);
+      },
+      async openPluginsView(folderPath) {
+        // The real backend emits MossEvent::OpenPluginsView to the main
+        // webview via emit_to. The harness captures the call shape so
+        // the spec can assert the IPC was made.
+        window.__onbHarness.pluginsViewOpenedWith = { folderPath };
+        return okResult(null);
+      },
+      async recogniseImportSource(source) {
+        return okResult({ kind: "site", host: new URL(source).host, title: null, admin: null, local: false });
+      },
+      async startNativeImportTask(url, target, recursive) {
+        const folderPath = target.path;
+        if (scrapeBehavior.result_status === "error") {
+          return errResult(scrapeBehavior.error_message || "scrape failed");
+        }
+        if (scrapeBehavior.delay_ms > 0) {
+          await new Promise((r) => setTimeout(r, scrapeBehavior.delay_ms));
+        }
+        // Materialize files (same as before — the command returns total_pages
+        // in the ScrapeResult; progress goes to PanelTask on the Rust side).
+        const pagesToEmit = scrapeBehavior.pages_to_emit || [];
+        for (let i = 0; i < pagesToEmit.length; i++) {
+          const p = pagesToEmit[i];
+          const filename = `imported-${i + 1}.md`;
+          fs.set(`${folderPath}/${filename}`, {
+            path: `${folderPath}/${filename}`,
+            body: p.body,
+          });
+        }
+        return okResult({
+          success: true,
+          total_pages: scrapeBehavior.total_pages,
+          kept_pages: scrapeBehavior.kept_pages ?? 0,
+          failed_pages: 0,
+          error: null,
+        });
+      },
+      async listTree(_showInternal) {
+        // Build a TreeNode from `fs`, scoped to the folder the spec mounted.
+        const folderPath = window.__onbHarness.openFolder;
+        const prefix = folderPath.endsWith("/") ? folderPath : folderPath + "/";
+        const childrenByDir = new Map();
+        childrenByDir.set("", []);
+        for (const entry of fs.values()) {
+          if (!entry.path.startsWith(prefix)) continue;
+          const rel = entry.path.slice(prefix.length);
+          const parts = rel.split("/");
+          let dirSoFar = "";
+          for (let i = 0; i < parts.length - 1; i++) {
+            const next = dirSoFar ? `${dirSoFar}/${parts[i]}` : parts[i];
+            if (!childrenByDir.has(next)) {
+              childrenByDir.set(next, []);
+              if (!childrenByDir.get(dirSoFar).some((n) => n.name === parts[i] && n.is_dir)) {
+                childrenByDir.get(dirSoFar).push({
+                  name: parts[i],
+                  is_dir: true,
+                  children: childrenByDir.get(next),
+                });
+              }
+            }
+            dirSoFar = next;
+          }
+          childrenByDir.get(dirSoFar).push({
+            name: parts[parts.length - 1],
+            is_dir: false,
+          });
+        }
+        const root = {
+          name: folderPath.split("/").pop() || folderPath,
+          is_dir: true,
+          children: childrenByDir.get("") || [],
+        };
+        return okResult(root);
+      },
+      async parseFrontmatter(filePath) {
+        const f = fs.get(filePath);
+        if (!f) return errResult(`not found: ${filePath}`);
+        return okResult({
+          frontmatter: f.frontmatter || {},
+          body: f.body,
+          has_frontmatter: !!f.frontmatter,
+        });
+      },
+      async saveEditorContent(filePath, frontmatter, body) {
+        const existing = fs.get(filePath) || { path: filePath, body: "" };
+        existing.body = body;
+        existing.frontmatter = frontmatter;
+        fs.set(filePath, existing);
+        // Drive Inline-renderer pipelines that listen for save events.
+        await window.__mockEmit("save-acknowledged", { path: filePath });
+        return okResult({ saved_at: Date.now() });
+      },
+      async revealEntry(_path) {
+        return okResult(null);
+      },
+      // The Starter card's picker: four starters with the same words, so a card's
+      // height can differ only by what its status slot shows. A spec sets the
+      // rows Rust would hold (`__onbHarness.starterRows`) before opening it.
+      async starterList() {
+        if (window.__onbHarness.starterListEmpty) return [];
+        return ["a", "b", "c", "d"].map((id) => ({
+          id, name: "Essays", line: "A writer's own site.", credit: "Filled with essays.", available: true,
+          poster_light: null, poster_dark: null,
+          demo_url: window.__onbHarness.starterDemo ? "https://example.org/" : null,
+        }));
+      },
+      async starterStates() {
+        return okResult(window.__onbHarness.starterRows);
+      },
+      async starterWant() { return okResult(null); },
+      async starterRetry() { return okResult(null); },
+      async starterPreview() { return errResult("no preview in the harness"); },
+      async starterPreviewStop() { return okResult(null); },
+    };
+
+    window.__mockCommandImpls = commandImpls;
+    window.__mockCommandLog = invokes;
+
+    // ─── Wire the mock-bindings module ─────────────────────────────────
+    // The Vite plugin in playwright/vite.onboarding-harness.config.ts intercepts
+    // `../bindings` and `../../bindings` imports from editor modules and
+    // routes them here. We expose a `commands` object that proxies to
+    // `commandImpls` and logs each call.
+    const commands = new Proxy({}, {
+      get(_target, key) {
+        if (typeof key !== "string") return undefined;
+        const impl = commandImpls[key];
+        return async (...args) => {
+          invokes.push({ command: key, args });
+          if (!impl) {
+            return errResult(`[onboarding-harness] no mock for ${key}`);
+          }
+          return impl.apply(null, args);
+        };
+      },
+    });
+    window.__mockBindings = { commands };
+
+    // Capture toast calls (the handlers' showToast import resolves to the
+    // real toast-manager — but that's vanilla DOM, fine to leave alone;
+    // we additionally expose a spy via window for explicit assertions).
+    window.__onbHarness = {
+      fs,
+      toasts,
+      invokes,
+      events: eventListeners,
+      get scrapeBehavior() { return scrapeBehavior; },
+      set scrapeBehavior(b) { scrapeBehavior = b; },
+      pluginsViewOpenedWith: null,
+      currentLoadedFile: null,
+      starterRows: [],
+      starterDemo: false,
+      starterListEmpty: false,
+      reset() {
+        fs.clear();
+        toasts.length = 0;
+        invokes.length = 0;
+        eventListeners.clear();
+        scrapeBehavior = {
+          total_pages: 1,
+          pages_to_emit: [{ url: "https://example.com/post", body: "# Imported\n\nFrom harness." }],
+          delay_ms: 0,
+          result_status: "ok",
+          error_message: null,
+        };
+        window.__onbHarness.pluginsViewOpenedWith = null;
+        window.__onbHarness.currentLoadedFile = null;
+        window.__onbHarness.starterRows = [];
+        window.__onbHarness.starterDemo = false;
+        window.__onbHarness.starterListEmpty = false;
+      },
+    };
+
+    // ─── Now import the editor modules under test ──────────────────────
+    // The desktop's slot fills, as editor.html loads them, so the picker is the real one.
+    await import("/app/platform/desktop-host.ts");
+    await import("@symbiosis-lab/moss-ui/ui/editor/folder-mode/folder-mode.css");
+    const { mountFolderMode, unmountFolderMode } = await import(
+      "@symbiosis-lab/moss-ui/ui/editor/folder-mode/folder-mode"
+    );
+    const { makeCardClickHandler } = await import(
+      "@symbiosis-lab/moss-ui/ui/editor/folder-mode/folder-mode-handlers"
+    );
+
+    // ─── Mount API exposed to specs ────────────────────────────────────
+    const cmEl = document.getElementById("moss-editor-cm");
+    const FOLDER = "/Users/test/my-blog";
+
+    function mountEmpty(folderPath = FOLDER) {
+      unmountFolderMode();
+      window.__onbHarness.openFolder = folderPath;
+      const deps = {
+        folderPath,
+        folderName: folderPath.split("/").pop() || folderPath,
+        loadFile: async (rel) => {
+          window.__onbHarness.currentLoadedFile = rel;
+        },
+        host: cmEl,
+      };
+      mountFolderMode(cmEl, {
+        folderPath,
+        folderName: deps.folderName,
+        isEmpty: true,
+        onCardClick: makeCardClickHandler(deps),
+      });
+    }
+
+    window.__onbHarness.mountEmpty = mountEmpty;
+    window.__onbHarness.setLocale = (await import("@symbiosis-lab/moss-ui/ui/i18n/index")).setLocale;
+    window.__onbHarness.unmount = unmountFolderMode;
+    window.__onbHarness.freeze = () => document.body.classList.add("harness-frozen");
+
+    // Signal readiness so specs can stop waiting on __onbHarness
+    // alone (which is created earlier; the mount API isn't ready until
+    // the dynamic imports + assignment above complete).
+    window.__onbHarness.ready = true;
+
+    document.body.classList.add("harness-frozen");
+  </script>
+</body>
+</html>

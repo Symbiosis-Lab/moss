@@ -165,18 +165,19 @@ const RECHECK: Duration = Duration::from_millis(100);
 /// page shows wait. Pictures come first: a picture retakes a freed core
 /// before a waiting video gathers its half, so a video starts once the
 /// picture batch thins out. A plugin's deriver, an outside program reading
-/// one file, takes one like a picture.
+/// one file, takes one like a picture, and so does a sharing card.
 #[derive(Clone, Copy, Debug)]
 pub enum Encoder {
     Picture,
     Video,
     Deriver,
+    Card,
 }
 
 impl Encoder {
     fn share(self, budget: usize) -> usize {
         match self {
-            Encoder::Picture | Encoder::Deriver => 1,
+            Encoder::Picture | Encoder::Deriver | Encoder::Card => 1,
             Encoder::Video => (budget / 2).max(1),
         }
     }

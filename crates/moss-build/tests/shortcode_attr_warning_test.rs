@@ -102,11 +102,15 @@ fn deprecated_spellings_that_still_render_are_not_problems() {
         ("syntax:---", "---\ntitle: Home\n---\n\n:::grid 2\nA\n---\nB\n:::\n", URL),
         ("front-matter:sidebar", "---\ntitle: Home\nsidebar: \"[[Home]]\"\n---\n\nText.\n", URL),
         ("config-key:site.domain", "---\ntitle: Home\n---\n\nText.\n", "[site]\ndomain = \"example.com\"\n"),
+        ("front-matter:weight", "---\ntitle: Home\nweight: 2\n---\n\nText.\n", URL),
+        ("config-key:terms.<key>.weight", "---\ntitle: Home\ntags: [a]\n---\n\nText.\n", "[site]\nurl = \"https://example.com/\"\n\n[terms.tags]\nweight = 2\n"),
+        ("value:sort: weight", "---\ntitle: Home\nsort: weight\n---\n\nText.\n", URL),
+        ("value:order: [list]", "---\ntitle: Home\norder: [a, b]\n---\n\nText.\n", URL),
     ];
-    let theme = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property];
+    let elsewhere = [RetiredKind::Class, RetiredKind::Data, RetiredKind::Property, RetiredKind::Command];
     let uncovered: Vec<String> = RETIRED
         .iter()
-        .filter(|r| r.aliased && !theme.contains(&r.kind))
+        .filter(|r| r.aliased && !elsewhere.contains(&r.kind))
         .map(|r| r.id())
         .filter(|id| !cases.iter().any(|(case, _, _)| case == id))
         .collect();

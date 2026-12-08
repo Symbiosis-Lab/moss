@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use super::row::{render as render_row, render_child, ArticleListItemProps};
 use super::{cards_container, CardPictures, ListHolds};
+use crate::frontmatter_union::ChildrenCount;
 use crate::i18n::dates;
 use crate::i18n::Language;
 use crate::page::card::{props_for, CardHost, ChildItemProps};
@@ -13,7 +14,8 @@ use crate::sort::{ResolvedSort, SortAxis};
 
 /// How one listing is ordered and drawn.
 pub struct RowsAsk<'a> {
-    /// `list`, `summary`, `lead` (summary whose first item leads) or `grid`.
+    /// `list`, `summary`, `lead` (summary whose first item leads), `grid` or
+    /// `poster` (a grid with the words over each cover).
     pub style: &'a str,
     /// `year`, `upcoming` or `none`.
     pub group: &'a str,
@@ -33,10 +35,14 @@ pub struct RowsAsk<'a> {
     pub placement: &'a crate::media::Placement,
     /// The card grid's covers all load lazily.
     pub lazy_cards: bool,
+    /// The cards keep their order but show no date (`dates:none`).
+    pub no_dates: bool,
+    /// The listed folder's address, for `data-list-folder`.
+    pub folder: Option<&'a str>,
 }
 
 impl RowsAsk<'_> {
-    fn axis(&self) -> SortAxis {
+    pub(super) fn axis(&self) -> SortAxis {
         self.sort.map_or(SortAxis::Date, ResolvedSort::presentation_axis)
     }
 
@@ -52,15 +58,22 @@ pub fn is_rich(cover: bool, text: Option<&str>) -> bool {
 }
 
 /// A listing's card for `page`: [`props_for`], with the picture strip a
-/// `summary` row draws.
+/// `summary` row draws and the listing's count wording, `count`, on a card
+/// that counts without wording of its own. The flag says the card took it.
 pub fn row_props<P: SitePage, D: std::borrow::Borrow<P>, H: CardHost<P>>(
     page: &P,
     all: &[D],
     host: &H,
     style: &str,
     pictures: Option<usize>,
-) -> ChildItemProps {
-    props_for(page, all, host, pictures.filter(|_| matches!(style, "summary" | "lead")))
+    count: Option<&ChildrenCount>,
+) -> (ChildItemProps, bool) {
+    let mut props = props_for(page, all, host, pictures.filter(|_| matches!(style, "summary" | "lead")));
+    let takes_count = props.is_collection() && props.count_setting.is_none();
+    if takes_count {
+        props.count_setting = count.cloned();
+    }
+    (props, takes_count)
 }
 
 /// The listing's subfolders and its pages, in the order they are drawn.
@@ -112,21 +125,28 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
     if items.is_empty() {
         return String::new();
     }
-    arranged_html(&arrange(items, ask), items, ask, pictures, lang, typesetting)
+    let arranged = arrange(items, ask);
+    if !ask.no_dates {
+        return arranged_html(&arranged, items, ask, pictures, lang, typesetting);
+    }
+    // Stripped after `arrange`, which places a dated folder by its date.
+    let undated = |run: &[&ChildItemProps]| -> Vec<ChildItemProps> { run.iter().map(|i| ChildItemProps { date_display: None, ..(*i).clone() }).collect() };
+    let (folders, articles) = (undated(&arranged.folders), undated(&arranged.articles));
+    arranged_html(&Arranged { folders: folders.iter().collect(), articles: articles.iter().collect() }, items, ask, pictures, lang, typesetting)
 }
 
 /// [`rows_html`] over cards already [`arrange`]d; `items` are all of them.
 fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
     let axis = ask.axis();
-    if ask.style == "grid" {
-        return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, axis, ask.is_embed, ask.placement, ask.lazy_cards);
+    if matches!(ask.style, "grid" | "poster") {
+        return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, ask);
     }
     // `lead` is `summary` markup plus a hook on the container.
     let lead = ask.style == "lead";
     let summary = lead || ask.style == "summary";
     let row = |item: &ChildItemProps| {
         if summary {
-            super::summary::render_with_sort(item, lang, typesetting, pictures, axis)
+            super::summary::render_with_sort(item, lang, typesetting, pictures, if ask.no_dates { SortAxis::Order } else { axis })
         } else {
             render_child(item, lang, typesetting)
         }
@@ -158,14 +178,14 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
             // Not by date: the author's order must survive the year sections.
             let sections: Vec<String> = bucket_by_year(articles)
                 .into_iter()
-                .map(|(year, arts)| minimal_year_section(year, &arts, lang, typesetting))
+                .map(|(year, arts)| minimal_year_section(year, &arts, ask.no_dates, lang, typesetting))
                 .collect();
             html.push_str(&sections.join("\n"));
         } else {
             // By date: the year-group renderer re-sorts (url-path tiebreak on
             // equal dates, as the series chain) and buckets in one pass.
             let props: Vec<ArticleListItemProps> = articles.iter().map(|item| ArticleListItemProps::from(*item)).collect();
-            html.push_str(&super::year_group::render(&props, true, lang, typesetting, matches!(axis, SortAxis::DateAsc)));
+            html.push_str(&super::year_group::render(&props, true, ask.no_dates, lang, typesetting, matches!(axis, SortAxis::DateAsc)));
         }
     } else {
         for article in articles {
@@ -179,7 +199,8 @@ fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAs
     // rows are `data-layout="list"`.
     let data_layout = if summary { "list" } else { "minimal" };
     let holds = ListHolds::of(items.iter().map(ChildItemProps::is_collection));
-    cards_container(data_layout, lead, ask.is_embed, ask.placement, axis, holds, html.trim())
+    let variant = if lead { super::ListVariant::Lead } else { super::ListVariant::Plain };
+    cards_container(data_layout, variant, ask.is_embed, ask.placement, super::ListFacts { axis, holds, folder: ask.folder, has_covers: false }, html.trim())
 }
 
 /// Events that have not ended first (soonest first), then the rest (newest
@@ -233,10 +254,10 @@ fn bucket_by_year<'a>(articles: &[&'a ChildItemProps]) -> Vec<(Option<i32>, Vec<
 
 /// One `list` year section in the year-group renderer's markup, so the
 /// minimal row CSS applies; the undated run has no heading.
-fn minimal_year_section(year: Option<i32>, arts: &[&ChildItemProps], lang: Language, typesetting: Option<&str>) -> String {
+fn minimal_year_section(year: Option<i32>, arts: &[&ChildItemProps], no_date: bool, lang: Language, typesetting: Option<&str>) -> String {
     let rows = arts
         .iter()
-        .map(|a| render_row(&ArticleListItemProps::from(*a), true, false, lang, typesetting))
+        .map(|a| render_row(&ArticleListItemProps::from(*a), true, no_date, lang, typesetting))
         .collect::<Vec<_>>()
         .join("\n");
     match year {

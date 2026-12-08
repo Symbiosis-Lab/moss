@@ -1,4 +1,4 @@
-/* cm-block-embeds.ts's own stylesheet: the image and media-card block widgets
+/* cm-block-embeds.ts's own stylesheet: the image and player block widgets
  * (drawn BELOW an embed's own source line).
  * Tables are not a CM6 widget: they render only in the reference card.
  *
@@ -125,110 +125,11 @@
 
 /* Reveal the corner-bracket handle when hovering the player wrapper — mirrors
    the .cm-lp-image-block:hover rule so video resize works exactly like image
-   resize. The card is listed here too: it appends the handle to ITSELF (see the
-   `resizable` branch of MediaEmbedBlockWidget.toDOM), and its parent is
-   `.cm-lp-image-row`, so neither the image-block nor the player rule reaches
-   it — a resizable pdf/video/app card had a handle that stayed at opacity 0
-   however long you hovered, hiding its only real interaction. Folder cards are
-   `resizable: false` and build no handle at all, so they are unaffected. */
+   resize. */
 .cm-media-embed-player:hover .cm-lp-image-handle,
-.cm-media-embed-player .cm-lp-image-handle:focus-visible,
-.cm-media-embed-card:hover .cm-lp-image-handle {
+.cm-media-embed-player .cm-lp-image-handle:focus-visible {
   opacity: 1;
 }
-
-/* On a CARD the handle needs a different ink than on an image. The base style
-   is white with a dark halo, which is right over a photo — unknown, arbitrary
-   pixels, so the glyph must carry its own contrast. A card is a flat, known
-   surface, and white-on-near-white measured 1.2:1 there in the light theme
-   (2.2:1 counting the halo's darkest pixel) — under the 3:1 WCAG 1.4.11 floor
-   moss holds itself to for a control boundary. Borrow the ink the kind label
-   already uses ON THIS SAME CARD, so the two are legible under identical
-   conditions in both themes and neither can drift from the other. */
-.cm-media-embed-card .cm-lp-image-handle {
-  filter: none;
-}
-/* `:not(:active)` so the press feedback above still wins. Unqualified, this
-   rule would weigh (0,2,0) — a tie with `.cm-lp-image-handle:active` that it
-   breaks by being declared later, silently taking the handle's accent flash
-   away on cards only. Excluding the state is what defers, not the specificity
-   (`:not()` in fact raises this selector to (0,3,0)). */
-.cm-media-embed-card .cm-lp-image-handle:not(:active) {
-  color: var(--moss-color-text-secondary);
-}
-
-/* ── Media embed placeholder card (resizable, 100%-width) ─────────────── */
-
-/* Block placeholder for non-image embeds (folder/app/pdf/video/html/external/
-   notebook/table). Dark bg, flex, padding;
-   fills the text column by default (width:100%) so it reads as a media block,
-   not a chip — and so the lifted resize handle (`.cm-lp-image-handle`) has a
-   percent basis. Lives inside `.cm-lp-image-row`, so it insets to the text
-   column. `position: relative` anchors the absolute handle/badge. */
-.cm-media-embed-card {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  box-sizing: border-box;
-  min-height: 40px;
-  padding: 8px 10px;
-  background: var(--moss-hover-overlay);
-  border-radius: 6px;
-  border: 1px solid var(--moss-border-medium);
-  /* NO cursor here — the card carries no click handler for a plain click; it
-     gets a hand cursor only via `.cm-link-clickable` (editor.css), whose
-     Cmd-held pointer rule stays the single owner of "this is followable". */
-  user-select: none;
-  overflow: hidden;
-}
-.cm-media-embed-icon { font-size: 16px; flex-shrink: 0; }
-.cm-media-embed-label {
-  font-size: 11px;
-  color: var(--moss-color-text-secondary);
-  flex-shrink: 0;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-.cm-media-embed-name {
-  font-size: 13px; font-weight: 500;
-  color: var(--moss-color-text);
-  min-width: 0; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap;
-}
-/* Folder-listing card: the target's identity on the left, the listing's
-   configuration on the right, so a column of stacked cards lines up. Single
-   row BY CONSTRUCTION — the card's own min-height/padding dominate a 16px
-   chip, which is what keeps `mediaCardHeight` (block-row-height.ts, ONE
-   constant calibrated from the FIRST card on screen, whatever kind it is)
-   correct in a document mixing folder and pdf cards. Do not let this group
-   wrap or grow taller. */
-.cm-media-embed-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: auto;
-  flex-shrink: 0;
-}
-.cm-media-embed-count {
-  font-size: 11px;
-  color: var(--moss-color-text-secondary);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.cm-media-embed-count--empty { color: var(--moss-color-muted); }
-.cm-media-embed-chip {
-  font-size: 11px;
-  line-height: 14px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--moss-active-overlay);
-  color: var(--moss-color-text-secondary);
-  white-space: nowrap;
-}
-/* The title ellipsizes before it disappears when the panel is narrow. */
-.cm-media-embed-card--folder .cm-media-embed-name { min-width: 3em; }
 
 /* "Expand" at the end of a derived-text embed line (expand-derived/extension.ts):
    a link a step smaller than the text and set off from the `]]` it follows. */

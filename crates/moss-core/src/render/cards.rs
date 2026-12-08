@@ -5,6 +5,7 @@
 pub mod grid;
 pub mod listing;
 pub mod row;
+pub mod stream;
 pub mod summary;
 pub mod year_group;
 
@@ -24,6 +25,17 @@ pub trait CardPictures {
 }
 
 impl CardPictures for () {}
+
+/// A card cover's alt. Where the card's link already reads out the title, the
+/// cover is decorative (a screen reader would say the title twice); otherwise
+/// the cover names its link, by the title or, with none, "cover".
+pub fn cover_alt(title: &str, link_reads_title: bool) -> &str {
+    match (title.trim().is_empty(), link_reads_title) {
+        (true, _) => "cover",
+        (false, true) => "",
+        (false, false) => title,
+    }
+}
 
 /// Render the appropriate HTML for a cover element.
 ///
@@ -127,11 +139,10 @@ pub fn cover_html(
 /// that match silently stop matching with no test going red.
 pub fn cards_container(
     layout: &str,
-    lead: bool,
+    variant: ListVariant,
     is_embed: bool,
     placement: &crate::media::Placement,
-    axis: crate::sort::SortAxis,
-    holds: ListHolds,
+    facts: ListFacts<'_>,
     inner: &str,
 ) -> String {
     let place = crate::render::placement::placement_attrs(placement);
@@ -143,8 +154,8 @@ pub fn cards_container(
         place.size_style_attr,
         if is_embed { " data-embed" } else { "" },
         layout,
-        if lead { " data-lead" } else { "" },
-        list_attrs(axis, holds),
+        variant.attr(),
+        list_attrs(facts),
         inner,
     )
 }
@@ -173,15 +184,46 @@ impl ListHolds {
     }
 }
 
-/// The attributes every listing wrapper carries, so a theme can tell its
-/// listings apart by fact: the order (`data-list-axis`) and what the cards
-/// stand for (`data-list-holds`).
-pub fn list_attrs(axis: crate::sort::SortAxis, holds: ListHolds) -> String {
+/// How a listing draws its cards beyond its layout: `lead` (the first summary
+/// row leads) or `poster` (the words over each grid card's cover).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListVariant {
+    #[default]
+    Plain,
+    Lead,
+    Poster,
+}
+
+impl ListVariant {
+    fn attr(self) -> &'static str {
+        match self {
+            Self::Plain => "",
+            Self::Lead => " data-lead",
+            Self::Poster => " data-poster",
+        }
+    }
+}
+
+/// What a listing wrapper says about its listing, so a theme can tell
+/// listings apart by fact: the order (`data-list-axis`), what the cards stand
+/// for (`data-list-holds`) and, on a folder's listing, the folder's address
+/// (`data-list-folder`, the form `body[data-path]` takes), and whether any card
+/// has a cover (`data-list-has-covers`).
+#[derive(Clone, Copy, Debug)]
+pub struct ListFacts<'a> {
+    pub axis: crate::sort::SortAxis,
+    pub holds: ListHolds,
+    pub folder: Option<&'a str>,
+    pub has_covers: bool,
+}
+
+pub(crate) fn list_attrs(ListFacts { axis, holds, folder, has_covers }: ListFacts<'_>) -> String {
     use crate::sort::SortAxis;
     let axis = match axis {
         // DateAsc presents as Date: only the comparator's direction differs.
         SortAxis::Date | SortAxis::DateAsc => "date",
-        SortAxis::Weight => "weight",
+        // The theme contract value keeps its released name for `sort: order`.
+        SortAxis::Order => "weight",
         SortAxis::Title => "title",
     };
     let holds = match holds {
@@ -189,7 +231,9 @@ pub fn list_attrs(axis: crate::sort::SortAxis, holds: ListHolds) -> String {
         ListHolds::Collections => "collections",
         ListHolds::Mixed => "mixed",
     };
-    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}""#)
+    let folder = folder.map(|f| format!(r#" data-list-folder="{}""#, html_escape(f))).unwrap_or_default();
+    let covers = if has_covers { " data-list-has-covers" } else { "" };
+    format!(r#" data-list-axis="{axis}" data-list-holds="{holds}"{folder}{covers}"#)
 }
 
 
@@ -291,39 +335,42 @@ pub fn meta_text(
     }
 }
 
-/// The links of an event card whose page has a web `tickets:` or `online:`
-/// address. Such a card is not one anchor: its title links to the page, and
-/// the action links sit beside it. Every card kind (summary, grid, list row)
-/// builds its markup from these two strings, so the shape is decided here once.
-pub struct EventCardLinks {
+/// The links of a card with its own actions (an event's `tickets:` or
+/// `online:`, a declared url field with `text`). Such a card is not one anchor:
+/// its title links to the page, and the action links sit beside it. Every card
+/// kind (summary, grid, list row) builds its markup from these two strings, so
+/// the shape is decided here once.
+pub struct CardLinks {
     /// `<a class="moss-card-link">` around the escaped title.
     pub title: String,
-    /// The Tickets and Online links, in that order, each naming the event for
+    /// The `moss-card-action` links in order, each naming the page for
     /// assistive technology.
     pub actions: String,
 }
 
-/// `None` for every card without a web `tickets:` or `online:` address; those
-/// keep their whole-card anchor.
-pub fn event_card_links(props: &ChildItemProps, lang: crate::i18n::Language) -> Option<EventCardLinks> {
-    let tickets = props
-        .tickets
-        .as_deref()
-        .and_then(|u| crate::event::when::tickets_link(u, lang, Some(&props.title)));
-    let online = props
-        .online
-        .as_deref()
-        .and_then(|u| crate::event::when::online_link(u, lang, Some(&props.title)));
-    if tickets.is_none() && online.is_none() {
+/// `None` for every card without an action holding a web address; those keep
+/// their whole-card anchor.
+pub fn card_links(props: &ChildItemProps, lang: crate::i18n::Language) -> Option<CardLinks> {
+    use crate::event::when::action_link;
+    let actions: String = props
+        .actions
+        .iter()
+        .filter_map(|a| {
+            let class = format!("moss-card-action {}", a.kind.class());
+            let label = a.kind.label(lang);
+            action_link(&a.href, class.trim_end(), &label, Some(&props.title), lang)
+        })
+        .collect();
+    if actions.is_empty() {
         return None;
     }
     let title = html_escape(&props.title);
-    Some(EventCardLinks {
+    Some(CardLinks {
         title: match props.url.as_deref() {
             Some(url) => format!(r#"<a class="moss-card-link" href="{}">{title}</a>"#, html_escape(url)),
             None => title,
         },
-        actions: format!("{}{}", tickets.unwrap_or_default(), online.unwrap_or_default()),
+        actions,
     })
 }
 

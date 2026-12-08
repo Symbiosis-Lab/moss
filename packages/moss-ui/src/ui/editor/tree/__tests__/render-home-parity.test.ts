@@ -81,7 +81,7 @@ describe('FileTree home detection — consumes the backend is_home election', ()
   test('alpha-fallback home: a folder whose only doc is about.md HAS a home', () => {
     // Intentional behavior change vs. the old filename mirror: the election's
     // priority-5 alphabetical fallback means the build serves about.md at the
-    // folder URL, so the tree agrees — the "Create home file" ctx item
+    // folder URL, so the tree agrees — the "Create home page" ctx item
     // (gated on homeEntry() === null) correctly hides, and
     // dispatchFolderSurface opens about.md's surface.
     const ft = seed('/sites/my-blog', {

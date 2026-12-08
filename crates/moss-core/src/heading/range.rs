@@ -43,6 +43,25 @@ fn ranges(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
+const NOBREAK_OPEN: &str = r#"<span class="moss-nobreak">"#;
+
+/// Where the text a heading's inline HTML ends in begins: text, the spans
+/// [`keep_ranges_together`] wrote and line breaks, back to the end of any other
+/// element. A browser lays such a run out as one item of a flex heading.
+pub(crate) fn last_text_run(inline_html: &str) -> usize {
+    let mut rest = inline_html;
+    loop {
+        let text = rest.rfind('>').map_or(0, |close| close + 1);
+        let before = rest.get(..text).unwrap_or_default();
+        let opens = |html: &str, tag: &str| html.rfind('<').filter(|&open| html.get(open..).is_some_and(|t| t.starts_with(tag)));
+        let joined = opens(before, "<br").or_else(|| opens(before.strip_suffix("</span>")?, NOBREAK_OPEN));
+        match joined.and_then(|open| rest.get(..open)) {
+            Some(earlier) => rest = earlier,
+            None => return text,
+        }
+    }
+}
+
 /// Wraps each digit–dash–digit run in a heading's inline HTML in
 /// `<span class="moss-nobreak">`. Markup is left alone: only text between tags
 /// is read.
@@ -59,7 +78,7 @@ pub fn keep_ranges_together(inline_html: &str) -> Cow<'_, str> {
         let mut last = 0;
         for (from, to) in ranges(text) {
             out.push_str(text.get(last..from).unwrap_or_default());
-            out.push_str(r#"<span class="moss-nobreak">"#);
+            out.push_str(NOBREAK_OPEN);
             out.push_str(text.get(from..to).unwrap_or_default());
             out.push_str("</span>");
             last = to;
@@ -77,7 +96,24 @@ pub fn keep_ranges_together(inline_html: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::keep_ranges_together as keep;
+    use super::{keep_ranges_together as keep, last_text_run};
+
+    #[test]
+    fn the_last_run_is_text_year_ranges_and_line_breaks() {
+        let run = |html: &str| {
+            let html = keep(html).into_owned();
+            html.split_at(last_text_run(&html)).1.to_string()
+        };
+        assert_eq!(run("Setup"), "Setup");
+        assert_eq!(run("Reign, 1558-1603"), r#"Reign, <span class="moss-nobreak">1558-1603</span>"#);
+        assert_eq!(run("1-2 and 3-4."), r#"<span class="moss-nobreak">1-2</span> and <span class="moss-nobreak">3-4</span>."#);
+        assert_eq!(run("Two<br>lines<br />here"), "Two<br>lines<br />here");
+        assert_eq!(run("The <em>Reign</em> of 1558-1603"), r#" of <span class="moss-nobreak">1558-1603</span>"#);
+        assert_eq!(run(r#"A <a href="/b/">linked title</a>"#), "");
+        assert_eq!(run(r#"<a href="/b/">c. 1600-1610</a>"#), "");
+        assert_eq!(run("a &gt; b"), "a &gt; b");
+        assert_eq!(run(""), "");
+    }
 
     #[test]
     fn wraps_each_kind_of_dash_between_digits() {

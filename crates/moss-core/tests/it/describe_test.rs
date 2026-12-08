@@ -88,7 +88,7 @@ fn describe_token_json_includes_dark_value() {
     let payload = DescribePayload::new(&tokens);
     let bg = payload.tokens.get("color").unwrap().iter()
         .find(|t| t.name == "moss-color-bg").unwrap();
-    assert_eq!(bg.dark_value, Some("#1c1914"));
+    assert_eq!(bg.dark_value.as_deref(), Some("#1c1914"));
 
     // Light-only token must omit dark_value entirely at the JSON layer
     // (skip_serializing_if = "Option::is_none" must produce no key, not null).
@@ -128,6 +128,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
             description: "Pre-process files before generation.",
             arity: "multiple",
             context: "ProcessContext",
+            capability: "contributes.processor",
         }],
         vec![ManifestFieldInfo {
             name: "name",
@@ -155,6 +156,7 @@ fn describe_plugin_contract_structs_serialize_correctly() {
     assert_eq!(hooks[0]["name"], "process");
     assert_eq!(hooks[0]["arity"], "multiple");
     assert_eq!(hooks[0]["context"], "ProcessContext");
+    assert_eq!(hooks[0]["capability"], "contributes.processor");
 
     // manifest_fields
     let fields = json["manifest_fields"].as_array().unwrap();
@@ -176,31 +178,27 @@ fn describe_plugin_contract_structs_serialize_correctly() {
     assert!(cmds[0]["args"].as_str().unwrap().contains("--serve"));
 }
 
-/// The seven hooks the 2026-08-03 audit found invisible.
-///
-/// A large live site and a literary-award site — the two most heavily
-/// customized moss sites — between them set six custom properties and hung
-/// their layouts off three structural attributes. Before schema v6, `describe
-/// --json` reported **none** of them, so an agent given moss's own contract
-/// could not have written either theme. This is the acceptance test for that
-/// gap.
+/// The hooks two heavily customized themes rely on. An agent given only
+/// moss's own contract must be able to find every one of them.
 #[test]
-fn the_hooks_the_flagship_themes_actually_used_are_discoverable() {
+fn the_hooks_customized_themes_rely_on_are_discoverable() {
     let tokens = load_tokens().expect("tokens");
     let payload = DescribePayload::new(&tokens);
     let json = serde_json::to_value(&payload).expect("serialize");
     let blob = json.to_string();
 
     for hook in [
-        // set by the large live site
+        // set by a theme with tall hero images
         "--moss-hero-object-position",
-        // set by the literary-award site
+        // set by a theme with sized covers
         "--moss-grid-image-ratio",
         "--moss-grid-image-radius",
         "--moss-grid-image-fit",
         "--moss-card-cover-ratio",
         "--moss-card-cover-fit",
-        // the cap the large live site hand-fought across three selectors
+        // the ground behind contained pictures, which two themes defined themselves
+        "--moss-picture-ground",
+        // the cap on a hero's height
         "--moss-hero-max-height",
         // structural attributes both themes scoped to
         "data-page",
@@ -291,6 +289,8 @@ fn describe_lists_each_retired_name_with_its_migration_or_null_when_gone() {
     assert_eq!(row("moss-cards-grid")["migration"], serde_json::json!({ "id": "class:moss-cards-grid", "keeps_look": false }));
     assert_eq!(row("--moss-font-size")["migration"]["id"], "property:--moss-font-size");
     assert_eq!(row("moss-visual")["migration"], serde_json::Value::Null);
+    assert_eq!(row("deploy")["replaced_by"], "publish");
+    assert_eq!(row("deploy")["migration"], serde_json::Value::Null, "no file in a folder holds a command");
 }
 
 #[test]
@@ -301,6 +301,7 @@ fn describe_lists_every_shortcode_an_author_can_write_with_its_attributes() {
     let names: Vec<&str> = shortcodes.iter().filter_map(|b| b["name"].as_str()).collect();
     let kinds: Vec<&str> = moss_core::ast::shortcode::ShortcodeKind::all().map(|k| k.name()).collect();
     assert_eq!(names, kinds);
+    assert_eq!(json["blocks"], json["shortcodes"], "the same list under both names");
     for shortcode in shortcodes {
         assert!(!shortcode["summary"].as_str().unwrap().is_empty(), "{shortcode}");
         assert!(shortcode["template"].as_str().unwrap().starts_with(shortcode["name"].as_str().unwrap()), "{shortcode}");
@@ -309,4 +310,34 @@ fn describe_lists_every_shortcode_an_author_can_write_with_its_attributes() {
     let image = attrs("hero").into_iter().find(|a| a["name"] == "image").expect("hero takes an image");
     assert_eq!(image, serde_json::json!({"name": "image", "asset_kinds": ["Image", "Video"], "flag": false}));
     assert!(attrs("gallery").contains(&serde_json::json!({"name": "wide", "asset_kinds": [], "flag": true})), "a bare keyword says it is one");
+}
+
+/// These descriptions are a published reference: none may send its reader to
+/// moss's source files or tell its history.
+#[test]
+fn descriptions_are_written_for_a_reader() {
+    let note = regex::Regex::new(r"\.(css|ts|rs)\b|crates/|\bBEM\b|\(v1\)|@font-face|used to").unwrap();
+    let payload = DescribePayload::new(&load_tokens().expect("tokens"));
+    let json = serde_json::to_value(&payload).expect("serialize");
+
+    fn collect(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(text) = map.get("description").and_then(|d| d.as_str()) {
+                    out.push(text.to_string());
+                }
+                map.values().for_each(|v| collect(v, out));
+            }
+            serde_json::Value::Array(list) => list.iter().for_each(|v| collect(v, out)),
+            _ => {}
+        }
+    }
+    for section in ["tokens", "components", "custom_properties", "scope_attributes"] {
+        let mut descriptions = Vec::new();
+        collect(&json[section], &mut descriptions);
+        assert!(!descriptions.is_empty(), "{section} has no descriptions");
+        let notes: Vec<&String> =
+            descriptions.iter().filter(|d| note.is_match(&d.replace(".moss/theme/style.css", ""))).collect();
+        assert!(notes.is_empty(), "{section}: {notes:#?}");
+    }
 }

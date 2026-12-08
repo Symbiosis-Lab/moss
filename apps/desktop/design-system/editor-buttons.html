@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>Editor Buttons (render-gate fixture)</title>
+<!--
+  This document exists for one reason: tests/render-gates/app/button-shape.spec.ts
+  needs a page that links the REAL editor.css exactly the way
+  app/editor/editor.html does (<link rel="stylesheet" href="editor.css">
+  there; the relative path here is the same file). The main design-system
+  showcase (index.html) links style.css, which editor.html never loads — a
+  button whose radius rule lives only in editor.css (or one of its @imports:
+  versions.css, file-tree.css, folder-mode.css, email-composer.css) was
+  invisible to that gate no matter how the CSS read. find-pill.css is added
+  here too: it ships into the editor webview as a side-effect import from
+  cm-find.ts, not a static <link> in editor.html, but the rules are the same
+  either way and a <link> is the honest static equivalent for a fixture.
+
+  Not part of the shipped app — nothing here is bundled into dist/, and this
+  file is never linked from editor.html. It is a second small showcase in the
+  same family as the pre-existing ipfs-deploy-tab.html / plugin-status-tab.html
+  / publish-surfaces.html in this directory.
+-->
+<script>(function(){var r=document.documentElement;if(!r.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme: dark)').matches)r.setAttribute('data-theme','dark');})();</script>
+  <link rel="stylesheet" href="../node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css">
+<link rel="stylesheet" href="../node_modules/@symbiosis-lab/moss-ui/src/ui/components/find-pill.css">
+<style>
+  html, body { height: auto; }
+  body { margin: 0; padding: 24px; display: flex; flex-direction: column; gap: 20px; align-items: flex-start; background: var(--moss-color-bg); color: var(--moss-color-text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  .fixture-row { display: flex; align-items: center; gap: 12px; }
+  .fixture-label { font-size: 12px; color: var(--moss-color-muted); min-width: 220px; }
+</style>
+</head>
+<body>
+
+  <!-- .chip-bar's own two-box layout (see editor.css's header comment above
+       .chip-bar): the trailing button carries the radius, the track doesn't
+       matter for this fixture. -->
+  <div class="fixture-row">
+    <span class="fixture-label">.chip-unified-btn / .chip-unified-btn.round</span>
+    <div class="chip-bar" style="position: static; padding: 0; border: 0;">
+      <div class="chip-track"></div>
+      <button type="button" class="chip-unified-btn">+2</button>
+      <button type="button" class="chip-unified-btn round">+</button>
+    </div>
+  </div>
+
+  <!-- .insert-bar-pill's icon buttons, base and the labeled .insert-bar-chip
+       variant. -->
+  <div class="fixture-row">
+    <span class="fixture-label">.insert-bar-pill button / .insert-bar-chip</span>
+    <div class="insert-bar-pill">
+      <div class="insert-bar-page active">
+        <button type="button" aria-label="Bold">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4h8a4 4 0 0 1 0 8H6zM6 12h9a4 4 0 0 1 0 8H6z"/></svg>
+        </button>
+        <button type="button" class="insert-bar-chip">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+          Table
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- The doc-state cluster's undo/redo icon buttons. -->
+  <div class="fixture-row">
+    <span class="fixture-label">.doc-state-btn</span>
+    <button type="button" class="doc-state-btn" aria-label="Undo">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></svg>
+    </button>
+  </div>
+
+  <!-- Versions panel (versions.css, @imported by editor.css): the persistent
+       save toggle and its inline confirm button. -->
+  <div class="fixture-row">
+    <span class="fixture-label">.moss-versions__save-toggle</span>
+    <button type="button" class="moss-versions__save-toggle">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      <span class="moss-versions__save-label"><span data-shown>Save a version</span><span>Cancel</span></span>
+    </button>
+  </div>
+  <div class="fixture-row">
+    <span class="fixture-label">.moss-versions__save-confirm</span>
+    <div class="moss-versions__save-inline">
+      <button type="button" class="moss-versions__save-confirm">Save</button>
+    </div>
+  </div>
+
+  <!-- find-pill.css's icon buttons (prev/next/close) and the wider text
+       buttons (replace/replace-all). -->
+  <div class="fixture-row">
+    <span class="fixture-label">.find-pill__btn (prev/next/close)</span>
+    <div class="find-pill" style="position: static;">
+      <div class="find-pill__row">
+        <button type="button" class="find-pill__btn find-pill__btn--prev" aria-label="Previous match">&#8249;</button>
+        <button type="button" class="find-pill__btn find-pill__btn--next" aria-label="Next match">&#8250;</button>
+        <button type="button" class="find-pill__btn find-pill__btn--close" aria-label="Close">&#10005;</button>
+      </div>
+      <div class="find-pill__row">
+        <button type="button" class="find-pill__btn find-pill__btn--replace">Replace</button>
+        <button type="button" class="find-pill__btn find-pill__btn--replace-all">Replace All</button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -162,8 +162,8 @@ fn the_hash_follows_the_copy_and_the_key_follows_only_the_post_and_channel() {
     let c = shape(&post("", "Two.\n"), &spec(&[Form::Short], 300), SITE).unwrap();
     assert_eq!(a.hash(), b.hash(), "a whitespace edit the copy does not show changes nothing");
     assert_ne!(a.hash(), c.hash());
-    assert_eq!(idempotency_key("ab12cd34", "bluesky"), idempotency_key("ab12cd34", "bluesky"));
-    assert_ne!(idempotency_key("ab12cd34", "bluesky"), idempotency_key("ab12cd34", "mastodon"));
+    assert_eq!(idempotency_key("ab12cd34", "bluesky", 0), idempotency_key("ab12cd34", "bluesky", 0));
+    assert_ne!(idempotency_key("ab12cd34", "bluesky", 0), idempotency_key("ab12cd34", "mastodon", 0));
 }
 
 #[test]

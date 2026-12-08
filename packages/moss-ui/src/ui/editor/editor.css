@@ -18,6 +18,7 @@
 @import './file-tree.css';
 @import './cm-markdown-style.css';
 @import './cm-block-embeds.css';
+@import './cm/embed/popover/popover.css';
 /* The moss-syntax package exports its shared CM6 stylesheet from
    packages/moss-syntax/src/cm6/cm-shortcode-block.css. Both bundlers and
    the selector ratchet resolve this package import through its exports. */
@@ -49,7 +50,7 @@ body {
    ONE button primitive for every editor-webview empty-state / pane-state CTA
    ("one obvious way"), lifted from the former folder-page-empty pane so every CTA composes the same
    token-driven flat button instead of falling through to native browser chrome
-   (the rgb(192,192,192) gray "Create home file" bug). All tokens resolve in the
+   (the rgb(192,192,192) gray "Create home page" bug). All tokens resolve in the
    editor webview scope (editor-tokens.css overrides + shared tokens.css).
    Apply via `class="moss-editor-cta"` (compose with a BEM modifier if a caller
    needs extra layout, but the chrome lives here). */
@@ -384,6 +385,11 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    highlight, is the affordance. See design-vocabulary.md "Dividers". */
 .divider { height: 12px; margin: -5.5px 0; flex-shrink: 0; background: transparent; cursor: ns-resize; position: relative; z-index: 10; }
 .divider::after { content: ''; position: absolute; left: 0; right: 0; top: 5.5px; height: 1px; background: var(--moss-border-medium); pointer-events: none; transition: background .15s, height .15s, top .15s; transition-delay: 150ms; }
+/* A host that keeps a strip of the window's right edge for its own divider pads
+   the page by it. Full-width bars run under the strip; the tree's scrollbar
+   stays beside it. */
+.moss-editor > :is(.nav-surface, .divider, .chip-bar, .preview-note, .create-status) { margin-right: calc(-1 * var(--moss-divider-strip, 0px)); }
+.nav-body { margin-right: var(--moss-divider-strip, 0px); }
 .divider:hover::after, .divider.dragging::after { background: var(--moss-color-accent); height: 2px; top: 5px; }
 .divider.dragging::after { transition-delay: 0ms; }
 
@@ -449,6 +455,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    create flow's Untitled placeholder (muted text), dashed border to say
    "not yet real". Committing swaps it for the ordinary chip styling. */
 .chip--provisional { border-style: dashed; background: transparent; }
+.chip--unread { opacity: 0.5; }
 .chip--provisional .chip-key,
 .chip--provisional .chip-bool-label,
 .chip--provisional .chip-icon { color: var(--moss-color-muted); }
@@ -742,6 +749,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 .omenu { position: fixed; z-index: var(--z-overlay); min-width: 260px; max-width: 380px; max-height: var(--moss-menu-list-max); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
 .omenu-search { width: 100%; border: 1px solid var(--moss-border-light); border-radius: var(--moss-menu-row-radius); padding: var(--moss-menu-row-padding); font-size: 13px; color: var(--moss-color-text); outline: none; background: transparent; font-family: inherit; margin-bottom: 4px; box-sizing: border-box; }
 .omenu-search:focus { border-color: var(--moss-color-accent); }
+.omenu-new-setting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: var(--moss-menu-row-padding); }
+.omenu-new-setting [role="alert"] { flex-basis: 100%; font-size: 12px; color: var(--moss-color-danger); }
 .omenu-group { font-size: 10px; font-weight: 600; color: var(--moss-color-muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 8px var(--moss-menu-row-pad-inline) 4px; }
 .orow { display: flex; align-items: center; gap: 8px; font-size: 14px; transition: background .1s; }
 /* Keyboard focus stays in the search box (aria-activedescendant model), so
@@ -805,7 +814,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 /* Set by roomBelowLastLine (cm-scroll-sync.ts). The webview is the viewport,
    so 2/3 of it covers the editor's height. */
 .moss-editor-cm .moss-room-below .cm-content { margin-bottom: calc(100vh * 2 / 3); }
-.moss-editor-cm .cm-line { padding-left: var(--moss-editor-line-inset); padding-right: var(--moss-editor-line-inset); }
+/* A line inside a block adds its lanes' room (`--sc-pad`, cm-markdown-style.css) here, so the rule that sets the room never also sets padding and no load order decides a callout's or quote's indent. */
+.moss-editor-cm .cm-line { padding-left: calc(var(--moss-editor-line-inset) + var(--sc-pad, 0px)); padding-right: var(--moss-editor-line-inset); }
 /* The inset for a pseudo-element positioned against the line: its `100%` is the line's width, a hang less than the padding's (`.cm-li-hang` has margin-left only), so it adds the hang back. */
 .moss-editor-cm .cm-line {
   --moss-line-inset-box: max(
@@ -953,7 +963,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   pointer-events: none;
 }
 .editor-band.moss-quiet-chrome-faded .insert-bar.visible,
-.editor-band.moss-quiet-chrome-faded .insert-bar-page.active,
 .editor-band.moss-quiet-chrome-faded .doc-state-cluster {
   pointer-events: none;
 }
@@ -1041,9 +1050,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1); /* nav-pill curve */
 }
 
-/* Pages stack in the pill; the active one is interactive, the others sit a
-   few px off-axis for the cross-fade slide. Width comes from the controller
-   (explicit px both sides of the width transition). */
 .insert-bar-page {
   position: absolute;
   left: 5px;
@@ -1053,13 +1059,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   display: flex;
   align-items: center;
   gap: 1px;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(8px);
-  transition: opacity 160ms ease, transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.insert-bar-page--format { transform: translateX(-8px); }
-.insert-bar-page.active { opacity: 1; pointer-events: auto; transform: translateX(0); }
 
 .insert-bar-pill button {
   display: flex;
@@ -1077,44 +1077,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 }
 .insert-bar-pill button:hover { background: var(--moss-hover-overlay); color: var(--moss-color-text); }
 .insert-bar-pill button svg { width: 19px; height: 19px; display: block; }
-.insert-bar-sep { width: 1px; height: 19px; background: var(--moss-border-medium); margin: 0 4px; flex: none; }
-
-/* Measurement wrapper for the catalog page's fixed lead — fitWidth reserves its
-   real width so the scrolling chip list gets the room that is actually left.
-   Layout-neutral: the page is already a flex row and this carries the same
-   alignment, so the rendered result is identical to the flat siblings it
-   replaced. `flex: none` keeps it from being squeezed by the chip list. */
-.insert-bar-lead { display: flex; align-items: center; gap: 1px; flex: none; }
-
-.insert-bar-chips {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 0 12px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, transparent, black 14px, black calc(100% - 14px), transparent);
-  mask-image: linear-gradient(to right, transparent, black 14px, black calc(100% - 14px), transparent);
-}
-.insert-bar-chips::-webkit-scrollbar { display: none; }
-
-.insert-bar-pill button.insert-bar-chip {
-  width: auto;
-  /* Wider than the icon-only base's 9px: at 28px tall the capsule's
-     half-height is 14px, and this variant carries a text label that a
-     tighter pad would crowd against the rounded ends. */
-  padding: 0 14px;
-  gap: 6px;
-  font-size: 13px;
-  font-family: inherit;
-  white-space: nowrap;
-}
-.insert-bar-pill button.insert-bar-chip svg { width: 16px; height: 16px; }
-/* The 6% hover overlay reads on a 28px icon but disappears under a wide
-   labeled chip, so hovered chips need this explicit background. */
-.insert-bar-pill button.insert-bar-chip:hover { background: var(--moss-active-overlay); }
 @media (prefers-reduced-motion: reduce) {
-  .insert-bar, .insert-bar-pill, .insert-bar-page { transition: none !important; }
+  .insert-bar, .insert-bar-pill { transition: none !important; }
 }
 
 /* ── Context menu ──────────────────────────────────────────────────────
@@ -1442,12 +1406,12 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    neither reveal nor typing shifts layout. */
 .moss-editor-cm .cm-line.cm-callout-block {
   position: relative;
-  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--moss-quote-indent, 12px));
+  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--sc-pad, 0px) + var(--moss-quote-indent, 12px));
 }
 .moss-editor-cm .cm-line.cm-callout-block::before {
   content: "";
   position: absolute;
-  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px));
+  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px) + var(--sc-pad, 0px));
   right: var(--moss-line-inset-box, 28px);
   top: 0;
   bottom: 0;
@@ -1783,9 +1747,21 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   overscroll-behavior: contain;
   scrollbar-width: thin; /* subtle scrollbar, matching .omenu */
 }
-.cm-slash-menu-item { display: flex; flex-direction: column; gap: 2px; }
-.cm-slash-menu-item-label { font-size: 13px; font-weight: 500; color: var(--moss-color-text); }
-.cm-slash-menu-item-detail { font-size: 11px; color: var(--moss-color-text-secondary); }
+.cm-slash-menu[data-placement="sheet"] {
+  inset-inline: 0;
+  max-width: none;
+  max-height: 45vh;
+  border-width: 1px 0 0;
+  border-radius: var(--moss-radius-sm) var(--moss-radius-sm) 0 0;
+}
+.cm-slash-menu[data-placement="sheet"] .cm-slash-menu-item { min-height: 44px; align-items: center; }
+.cm-slash-menu-item { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.cm-slash-menu-item-label { font-size: 13px; font-weight: 500; color: var(--moss-color-text); white-space: nowrap; }
+.cm-slash-menu-item-writes {
+  font-family: var(--moss-font-mono);
+  font-size: 11px; color: var(--moss-color-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 /* Node-class pane-state: the one surface for every non-content node. */
 .moss-pane-state {

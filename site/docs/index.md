@@ -1,7 +1,7 @@
 ---
 title: Get started
 uid: bebba90a
-weight: 0
+order: 0
 description: "Open a folder in moss, write, press Publish, and your readers can follow by email or on the networks they're on."
 translationKey: docs-start
 children: false
@@ -9,39 +9,45 @@ children: false
 
 ::::buttons
 [Download for macOS](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg)
-[Download for Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
-[Download for Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
-[[Build with an AI agent|Try it with your AI agent →]]
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe)
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb)
 ::::
 
-The Linux download is a .deb for Ubuntu 22.04 or newer. If Windows says it protected your PC, click **More info**, then **Run anyway**.
+[Windows](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-windows-setup.exe) may say it protected your PC: click **More info**, then **Run anyway**.
+
+[Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb): a .deb package, for Ubuntu 22.04 and newer.
+
+Or give your AI agent this line:
+
+`Design a website with moss: mosspub.com/start.md`
 
 :::grid 4
 ### 1 Open a folder
 
-Make a folder and [[How moss works|open it in moss]]. Writing in Obsidian? Open your vault. Already have a site? [[Bringing a site in|Choose URL and paste its address]].
+Make a folder and [[How moss works|open it in moss]]. Already have a site? [[Bringing a site in|Bring it in]].
 
 +++
 
 ### 2 Write
 
-[[The editor|Type]], or press `/` for headings, pictures and [[Page blocks|other blocks]]. Drop [[Media and files|pictures, films, songs and notebooks]] into the folder.
+[[The editor|Type]], and press **+** in the margin for headings, pictures and [[Page blocks|other blocks]]. Drop [[Media and files|pictures, films, songs and notebooks]] onto the page.
 
 +++
 
 ### 3 Publish
 
-[[Hosting|Press Publish]]. Verify your email and pick a name: name.mosspub.page is free during the beta, and [[Address|your own domain]] can follow.
+[[Hosting|Press Publish]], open the link in your email and pick a name. [[Address|Your own domain]] can follow.
 
 +++
 
 ### 4 Reach your readers
 
-Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send each post to that network.
+Turn on [[Subscribers]] for a subscribe box, and add [[Channels]] to send each post to the networks you're on.
 :::
 
 ## Publishing
 
+:::grid 2
 ### Your folder
 
 ![[Your folder/]]
@@ -49,6 +55,8 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ### Write
 
 ![[Write/]]
+
++++
 
 ### On the web
 
@@ -61,15 +69,14 @@ Turn on [[Subscribers]] for a subscribe box, and a [[Channels|channel]] to send 
 ### Data and privacy
 
 ![[Data and privacy/]]
+:::
 
 ## Building
 
+:::grid 2
 ### Make it yours
 
 ![[Make it yours/]]
+:::
 
-### Reference
-
-![[reference/]]
-
-Rather have it made? [symbiosis-lab.org →](https://symbiosis-lab.org)
+Sites made for you: [symbiosis-lab.org →](https://symbiosis-lab.org)

@@ -1,0 +1,321 @@
+[package]
+name = "moss-desktop"
+publish = false
+version.workspace = true
+description = "Right-click to publish. Keep your content portable."
+authors = ["moss Team"]
+license.workspace = true
+edition = "2021"
+default-run = "moss"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lints]
+workspace = true
+
+# Library target for integration tests
+[lib]
+name = "moss"
+path = "src/lib.rs"
+
+# AppKit must be exercised on the process main thread, outside libtest workers.
+[[test]]
+name = "activation_policy_native"
+harness = false
+
+[[test]]
+name = "panel_input_native"
+harness = false
+
+# Binary target (main application)
+[[bin]]
+name = "moss"
+path = "src/main.rs"
+
+# Consolidated dev/CI codegen CLI: ONE bin with arg-dispatched emitters
+# (bindings, asset-registry, contract-docs, i18n-keys, --all) that regenerates
+# every committed generated artifact. Replaces the former generate-bindings /
+# generate-contract-docs / generate-asset-registry bins; the emitter dispatch
+# table in dev-bin/generate-artifacts.rs IS the authoritative artifact list.
+#
+# IMPORTANT: this file lives at `dev-bin/`, NOT `src/bin/`. The Tauri
+# bundler walks `crates/moss-desktop/src/bin/` from disk to find auto-discovered
+# binaries (and tries to copy each one into the .app bundle), regardless
+# of `required-features` or whether cargo actually built the artifact.
+# Keeping the source outside `src/bin/` avoids that disk scan; the
+# `[[bin]]` declaration here is still honored by the manifest read,
+# which DOES respect `required-features`. Two prior hotfix attempts
+# (gating main() on cfg(debug_assertions); adding required-features to
+# the bin entry) failed because the file remained in `src/bin/`.
+#
+# Run via `cargo run --bin generate-artifacts --features dev-tools -- <emitter>`.
+# Debug-only — generation is gated on debug_assertions in the bin source.
+# Windows only: the console-subsystem `moss.com` (see the file). The feature is
+# turned on by tauri.windows.conf.json, so no other platform builds or bundles it.
+[[bin]]
+name = "moss-com"
+path = "windows/moss-com.rs"
+required-features = ["windows-console-shim"]
+
+[[bin]]
+name = "generate-artifacts"
+path = "dev-bin/generate-artifacts.rs"
+required-features = ["dev-tools"]
+
+[build-dependencies]
+tauri-build = { version = "2.4", features = [] }
+toml = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+ureq = "2"
+serde_json = "1.0"
+sha2 = "0.10"
+# For the hardened zip extractor build.rs shares with the runtime plugin
+# installer — see the `use moss_build::plugins::install::zip_extract` note in
+# build.rs. build.rs is a separate compilation unit from [dependencies].
+# Keep the feature list identical to the [dependencies] entry below — the
+# note there explains how a divergence compiles moss-build twice.
+moss-build = { path = "../moss-build" }
+# Unconditional for the reason explained on the [dependencies] copy below.
+# This copy exists only because moss-build (above) is
+# also needed here for build.rs's zip_extract helper, which pulls in
+# ratex-svg -> ratex-katex-fonts -> rust_embed transitively.
+rust-embed = { version = "8", features = ["debug-embed"] }
+
+[dependencies]
+# Workspace crates
+moss-core = { workspace = true, features = ["specta", "cjk-friendly-emphasis"] }
+# No feature list on purpose. A `specta` feature on moss-build that only
+# crates/moss-desktop enabled made moss-build compile twice per CI run — the two
+# feature sets evicted each other and `cargo build -p moss-cli` rebuilt the
+# whole crate. The feature gated no `cfg` sites: the crossed types derive
+# `specta::Type` unconditionally and `specta` is a required dep. Deleted; the
+# second build is now a link. Re-adding a feature here re-adds that cost.
+moss-build = { path = "../moss-build" }  # Owns the vault-root identity and the .moss layout.
+
+# Note: "unstable" is required for multi-webview action panel feature
+# "test" removed - not used in production code
+tauri = { version = "2.8", features = ["macos-private-api", "tray-icon", "image-png", "unstable", "webview-data-url"] }
+tauri-plugin-fs = "2.5"
+tauri-plugin-shell = "2.3"
+tauri-plugin-opener = "2.3"  # Workaround for https://github.com/tauri-apps/tauri/issues/9912: target="_blank" links in iframes
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri-plugin-deep-link = "2.4.1"
+tauri-plugin-single-instance = { version = "2.0", features = ["deep-link"] }
+tauri-plugin-dialog = "2.3"
+# No `zip`: it only unpacks archived Windows and AppImage updates, and moss publishes both as they are.
+tauri-plugin-updater = { version = "2.12", default-features = false, features = ["rustls-tls", "system-proxy"] }
+tauri-plugin-drag = "2"
+# Minor must match @tauri-apps/plugin-log in package.json — `tauri build`'s
+# version preflight fails the RELEASE workflow (not PR CI) on a minor skew.
+#
+# Also read `diagnostics::strip_formatter_prefix` before bumping this: the Send
+# Logs ring and the Sentry breadcrumbs un-format lines the plugin already
+# formatted. `lib.rs` now installs its OWN `.format()` (date + pid + target +
+# level, replacing the plugin's `Builder::default` entirely) so a later minor
+# bump no longer silently changes it — but the format still has to end in one
+# of `strip_formatter_prefix`'s two recognised `[target][LEVEL] ` orders, or
+# the debug_assert in `diag_dispatch` fires.
+tauri-plugin-log = "2.9"
+# Pinned to the exact version tauri-plugin-log 2.9 already resolves (see
+# Cargo.lock) purely so `lib.rs` can reproduce ITS OWN format's date algorithm
+# ("[{year}-{month}-{day}][{hour}:{minute}:{second}]", UTC) while splicing in
+# `[{pid}]` — no new crate is pulled in, this only names an edge that already
+# exists transitively. `default-features = false` + the two features actually
+# used (`formatting` for `.format()`, `macros` for `format_description!`);
+# feature unification with tauri-plugin-log's own broader request means this
+# doesn't shrink what gets compiled, it just stops naming more than we use.
+time = { version = "0.3.47", default-features = false, features = ["formatting", "macros"] }
+log = "0.4"
+walkdir = "2.4"
+toml = "0.8"
+serde_yaml = "0.9"
+sys-locale = "0.3"
+tokio = { version = "1.0", features = ["rt-multi-thread", "net", "process", "io-util", "sync", "time", "signal"] }
+chrono = { version = "0.4", features = ["serde"] }
+urlencoding = "2.1"
+percent-encoding = "2"
+url = "2.4"
+dirs = "5.0"
+ureq = { version = "2", features = ["json", "tls", "socks-proxy"] }
+base64 = "0.21"
+tempfile = "3.0"
+# No exporter features here: `typescript` (and the specta-typescript crate it
+# pulls) is dev-only codegen, enabled via the `dev-tools` feature below so the
+# release closure drops it. `javascript` was never used — no specta_jsdoc
+# consumer exists.
+tauri-specta = { version = "=2.0.0-rc.20" }
+specta = { version = "=2.0.0-rc.20", features = ["derive", "serde_json", "chrono"] }
+specta-typescript = { version = "=0.0.7", optional = true }
+uuid = { version = "1.11", features = ["v4"] }
+csv = "1"
+anyhow = "1"
+include_dir = "0.7"
+regex = "1.12.2"
+semver = "1"
+futures = "0.3"
+async-trait = "0.1"
+
+# A developer's `.env`, loaded at startup (main.rs).
+dotenvy = "0.15"
+
+# Identity and the server integration
+k256 = { version = "0.14", features = ["schnorr", "ecdsa"] }
+rand = "0.8"
+sha2 = "0.10"
+fs2 = "0.4.3"
+# Note: "blocking" feature removed - code uses ureq for sync HTTP instead
+# "socks" lets the system-proxy resolver (system::proxy) route reqwest through a
+# SOCKS5 proxy (Clash / V2Ray, common behind the GFW), mirroring ureq's
+# "socks-proxy" feature above so both HTTP clients honor the same proxy.
+# "query" was split out of the default feature set in 0.13 (RequestBuilder::query).
+# No default features: the default TLS links aws-lc-rs, a second crypto provider
+# beside ring. Clients come from `proxy_reqwest`, which installs ring, and
+# main.rs installs it before the updater or the crash reporter can build one.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "charset", "http2", "system-proxy", "json", "query", "socks"] }
+# Named directly (already present transitively via reqwest -> hyper-rustls) so
+# `domain::connect::probe` can positively identify a rejected certificate by
+# downcasting into `rustls::Error::InvalidCertificate` instead of guessing from
+# `reqwest::Error`'s coarse `is_connect()`/`is_timeout()` flags. `default-features
+# = false` + explicit `std`: a type-naming dependency selects no provider.
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+thiserror = "1.0"
+
+# DNS probing for deployment status panel (queries 1.1.1.1/8.8.8.8/9.9.9.9
+# directly; system resolver via tokio::net::lookup_host).
+hickory-resolver = { version = "0.26", default-features = false, features = ["tokio"] }
+
+# Media metadata extraction (dimensions and dominant color)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+
+# Optional dependency for AI-assisted development (enabled via --features mcp)
+tauri-plugin-mcp-bridge = { git = "https://github.com/Symbiosis-Lab/mcp-server-tauri.git", branch = "main", optional = true }
+
+# Forces real (not disk-read) embedding in `ratex-katex-fonts`'s `rust_embed`
+# derive, unconditionally (a windows-only entry would let mac/Linux dev builds
+# use cheaper disk-read embedding), because without `debug-embed`, `rust_embed`'s
+# debug builds read assets from the compile-time source path at runtime; on a *cross-compiled*
+# Windows debug/test binary that's a macOS/Linux path, so every equation
+# degraded to `<text>` (which validate_svg rejects). Windows-only broke
+# `cargo xwin check`, though: `moss-build` (below, both as a normal and a
+# `[build-dependencies]` dependency — see its comment) pulls in this same
+# `ratex-svg` -> `ratex-katex-fonts` -> `rust_embed` chain a second time, for
+# a *host*-platform build of `zip_extract`. `rust-embed-impl` (the proc-macro
+# behind `#[derive(rust_embed::Embed)]`) is a host-only artifact, and Cargo
+# bakes ITS codegen decision (embed unconditionally vs. read from disk) from
+# a single, project-wide resolution of "debug-embed" — it does not compile
+# once per requester. Cargo resolves `[build-dependencies]` features against
+# the HOST platform and normal `[dependencies]` features against whatever
+# `--target` is being compiled, so a windows-only gate on only ONE of those
+# two dependency kinds can never agree with the other when cross-compiling
+# FROM a non-Windows host TO Windows (proven empirically: gating the
+# `[build-dependencies]` copy on `cfg(windows)` too still left `cargo xwin
+# check` broken, because that gate evaluates against the Mac host, which is
+# never "windows"). Both copies must resolve the same way in every
+# configuration, so both are unconditional now. The cost is real but small:
+# mac/Linux dev builds now also embed the ~0.49 MB of KaTeX font data instead
+# of reading it from disk — but that data is static (vendored fonts, never
+# edited), so the crate that embeds it (`ratex-katex-fonts`, a leaf
+# dependency) only pays the cost when IT recompiles, not on every edit-loop
+# iteration of moss's own code.
+rust-embed = { version = "8", features = ["debug-embed"] }
+# Reads the binary macOS Services cache and the running bundle's Info.plist
+# (platform/services_cache.rs). Deliberately NOT macOS-gated: services_cache.rs
+# is cross-platform on purpose so Linux CI compiles and tests the staleness
+# logic, and a macOS-only dep here would break that build outright. Resolves to
+# the plist 1.8 tauri already links (no duplicate — `cargo tree -d`), so macOS
+# gains nothing new; Linux/Windows compile one small pure-Rust crate.
+plist = "1"
+sentry = { version = "0.48", default-features = false, features = ["backtrace", "contexts", "panic", "ureq", "rustls"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { version = "0.6", features = ["relax-sign-encoding"] }
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard", "NSView", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSGraphics", "NSWorkspace", "NSDragging", "NSDraggingItem"] }
+objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSFileCoordinator", "NSURL", "NSString", "NSError", "NSNotification", "NSOperation", "NSArray", "NSSet", "NSDictionary", "NSData", "NSDate", "NSRunLoop", "NSGeometry", "NSProcessInfo", "block2"] }
+# Reliable domain-scoped cookie clear (clear_plugin_cookies). objc2-web-kit 0.3.2
+# is already a transitive dep (via wry); pinning it here with only the features we
+# use gives us WKWebsiteDataStore.removeDataOfTypes:forDataRecords: — Apple's bulk,
+# identity-free cookie clear that removes server-set httpOnly/SameSite=None cookies
+# the per-cookie deleteCookie: path silently no-ops on. WKWebView/WKSnapshotConfiguration
+# added for starter_snapshot_rect (`starters_snapshot` in platform/macos.rs): the starter picker's A-print
+# capture, via WKWebView.takeSnapshotWithConfiguration:completionHandler:.
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebsiteDataStore", "WKWebsiteDataRecord", "WKWebView", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo", "objc2-core-foundation", "block2"] }
+objc2-core-foundation = "0.3"
+# block2 0.6 (already a transitive dep of objc2-app-kit) — needed directly to
+# construct the RcBlock for NSAnimationContext::runAnimationGroup in the
+# launcher→preview morph (animate_window_to_size), and for the cookie-clear
+# fetch/remove completion handlers.
+block2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# Win32_UI_WindowsAndMessaging/Win32_Graphics_Gdi/Win32_UI_HiDpi added for the
+# Snap Layouts overlay (platform/windows.rs): the invisible
+# HTMAXBUTTON child window, its NULL_BRUSH window class, and the DPI
+# cross-check against Tauri's own scale_factor(). Win32_UI_Input_KeyboardAndMouse
+# added for SetCapture/ReleaseCapture: the overlay's WM_NCLBUTTONUP is silently
+# dropped by Windows once the Snap Layouts flyout's own hover/dismiss tracking
+# holds mouse capture ("If a window has captured the mouse, this message is not
+# posted" — WM_NCLBUTTONUP's own docs), so the overlay must claim capture first
+# on WM_NCLBUTTONDOWN to receive the click as WM_LBUTTONUP instead.
+# Win32_System_Console for AttachConsole: CLI commands print to the terminal
+# they were typed into (platform::attach_parent_console). Win32_System_Registry
+# for reading the user's Path behind App Settings' terminal switch.
+# Win32_System_Com for CoTaskMemFree: the browser panel address reads WebView2 Source.
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Console", "Win32_System_Registry", "Win32_System_Com"] }
+
+[target.'cfg(not(any(target_os = "macos", target_os = "windows")))'.dependencies]
+# Child-webview placement in platform/other.rs: the version Tauri and wry already pull in.
+gtk = "0.18"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+zip = { version = "9", default-features = false, features = ["deflate"] }
+# `test-fixtures` exposes `MossPaths::ensure_dirs`, the `.moss` skeleton builder
+# ten tests here use to stand up a fixture. Dev-only on purpose: it has no
+# production callers and must not gain any.
+moss-build = { path = "../moss-build", features = ["test-fixtures"] }
+tokio = { version = "1.0", features = ["rt", "macros", "test-util"] }
+filetime = "0.2"
+notify = "6.1"
+scraper = "0.20"
+# The math and OG-card tests rasterize and typeset the build's SVG themselves,
+# at moss-build's versions and features.
+resvg = { version = "0.42", default-features = false, features = ["text", "system-fonts"] }
+usvg = { version = "0.42", default-features = false, features = ["text", "system-fonts"] }
+tiny-skia = "0.11"
+ratex-parser = "=0.1.13"
+ratex-layout = "=0.1.13"
+ratex-svg = { version = "=0.1.13", features = ["standalone", "embed-fonts"] }
+walkdir = "2.4"
+regex = "1.12"
+uuid = { version = "1.11", features = ["v4"] }
+futures = "0.3"
+mockito = "1.4"
+axum = "0.7"
+hex = "0.4"
+pulldown-cmark = "0.13"
+
+[features]
+# custom-protocol: Enables tauri:// URL scheme to serve frontend from bundled assets.
+# `tauri build` auto-adds this feature for production builds.
+# DO NOT add to tauri.conf.json build.features — that forces #[cfg(dev)]=false
+# even during `tauri dev`, breaking WebviewUrl::App() dev server resolution.
+# See: Tauri build.rs defines `let dev = !custom_protocol`.
+custom-protocol = ["tauri/custom-protocol"]
+# Enable build timing logs for performance debugging
+timing = []
+# Enable test helpers for integration tests (exposes confirm_payment_intent, etc.)
+test-helpers = []
+# Builds the `moss-com` binary above.
+windows-console-shim = []
+# Enable MCP plugin for AI-assisted development (use: cargo build --features mcp)
+mcp = ["tauri-plugin-mcp-bridge"]
+# Enable the generate-artifacts dev binary and the TypeScript-bindings
+# exporter. Without this feature, the [[bin]] is excluded from the build set so
+# `tauri build` (release) doesn't try to bundle it, and specta-typescript stays
+# out of the release dependency closure entirely (verify with
+# `cargo tree -e no-dev -i specta-typescript`).
+# Use: `cargo run --bin generate-artifacts --features dev-tools -- bindings`.
+dev-tools = ["dep:specta-typescript", "tauri-specta/typescript"]

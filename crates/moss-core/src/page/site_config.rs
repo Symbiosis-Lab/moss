@@ -2,6 +2,7 @@
 //! to the host; malformed values must not erase their valid neighbours.
 use std::collections::BTreeMap;
 use serde::Deserialize;
+use crate::frontmatter::plain_folders::PlainFolders;
 use crate::terms::config::RawKind;
 
 /// One deserialization shape for config.toml, independent of the typed contract.
@@ -95,6 +96,26 @@ pub(crate) fn read<'a, T>(value: Option<&'a ConfigValue>, convert: impl FnOnce(&
     result
 }
 
+/// A card count's wording as language pairs (`[site] children_count`,
+/// `[terms.<kind>] count`): text, a table of text per language, or `false`,
+/// which reads as empty text and hides the count.
+pub(crate) fn read_count(value: Option<&ConfigValue>, key: &str, warnings: &mut Vec<String>) -> Vec<(String, String)> {
+    read(value, |value| match value {
+        ConfigValue::Bool(false) => Some(vec![("en".to_string(), String::new())]),
+        other => other.labels(),
+    }, key, "text, a table of text per language, or false", warnings).unwrap_or_default()
+}
+
+fn plain_folders(build: Option<&BTreeMap<String, ConfigValue>>) -> Result<PlainFolders, String> {
+    let names = |key: &str| -> Result<Vec<String>, String> {
+        let Some(value) = build.and_then(|b| b.get(key)) else { return Ok(Vec::new()) };
+        value.array().and_then(|names| names.iter().map(|n| n.text().cloned()).collect())
+            .ok_or_else(|| format!("[build] {key} must be a list of folders, such as [\"Gifts\"]."))
+    };
+    PlainFolders::new(&names("plain")?, &names("guest")?)
+        .map_err(|name| format!("[build] plain and guest name folders inside the site, such as \"Gifts\"; \"{name}\" is not one."))
+}
+
 /// Narrow typed config shared across hosts. Plugin contributions come from the
 /// separately supplied manifests, through `plugin_source::read_manifest`; the
 /// config's `[plugins]` settings (including arrays of tables) are host-owned.
@@ -107,7 +128,12 @@ pub struct CoreConfig {
     nav: Vec<(String, Option<i32>)>,
     math: Option<bool>,
     series_position: Option<bool>,
+    children_count: Vec<(String, String)>,
     passthrough: Vec<String>,
+    plain: PlainFolders,
+    plain_problem: Option<String>,
+    /// The `[fields.<name>]` tables, read for their `label` and what the editor's schema takes.
+    fields: BTreeMap<String, ConfigValue>,
 }
 
 impl CoreConfig {
@@ -124,10 +150,16 @@ impl CoreConfig {
             "[site] math", "true or false", &mut warnings));
         config.series_position = site.and_then(|site| read(site.get("series_position"), ConfigValue::boolean,
             "[site] series_position", "true or false", &mut warnings));
+        config.children_count = read_count(site.and_then(|site| site.get("children_count")), "[site] children_count", &mut warnings);
         let build = read(table.get("build"), ConfigValue::table, "[build]", "a table", &mut warnings);
         config.passthrough = build.and_then(|b| read(b.get("passthrough"), ConfigValue::array,
             "[build] passthrough", "a list", &mut warnings))
             .into_iter().flatten().filter_map(|v| v.text().cloned()).collect();
+        match plain_folders(build) {
+            Ok(plain) => config.plain = plain,
+            Err(problem) => { warnings.push(problem.clone()); config.plain_problem = Some(problem); }
+        }
+        config.fields = table.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
         let terms = read(table.get("terms"), ConfigValue::table, "[terms]", "a table", &mut warnings);
         for (key, value) in terms.into_iter().flatten() {
             match value {
@@ -135,10 +167,11 @@ impl CoreConfig {
                     // A nav entry needs no `fields`: `[terms.authors] nav = true` lists the built-in.
                     let nav = read(kind.get("nav"), ConfigValue::boolean,
                         &format!("[terms.{key}] nav"), "true or false", &mut warnings);
-                    let weight = read(kind.get("weight"), ConfigValue::integer,
-                        &format!("[terms.{key}] weight"), "an integer", &mut warnings);
+                    // `weight` is the older name of `order`.
+                    let order = read(kind.get("order").or_else(|| kind.get("weight")), ConfigValue::integer,
+                        &format!("[terms.{key}] order"), "an integer", &mut warnings);
                     if nav == Some(true) {
-                        config.nav.push((key.clone(), weight.and_then(|w| i32::try_from(w).ok())));
+                        config.nav.push((key.clone(), order.and_then(|w| i32::try_from(w).ok())));
                     }
                     config.kinds.extend(RawKind::read(key, kind, &mut warnings));
                 }
@@ -163,16 +196,90 @@ impl CoreConfig {
         self.series_position.unwrap_or(true)
     }
 
+    /// `[site].children_count` as language pairs: the count wording of every
+    /// listing whose page sets none.
+    pub fn children_count(&self) -> &[(String, String)] {
+        &self.children_count
+    }
+
     /// `[build].passthrough` in order; entries that are not text are dropped.
     pub fn passthrough(&self) -> &[String] {
         &self.passthrough
+    }
+
+    /// `[build].plain` and `[build].guest`. A value that names no folder is an error,
+    /// never an empty list: read as absent it would publish what strangers wrote whole.
+    pub fn plain_folders(&self) -> Result<&PlainFolders, &str> {
+        self.plain_problem.as_deref().map_or(Ok(&self.plain), Err)
     }
 
     pub fn terms_kinds(&self) -> Vec<RawKind> {
         crate::terms::config::with_builtins(&self.kinds, &self.disabled)
     }
 
-    /// The kinds with `nav = true` and their `weight`, by key; hosts apply
+    /// Each `[fields.<name>] label` that may be read, as language pairs, with
+    /// the problems found. A typed field and a placeable built-in may set one;
+    /// so may a name list a `[terms]` kind reads, which has no type and takes
+    /// only `label`. Any other table is the build's to refuse, and its label
+    /// is never read.
+    pub fn field_labels(&self, raw_kinds: &[RawKind]) -> (crate::fields::FieldLabels, Vec<String>) {
+        let (listed, _) = crate::terms::config::declared_name_list_fields(raw_kinds);
+        let mut labels = BTreeMap::new();
+        let mut problems = Vec::new();
+        for (name, value) in &self.fields {
+            let Some(sub) = value.table() else { continue };
+            let accepted = if crate::schema_fields::builtin_field(name).is_some() {
+                crate::schema_fields::PLACEABLE_BUILTINS.contains(&name.as_str())
+            } else if sub.get("type").and_then(ConfigValue::text).is_some() {
+                true
+            } else if listed.contains(name) {
+                for key in sub.keys().filter(|key| *key != "label") {
+                    problems.push(format!("[fields.{name}] is a name list a [terms] kind reads and takes only label; ignoring \"{key}\""));
+                }
+                true
+            } else {
+                false
+            };
+            let Some(label) = sub.get("label").filter(|_| accepted) else { continue };
+            match label.labels() {
+                Some(pairs) => {
+                    labels.insert(name.clone(), pairs);
+                }
+                None => problems.push(format!("[fields.{name}] `label` must be a string or a table of language labels; ignoring it")),
+            }
+        }
+        (labels, problems)
+    }
+
+    /// Each typed `[fields.<name>]` table as the editor's schema takes it: its
+    /// kind, its choices with their labels, its label and its folders. The build
+    /// reads the rest of the table and reports what is wrong with it. This parser
+    /// keeps no key order, so a choice written as a table of labels lists its
+    /// values by name.
+    pub fn declared_definitions(&self, raw_kinds: &[RawKind]) -> Vec<(String, crate::schema::FieldDefinition)> {
+        use crate::fields::{Choice, FieldDecl, FieldKind};
+        let (labels, _) = self.field_labels(raw_kinds);
+        self.fields.iter().filter_map(|(name, value)| {
+            let sub = value.table().filter(|_| crate::schema_fields::builtin_field(name).is_none())?;
+            let kind = FieldKind::from_name(sub.get("type")?.text()?)?;
+            let choices = match (kind, sub.get("of")) {
+                (FieldKind::Choice, Some(ConfigValue::Array(items))) => items.iter().filter_map(ConfigValue::text)
+                    .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v.clone())] }).collect(),
+                (FieldKind::Choice, Some(ConfigValue::Table(items))) => items.iter()
+                    .filter_map(|(v, label)| Some(Choice { value: v.clone(), labels: label.labels()? })).collect(),
+                (FieldKind::Choice, _) => return None,
+                _ => Vec::new(),
+            };
+            let scope = match sub.get("in") {
+                Some(ConfigValue::Array(items)) => items.iter().filter_map(ConfigValue::text).cloned().collect(),
+                _ => Vec::new(),
+            };
+            let decl = FieldDecl { name: name.clone(), kind, choices, scope, label: labels.get(name).cloned().unwrap_or_default(), ..Default::default() };
+            Some((decl.name.clone(), decl.definition()?))
+        }).collect()
+    }
+
+    /// The kinds with `nav = true` and their `order`, by key; hosts apply
     /// their recorded written order.
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
         self.nav.clone()

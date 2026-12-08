@@ -1145,11 +1145,10 @@ fn seta_form_injects_with_site_id_but_no_deploy_method() {
     );
 }
 
-/// A site that publishes with a deploy plugin has no subscribing, even with a
-/// site id left from moss hosting: its footer form is pending, which published
-/// pages hide.
+/// Subscribing follows the site id to a deploy plugin's host, and a folder
+/// with no site id there keeps a pending footer form, which published pages hide.
 #[test]
-fn seta_form_is_pending_when_a_deploy_plugin_publishes_the_site() {
+fn seta_form_follows_the_site_id_to_a_deploy_plugin() {
     use crate::build::types::ParsedDocument;
     use tempfile::TempDir;
     let test_tmp = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/test-tmp");
@@ -1164,29 +1163,32 @@ fn seta_form_is_pending_when_a_deploy_plugin_publishes_the_site() {
     )
     .unwrap();
     let pages = vec![ParsedDocument { url_path: "index.html".to_string(), ..Default::default() }];
-    let deploy = DomainDeploymentConfig {
-        site_id: Some("my-lab".into()),
-        deploy_method: Some("github-pages".into()),
-        ..Default::default()
+    let footer = |site_id: Option<&str>| {
+        let deploy = DomainDeploymentConfig {
+            site_id: site_id.map(str::to_string),
+            deploy_method: Some("github-pages".into()),
+            ..Default::default()
+        };
+        let slots = generate_native_slots(
+            &ServicesConfig::default(),
+            project_path,
+            email_installed(project_path),
+            crate::build::features::comment::MATTERS_DOMAIN_FALLBACK,
+            &HashMap::new(),
+            &pages,
+            "en",
+            None,
+            &deploy,
+            false,
+            None,
+            None,
+            None,
+        );
+        slots.get_html("footer-end", "index.html").expect("the form is drawn")
     };
-    let slots = generate_native_slots(
-        &ServicesConfig::default(),
-        project_path,
-        email_installed(project_path),
-        crate::build::features::comment::MATTERS_DOMAIN_FALLBACK,
-        &HashMap::new(),
-        &pages,
-        "en",
-        None,
-        &deploy,
-        false,
-        None,
-        None,
-        None,
-    );
-    let html = slots.get_html("footer-end", "index.html").expect("the form is still drawn for the preview");
-    assert!(!html.contains("/sites/my-lab/subscribe"), "no form may post for a site published elsewhere: {html}");
-    assert!(html.contains(r#"data-moss-pending="true""#), "{html}");
+    let wired = footer(Some("my-lab"));
+    assert!(wired.contains("/sites/my-lab/subscribe") && !wired.contains("data-moss-pending"), "{wired}");
+    assert!(footer(None).contains(r#"data-moss-pending="true""#));
 }
 
 /// site_id present → wired seta form, regardless of leftover third-party
@@ -1740,7 +1742,7 @@ fn colophon_slot_merge_emits_class_even_without_lookup() {
         community_rating_count: None,
         external_urls: None,
     };
-    // The single file older moss kept, keyed by uid: the build moves it first.
+    // The single file older moss kept, keyed by uid: the build reads it first.
     let legacy = serde_json::json!({"schemaVersion": "2.0.0", "articles": {"uid-r": review_item}});
     std::fs::write(social_dir.join("review.json"), serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
     let mut article_map = HashMap::new();
@@ -1797,7 +1799,6 @@ fn colophon_slot_merge_emits_class_even_without_lookup() {
         after_title
     );
     assert!(after_title.contains("★★★☆☆"), "the article's own rating: {after_title}");
-    assert!(!social_dir.join("review.json").exists(), "the old file moved into the per-item store");
 }
 
 // ===== should_inject_subscribe_assets helper =====
@@ -2189,7 +2190,7 @@ fn site_config_with_kinds(kinds: Vec<TermKind>) -> SiteConfig {
 }
 
 fn place_kind(explorer: Option<bool>) -> TermKind {
-    TermKind {
+    TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],

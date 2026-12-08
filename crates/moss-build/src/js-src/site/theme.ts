@@ -395,12 +395,12 @@ initAmbientVideos();
 // theme.js is the nav-chrome runtime and is already on every page — a second
 // request for ~600 bytes would cost more than the code does. The module
 // self-wires on import (DOMContentLoaded + `moss-morph-patched`).
-import "./nav/breadcrumb-hint";
+import "./nav/trail/breadcrumb-hint";
 
 // The masthead breadcrumb folds like the island (breadcrumb-fold.ts is the
 // shared algorithm): middle segments fold whole into a `…` levels menu
 // instead of ellipsising to unreadable stubs. Self-wires on import.
-import "./nav/masthead-fold";
+import "./nav/trail/masthead-fold";
 
 // On a plain-site-name masthead that wraps, the toggle cluster stays on row 1
 // beside the name and the links take row 2 alone, spread edge to edge — a
@@ -427,11 +427,13 @@ import "./nav/nav-island";
 // no-ops on a page whose <body> carries no `data-header-scroll`.
 import "./nav/header-scroll";
 
-// The blurred placeholder an image is painted with until it loads. Its own
-// module so the scan and the load listener can be tested without this
-// bundle's side effects; wired here because theme.js is on every page.
-import { initImagePlaceholders } from "./image-placeholder";
+// The blurred placeholder an image is painted with until it loads, and
+// `--moss-hero-image` once the hero's picture has. Their own module so the
+// load listeners can be tested without this bundle's side effects; wired here
+// because theme.js is on every page.
+import { initHeroImage, initImagePlaceholders } from "./image-placeholder";
 initImagePlaceholders();
+initHeroImage();
 
 // ==========================================================================
 // Vertical typesetting: remap wheel/trackpad to horizontal scroll

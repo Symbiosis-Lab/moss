@@ -1,6 +1,6 @@
 //! A listing's one-line rows: a date or count, then the title.
 
-use super::{event_card_links, lang_attr, lang_mark, leaf_meta, link_or_box, meta_text, subtitle_html, EventCardLinks};
+use super::{card_links, lang_attr, lang_mark, leaf_meta, link_or_box, meta_text, subtitle_html, CardLinks};
 use crate::i18n::dates as date_formatters;
 use crate::media::html_escape;
 use crate::page::card::{root_attrs, ChildItemProps, RowLang};
@@ -8,7 +8,7 @@ use crate::page::card::{root_attrs, ChildItemProps, RowLang};
 /// Properties for rendering an article list item
 #[derive(Debug, Clone, Default)]
 pub struct ArticleListItemProps {
-    /// Formatted date display (e.g., "2025 · 09" or "September 2, 2025")
+    /// Formatted date display (e.g., "2025 · 09" or "Sep 2, 2025")
     pub date_display: String,
     /// Raw ISO date string for sorting (e.g., "2025-09-24T20:49:08.546Z")
     pub date_raw: Option<String>,
@@ -20,8 +20,9 @@ pub struct ArticleListItemProps {
     /// The page's own `url_path`, which breaks a tie between two rows on the
     /// same date — the same key the folder's series links use.
     pub url_path: String,
-    /// The page's `weight:`, which orders rows on one date.
-    pub weight: Option<i32>,
+    pub rel_attr: &'static str,
+    /// The page's `order:`, which orders rows on one date.
+    pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked (`ParsedDocument::place_names`)
     /// — shown next to the date by [`with_place`]. `None` for a page with no
     /// resolved `location:`.
@@ -50,7 +51,8 @@ impl From<&ChildItemProps> for ArticleListItemProps {
             url: item.url.clone(),
             title: item.title.clone(),
             url_path: item.url_path.clone(),
-            weight: item.weight,
+            rel_attr: item.rel_attr,
+            order: item.order,
             place: item.place.clone(),
             when_html: item.when_html.clone(),
             when: item.when.clone(),
@@ -69,7 +71,7 @@ impl ArticleListItemProps {
             is_folder: false,
             label: &self.title,
             url_path: &self.url_path,
-            weight: self.weight,
+            order: self.order,
         }
     }
 }
@@ -118,9 +120,9 @@ pub fn render(
     typesetting: Option<&str>,
 ) -> String {
     if no_date {
-        let (open, close) = link_or_box(props.url.as_deref(), "span", r#" class="moss-prefix-link""#);
+        let (open, close) = link_or_box(props.url.as_deref(), "span", &format!(r#" class="moss-prefix-link"{}"#, props.rel_attr));
         return format!(
-            r#"<p class="moss-card"{}>{open}{}{close}</p>"#,
+            r#"<p class="moss-card" data-shape="minimal"{}>{open}{}{close}</p>"#,
             root_attrs(props.source_file.as_deref(), props.when.as_ref()),
             title_with_subtitle(
                 format!(r#"<span class="moss-prefix-link-title title"{}>{}{}</span>"#, lang_attr(props.lang.as_ref()), html_escape(&props.title), lang_mark(props.lang.as_ref())),
@@ -161,9 +163,9 @@ pub fn render(
             date_display
         )
     };
-    let (open, close) = link_or_box(props.url.as_deref(), "span", r#" class="moss-prefix-link""#);
+    let (open, close) = link_or_box(props.url.as_deref(), "span", &format!(r#" class="moss-prefix-link"{}"#, props.rel_attr));
     format!(
-        r#"<p class="moss-card"{}>{open}{}{}{close}</p>"#,
+        r#"<p class="moss-card" data-shape="minimal"{}>{open}{}{}{close}</p>"#,
         root_attrs(props.source_file.as_deref(), props.when.as_ref()),
         prefix,
         title_with_subtitle(
@@ -177,7 +179,7 @@ pub fn render(
 /// ordinary row is one anchor around its whole text; an event row keeps the
 /// same flex box as a `<div>`, links only its title, and carries its action
 /// links after the title.
-fn row_parts(props: &ChildItemProps, event: Option<&EventCardLinks>, row_class: &str, title_class: &str) -> (String, String, String) {
+fn row_parts(props: &ChildItemProps, event: Option<&CardLinks>, row_class: &str, title_class: &str) -> (String, String, String) {
     match event {
         Some(links) => (
             format!(r#"<div class="{row_class}">"#),
@@ -189,7 +191,7 @@ fn row_parts(props: &ChildItemProps, event: Option<&EventCardLinks>, row_class: 
             "</div>".to_string(),
         ),
         None => {
-            let (open, close) = link_or_box(props.url.as_deref(), "div", &format!(r#" class="{row_class}""#));
+            let (open, close) = link_or_box(props.url.as_deref(), "div", &format!(r#" class="{row_class}"{}"#, props.rel_attr));
             (
                 open,
                 title_with_subtitle(format!(r#"<span class="{title_class}"{}>{}{}</span>"#, lang_attr(props.lang.as_ref()), html_escape(&props.title), lang_mark(props.lang.as_ref())), props.subtitle.as_deref()),
@@ -210,7 +212,7 @@ fn row_parts(props: &ChildItemProps, event: Option<&EventCardLinks>, row_class: 
 ///   [`meta_text`].
 /// - For articles without date: renders title only
 pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typesetting: Option<&str>) -> String {
-    let event = event_card_links(props, lang);
+    let event = card_links(props, lang);
     let event = event.as_ref();
 
     if props.child_count.is_some() {
@@ -224,7 +226,7 @@ pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typeset
             // Folder WITH description: title + count suffix, description below
             let (open, title, close) = row_parts(props, event, "moss-prefix-link moss-folder-link", "moss-prefix-link-title");
             format!(
-                r#"<div class="moss-card moss-folder-item"{}>{}{}{}{}<p class="moss-folder-description"{}>{}</p></div>"#,
+                r#"<div class="moss-card moss-folder-item" data-shape="minimal"{}>{}{}{}{}<p class="moss-folder-description"{}>{}</p></div>"#,
                 props.root_attrs(), open, title, meta_span("moss-prefix-link-suffix"), close, lang_attr(props.lang.as_ref()),
                 crate::page::excerpt::render_description_html(desc)
             )
@@ -232,7 +234,7 @@ pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typeset
             // Folder WITHOUT description: count in prefix slot
             let (open, title, close) = row_parts(props, event, "moss-prefix-link", "moss-prefix-link-title");
             format!(
-                r#"<div class="moss-card"{}>{}{}{}{}</div>"#,
+                r#"<div class="moss-card" data-shape="minimal"{}>{}{}{}{}</div>"#,
                 props.root_attrs(), open, meta_span("moss-prefix-link-prefix"), title, close
             )
         }
@@ -242,7 +244,7 @@ pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typeset
         let date = leaf_meta(date_display, props.when_html.as_deref(), props.place.as_deref(), props.credits.as_deref());
         let (open, title, close) = row_parts(props, event, "moss-prefix-link", "moss-prefix-link-title");
         format!(
-            r#"<div class="moss-card"{}>{}<span class="moss-prefix-link-prefix date">{}</span>{}{}</div>"#,
+            r#"<div class="moss-card" data-shape="minimal"{}>{}<span class="moss-prefix-link-prefix date">{}</span>{}{}</div>"#,
             props.root_attrs(), open, date, title, close
         )
     } else {
@@ -251,7 +253,7 @@ pub fn render_child(props: &ChildItemProps, lang: crate::i18n::Language, typeset
         let (open, title, close) = row_parts(props, event, "moss-prefix-link", "moss-prefix-link-title");
         let prefix = if meta.is_empty() { String::new() } else { format!(r#"<span class="moss-prefix-link-prefix date">{meta}</span>"#) };
         format!(
-            r#"<div class="moss-card"{}>{}{}{}{}</div>"#,
+            r#"<div class="moss-card" data-shape="minimal"{}>{}{}{}{}</div>"#,
             props.root_attrs(), open, prefix, title, close
         )
     }

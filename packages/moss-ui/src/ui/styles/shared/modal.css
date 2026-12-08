@@ -113,8 +113,8 @@
    A former `left: calc(--action-panel-width + --moss-divider-width)` inset (design
    C1, meant to keep the divider grabbable under the scrim) pushed the scrim one
    `--moss-divider-width` past the seam, leaving that strip of preview undarkened.
-   The divider is not a valued drag target under a focus-trapped modal, so full
-   coverage wins over grabbability.
+   The app's shell lifts the divider above the scrim instead, so the line still
+   grabs under a modal.
 
    Only the DIALOG BOX still gets an override: it re-centers into the visible
    preview region and caps its width so a wide dialog never overflows the region
@@ -190,6 +190,7 @@ body:has(#moss-titlebar) {
 }
 .moss-modal-actions {
   display: flex;
+  flex-wrap: wrap; /* three answers are wider than the dialog in German */
   align-items: center;
   gap: var(--moss-space-xs);
 }
@@ -301,6 +302,11 @@ body:has(#moss-titlebar) {
 .moss-publish-preflight-open:focus-visible {
   outline: none;
   box-shadow: var(--moss-focus-ring);
+}
+/* A row action that waits keeps its label, so the row does not move. */
+.moss-publish-preflight-open[aria-busy="true"] {
+  opacity: 0.5;
+  cursor: progress;
 }
 
 /* ============================================================

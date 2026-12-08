@@ -17,7 +17,9 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [Request forms: a form written in markdown, sent to a form service](request-forms/README.md) | In progress |
 | [Syndication: one contract for posting copies to other networks](syndication/README.md) | In progress |
 | [Country maps: colour whole countries from a table](country-maps/README.md) | In progress |
+| [Counts from pages: a number, bars and a region map that follow the pages](counts-from-pages/README.md) | In progress |
 | [A position ruler for a row along an ordered axis](position-ruler/README.md) | Proposed |
+| [Three defaults site themes keep writing for themselves](theme-defaults-from-site-themes/README.md) | Proposed |
 | [Plugin accounts: one Sign in button for every channel](plugin-accounts/README.md) | Proposed |
 | [Duplicate stores in a synced folder: heal them, and stop making them](synced-store-duplicates/README.md) | Shipped |
 | [Keep what a build reads downloaded, in a cloud site folder](keep-site-downloaded/README.md) | Proposed |
@@ -27,7 +29,9 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [A hero that stays while the page rises over it](fixed-hero/README.md) | Proposed |
 | [A site-wide date style](site-date-style/README.md) | Proposed |
 | [Plugin sandbox: declared hosts, budgets, no network in a build](plugin-sandbox/README.md) | In progress |
-| [Try moss on the landing page, with nothing to install](try-it-on-the-landing/README.md) | In progress |
+| [Markdown copies: every page readable as markdown](markdown-copies/README.md) | Proposed |
+| [A cloud drive's conflict copy is held back, and you are asked](drive-conflict-copies/README.md) | Proposed |
+| [Try moss on the landing page, with nothing to install](try-it-on-the-landing/README.md) | Withdrawn |
 
 ## Status
 

@@ -23,8 +23,6 @@ struct Pin {
     /// The selector this one is read inside, where the guide names a part of a block.
     within: &'static str,
     selector: &'static str,
-    /// False where the guide describes the shape in words and prints no selector.
-    printed: bool,
     /// The pages it matches on, or `&[]` for every page; it matches nothing on the rest.
     pages: &'static [&'static str],
     /// One entry per element it matches, in document order: text only that element holds.
@@ -32,15 +30,11 @@ struct Pin {
 }
 
 const fn pin(selector: &'static str, pages: &'static [&'static str], matches: &'static [&'static str]) -> Pin {
-    Pin { within: "", selector, printed: true, pages, matches }
+    Pin { within: "", selector, pages, matches }
 }
 
 const fn part(within: &'static str, selector: &'static str, pages: &'static [&'static str], matches: &'static [&'static str]) -> Pin {
-    Pin { within, selector, printed: true, pages, matches }
-}
-
-const fn described(selector: &'static str, pages: &'static [&'static str], matches: &'static [&'static str]) -> Pin {
-    Pin { within: "", selector, printed: false, pages, matches }
+    Pin { within, selector, pages, matches }
 }
 
 const CARD: &str = ".moss-grid > a.moss-card";
@@ -60,9 +54,9 @@ const PINS: &[Pin] = &[
     part(CARD, ".moss-card-description", &[SHAPES], &["Harbour in one line", "Lantern in one line", "Orchard in one line"]),
     // The grid of linked pictures, and neither the page cards nor the grid of plain cells.
     pin(r#".moss-grid:has(> a.moss-grid-card[data-kind="link"])"#, &[SHAPES], &["/quay.png"]),
-    pin("body > footer > p:has(+ .moss-subscribe)", &[], &["a room by the harbour"]),
+    pin("body > footer > .moss-subscribe", &[], &["moss-subscribe"]),
     pin("body > footer > .moss-grid", &[], &["Prices"]),
-    pin("body > footer > .moss-grid + p", &[], &["mailto:mail@example.org"]),
+    pin("body > footer > p", &[], &["a room by the harbour", "mailto:mail@example.org"]),
     // The button to a sign-up form on another service.
     pin("body > footer > .moss-buttons > .moss-btn", &[], &["forms.example/s/harbor-letter"]),
     // Two links on consecutive lines; the paragraph holding one link stays out.
@@ -70,21 +64,9 @@ const PINS: &[Pin] = &[
     // The people page opens with a hero too.
     pin(r#"body[data-page="home"] > .moss-hero"#, &[HOME], &["A hall for hire"]),
     pin(r#"body[data-page="home"] > header"#, &[HOME], &["main-nav"]),
-    // Matches the jury as well as the credits, which is why the guide asks for
-    // a count; the list with no bold and the one under an h3 stay out.
-    pin("article h2 + ul:has(> li > strong:first-child)", &[PEOPLE], &["Lighting", "Robin Example"]),
-    // A picture and then two lines, or a heading. Only a picture with no caption
-    // is a `p > picture` (`![alt|](x.png)`); one with a caption is a `figure`, so
-    // the same cell written with one stays out, as does a picture over one line.
-    described(
-        ".moss-grid-card:has(> p:first-child > picture:only-child):has(> p:nth-child(2):last-child > br)",
-        &[PEOPLE],
-        &["/alex.png"],
-    ),
-    described(".moss-grid-card:has(> p:first-child > picture:only-child):has(> h3:nth-child(2))", &[PEOPLE], &["/sam.png"]),
-    // A cell that opens with a picture and has words after it, however they are
-    // written; the captioned picture is a `figure` and stays out.
-    pin(".moss-grid-card:has(> p:first-child > picture):has(> :nth-child(2))", &[PEOPLE], &["/alex.png", "/sam.png", "/kim.png"]),
+    // Matches the jury and the thanks as well as the credits, which is why the
+    // guide asks for a count; the list with no bold stays out.
+    pin("article ul:has(> li > strong:first-child)", &[PEOPLE], &["Lighting", "Robin Example", "Printing"]),
     // A band across the window; the grid with the same width word stays out.
     pin(r#"article.container > div[data-width="screen"]:not([class])"#, &[SHAPES], &["A statement across the window"]),
     pin(".moss-hero-content h1 + p", &[SHOW], &["12 October, Example Hall"]),
@@ -99,8 +81,7 @@ const PNG: &[u8] = &[
 ];
 
 const PICTURES: &[&str] = &[
-    "hall.png", "quay.png", "pier.png", "mole.png", "alex.png", "sam.png", "robin.png", "kim.png",
-    "work/one.png", "work/two.png", "work/three.png",
+    "hall.png", "quay.png", "pier.png", "mole.png", "work/one.png", "work/two.png", "work/three.png",
 ];
 
 const HOME_MD: &str = "---
@@ -202,26 +183,6 @@ title: People
 ### Thanks
 
 - **Printing** Example Press
-
-:::grid 2
-![Alex Example|](alex.png)
-
-Alex Example
-Director
-+++
-![Sam Sample|](sam.png)
-
-### Sam Sample
-+++
-![[robin.png|Robin Example, chair]]
-
-Robin Example
-Chair
-+++
-![Kim Sample|](kim.png)
-
-Jury.
-:::
 ";
 
 const FOOTER_MD: &str = "Example Hall, a room by the harbour.
@@ -293,7 +254,6 @@ fn each_selector_the_guide_teaches_matches_only_the_content_it_names() {
 fn the_guide_prints_each_pinned_selector() {
     let missing: Vec<&str> = PINS
         .iter()
-        .filter(|pin| pin.printed)
         .flat_map(|pin| [pin.within, pin.selector])
         .filter(|selector| {
             let printed = |doc: &str| doc.contains(&format!("`{selector}`")) || doc.contains(&format!("`{selector} {{")) || doc.contains(&format!("\n{selector} {{"));

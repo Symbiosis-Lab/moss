@@ -4,8 +4,31 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 
-use super::inline_body::IdScopes;
+use moss_core::render::cards::stream::IdScopes;
 use crate::build::types::ParsedDocument;
+
+/// What the listings of one build count their cards in where a page says
+/// nothing, and the pages whose `children_count:` they read.
+#[derive(Default)]
+pub(crate) struct ListingCounts {
+    /// `[site] children_count` as language pairs.
+    pub site: Vec<(String, String)>,
+    pub reads: std::sync::Mutex<crate::build::emit::inventory::CountReads>,
+}
+
+impl ListingCounts {
+    /// Records whether a listing on the page at `url_path` counted a card in the page's wording.
+    pub(crate) fn note(&self, url_path: &str, read: &Cell<bool>) {
+        if read.get() {
+            self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).read.insert(url_path.to_string());
+        }
+    }
+
+    /// Records that the page at `url_path` was kept from the last build unrendered.
+    pub(crate) fn carry(&self, url_path: &str) {
+        self.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner).carried.insert(url_path.to_string());
+    }
+}
 
 /// The page the listings being drawn sit on, and what they have drawn on it.
 pub(crate) struct ListingHost {
@@ -19,21 +42,26 @@ pub(crate) struct ListingHost {
     pub streamed: RefCell<BTreeSet<String>>,
     /// The id prefixes the bodies drawn whole on it took.
     pub id_scopes: RefCell<IdScopes>,
-    /// Its `children_count:`, which every listing on it counts in.
+    /// Its `children_count:`, else `[site] children_count` in its language:
+    /// what every listing on it counts in.
     pub count: Option<moss_core::frontmatter_union::ChildrenCount>,
+    /// A card on it counted in `count`'s place, set or not.
+    pub count_read: Cell<bool>,
 }
 
 impl ListingHost {
-    pub(crate) fn of(doc: &ParsedDocument) -> Self {
+    pub(crate) fn of(doc: &ParsedDocument, counts: &ListingCounts) -> Self {
+        let lang_tag = moss_core::page::site_page::SitePage::content_lang(doc).to_string();
         let own_html = format!("{}{}", doc.hero_html.as_deref().unwrap_or_default(), doc.html_content);
         Self {
             url_path: doc.url_path.clone(),
-            lang_tag: moss_core::page::site_page::SitePage::content_lang(doc).to_string(),
+            count: doc.children_count.clone().or_else(|| moss_core::frontmatter_union::ChildrenCount::in_lang(&counts.site, &lang_tag)),
+            lang_tag,
             urls: Default::default(),
             stream: Cell::new(false),
             streamed: Default::default(),
             id_scopes: RefCell::new(IdScopes::around(&own_html)),
-            count: doc.children_count.clone(),
+            count_read: Cell::new(false),
         }
     }
 

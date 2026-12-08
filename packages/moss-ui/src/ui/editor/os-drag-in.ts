@@ -35,7 +35,7 @@
 
 import { host, type CopyInReport } from "../host";
 import { ASSET_REGISTRY, lookupAsset } from './asset-registry.generated';
-import type { MediaPickKind } from './media-pick-kind';
+import type { MediaPickKind } from './cm-shortcode-catalog';
 import { t } from "../i18n/index";
 import { showToast } from "../shared/ui/toast/toast-manager";
 import { toAbsolute, childPath, relativeInside, parentDirOf, baseName } from './path-domain';

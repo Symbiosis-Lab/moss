@@ -3,7 +3,7 @@
 // Priority-based overflow hides lowest-priority chips first.
 // Unified "+" / "+N" button shows overflow + add-property dropdown.
 
-import type { ContentSchema, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
+import type { ContentSchema, DeclaredField, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { PageFacts } from '@symbiosis-lab/moss-ui';
 import { openOverlay, type OverlayHandle } from './overlay';
 import { buildEventTimeEditor } from './event-time-editor';
@@ -14,14 +14,15 @@ import { armOutsideDismiss } from "../shared/ui/dismiss-outside";
 import { stripWikilinkBrackets, wikilinkTarget, wrapWikilink } from '@symbiosis-lab/moss-syntax';
 import type { FrontmatterStore, FrontmatterValues } from './frontmatter-store';
 import { suggestionFor, paintSuggestion, sameSuggestions, type Suggestions } from './expand-derived/chip-suggestions';
-import { t, chipLabel, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap } from "../i18n/index";
+import { t, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap } from "../i18n/index";
 import { sourceAssetUrl } from './source-asset-url';
 import { browseButton, canBrowse } from './asset-picker/browse-button';
 import { deepEqual as chipValuesEqual } from './document-history';
-import { appliesHere, autoHint, NO_PAGE_FACTS } from './field-applies';
+import { appliesHere, autoHint, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
+import { newSettingRow } from './chip-new-setting';
 
 /** A chip field entry: key, schema definition, and current value. */
 interface ChipField { key: string; def: FieldDefinition | null; value: unknown; suggestion?: string }
@@ -259,7 +260,7 @@ const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
       for (const opt of def?.enum_values ?? []) {
         const o = document.createElement('option');
         o.value = opt;
-        o.textContent = opt;
+        o.textContent = choiceText(def, opt);
         if (opt === cur) o.selected = true;
         el.appendChild(o);
       }
@@ -396,6 +397,8 @@ export class ChipBar {
   private pageFacts: PageFacts = NO_PAGE_FACTS;
   /** @see the `onFieldEdit` constructor option. */
   private onFieldEdit: (key: string, before: unknown, after: unknown) => void = () => {};
+  /** @see the `onSchema` constructor option. */
+  private onSchema: (schema: ContentSchema) => void = () => {};
   /**
    * The value of the field an open edit popover owns, as it was when the
    * popover opened. `closePop` compares against it and emits at most one
@@ -433,15 +436,14 @@ export class ChipBar {
   // click-away) drops this and the ghost; nothing was ever written.
   // Provisionality lives here, in UI state, NOT in the store: the store
   // stays the single source of persisted truth.
-  // `seed`: the value the page already has (Nav settings); a seeded ghost previews it.
-  private provisional: { key: string; def: FieldDefinition | null; widget: string; seed?: unknown } | null = null;
+  private provisional: { key: string; def: FieldDefinition | null; widget: string } | null = null;
   // Removes the document-level dismiss listeners of a provisional checkbox
   // ghost (which has no popover to own its dismissal). Null when none armed.
   private provisionalDismissCleanup: (() => void) | null = null;
   // Set for exactly one closePop(): right-clicking a provisional ghost closes
   // its edit popover to make room for the context menu, and that close must
   // NOT be read as the user dismissing the ghost (onOverlayClosed's usual
-  // rule). The ctx menu then owns the ghost's fate: "Remove field" dismisses,
+  // rule). The ctx menu then owns the ghost's fate: "Remove setting" dismisses,
   // anything else re-arms the document-level dismissal.
   private retainProvisionalOnClose = false;
 
@@ -465,6 +467,8 @@ export class ChipBar {
        * it replaces.
        */
       onFieldEdit?: (key: string, before: unknown, after: unknown) => void;
+      /** The schema changed under the bar (the writer declared a setting); the next page's bar should get this one. */
+      onSchema?: (schema: ContentSchema) => void;
     },
   ) {
     this.schema = schema;
@@ -474,21 +478,12 @@ export class ChipBar {
     this.afterVaultImport = opts?.afterVaultImport ?? (async () => {});
     this.slotRole = opts?.slotRole ?? null;
     this.onFieldEdit = opts?.onFieldEdit ?? (() => {});
+    this.onSchema = opts?.onSchema ?? (() => {});
     // Subscribe to store changes: re-render when values change externally.
     // The store notifies immediately on setField so chip-bar reflects every
     // user interaction without buffering. External writes (onFileChanged) also
     // flow through the same subscriber path, keeping both surfaces in sync.
-    this.unsubscribe = this.store.subscribe((_values) => {
-      // While a popover is open, defer the full re-render to avoid destroying
-      // the user's in-progress input. Mark pendingRefresh so closePop fires
-      // renderChips on close. The chip behind the popover is live-painted by
-      // repaintChipValue independently of this path.
-      if (this.activeOverlay) {
-        this.pendingRefresh = true;
-      } else if (this.container) {
-        this.renderChips();
-      }
-    });
+    this.unsubscribe = this.store.subscribe(() => this.redraw());
     // Live language switch (no restart): rebuild the chip bar (field labels,
     // chip labels/tooltips) under the new locale. While a popover is open, an
     // in-progress edit must not be destroyed — defer via localeRefreshPending
@@ -588,7 +583,17 @@ export class ChipBar {
   setSuggestions(next: Suggestions): void {
     if (sameSuggestions(this.suggestions, next)) return;
     this.suggestions = { ...next };
-    if (this.activeOverlay) this.pendingRefresh = true; else if (this.container) this.renderChips();
+    this.redraw();
+  }
+
+  /**
+   * Redraw the chips, or wait for the open popover to close: a redraw under it
+   * would destroy the input in progress. `repaintChipValue` paints the chip
+   * behind the popover meanwhile.
+   */
+  private redraw(): void {
+    if (this.activeOverlay) this.pendingRefresh = true;
+    else if (this.container) this.renderChips();
   }
 
   /**
@@ -705,7 +710,7 @@ export class ChipBar {
    * synthesizing it would silently flip a frontmatter value from a preview
    * gesture, so those fall back to the reveal wash instead.
    */
-  openField(fieldName: string, seed?: unknown): void {
+  openField(fieldName: string): void {
     if (!this.container) return;
     if (this.hiddenFields.some(f => f.key === fieldName)) {
       this.promoteToFront(fieldName);
@@ -717,7 +722,7 @@ export class ChipBar {
     const widget = this.widgetFor(def, this.store.getValues()[fieldName]);
     if (!chip) {
       if (!def || widget !== 'checkbox') return;
-      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget, seed);
+      this.beginProvisionalAdd({ key: fieldName, def, value: undefined }, widget);
       this.revealField(fieldName);
       return;
     }
@@ -785,7 +790,7 @@ export class ChipBar {
     // The flash only says "look here" — it has to be SAID which key went, and
     // only a live region announces a change; same idiom as the save badges
     // (inline-status.ts).
-    this.announce(t('chip.removed_field').replace('{field}', chipLabel(removedKey)));
+    this.announce(t('chip.removed_field').replace('{field}', fieldLabel(this.schema.frontmatter.fields[removedKey], removedKey)));
   }
 
   /**
@@ -1114,23 +1119,26 @@ export class ChipBar {
     return followTermChip(e, key, this.store.getValues()[key], name);
   }
 
-  /** Decide the add list's fields and their automatic values; refresh after each build. */
-  setPageFacts(facts: PageFacts): void { this.pageFacts = facts; }
+  /** Decide the add list's fields, their automatic values and which set fields the last build did not read; refresh after each build. */
+  setPageFacts(facts: PageFacts): void {
+    const before = this.pageFacts.unread.join();
+    this.pageFacts = facts;
+    if (facts.unread.join() !== before) this.redraw();
+  }
 
   private mkChip(key: string, def: FieldDefinition | null, value: unknown, signal?: AbortSignal, provisional = false): HTMLElement {
     const c = document.createElement('span');
     c.className = 'chip';
     c.dataset.key = key;
     if (provisional) c.classList.add('chip--provisional');
+    else if (this.pageFacts.unread.includes(key)) c.classList.add('chip--unread');
     const widget = provisional
       ? (this.provisional?.widget ?? this.widgetFor(def, value))
       : this.widgetFor(def, value);
 
     // Boolean chip: toggle on click; a provisional ghost's first click commits its preview.
     if (widget === 'checkbox') {
-      // A seeded ghost previews the seed and its click writes the flip.
-      const seed = provisional ? this.provisional?.seed : undefined;
-      const preview = seed !== undefined ? !!seed : !!this.defaultValueForWidget('checkbox', def);
+      const preview = !!this.defaultValueForWidget('checkbox', def);
       const isOn = provisional ? preview : !!value;
       c.classList.add(isOn ? 'bool-on' : 'bool-off');
       const ic = document.createElement('span');
@@ -1139,7 +1147,7 @@ export class ChipBar {
       c.appendChild(ic);
       const k = document.createElement('span');
       k.className = 'chip-key';
-      k.textContent = chipLabel(key);
+      k.textContent = fieldLabel(def, key);
       c.appendChild(k);
       applyFieldHint(c, key);
       const sep = document.createElement('span');
@@ -1154,7 +1162,7 @@ export class ChipBar {
         e.stopPropagation();
         if (provisional) {
           // First commit: materialize the ghost with the value it previews.
-          this.commitField(key, seed !== undefined ? !preview : preview, { immediate: true });
+          this.commitField(key, preview, { immediate: true });
           return;
         }
         // Boolean toggle is a discrete gesture → immediate write. Through
@@ -1176,7 +1184,7 @@ export class ChipBar {
     // Standard chip: key | value
     const k = document.createElement('span');
     k.className = 'chip-key';
-    k.textContent = chipLabel(key);
+    k.textContent = fieldLabel(def, key);
     c.appendChild(k);
     applyFieldHint(c, key);
     const sep = document.createElement('span');
@@ -1187,7 +1195,7 @@ export class ChipBar {
     // Union chips (children, series) are standard chips whose popover holds
     // the three-way choice; the pill states the value once, in words.
     if (widget === 'union') this.renderUnionValue(v, def, value);
-    else this.renderChipValue(v, widget, value);
+    else this.renderChipValue(v, widget, choiceText(def, value));
     c.appendChild(v);
 
     c.addEventListener('click', (e) => {
@@ -1383,7 +1391,7 @@ export class ChipBar {
    */
   /** Drop a provisional ghost: nothing was ever written, the file never
    *  changed. The one dismissal path shared by click-away/Escape (via
-   *  armProvisionalDismiss) and the ghost's context-menu "Remove field". */
+   *  armProvisionalDismiss) and the ghost's context-menu "Remove setting". */
   private dismissProvisional(): void {
     this.disarmProvisionalDismiss();
     if (!this.provisional) return;
@@ -1435,7 +1443,7 @@ export class ChipBar {
     const valueSpan = entry.el.querySelector('.chip-value') as HTMLElement | null;
     if (!valueSpan) return;
     if (widget === 'union') this.renderUnionValue(valueSpan, def, value);
-    else this.renderChipValue(valueSpan, widget, value);
+    else this.renderChipValue(valueSpan, widget, choiceText(def, value));
     const suggestion = suggestionFor(key, this.store.getValues(), this.suggestions);
     if (suggestion) paintSuggestion(entry.el, valueSpan, suggestion);
   }
@@ -1517,7 +1525,7 @@ export class ChipBar {
         hdr.className = 'pop-hdr';
         const tit = document.createElement('span');
         tit.className = 'pop-title';
-        tit.textContent = chipLabel(key);
+        tit.textContent = fieldLabel(def, key);
         hdr.appendChild(tit);
         const x = document.createElement('span');
         x.className = 'pop-x';
@@ -1545,7 +1553,7 @@ export class ChipBar {
           root.appendChild(buildEventTimeEditor({
             stored: value,
             suggestion,
-            label: chipLabel(key),
+            label: fieldLabel(def, key),
             commit: (v) => {
               this.commitField(key, v, { immediate: true });
               this.repaintChipValue(key);
@@ -1646,7 +1654,7 @@ export class ChipBar {
     const row = document.createElement('div');
     row.className = 'pop-union-row';
     row.setAttribute('role', 'radiogroup');
-    row.setAttribute('aria-label', chipLabel(key));
+    row.setAttribute('aria-label', fieldLabel(def, key));
     p.appendChild(row);
 
     const choices: Array<[Mode, string]> = [['on', t('chip.ui.on')], ['off', t('chip.ui.off')]];
@@ -2138,10 +2146,10 @@ export class ChipBar {
     void runSearch(inp.value);
   }
 
-  // ── Context Menu (Copy value / Reset to default / Remove field) ─────
+  // ── Context Menu (Copy value / Reset to default / Remove setting) ─────
 
   private showChipCtx(e: MouseEvent, key: string): void {
-    // A provisional ghost gets a one-item menu: "Remove field" = dismiss.
+    // A provisional ghost gets a one-item menu: "Remove setting" = dismiss.
     // Closing the ghost's own edit popover to make room for the menu must
     // not count as the user dismissing it (retainProvisionalOnClose).
     const isGhost = this.provisional?.key === key;
@@ -2248,6 +2256,7 @@ export class ChipBar {
     let activeIdx = 0;
     let restoreFocus = false;
     let detachKeys: (() => void) | null = null;
+    let keysHeld = false;
 
     const paintActive = (): void => {
       navRows.forEach((r, i) => r.classList.toggle('orow-active', i === activeIdx));
@@ -2313,11 +2322,11 @@ export class ChipBar {
             row.setAttribute('role', 'option');
             const label = document.createElement('span');
             label.className = 'ok';
-            label.textContent = chipLabel(f.key);
+            label.textContent = fieldLabel(f.def, f.key);
             row.appendChild(label);
             const val = document.createElement('span');
             val.className = 'ov';
-            this.renderOverflowValue(val, widget, f.value);
+            this.renderOverflowValue(val, widget, choiceText(f.def, f.value));
             row.appendChild(val);
             row.addEventListener('click', () => this.promoteAndEdit(f, widget));
             row.addEventListener('mouseenter', () => {
@@ -2359,6 +2368,7 @@ export class ChipBar {
 
           const renderGroupedList = (filter: string) => {
             listContainer.innerHTML = '';
+            keysHeld = false;
             const addRows: HTMLElement[] = [];
             const grouped = this.groupFields(unset);
             const lc = filter.toLowerCase();
@@ -2368,7 +2378,7 @@ export class ChipBar {
               const fields = grouped.get(groupName);
               if (!fields) continue;
               const filtered = lc ? fields.filter(f =>
-                chipLabel(f.key).toLowerCase().includes(lc) ||
+                fieldLabel(f.def, f.key).toLowerCase().includes(lc) ||
                 f.key.toLowerCase().includes(lc)
               ) : fields;
               if (filtered.length === 0) continue;
@@ -2393,7 +2403,7 @@ export class ChipBar {
                 head.appendChild(plus);
                 const label = document.createElement('span');
                 label.className = 'orow-add-label';
-                label.textContent = chipLabel(f.key);
+                label.textContent = fieldLabel(f.def, f.key);
                 head.appendChild(label);
                 const hint = autoHint(this.pageFacts.auto, f.key);
                 if (hint) head.appendChild(hint);
@@ -2425,6 +2435,11 @@ export class ChipBar {
             // moves DOWN. (It used to read the rows in document order and
             // treat the search box as position -1, which on a page with
             // overflowing chips sent ArrowDown UPWARDS into the set rows.)
+            if (addRows.length === 0 && filter.trim()) {
+              const row = newSettingRow(filter.trim(), listContainer, { hold: () => { keysHeld = true; }, declared: (field) => this.adoptDeclared(field) });
+              row.id = `omenu-row-${MENU_ROW_SEQ++}`;
+              addRows.push(listContainer.appendChild(row));
+            }
             navRows = [...hiddenRows, ...addRows];
             // Typing rebuilds the add list, so the previously active row is
             // gone. Land on the first MATCH rather than trying to preserve a
@@ -2454,6 +2469,7 @@ export class ChipBar {
     this.activeOverlay = { kind: 'unified', handle };
 
     const onKeydown = (ev: KeyboardEvent): void => {
+      if (keysHeld && ev.key !== 'Escape') return;
       switch (ev.key) {
         case 'Escape':
           ev.preventDefault();
@@ -2511,6 +2527,14 @@ export class ChipBar {
     });
   }
 
+  /** A setting the writer just declared: the bar takes the schema that has it and adds it to this page like any field. */
+  private adoptDeclared({ key, schema }: DeclaredField): void {
+    this.schema = schema;
+    this.onSchema(schema);
+    const def = schema.frontmatter.fields[key] ?? null;
+    this.beginProvisionalAdd({ key, def, value: undefined }, this.widgetFor(def, undefined));
+  }
+
   /**
    * Transactional add (design-vocabulary: "Property add is transactional;
    * absence is the canonical empty"). Clicking an add row writes nothing:
@@ -2519,8 +2543,8 @@ export class ChipBar {
    * disk write; dismissing removes the ghost and the file never changed.
    * Checkbox fields skip the popover: the ghost IS the toggle.
    */
-  private beginProvisionalAdd(f: ChipField, widget: string, seed?: unknown): void {
-    this.provisional = { key: f.key, def: f.def, widget, seed };
+  private beginProvisionalAdd(f: ChipField, widget: string): void {
+    this.provisional = { key: f.key, def: f.def, widget };
     this.pendingRefresh = false;
     this.promoteToFront(f.key);
     if (widget === 'checkbox') return;
@@ -2631,7 +2655,7 @@ export class ChipBar {
       // Only absent keys are addable (`key: null` renders an "Empty" chip), and only
       // those that can change this page.
       if (currentValues[key] === undefined && !suggestionFor(key, currentValues, this.suggestions)
-        && appliesHere(def, this.pageFacts.position, currentValues)) {
+        && appliesHere(def, this.pageFacts, currentValues) && !this.pageFacts.unread.includes(key)) {
         result.push({ key, def, value: null });
       }
     }

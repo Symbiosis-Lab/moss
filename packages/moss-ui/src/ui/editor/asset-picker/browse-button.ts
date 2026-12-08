@@ -104,7 +104,7 @@ export async function pickAssetRef(ctx: BrowseContext): Promise<WikilinkCompleti
     abs = toAbsolute(childPath(dir, finalName), root);
     await ctx.afterImport?.();
   }
-  return host.assetRefForPath?.(abs, toRelative(page, root)) ?? null;
+  return (await host.assetRefForPath?.(abs, toRelative(page, root)))?.row ?? null;
 }
 
 export interface BrowseButtonOptions {

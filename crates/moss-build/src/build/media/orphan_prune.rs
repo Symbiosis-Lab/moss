@@ -272,7 +272,7 @@ impl Rescan {
         let (files, unreadable) = walk_files(dir, |_| false);
         self.scan.unreadable.extend(unreadable);
         for path in files.into_iter().filter(|p| is_scanned(p)) {
-            let doc = path.strip_prefix(&self.stage_dir).ok().and_then(|r| r.to_str()).map(|r| r.replace('\\', "/"));
+            let doc = path.strip_prefix(&self.stage_dir).ok().and_then(|r| r.to_str()).map(moss_core::slug::normalize_separators);
             if self.read_file(&path, doc.as_deref()).is_err() {
                 self.blind(path);
             }

@@ -105,11 +105,10 @@ struct RecordOwner {
 enum RecordEdit {
     Patch { source_size: u64, entries: HashMap<String, Option<super::TransformEntry>> },
     Replace(TransformRecord),
-    Delete,
 }
 
 impl RecordEdit {
-    fn append(&self, next: Self, source_oid: &str) -> Self {
+    fn append(&self, next: Self) -> Self {
         let Self::Patch { source_size, entries } = next else { return next };
         match self {
             Self::Patch { entries: old, .. } => {
@@ -123,11 +122,6 @@ impl RecordEdit {
                 apply_changes(&mut record, &entries);
                 Self::Replace(record)
             }
-            Self::Delete => {
-                let mut record = TransformRecord { source_oid: source_oid.into(), source_size, transforms: HashMap::new() };
-                apply_changes(&mut record, &entries);
-                Self::Replace(record)
-            }
         }
     }
 
@@ -135,12 +129,11 @@ impl RecordEdit {
         match self {
             Self::Patch { source_size, entries } => { record.source_size = *source_size; apply_changes(record, entries); }
             Self::Replace(replacement) => { *record = replacement.clone(); }
-            Self::Delete => { record.transforms.clear(); }
         }
     }
 
     fn entries(&self) -> usize {
-        match self { Self::Patch { entries, .. } => entries.len(), Self::Replace(record) => record.transforms.len(), Self::Delete => 0 }
+        match self { Self::Patch { entries, .. } => entries.len(), Self::Replace(record) => record.transforms.len() }
     }
 }
 
@@ -271,7 +264,7 @@ impl TransformCache {
                 return;
             }
         };
-        let entry = |oid: String, size: u64| super::TransformEntry { kept_for: None, validation: None, oid, size, params: params.clone() };
+        let entry = |oid: String, size: u64| super::TransformEntry { validation: None, oid, size, params: params.clone() };
         let merged = self.merge(source_oid, source_size, RecordMode::Request, |rec| {
             rec.transforms.insert(transform.to_string(), entry(oid, size));
             if let Some((page_oid, page_size)) = page {
@@ -301,7 +294,7 @@ impl TransformCache {
             Ok(summary) => summary,
             Err(e) => return log::info!("Failed to encode the {transform} summary: {e}"),
         };
-        let entry = super::TransformEntry { kept_for: None, validation: None, oid: page.0.to_string(), size: page.1, params: serde_json::json!({ "key": params, "summary": summary }) };
+        let entry = super::TransformEntry { validation: None, oid: page.0.to_string(), size: page.1, params: serde_json::json!({ "key": params, "summary": summary }) };
         if let Err(e) = self.merge(source_oid, source_size, RecordMode::Request, |rec| { rec.transforms.insert(transform.to_string(), entry); }) {
             log::info!("Failed to write {transform} transform record: {e}");
         }
@@ -343,7 +336,6 @@ impl TransformCache {
             }
             read @ (RecordRead::Unreadable | RecordRead::Offline) => match &pending {
                 Some(RecordEdit::Replace(record)) => (record.clone(), None),
-                Some(RecordEdit::Delete) => (TransformRecord { source_oid: source_oid.into(), source_size, transforms: HashMap::new() }, None),
                 _ if matches!(read, RecordRead::Offline) && owner.is_some() && mode != RecordMode::Recomputable => {
                     (TransformRecord { source_oid: source_oid.to_string(), source_size, transforms: HashMap::new() }, None)
                 }
@@ -381,17 +373,12 @@ impl TransformCache {
         Some(self.publish_edit(&record.source_oid, owner, RecordEdit::Replace(record.clone())))
     }
 
-    pub(super) fn remove_owned(&self, source_oid: &str) -> Option<Result<Merged, String>> {
-        let owner = self.owned_record_owner(source_oid)?;
-        Some(self.publish_edit(source_oid, owner, RecordEdit::Delete))
-    }
-
     fn publish_edit(&self, source_oid: &str, owner: Arc<RecordOwner>, edit: RecordEdit) -> Result<Merged, String> {
         use crate::build::cloud_readiness::storage::{Operation, OperationKey, OperationPolicy, PublicationOutcome, StorageValue};
         use crate::build::cloud_readiness::{StorageFailure, StorageOperation};
         let expected = {
             let mut pending = owner.intent.lock().unwrap_or_else(|e| e.into_inner());
-            let combined = pending.as_ref().map_or_else(|| edit.clone(), |previous| previous.append(edit.clone(), source_oid));
+            let combined = pending.as_ref().map_or_else(|| edit.clone(), |previous| previous.append(edit.clone()));
             if combined.entries() > MAX_RECORD_EDITS || serde_json::to_vec(&combined).map_err(|e| e.to_string())?.len() > MAX_RECORD_BYTES {
                 return Err("optional record publication exceeds retained edit capacity".into());
             }
@@ -410,16 +397,6 @@ impl TransformCache {
                 let intent = owner.intent.lock().unwrap_or_else(|e| e.into_inner());
                 (intent.as_ref().expect("admitted record has an edit").clone(), owner.revision.load(Ordering::Acquire))
             };
-            if matches!(intent, RecordEdit::Delete) {
-                super::publication::attempt(&path, StorageOperation::CacheRemove, || {
-                    match std::fs::remove_file(&path) { // allow:unlink explicit invalid-record eviction under cache/transforms
-                        Ok(()) => Ok(()),
-                        Err(error) if crate::build::icloud::is_definitely_absent(&path, &error) => Ok(()),
-                        Err(error) => Err(error),
-                    }
-                })?;
-                return Ok(StorageValue::Published(revision));
-            }
             let read_failure = Mutex::new(None);
             let read = cache.read_via(&source_oid, RecordMode::Request, &|path, _| {
                 match super::publication::attempt(path, StorageOperation::CacheRead, || std::fs::read_to_string(path)) {
@@ -470,7 +447,7 @@ mod tests {
     }
 
     fn entry(tag: &str) -> TransformEntry {
-        TransformEntry { kept_for: None, validation: None, oid: tag.to_string(), size: 1, params: serde_json::Value::Null }
+        TransformEntry { validation: None, oid: tag.to_string(), size: 1, params: serde_json::Value::Null }
     }
 
     fn seeded(dir: &Path, entries: &[&str]) -> TransformCache {

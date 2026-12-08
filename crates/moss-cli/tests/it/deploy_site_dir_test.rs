@@ -1,4 +1,4 @@
-//! `moss deploy` hands its deploy plugin a copy of exactly what it publishes:
+//! `moss publish` hands its deploy plugin a copy of exactly what it publishes:
 //! a real build and publish through a fixture plugin that looks at
 //! `context.site_dir` with a granted `sh`, writes `context.index_file`, and
 //! tries a working directory outside the site. Unix only: the plugin runs `sh`.
@@ -55,7 +55,7 @@ fn a_deploy_hook_reads_a_copy_of_exactly_the_published_files_that_is_gone_afterw
     write(&root, ".moss/plugins/localdir/main.bundle.js", PLUGIN);
 
     let out = Command::new(MOSS)
-        .args(["deploy", root.to_str().unwrap(), "--allow-plugins"])
+        .args(["publish", root.to_str().unwrap(), "--allow-plugins"])
         .env("MOSS_HOME", &home)
         .env("HOME", &home)
         .env_remove("MOSS_ENV")
@@ -143,7 +143,7 @@ fn a_deploy_after_the_output_was_purged_builds_and_publishes() {
     assert!(paths.has_servable_generation());
     std::fs::remove_dir_all(paths.build_dir()).unwrap();
 
-    let stderr = moss(&["deploy"]);
+    let stderr = moss(&["publish"]);
     let line = stderr.lines().find_map(|l| l.strip_prefix("REPORT ")).unwrap_or_else(|| panic!("{stderr}"));
     let report: serde_json::Value = serde_json::from_str(line).unwrap();
     assert!(report["listed"].as_array().unwrap().iter().any(|f| f == "index.html"), "{report}");

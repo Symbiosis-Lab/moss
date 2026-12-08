@@ -314,7 +314,7 @@ pub(crate) fn measure(folder: &Path, previous: Option<&BuildInputs>, sealed: Opt
 pub(crate) fn options(site_url_override: Option<&str>, plugins_skipped: bool, folder: &Path) -> BTreeMap<String, String> {
     let plugins = match plugins_skipped {
         true => "off".to_string(),
-        false => format!("on/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder)),
+        false => format!("on/{}/{}", crate::plugins::install::registry_client::enforce::folder_admission(folder), switched_off(folder)),
     };
     BTreeMap::from([
         ("moss=site_url".to_string(), value_hash(site_url_override)),
@@ -337,7 +337,7 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     // record too. Cards in the site folder are a materialized row.
     let link_meta = crate::moss_paths::MossPaths::new(folder).cache_link_meta();
     let materialized = walkdir::WalkDir::new(&moss).sort_by_file_name().into_iter().filter_entry(|e| {
-        let rel = e.path().strip_prefix(folder).map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy())).unwrap_or_default();
+        let rel = e.path().strip_prefix(folder).map(moss_core::slug::slashed).unwrap_or_default();
         !e.file_type().is_dir() || crate::ops::watch::sweep::walk::should_descend(&rel, &e.file_name().to_string_lossy())
     });
     let cards = walkdir::WalkDir::new(&link_meta).max_depth(1).sort_by_file_name().into_iter();
@@ -373,6 +373,37 @@ fn moss_files(folder: &Path, previous: Option<&BuildInputs>) -> Option<(BTreeMap
     Some((files, unchanged))
 }
 
+/// Whether `.moss/` no longer holds what `record` measured, by the same
+/// readings [`measure`] proves a build's skip from: a recorded file changed,
+/// one added or removed, or `state.toml` moved. A file that cannot be proved
+/// held (unreadable, in the cloud) counts as moved.
+pub(crate) fn moved_since(folder: &Path, record: &BuildInputs) -> bool {
+    let files_hold = moss_files(folder, Some(record)).is_some_and(|(_, unchanged)| unchanged);
+    let state_holds = state_rest(folder).map(|(now, _)| now) == record.state_rest;
+    !(files_hold && state_holds && plugins_hold(folder, record))
+}
+
+/// Whether the plugins `record` built with may still run: a plugin turned off
+/// leaves no recorded file moved, since [`is_plugin_state`] skips its config.
+fn plugins_hold(folder: &Path, record: &BuildInputs) -> bool {
+    record.env.get("moss=plugins").is_none_or(|was| {
+        *was == value_hash(Some("off")) || options(None, false, folder).get("moss=plugins") == Some(was)
+    })
+}
+
+/// The folder's plugins its settings turn off, which [`is_plugin_state`]
+/// leaves out of the files.
+fn switched_off(folder: &Path) -> String {
+    let project = folder.to_string_lossy();
+    let Ok(installed) = crate::plugins::discovery::scan_installed_plugins(&project) else { return String::new() };
+    let off = |p: &&crate::plugins::types::Plugin| {
+        crate::plugins::discovery::get_plugin_config(&project, &p.manifest.name).is_ok_and(|c| c.get("enabled") == Some(&serde_json::Value::Bool(false)))
+    };
+    let mut names: Vec<&str> = installed.loaded.iter().filter(off).map(|p| p.manifest.name.as_str()).collect();
+    names.sort_unstable();
+    names.join(",")
+}
+
 /// The key [`BuildInputs::moss`] gives a file, when it records that file.
 fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     // Cards are keyed under their own directory, which `MossPaths` may
@@ -382,10 +413,19 @@ fn record_key(folder: &Path, link_meta: &Path, path: &Path) -> Option<String> {
     if let Ok(card) = path.strip_prefix(link_meta) {
         return is_card_name(&card.to_string_lossy()).then(|| format!("link-meta/{}", card.to_string_lossy()));
     }
-    let rel = moss_core::slug::normalize_separators(&path.strip_prefix(folder).ok()?.to_string_lossy());
+    let rel = moss_core::slug::slashed(path.strip_prefix(folder).ok()?);
     // Proved through `state_rest` and `generations` instead.
     let proved_otherwise = rel == ".moss/state.toml" || rel.strip_prefix(".moss/deploy/records/").is_some_and(is_record_name);
-    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise).then_some(rel)
+    (crate::moss_paths::is_materialized_rel(&rel) && !proved_otherwise && !is_plugin_state(folder, &rel)).then_some(rel)
+}
+
+/// A plugin's `config.json` is its own state: a sign-in, when it last asked
+/// its network. A build reads it only for `enabled`, which [`options`]
+/// records, and as a processor's settings, so a processor's still counts.
+fn is_plugin_state(folder: &Path, rel: &str) -> bool {
+    let Some(name) = rel.strip_prefix(".moss/plugins/").and_then(|r| r.strip_suffix("/config.json")).filter(|n| !n.contains('/')) else { return false };
+    crate::plugins::discovery::load_installed_plugin(&folder.to_string_lossy(), name)
+        .is_some_and(|p| !p.manifest.capabilities.contains(&crate::plugins::types::Capability::Process))
 }
 
 /// Re-records the `.moss/` files this build wrote or removed after it was
@@ -485,7 +525,8 @@ pub(crate) fn effective_now(instant: jiff::Timestamp, zone: Option<&str>) -> chr
 /// its video outputs equal that seal's, and so do its pictures unless it is a
 /// complete `one_shot` render, which read every picture it shows. Sharing cards
 /// are left out (see [`is_sharing_card`]): counted, every first build would look
-/// unsettled and its next edit would render the whole site.
+/// unsettled and its next edit would render the whole site. One that must be
+/// drawn again unsettles it, so the next build does not end at its entry.
 ///
 /// [`is_sharing_card`]: crate::build::served_path::is_sharing_card
 pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>, sealed: &crate::types::content::SiteHashes, one_shot: bool) -> bool {
@@ -496,7 +537,7 @@ pub(crate) fn media_settled(previous: Option<&crate::types::content::SiteHashes>
             .collect()
     }
     let pictures = !(one_shot && sealed.build_inputs.as_ref().is_some_and(|inputs| inputs.complete));
-    previous.is_some_and(|previous| outputs(previous, pictures) == outputs(sealed, pictures))
+    sealed.unsettled_cards().next().is_none() && previous.is_some_and(|previous| outputs(previous, pictures) == outputs(sealed, pictures))
 }
 
 /// [`effective_now`] for a site with no zone, as of [`build_instant`].

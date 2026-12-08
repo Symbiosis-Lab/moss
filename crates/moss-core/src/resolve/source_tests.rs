@@ -50,6 +50,32 @@ use super::*;
         assert_eq!(prepare_markdown_source(body, 4).0, body);
     }
 
+    // A stripped text's lines map back to the input's, for each shape of `%%` comment.
+    fn stripped_line_of(input: &str, line: usize) -> usize {
+        strip_tracked(input, true).1.expect("tracked")[line - 1] + 1
+    }
+
+    #[test]
+    fn stripped_lines_after_a_comment_between_blocks() {
+        assert_eq!(stripped_line_of("a\n\n%% c\nd %%\n\nb\n", 4), 6);
+        assert_eq!(stripped_line_of("a\n\n%% solo %%\n\nb\n", 4), 5);
+    }
+
+    #[test]
+    fn stripped_lines_after_a_whole_line_comment_inside_a_paragraph() {
+        assert_eq!(stripped_line_of("p\n%% c %%\nq\n", 2), 3);
+    }
+
+    #[test]
+    fn stripped_lines_after_a_pair_that_opens_mid_line() {
+        assert_eq!(stripped_line_of("a %%x\ny%% b\nc\n", 2), 3);
+    }
+
+    #[test]
+    fn accepted_lines_after_a_multi_line_deletion() {
+        assert_eq!(accept_tracked("a {--x\ny--} b\nc\n", true).1.expect("tracked")[1] + 1, 3);
+    }
+
     // ── strip_percent_comments tests ──────────────────────────────────
 
     #[test]

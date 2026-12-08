@@ -71,6 +71,7 @@ pub fn run(args: &[String]) -> i32 {
             export: parsed.export.as_ref().map(PathBuf::from),
             // The typed address is the person's own site; a --list file's lines are not.
             own_site: (parsed.url.as_deref() == Some(url.as_str()) && is_remote_url(url)).then(|| url.clone()),
+            table: parsed.table.clone(),
         }, &print_progress)).map(|result| {
             for line in result.report { eprintln!("  ↳ {line}"); }
             if let Some(handoff) = result.subscribers {
@@ -321,6 +322,8 @@ struct ParsedArgs {
     /// A WordPress export added to the address.
     export: Option<String>,
     recursive: bool,
+    /// A table's title and key columns.
+    table: crate::vault::import::TableColumns,
 }
 
 fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
@@ -338,6 +341,11 @@ fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
             "--export" => {
                 i += 1;
                 out.export = Some(args.get(i).ok_or("--export requires a WordPress export file")?.clone());
+            }
+            "--title" | "--key" => {
+                i += 1;
+                let column = Some(args.get(i).ok_or_else(|| format!("{a} requires a column name"))?.clone());
+                if a == "--title" { out.table.title = column } else { out.table.key = column }
             }
             "--list" => {
                 i += 1;
@@ -473,6 +481,7 @@ fn redact_query(url: &str) -> String {
 fn print_usage() {
     eprintln!("Usage: moss import <url|file> [<folder>] [-r|--recursive]");
     eprintln!("       moss import <address> <folder> --export <export.xml>");
+    eprintln!("       moss import <table.csv|.tsv|address> <folder> [--title <column>] [--key <column>]");
     eprintln!("       moss import --list <file> [<folder>] [-r|--recursive]");
     eprintln!("       moss import <folder> [--with <derivation-id>]");
     eprintln!("       moss import --status [<site>] [--json]");
@@ -485,6 +494,10 @@ fn print_usage() {
     eprintln!("custom post types, dates, terms, the menu and the media library. moss crawls the");
     eprintln!("site it names first, so published pages keep the body visitors see; --export adds");
     eprintln!("an export to an address.");
+    eprintln!("A table (CSV or TSV, a file or a spreadsheet's CSV export address) becomes one page");
+    eprintln!("per row: --title names the column for the title (default the first), and every");
+    eprintln!("other column becomes a field. Importing it again updates the pages by --key");
+    eprintln!("(default the title) and keeps their text.");
     eprintln!("Reader lists stay in private app data; --members-dir selects a private directory.");
     eprintln!("A URL (http/https) is fetched and distilled with a defuddle-based");
     eprintln!("extractor; metadata is read from schema.org, OpenGraph, and <html lang>.");
@@ -541,7 +554,7 @@ mod tests {
 
     #[test]
     fn is_remote_url_distinguishes_urls_from_local_paths() {
-        assert!(is_remote_url("https://book.douban.com/review/8218385/"));
+        assert!(is_remote_url("https://book.douban.com/review/1234567/"));
         assert!(is_remote_url("http://example.com"));
         assert!(is_remote_url("  HTTPS://Example.com  "));
         assert!(!is_remote_url("/Users/me/Downloads/note.mhtml"));
@@ -618,14 +631,7 @@ mod tests {
         )
         .unwrap();
 
-        let parsed = ParsedArgs {
-            url: None,
-            folder: None,
-            list_file: Some(p.to_string_lossy().to_string()),
-            members_dir: None,
-            export: None,
-            recursive: false,
-        };
+        let parsed = ParsedArgs { list_file: Some(p.to_string_lossy().to_string()), ..Default::default() };
         let urls = collect_urls(&parsed).unwrap();
         assert_eq!(
             urls,

@@ -27,7 +27,7 @@ fn folder_predicates_over_one_fixture_listing() {
         // Index-less folder with children — the build synthesizes an index here.
         "writings/post.md",
         // Self-named folder note (the content-folder form).
-        "評選/評選.md",
+        "年鑑/年鑑.md",
         // Home stems beyond `index.md`.
         "Docs/README.MD",
         "Notes/main.md",
@@ -49,7 +49,7 @@ fn folder_predicates_over_one_fixture_listing() {
         ("Resources", true, None, true),
         ("news", true, None, true),
         ("writings", true, None, true),
-        ("評選", true, None, true),
+        ("年鑑", true, None, true),
         ("Docs", true, None, true),
         ("Notes", true, None, true),
         // Root home file.
@@ -67,20 +67,20 @@ fn folder_predicates_over_one_fixture_listing() {
     assert!(!idx.dir_has_markdown_index("shop"), "a nested site's home page is not a listing here");
 }
 
-/// `評選/評選.md` carries `url: awards`, so the folder lives at `awards/` in
+/// `年鑑/年鑑.md` carries `url: annals`, so the folder lives at `annals/` in
 /// URL space and nowhere on disk.
 #[test]
 fn url_override_folder_resolves_under_its_url_not_its_source_dir() {
     let mut map = UrlMap::default();
-    map.pages.insert("awards/".into(), "評選/評選.md".into());
-    map.dir_overrides.insert("評選".into(), "awards".into());
-    let idx = index(&["評選/評選.md"], Some(map));
+    map.pages.insert("annals/".into(), "年鑑/年鑑.md".into());
+    map.dir_overrides.insert("年鑑".into(), "annals".into());
+    let idx = index(&["年鑑/年鑑.md"], Some(map));
 
-    assert!(idx.dir_has_markdown_index("awards"), "the URL the build serves");
-    assert!(idx.is_dir("awards"), "and it must read as a directory");
+    assert!(idx.dir_has_markdown_index("annals"), "the URL the build serves");
+    assert!(idx.is_dir("annals"), "and it must read as a directory");
     // The source dir must not also go green: the build emits nothing at
-    // `評選/index.html`.
-    assert!(!idx.dir_has_markdown_index("評選"));
+    // `年鑑/index.html`.
+    assert!(!idx.dir_has_markdown_index("年鑑"));
 }
 
 /// A map entry whose source file was deleted or renamed is dead: it must not
@@ -88,10 +88,10 @@ fn url_override_folder_resolves_under_its_url_not_its_source_dir() {
 #[test]
 fn stale_map_entry_whose_source_vanished_falls_back_to_the_listing() {
     let mut map = UrlMap::default();
-    map.pages.insert("awards/".into(), "評選/評選.md".into());
+    map.pages.insert("annals/".into(), "年鑑/年鑑.md".into());
     let idx = index(&["news/post.md"], Some(map));
 
-    assert!(!idx.dir_has_markdown_index("awards"), "source is gone — dead entry");
+    assert!(!idx.dir_has_markdown_index("annals"), "source is gone — dead entry");
     assert!(idx.dir_has_markdown_index("news"), "the listing half still answers");
 }
 
@@ -103,7 +103,7 @@ fn stale_map_entry_whose_source_vanished_falls_back_to_the_listing() {
 fn article_urls_are_not_folders() {
     let mut map = UrlMap::default();
     // The trailing slash: a non-index page's URL is `{parent}/{slug}/` too.
-    map.articles.insert("posts/hello/".into(), Article { source_path: "posts/hello.md".into(), ..Default::default() });
+    map.articles.insert("posts/hello/".into(), Article { source_path: "posts/hello.md".into() });
     let idx = index(&["posts/hello.md"], Some(map));
 
     assert!(!idx.dir_has_markdown_index("posts/hello"));

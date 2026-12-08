@@ -1,0 +1,380 @@
+@import "@symbiosis-lab/moss-ui/ui/style.css";
+
+/* Browser chrome occupies the existing titlebar; native page geometry stays put. */
+#moss-titlebar-plugin-section:has(.moss-panel-chrome) {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--action-panel-width);
+  max-width: none;
+  min-width: 0;
+  background: var(--moss-chrome-panel-bg);
+  color: var(--moss-chrome-panel-fg);
+  overflow: hidden;
+  container-type: inline-size;
+}
+.moss-panel-chrome {
+  display: grid;
+  grid-template-columns: minmax(var(--panel-chrome-side, 0px), 1fr) minmax(0, auto) minmax(var(--panel-chrome-side, 0px), 1fr);
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  gap: 6px;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+.moss-panel-chrome__reserve {
+  width: var(--moss-traffic-light-inset);
+  height: 100%;
+}
+body.fullscreen-mode .moss-panel-chrome__reserve,
+body:not(.own-titlebar) .moss-panel-chrome__reserve,
+body.controls-trailing .moss-panel-chrome__reserve { width: 0; }
+.moss-panel-chrome__identity {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+}
+.moss-panel-chrome__mark,
+.moss-panel-chrome__mark img,
+.moss-panel-chrome__mark svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.moss-panel-chrome__mark { display: flex; }
+.moss-panel-chrome__security {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.moss-panel-chrome__security[data-secure="false"] { color: var(--moss-color-danger); }
+.moss-panel-chrome__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An address truncates at its start, keeping the registrable domain. */
+.moss-panel-chrome__label[data-tooltip] { direction: rtl; }
+.moss-panel-chrome__actions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 2px;
+  white-space: nowrap;
+}
+.moss-panel-chrome__actions .moss-icon-button { width: 28px; height: 28px; flex-shrink: 0; }
+.moss-panel-chrome__public, .moss-panel-chrome__skip { font-size: 11px; padding: 0 4px; }
+body.moss-panel-fills .moss-panel-chrome__actions {
+  padding-right: var(--moss-titlebar-height);
+}
+/* A window too narrow for two panes has no split to bring back. */
+.moss-panel-chrome [data-action="show-preview"] { display: none; }
+@media (min-width: 780px) {
+  body.moss-panel-fills .moss-panel-chrome [data-action="show-preview"] { display: flex; }
+  /* The page leaves this edge uncovered (FULL_PAGE_EDGE); the drag back starts here. */
+  body.moss-panel-fills:has(.moss-panel-chrome) #moss-webview-divider {
+    display: block !important;
+    left: calc(100% - 12px);
+    width: 12px;
+    top: var(--moss-titlebar-height);
+    background: var(--moss-color-bg);
+    /* The page's own edge is the line: only its light is drawn, right beside it. */
+    &::before { display: none; }
+    &::after { left: 0; }
+  }
+}
+
+/* Over a covering page only the titlebar is the shell's, so a toast is one line
+   there, between the page's name and the buttons. */
+body.moss-panel-fills:has(.moss-panel-chrome) {
+  --band-toast-left: 36%;
+  & #moss-toast-container {
+    inset: 0 calc(var(--panel-chrome-side) + 14px) auto var(--band-toast-left);
+    height: var(--moss-titlebar-height);
+    justify-content: center;
+    align-items: end;
+    transform: none;
+  }
+  & .moss-toast {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    padding: 6px 12px;
+    position: relative;
+  }
+  & .moss-toast:not(:last-of-type) { display: none; }
+  & .moss-toast-message {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The title is on a cut message; a press on one brings the split back. */
+  @media (min-width: 780px) { & .moss-toast-message[title] { cursor: pointer; } }
+  & .moss-toast-icon, & .moss-toast-close { margin-top: 0; flex-shrink: 0; }
+  & .moss-toast-actions { margin: 0 0 0 12px; max-width: 40%; flex: none; white-space: nowrap; }
+  & .moss-toast-actions > * { overflow: hidden; text-overflow: ellipsis; }
+  & .moss-toast-actions > :not(:first-child) { display: none; }
+  & .moss-toast-progress { position: absolute; inset: auto 0 0 0; margin: 0; }
+  &:has(.moss-toast) .moss-panel-chrome {
+    grid-template-columns: auto minmax(0, 1fr) calc(100% - var(--band-toast-left));
+  }
+}
+
+/* The address pill narrows to clear the buttons before it: the padding, the
+   traffic lights and their gap, and the edit button. With a panel open its
+   webview holds the traffic lights and the pencil hides, so nothing is left. */
+body:not(.moss-action-panel-open) .moss-titlebar {
+  --moss-title-start-reserve: calc(8px + var(--moss-traffic-light-inset) + min(8px, var(--moss-traffic-light-inset)) + var(--moss-pill-size));
+}
+body.moss-action-panel-open .moss-titlebar-traffic-light-space { display: none; }
+
+/* A modal dims only the preview, including at titlebar height, so the panel and
+   its chrome stay live. The line grabs above the scrim of every modal; the
+   dialog box, the same tier and later in the page, keeps its own presses. */
+body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
+  & .moss-modal-backdrop {
+    left: var(--action-panel-width);
+  }
+  & .moss-webview-divider {
+    z-index: calc(var(--z-modal) + 1);
+  }
+}
+
+/* At the minimum split Ghost's extra action needs the unused leading space.
+   Plugin names retain symmetric centring; the web address may shrink here. */
+@container (max-width: 480px) {
+  .moss-panel-chrome[data-login="ghost"] {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .moss-panel-chrome__public {
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Installed plugins share an account slot, their own settings, and quiet
+   maintenance. Flex spacing keeps the footer in normal scrolling flow. */
+.moss-settings-content[data-plugin-settings] {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+[data-plugin-settings] > * { flex-shrink: 0; min-width: 0; }
+[data-plugin-settings] [data-slot="plugin-account"] {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: 32px 20px;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 4px;
+  height: 56px;
+  margin: 0;
+}
+[data-plugin-settings] [data-slot="plugin-icon"],
+[data-plugin-settings] [data-slot="plugin-icon"] :is(.channel-icon, .channel-icon-glyph, svg, img) {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+[data-plugin-settings] .moss-settings-connection-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--moss-color-text);
+}
+[data-plugin-settings] [data-slot="plugin-account"] > input:not([hidden]) {
+  flex: 1;
+  min-width: 0;
+}
+[data-plugin-settings] [data-slot="plugin-account"] > button:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  white-space: nowrap;
+}
+[data-plugin-settings] [data-slot="plugin-login-error"] {
+  grid-column: 2 / -1;
+  font-size: 13px;
+  color: var(--moss-color-text-secondary);
+}
+[data-plugin-settings] [data-slot="plugin-login-spinner"] {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: var(--moss-radius-capsule);
+  animation: plugin-login-spin 0.8s linear infinite;
+}
+@keyframes plugin-login-spin { to { transform: rotate(360deg); } }
+
+/* Channels: one block per channel, a hairline between. The account row is one
+   wrapping line (icon, name, status, buttons); the few settings sit under the
+   name, past the icon. */
+.moss-settings-channels {
+  display: flex;
+  flex-direction: column;
+}
+.moss-settings-channel {
+  padding-block: 16px;
+}
+.moss-settings-channel + .moss-settings-channel {
+  border-top: 1px solid var(--moss-border-light);
+}
+.moss-settings-channel:first-child { padding-block-start: 0; }
+.moss-settings-channel [data-slot="plugin-account"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  height: auto;
+}
+/* .moss-label's bottom margin would lift the name above the icon's centre line. */
+.moss-settings-channel [data-slot="plugin-name"] { flex: 0 1 auto; min-width: 0; margin: 0; }
+/* The status wraps between words before anything else moves; an account name is never cut or broken. */
+.moss-settings-channel .moss-settings-connection-status { flex: 1 1 0; min-width: min-content; text-align: end; white-space: normal; }
+/* A sign-in question wraps to its own line before it shrinks to nothing. */
+.moss-settings-channel [data-slot="plugin-account"] > input:not([hidden]) { flex: 1 1 12rem; }
+/* A failed sign-in says why where the status sits, before the button, so nothing under the line moves. */
+.moss-settings-channel [data-slot="plugin-login-error"] { flex: 1 1 0; min-width: min-content; text-align: end; }
+/* A button that wraps to its own line stays at the end, where Sign in sits on every other line. */
+.moss-settings-channel [data-slot="plugin-account"] > button:not([hidden]) { margin-inline-start: auto; order: 1; }
+.moss-settings-channel [data-slot="plugin-login-error"]:empty { display: none; }
+.moss-settings-channel [data-slot="plugin-fields"] {
+  margin-inline-start: 44px;
+  margin-block-start: 8px;
+}
+.moss-settings-channel [data-slot="plugin-fields"]:empty { display: none; }
+
+/* An added plugin's line under the added tiles: name, version, link and
+   Remove on one wrapping row; what it runs and its settings beneath. */
+/* An added tile rests without its minus (a press opens its line); the ring shows again while Remove runs. */
+.moss-plugin-catalog-item[data-added]:not([aria-busy]) .install-ring { visibility: hidden; }
+.moss-plugin-catalog-line {
+  max-inline-size: 640px;
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--moss-border-light);
+}
+.moss-plugin-catalog-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+/* The version has its own line: it arrives late, and on the head it would push the link and Remove along. */
+.moss-plugin-catalog-line > .moss-settings-version-row { margin-block: 4px 0; }
+.moss-plugin-catalog-line .moss-settings-requires-row { margin-block-start: 4px; margin-block-end: 0; }
+.moss-plugin-catalog-line [data-slot="plugin-line-settings"] { margin-block-start: 12px; }
+
+/* A removed subscriber keeps its row, struck through, until the pointer leaves the list. */
+.moss-subscribers__table tr[data-removed] { opacity: 0.5; }
+.moss-subscribers__table tr[data-removed] .moss-subscribers__td-email { text-decoration: line-through; }
+
+/* When the list was updated: plain text, then a small refresh button. */
+.moss-subscribers__stamp-row { display: flex; align-items: center; gap: 4px; }
+.moss-subscribers__stamp { font-size: var(--moss-size-xs); color: var(--moss-color-text-secondary); }
+/* Readers an import left waiting: the count, then Add and Discard. */
+.moss-subscribers__waiting { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-sm); margin: var(--moss-space-xs) 0 var(--moss-space-sm); font-size: var(--moss-size-sm); }
+.moss-subscribers__waiting[hidden] { display: none; }
+.moss-subscribers__waiting p { margin: 0; flex: 1 1 auto; }
+.moss-subscribers__waiting-actions { display: flex; gap: var(--moss-space-xs); }
+
+/* Subscribers › Newsletter service: one labelled line per row; the steps and
+   an error sit under the field, past the label column. */
+.moss-newsletter-service { --moss-newsletter-service-label: 140px; display: flex; flex-direction: column; gap: var(--moss-space-xs); margin: var(--moss-space-xs) 0 var(--moss-space-sm); font-size: var(--moss-size-sm); }
+.moss-newsletter-service__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-sm); min-height: 36px; }
+.moss-newsletter-service__label { flex: none; width: var(--moss-newsletter-service-label); margin: 0; color: var(--moss-color-text-secondary); }
+.moss-newsletter-service__steps,
+.moss-newsletter-service__error { margin: 0 0 0 calc(var(--moss-newsletter-service-label) + var(--moss-space-sm)); }
+.moss-newsletter-service__steps { padding-left: 18px; line-height: 1.7; color: var(--moss-color-text-secondary); }
+.moss-newsletter-service__error { color: var(--moss-color-danger); }
+.moss-newsletter-service input[aria-invalid="true"] { border-color: var(--moss-color-danger); }
+.moss-newsletter-service__mono { font-family: var(--moss-font-mono); font-size: 0.92em; }
+.moss-newsletter-service__lamp { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.moss-newsletter-service__lamp .moss-settings-tabs-dot { position: static; flex: none; }
+.moss-newsletter-service__alert { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-sm); padding: 8px 12px; border: 1px solid var(--moss-border-light); border-radius: var(--moss-border-radius); background: var(--moss-color-surface); }
+.moss-newsletter-service__alert > .moss-btn { margin-inline-start: auto; }
+.moss-newsletter-service__out { white-space: nowrap; }
+.moss-newsletter-service__muted { color: var(--moss-color-text-secondary); }
+.moss-newsletter-service__spacer { flex: 1; }
+/* A select is as wide as its longest option unless told otherwise, and WebKit counts the text it cuts as the row's width. */
+.moss-newsletter-service__row > select { min-width: 0; max-width: 100%; contain: paint; text-overflow: ellipsis; }
+/* Disconnect stays at the end of its line when a narrow row wraps it. */
+.moss-newsletter-service__spacer + .moss-btn { margin-inline-start: auto; }
+@container settings-page (max-width: 480px) {
+  .moss-newsletter-service { --moss-newsletter-service-label: 100%; }
+  .moss-newsletter-service__steps, .moss-newsletter-service__error { margin-inline-start: 0; }
+}
+.moss-subscribers__refresh {
+  display: inline-grid;
+  place-items: center;
+  font-size: var(--moss-size-xs);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-capsule);
+  background: none;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+  transition: color 120ms ease-out, scale 200ms ease-out;
+}
+.moss-subscribers__refresh:hover { color: var(--moss-color-text); }
+.moss-subscribers__refresh:active { scale: 0.96; }
+.moss-subscribers__refresh:focus-visible { outline: 2px solid var(--moss-color-accent, currentColor); outline-offset: 1px; }
+.moss-subscribers__refresh[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+  .moss-subscribers__refresh[aria-busy="true"] span { animation: plugin-login-spin 0.9s linear infinite; }
+}
+
+/* A setup action in flight keeps its label, so nothing beside it moves. */
+[data-setup-action][aria-busy="true"] { opacity: 0.5; cursor: progress; }
+
+/* Forms: a list of forms, one form's responses, and one response whole. */
+.moss-forms__back { display: block; width: fit-content; margin: 0 0 var(--moss-space-xs); text-align: left; font-size: 13px; }
+.moss-forms__actions { display: inline-flex; gap: var(--moss-space-xs); margin-left: auto; }
+.moss-forms__muted { color: var(--moss-color-text-secondary); font-size: 13px; }
+.moss-forms__strong { font-weight: 500; }
+.moss-forms__num { text-align: right; font-variant-numeric: tabular-nums; }
+.moss-forms__nowrap { white-space: nowrap; }
+.moss-forms__none { color: var(--moss-color-muted); font-style: italic; }
+.moss-forms__error { color: var(--moss-color-danger); font-size: 13px; }
+.moss-forms__rows tbody tr { cursor: pointer; }
+/* Too narrow for four columns: a row is two lines, and the headings pair up the same way. */
+@container settings-page (max-width: 400px) {
+  .moss-forms__rows, .moss-forms__rows :is(thead, tbody) { display: block; }
+  .moss-forms__rows tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .moss-forms__rows :is(th, td):nth-last-child(n + 3) { border-bottom: 0; }
+  .moss-forms__rows .moss-forms__num { text-align: start; }
+}
+.moss-forms__clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.moss-forms__rows tbody tr:focus-visible { outline: 2px solid var(--moss-color-accent, currentColor); outline-offset: -2px; }
+.moss-forms__spacer { flex: 1; }
+.moss-forms__choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-xs) var(--moss-space-sm); margin-top: var(--moss-space-xs); font-size: 13px; }
+
+/* A delivery state: the rail's status dot, then its words. */
+.moss-forms__lamp { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.moss-forms__lamp .moss-settings-tabs-dot,
+.moss-forms__alert .moss-settings-tabs-dot { position: static; flex: none; }
+
+.moss-forms__segs { margin: var(--moss-space-xs) 0 var(--moss-space-sm); font-size: 13px; }
+
+.moss-forms__alert { display: flex; align-items: center; gap: 8px; margin-bottom: var(--moss-space-sm); padding: 8px 12px; border: 1px solid var(--moss-border-light); border-radius: var(--moss-border-radius); background: var(--moss-color-surface); font-size: 13px; }
+.moss-forms__alert .moss-btn { margin-left: auto; }
+.moss-forms__toolbar { display: flex; align-items: center; gap: var(--moss-space-sm); margin-bottom: var(--moss-space-xs); }
+.moss-forms__line { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: 13px; }
+
+.moss-forms__answers { margin: var(--moss-space-sm) 0; }
+.moss-forms__qa { padding: 10px 0; border-bottom: 1px solid var(--moss-border-light); }
+.moss-forms__qa dt { margin-bottom: 4px; font-size: 12px; color: var(--moss-color-text-secondary); }
+.moss-forms__qa dd { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }

@@ -12,13 +12,15 @@
 // "List indent"), and Alt-↑/↓ (move the block under the caret, see "Block move").
 
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorSelection, Prec, type ChangeSpec, type EditorState, type Extension } from '@codemirror/state';
+import { EditorSelection, Prec, type ChangeSpec, type EditorState, type Extension, type Text } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { t } from "../i18n/index";
 import { openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-menu";
 import { flattenBlocks, ownDividerLines, shortcodeBlockField, shortcodeBlocksIn } from '@symbiosis-lab/moss-syntax/cm6';
-import { hangsOnLine, indicatorEndingAt, type Hang } from './cm-hangs';
+import { hangsOnLine, indicatorEndingAt, isFence, wholeOnLine, type Hang } from './cm-hangs';
+import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
+import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { gripDragExtension } from './cm/grip-drag';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
@@ -309,6 +311,7 @@ export function indentListItems(view: EditorView, outdent = false): boolean {
 //     same or a higher level;
 //   - a `:::` block, from either fence line: the block, fence to fence; a line in
 //     its body is a unit of that body;
+//   - an embed on a line of its own inside a paragraph of several lines: that line;
 //   - any other top-level block (paragraph, fenced code, `$$`, quote or callout,
 //     table, rule, ...): its own lines.
 // Its siblings are the units one level up the same parent: the items of one list,
@@ -317,7 +320,7 @@ export function indentListItems(view: EditorView, outdent = false): boolean {
 // its list, so a move cannot change anything's depth.
 
 /** Whole lines: `from` is a line start, `to` a line end. */
-export interface Span { from: number; to: number }
+export interface Span { from: number; to: number; /** A line of a multi-line paragraph, standing in the run in place of the paragraph. */ para?: true }
 
 /** A unit and the sibling run it sits in; `key` names the run so two units can be told to share it. */
 interface Level { key: string; siblings: Span[]; at: number }
@@ -397,6 +400,21 @@ function levelOf({ state, tree, kids, where }: Blocks, lineFrom: number): Level 
   while (found && found.parent?.parent) found = found.parent; // the child of the Document
   if (!found || found.name === 'Document') return null;
   const block: SyntaxNode = found;
+  const base = blockLevel({ state, tree, kids, where }, block);
+  // Embeds on consecutive lines are one paragraph, and each line is its own unit: the paragraph's lines stand in the section's run in place of the paragraph, so an embed line can leave it by a drag or Alt-arrow.
+  const para = linesOf(state, block);
+  const first = state.doc.lineAt(para.from).number, last = state.doc.lineAt(para.to).number;
+  if (base && block.name === 'Paragraph' && first < last && blockEmbedsIn(state, line.from, line.to).length) {
+    const lines: Span[] = [];
+    for (let n = first; n <= last; n++) lines.push({ from: state.doc.line(n).from, to: state.doc.line(n).to, para: true });
+    const siblings = [...base.siblings.slice(0, base.at), ...lines, ...base.siblings.slice(base.at + 1)];
+    return { key: `${base.key}/P${block.from}`, siblings, at: base.at + line.number - first };
+  }
+  return base;
+}
+
+/** The block's own unit and its siblings: the items of its section, or its section among those of its heading level. */
+function blockLevel({ state, kids, where }: Blocks, block: SyntaxNode): Level | null {
   const k = kids.findIndex((c) => c.from === block.from && c.name === block.name);
   if (k < 0) return null;
   const { c: { key: box, items }, at } = where[k];
@@ -470,9 +488,13 @@ export function siblingsAt(state: EditorState, lineFrom: number): { siblings: Sp
 /**
  * Move the siblings `run[lo..hi]` to gap `gap`: gap `k` lies before `run[k]`, and `run.length` is after the last. One transaction and one undo step; the text between neighbours (blank lines, a missing final newline) stays where it is, and a selection endpoint inside the moved text or inside what it passes moves with it. Returns false, changing nothing, for the unit's own gaps (`lo`, `hi + 1`).
  */
-export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi: number, gap: number): boolean {
+export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi: number, gap: number, userEvent = 'move.line'): boolean {
   if (view.state.readOnly || gap < 0 || gap > run.length || (gap >= lo && gap <= hi + 1)) return false;
   const { doc, selection } = view.state;
+  if (run[lo].para) {
+    const paraAt = run.map((r, i) => (r.para ? i : -1)).filter((i) => i >= 0);
+    if (gap < paraAt[0] || gap > paraAt[paraAt.length - 1] + 1) return lo === hi && moveOutOfParagraph(view, run, lo, gap, userEvent);
+  }
   const moving = { from: run[lo].from, to: run[hi].to };
   const passed = gap < lo ? { from: run[gap].from, to: run[lo - 1].to } : { from: run[hi + 1].from, to: run[gap - 1].to };
   const [a, b] = gap < lo ? [passed, moving] : [moving, passed]; // a is the earlier span
@@ -482,7 +504,31 @@ export function moveToGap(view: EditorView, run: readonly Span[], lo: number, hi
   view.dispatch({
     changes: { from: a.from, to: b.to, insert: doc.sliceString(b.from, b.to) + sep + doc.sliceString(a.from, a.to) },
     selection: EditorSelection.single(at(selection.main.anchor), at(selection.main.head)),
-    userEvent: 'move.line',
+    userEvent,
+    annotations: isolateHistory.of('full'),
+    scrollIntoView: true,
+  });
+  return true;
+}
+
+/** One line of a paragraph to gap `gap` outside it: it lands as a block of its own, a blank line on each side where it touches text, and the selection goes with it. */
+function moveOutOfParagraph(view: EditorView, run: readonly Span[], at: number, gap: number, userEvent: string): boolean {
+  const { state } = view;
+  const { doc } = state;
+  const line = run[at];
+  const text = doc.sliceString(line.from, line.to);
+  const gone = line.to === doc.length ? { from: line.from - 1, to: line.to } : { from: line.from, to: line.to + 1 };
+  const end = gap === run.length;
+  const pad = !end && gap > 0 && doc.sliceString(run[gap - 1].to, run[gap].from) === '\n' ? '\n' : '';
+  const lead = end ? '\n\n' : pad;
+  const insert = { from: end ? run[gap - 1].to : run[gap].from, insert: `${lead}${text}${end ? '' : '\n\n'}` };
+  const changes = state.changes([gone, insert]);
+  const start = changes.mapPos(insert.from, -1) + lead.length;
+  const follow = (pos: number): number => start + Math.min(Math.max(pos - line.from, 0), text.length);
+  view.dispatch({
+    changes,
+    selection: EditorSelection.single(follow(state.selection.main.anchor), follow(state.selection.main.head)),
+    userEvent,
     annotations: isolateHistory.of('full'),
     scrollIntoView: true,
   });
@@ -525,8 +571,14 @@ type LineType = { kind: 'heading'; level: number } | { kind: 'paragraph' } | { k
 
 const PARAGRAPH: LineType = { kind: 'paragraph' };
 
-/** A fence has no line type: retyping one would orphan its partner. */
-const isFence = (h: Hang): boolean => h.kind === 'fence-open' || h.kind === 'fence-close';
+/** A fence or an embed's `!` has no line type: turning it into a heading would orphan its partner or break the embed. */
+const hasNoLineType = (h: Hang): boolean => isFence(h) || h.kind === 'embed' || h.kind === 'divider';
+
+/** The paired block whose opening or closing fence is on the line holding `pos`; null for an unpaired fence. */
+const blockOfFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)) => {
+  const lineFrom = state.doc.lineAt(pos).from;
+  return flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || state.doc.lineAt(b.closeFrom).from === lineFrom) ?? null;
+};
 
 /** A hung fence the partial parse has not paired: the key does nothing, since falling through would delete a colon or move one fence line. */
 const hungUnpairedFence = (state: EditorState, pos: number, tree = treeUpTo(state, state.doc.length)): boolean => {
@@ -562,7 +614,7 @@ const isType = (h: Hang, type: LineType): boolean =>
 export function setLineType(view: EditorView, lineFrom: number, type: LineType, target?: Hang): boolean {
   const { state } = view;
   const hangs = hangsOnLine(state, lineFrom);
-  if (hangs.some(isFence)) return false;
+  if (hangs.some(hasNoLineType)) return false;
   const slot = target ?? (type.kind === 'paragraph' ? undefined : hangs.find((h) => h.kind === type.kind));
   if (slot && isType(slot, type)) return false;
   const insert = prefixFor(type);
@@ -582,6 +634,68 @@ export function setLineType(view: EditorView, lineFrom: number, type: LineType, 
   return true;
 }
 
+/** A line with its newline: the one after it, or the one before the last line of the document. */
+const lineWithNewline = (doc: Text, l: { from: number; to: number }): { from: number; to: number } =>
+  l.to < doc.length ? { from: l.from, to: l.to + 1 } : { from: Math.max(0, l.from - 1), to: l.to };
+
+/**
+ * What removing the `+++` line `l` deletes. Two paragraphs the divider kept apart must not become one, so when text lies on both sides the line is only emptied and a blank line stays; beside a blank line, the edge of the document or a line going in the same change (`gone`, line numbers) the whole line goes. The neighbours are read past any `gone` lines.
+ */
+function dividerRemoval(doc: Text, l: { from: number; to: number }, gone: ReadonlySet<number> = new Set()): { from: number; to: number } {
+  const here = doc.lineAt(l.from).number;
+  const textAt = (step: -1 | 1): boolean => {
+    let n = here + step;
+    while (gone.has(n)) n += step;
+    return n >= 1 && n <= doc.lines && doc.line(n).text.trim() !== '';
+  };
+  return textAt(-1) && textAt(1) ? { from: l.from, to: l.to } : lineWithNewline(doc, l);
+}
+
+/** Join the two cells the `+++` on `line` divides: the divider goes, a blank line stays between text. */
+function joinCells(view: EditorView, line: { from: number; to: number }, userEvent: string): boolean {
+  const { state } = view;
+  const changes = state.changes(dividerRemoval(state.doc, line));
+  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent, annotations: isolateHistory.of('full'), scrollIntoView: true });
+  return true;
+}
+
+/** Backspace at the first character of a cell, and Delete at the last character of the one before: the `+++` between them goes. A selected `+++` is deleted the same way. */
+function joinAtDivider(forward: boolean) {
+  return (view: EditorView): boolean => {
+    if (view.composing || view.state.readOnly) return false;
+    const { state } = view;
+    const { doc } = state;
+    const r = state.selection.main;
+    const own = (pos: number) => { const w = wholeOnLine(state, pos); return w ? doc.lineAt(w.from) : null; };
+    if (!r.empty) {
+      const w = own(r.from);
+      return w && r.from === w.from && r.to === w.to ? joinCells(view, w, forward ? 'delete.forward' : 'delete.backward') : false;
+    }
+    const here = doc.lineAt(r.head);
+    if (forward ? r.head !== here.to || here.number === doc.lines : r.head !== here.from || here.number === 1) return false;
+    const neighbour = doc.line(here.number + (forward ? 1 : -1));
+    const w = own(neighbour.from);
+    return w ? joinCells(view, w, forward ? 'delete.forward' : 'delete.backward') : false;
+  };
+}
+
+/** Enter on a selected `+++`: where the next cell has no line, one is added and the caret goes in it; otherwise the caret goes to the start of the next cell. The divider is never replaced. */
+function enterOnDivider(view: EditorView): boolean {
+  const { state } = view;
+  const { doc } = state;
+  const r = state.selection.main;
+  const w = r.empty || view.composing ? null : wholeOnLine(state, r.from);
+  const line = w && doc.lineAt(w.from);
+  if (!line || r.from !== line.from || r.to !== line.to || line.number === doc.lines) return false;
+  const next = hangsOnLine(state, doc.line(line.number + 1).from);
+  if (next.some((h) => h.whole || h.kind === 'fence-close')) {
+    view.dispatch({ changes: { from: line.to, insert: '\n' }, selection: { anchor: line.to + 1 }, userEvent: 'input', scrollIntoView: true });
+  } else {
+    view.dispatch({ selection: { anchor: next.length ? next[next.length - 1].to : line.to + 1 }, userEvent: 'select', scrollIntoView: true });
+  }
+  return true;
+}
+
 /**
  * Remove a paired block's two fence lines and its own cell dividers, keeping the
  * body, in one transaction: `+++` left behind would be a stray paragraph and `---`
@@ -591,21 +705,30 @@ export function setLineType(view: EditorView, lineFrom: number, type: LineType, 
 function unwrapBlock(view: EditorView, fence: Hang): boolean {
   const { state } = view;
   const { doc } = state;
-  const lineFrom = doc.lineAt(fence.from).from;
   const tree = treeUpTo(state, doc.length);
-  const block = flattenBlocks(shortcodeBlocksIn(state, tree)).find((b) => b.from === lineFrom || doc.lineAt(b.closeFrom).from === lineFrom);
+  const block = blockOfFence(state, fence.from, tree);
   if (!block) return hungUnpairedFence(state, fence.from, tree);
-  const lines: { from: number; to: number }[] = [doc.lineAt(block.from), ...ownDividerLines(state, block), doc.lineAt(block.closeFrom)];
-  // Each line goes with its newline: the one after it, or the one before the last line of the document.
+  const dividers = ownDividerLines(state, block);
+  const gone = new Set([doc.lineAt(block.from).number, doc.lineAt(block.closeFrom).number, ...dividers.map((l) => doc.lineAt(l.from).number)]);
+  const lines = [doc.lineAt(block.from), ...dividers.map((l) => doc.lineAt(l.from)), doc.lineAt(block.closeFrom)];
   const specs: { from: number; to: number }[] = [];
   for (const l of lines) {
-    const span = l.to < doc.length ? { from: l.from, to: l.to + 1 } : { from: Math.max(0, l.from - 1), to: l.to };
+    const span = dividers.some((d) => d.from === l.from) ? dividerRemoval(doc, l, gone) : lineWithNewline(doc, l);
     const prev = specs[specs.length - 1];
     if (prev && span.from <= prev.to) prev.to = Math.max(prev.to, span.to);
     else specs.push(span);
   }
   const changes = state.changes(specs);
   view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: 'delete.backward', annotations: isolateHistory.of('full'), scrollIntoView: true });
+  return true;
+}
+
+/** The embed on the line holding `pos` becomes a link to its target, in one undo step of its own. */
+function embedToLink(view: EditorView, pos: number, userEvent: string): boolean {
+  const b = blockEmbedOnLine(view.state, pos);
+  if (!b) return false;
+  const insert = embedAsLink(view.state.doc, b);
+  view.dispatch({ changes: { from: b.from, to: b.to, insert }, selection: { anchor: b.from }, userEvent, annotations: isolateHistory.of('full'), scrollIntoView: true });
   return true;
 }
 
@@ -617,6 +740,7 @@ function stepBackspace(view: EditorView): boolean {
   const h = r.empty ? indicatorEndingAt(state, r.head) : null;
   if (!h) return false; // any other range: CM6's own Backspace
   if (isFence(h)) return unwrapBlock(view, h);
+  if (h.kind === 'embed' && embedToLink(view, h.from, 'delete.backward')) return true;
   const change: ChangeSpec =
     h.kind === 'heading' && h.level > 1 ? { from: h.from, to: h.from + 1 }
     : h.kind === 'quote' ? { from: h.from + state.doc.sliceString(h.from, h.to).lastIndexOf('>'), to: h.to }
@@ -633,6 +757,7 @@ function removeIndicators(view: EditorView): boolean {
   const hangs = hangsOnLine(view.state, r.head);
   if (!r.empty || !hangs.length || hangs[hangs.length - 1].to !== r.head) return false;
   if (isFence(hangs[hangs.length - 1])) return unwrapBlock(view, hangs[hangs.length - 1]);
+  if (hangs[hangs.length - 1].kind === 'embed' && embedToLink(view, r.head, 'delete.line')) return true;
   view.dispatch({ changes: { from: hangs[0].from, to: r.head }, userEvent: 'delete.line', annotations: isolateHistory.of('full'), scrollIntoView: true });
   return true;
 }
@@ -666,8 +791,10 @@ function openIndicatorMenu(view: EditorView, anchor: HTMLElement, lineFrom: numb
 export function lineIndicatorExtension(): Extension {
   return [
     Prec.high(keymap.of([
-      { key: 'Backspace', run: stepBackspace, shift: stepBackspace },
+      { key: 'Backspace', run: (v) => stepBackspace(v) || joinAtDivider(false)(v), shift: stepBackspace },
       { mac: 'Ctrl-h', run: stepBackspace }, // the macOS backspace
+      { key: 'Delete', run: joinAtDivider(true) },
+      { key: 'Enter', run: enterOnDivider },
       { key: 'Mod-Backspace', run: removeIndicators },
     ])),
     EditorView.domEventHandlers({
@@ -676,6 +803,15 @@ export function lineIndicatorExtension(): Extension {
       // open on the indicator that was pressed. A read-only editor leaves it to CM6.
       // A grip is taken by its drag gesture, which calls `press` when nothing was dragged.
       mousedown(event, view) {
+        // A `+++` is a whole row: a press anywhere on it selects it.
+        const row = (event.target as Element | null)?.closest?.('.cm-sc-line-divider');
+        const at = row && event.button === 0 && !view.state.readOnly ? view.posAtDOM(row) : -1;
+        if (at >= 0 && wholeOnLine(view.state, at)) {
+          event.preventDefault();
+          const line = view.state.doc.lineAt(at);
+          selectRange(view, line.from, line.to);
+          return true;
+        }
         const el = (event.target as Element | null)?.closest?.<HTMLElement>('.cm-hang[data-indicator]:not([data-grip])');
         if (!el || event.button !== 0 || view.state.readOnly) return false;
         event.preventDefault();
@@ -686,17 +822,31 @@ export function lineIndicatorExtension(): Extension {
     gripDragExtension({
       press: pressIndicator,
       siblingsAt,
-      move: (view, siblings, at, gap) => { moveToGap(view, siblings, at, at, gap); },
+      move: (view, siblings, at, gap) => { moveToGap(view, siblings, at, at, gap, 'move.line.drop'); },
     }),
   ];
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence's marker does nothing. */
+/** `from` to `to` selected, the head on the text side of the last line. */
+function selectRange(view: EditorView, from: number, to: number): void {
+  view.dispatch({ selection: EditorSelection.range(from, to, undefined, undefined, 1), userEvent: 'select' });
+  view.focus();
+}
+
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block, a tile opens its embed's popover. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
   const h = hangs.find((x) => pos >= x.from && pos < x.to);
-  if (!h || isFence(h)) return;
+  if (!h) return;
+  if (h.kind === 'embed') { toggleEmbedPopover(view, pos); return; }
+  if (view.state.readOnly) return;
+  if (isFence(h)) {
+    const block = blockOfFence(view.state, pos);
+    if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);
+    return;
+  }
+  if (hasNoLineType(h)) return;
   view.dispatch({ selection: { anchor: hangs[hangs.length - 1].to } });
   view.focus();
   openIndicatorMenu(view, el, view.state.doc.lineAt(pos).from, h.kind);

@@ -315,7 +315,7 @@ impl BuildTrigger {
 ///
 /// The declarations live in `build/ports/` so the seam-width ratchet can see
 /// them; see that module for why.
-pub use ports::host::{HostPorts, HostStore, ServerFuture};
+pub use ports::host::{HostPorts, HostStore, ServerFuture, ShellPorts};
 
 /// Single configuration struct for all pipeline behavior.
 ///
@@ -532,7 +532,6 @@ fn collect_native_slots_for_documents(
     let services_config = crate::build::site_config::get_services_config(folder_path)
         .unwrap_or_default();
 
-    let is_moss_hosted = cached_domain_config.deploy_method.as_deref() == Some("moss");
     if let Err(problem) = services_config.validate() {
         crate::build::cli_output::log_warn_problem!("{problem}");
     }
@@ -555,11 +554,11 @@ fn collect_native_slots_for_documents(
     // no-services early-return below, so the services-free case is covered
     // too; names and counts only. Logged when it changes, not on every build.
     let fingerprint = format!(
-        "site fingerprint: pages={}, email_installed={}, comments={}, moss_hosted={}, footer_md={}, inline_subscribe={}, analytics={}",
+        "site fingerprint: pages={}, email_installed={}, comments={}, seta_site={}, footer_md={}, inline_subscribe={}, analytics={}",
         pages.len(),
         email_channel_installed,
         comments_enabled,
-        is_moss_hosted,
+        cached_domain_config.seta_site_id().is_some(),
         has_footer_file,
         has_inline_subscribe,
         services_config.analytics.is_some(),
@@ -600,7 +599,7 @@ fn collect_native_slots_for_documents(
     if !(services_config.analytics.is_some()
         || services_config.comments.is_some()
         || services_config.email.is_some()
-        || is_moss_hosted
+        || cached_domain_config.seta_site_id().is_some()
         || comments_enabled
         || crate::build::features::should_inject_subscribe_assets(&pages, email_channel_installed)
         || has_footer_file
@@ -850,11 +849,10 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // the first attempt's handle took it down with it.
     let lifecycle_paths = crate::moss_paths::MossPaths::new(config.source());
     // A build with no place on this computer for its output stops here, so
-    // the output never lands in the folder. Then the output an older moss
-    // kept in the folder moves out, before anything below reads the records
-    // that came with it.
+    // the output never lands in the folder.
     let build_root = lifecycle_paths.resolve_build_root()?;
-    crate::build::lifecycle::tree_migration::move_output_out(&lifecycle_paths);
+    // A sweep an earlier run's exit cut off resumes during this build.
+    crate::build::store_gc::sweep_in_background(crate::build::store_gc::gone_dir(&lifecycle_paths.generations_dir()));
     log::info!(target: "build", "build.root {}", build_root.display());
     let cache_lease = std::sync::Arc::new(std::sync::Mutex::new(Some(
         crate::build::lifecycle::cache_write_lease(&lifecycle_paths),
@@ -882,7 +880,9 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     // allow:raw_write `.moss` itself
     std::fs::create_dir_all(&moss_dir_path).map_err(|e| format!("Failed to create .moss directory: {}", e))?;
     let paths_at_start = crate::moss_paths::MossPaths::from_moss_dir(moss_dir_path.to_path_buf());
-    crate::build::lifecycle::tree_migration::migrate_build_tree(&paths_at_start);
+    // An edit's rebuild skips it; the next full build takes what synced since.
+    let full_build = !config.trigger.is_watch_batch();
+    if full_build { crate::build::lifecycle::tree_migration::fold_store_copies(&paths_at_start) }
     crate::infra::moss_paths::move_local_facts_out(&paths_at_start);
     crate::vault::synced_siblings::reconcile_synced_state(&paths_at_start);
 
@@ -901,7 +901,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     crate::infra::moss_paths::retire_legacy_roots(&lifecycle_paths);
 
     // Keep this project's coding-agent guidance current — see `SYNC_TRIGGERS`.
-    let full_build = !config.trigger.is_watch_batch();
     if !pass.repeat {
         crate::cli::agents::sync::sync_after_build(config.source(), full_build);
         if full_build { crate::platform::folder_icon::mark_moss_folder(config.source()) }
@@ -1028,8 +1027,8 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
     let (project_info, project_structure) = {
         let ps = scan::scan::scan_folder_with_dedup_emit_with_error(
             &folder_path,
-            config.host.metadata_dedup.as_deref(),
-            config.host.scan_events.as_ref(),
+            config.host.shell.as_ref().map(|s| &*s.metadata_dedup),
+            config.host.shell.as_ref().map(|s| &s.scan_events),
             config.defers_image_placeholders(),
             cloud_readiness::storage::OperationOwner::of(config.host.services.session.as_ref()),
         )
@@ -1076,8 +1075,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                 config.host.plugins.clone(),
                 &*config.host.spawner,
                 project_info.clone(),
-                // A detached run is the app opening the folder: its import.
-                if detach_process { crate::plugins::TriggerContext::SettingsManual } else { crate::plugins::TriggerContext::Background },
+                if detach_process { crate::plugins::hook_state::AskedBy::Person } else { crate::plugins::hook_state::AskedBy::Build },
             ))
         } else { None };
 
@@ -1368,7 +1366,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
     let mut media_rerender_owed = false;
     if let Some(handle) = _bg_handle {
-        if config.host.shell_attached || !config.exits_after_build {
+        if config.host.shell.is_some() || !config.exits_after_build {
             // A long-lived runtime takes the lock again for its materialize;
             // see `infra::folder_lock`'s module doc.
             drop(folder_lock);
@@ -2304,6 +2302,7 @@ pub(crate) fn collect_build_store(
     if let Err(e) = store_gc::gc_old_generations(&mp.generations_dir(), &mp.current_generation_marker(), &roots, keep) {
         log::info!("generation GC failed (non-fatal): {}", e);
     }
+    store_gc::sweep_in_background(store_gc::gone_dir(&mp.generations_dir()));
     store_gc::record_store_size(&mp.build_dir());
     crate::infra::folder_store::touch_use(&mp.record_dir());
     store_gc::maybe_gc_cache(mp);

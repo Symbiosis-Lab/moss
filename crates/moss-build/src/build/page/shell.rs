@@ -9,7 +9,7 @@
 //! Terminology follows Hugo conventions:
 //! Reference: https://gohugo.io/quick-reference/glossary/
 
-use crate::build::theme_lint::{comment_end, string_end};
+use moss_core::css::{comment_end, string_end};
 use crate::build::types::ParsedDocument;
 use moss_core::PageKind;
 
@@ -594,7 +594,7 @@ impl Default for ShellProcessor {
 /// The embedded CSS ensures consistent styling in generated static sites across
 /// different environments. For reliable rebuilds when CSS changes, see build.rs
 /// which uses rerun-if-changed to track asset dependencies.
-pub const DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
+pub static DEFAULT_CSS: &str = include_str!("../../assets/css/site.css");
 
 /// Minifies CSS by removing comments, collapsing whitespace, and removing
 /// unnecessary characters. This is a simple, regex-free minifier that covers

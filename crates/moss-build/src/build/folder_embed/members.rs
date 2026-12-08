@@ -4,7 +4,6 @@
 //! one module, so they cannot disagree about a listing's pages.
 
 use moss_core::page::listing;
-use moss_core::sort::SortAxis;
 use moss_core::PageKind;
 
 use super::{is_rich_child, select_children_by_slug, upcoming};
@@ -26,17 +25,15 @@ pub(crate) fn own_dir(doc: &ParsedDocument) -> Option<String> {
     out.as_str().strip_suffix("/index.html").map(str::to_string)
 }
 
-/// The pages the selector picks for a listing, less the host itself and, for
-/// `covers:only`, the pages without a cover and, for `when`, the pages on the
-/// other side of now.
+/// The pages the selector picks for a listing, less the host itself and the
+/// pages `filter` drops.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn select<'a>(
     folder_slug: &str,
     is_flatten: bool,
     scope_default_tree: bool,
     exclude_nav: bool,
-    covers_only: bool,
-    when: Option<&str>,
+    filter: listing::KeepFilter<'_>,
     now: chrono::NaiveDateTime,
     host: Option<&ParsedDocument>,
     all_docs: &'a [ParsedDocument],
@@ -44,9 +41,9 @@ pub(super) fn select<'a>(
 ) -> Vec<&'a ParsedDocument> {
     let edition = host.map_or("", |h| h.edition.as_str());
     let picked = select_children_by_slug(folder_slug, is_flatten, scope_default_tree, exclude_nav, edition, all_docs, project);
-    // `covers:only` is applied before sort and limit, so `limit` counts off
-    // the covered set. A folder entry is covered when its own index page has a cover.
-    listing::keep(picked, host, covers_only, when, &upcoming::minute(now), |d| d.listing_cover().is_some())
+    // Filters apply before sort and limit, so `limit` counts off the kept set.
+    // A folder entry is covered when its own index page has a cover.
+    listing::keep(picked, host, filter, &upcoming::minute(now), |d| d.listing_cover().is_some(), crate::build::terms::field_names)
 }
 
 /// A listing's pages in listing order, cut at the limit.
@@ -118,8 +115,7 @@ pub(crate) fn host_listing<'a>(
         key.depth == Depth::All,
         key.scope_default_tree,
         key.exclude_nav,
-        host.children_covers.as_deref() == Some("only"),
-        host.children_when.as_deref(),
+        listing::KeepFilter { covers_only: host.children_covers.as_deref() == Some("only"), when: host.children_when.as_deref(), wheres: &[] },
         now,
         Some(host),
         documents,
@@ -166,4 +162,19 @@ fn ordered_like_listing<'a>(
     let now = upcoming::minute(now);
     let ask = listing::OrderAsk { flatten: key.depth == Depth::All, sort: None, style, group, limit, when: host.children_when.as_deref(), now: &now };
     Some(order(pages, target_doc, &ask))
+}
+
+/// A `where:` on a field no page of the site has is a typo, not an empty match.
+pub(super) fn warn_unknown_where_fields(page: &str, embed: &str, wheres: &[moss_core::page::listing::Where], all_docs: &[ParsedDocument]) {
+    for filter in wheres {
+        if !all_docs.iter().any(|d| !crate::build::terms::field_names(d, &filter.field).is_empty()) {
+            crate::build::cli_output::log_warn_problem!(
+                "[{page}] folder embed '{}' keeps `where:{}={}`, but no page has a `{}` field",
+                embed,
+                filter.field,
+                filter.value,
+                filter.field
+            );
+        }
+    }
 }

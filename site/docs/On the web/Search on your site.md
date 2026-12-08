@@ -1,22 +1,19 @@
 ---
 title: Search on your site
 url: search
+translationKey: docs-search
 uid: "18aa8936"
-weight: 14
-description: "A search box on every page, run in the visitor's browser."
+order: 14
+description: "A search box on every page."
 builds_on:
   - "[[Hosting]]"
 ---
 
-Turn on **Search box** in your site's Site settings, or add one line to `.moss/config.toml`, and every page gets a search box at the next build:
+In moss
+: Settings › Site › Search box
 
-```toml
-[site]
-search = true
-```
+The search box is off until you turn it on. [[Hosting|Publish]], and every page has a magnifying glass at the top: a visitor presses it, types a word and finds the pages that hold it. It works on any host, and in Chinese too.
 
-It's off until you turn it on. These docs use it, so you can try it here.
+It finds every page except those with **Search engines** turned off in their own settings ([[Page settings]]), and leaves out the members-only part of a page ([[Members-only pages]]). Asking search engines to stay away from the whole site ([[AI and search engines]]) doesn't change it.
 
-The search runs in the visitor's browser, so there's no service to sign up for, and it works on any host.
-
-Every published page is found, and Chinese text is split into words so a Chinese search finds it too. The members-only part of a page and the not-found page are left out. A site that asks search engines to stay away (see [[AI and search engines]]) still keeps its own search whole.
+Details: [[Configuration]]

@@ -109,9 +109,7 @@ pub(super) fn render(
     let target = docs.iter().find(|d| d.source_path.as_deref() == Some(path.as_str()));
     if let Some((doc, model)) = target.and_then(|d| d.country_map.as_ref().map(|m| (d, m))) {
         use crate::build::place_map::country_map::render::{render, Place};
-        if model.rows.is_empty() {
-            return String::new();
-        }
+        let Some(joined) = model.joined.as_ref().filter(|j| !j.rows.is_empty()) else { return String::new() };
         let host = docs.iter().find(|d| d.source_path.as_deref() == Some(from.as_str()));
         let place = if path == from {
             Place::OwnPage
@@ -122,7 +120,7 @@ pub(super) fn render(
         };
         let build_day = now.format("%Y-%m-%d").to_string();
         let date = model.spec.stamp_date(doc.date.as_deref(), &build_day);
-        return render(model, &doc.title, date, host.map_or(doc.lang, |d| d.lang), place);
+        return render(model, joined, &doc.title, date, host.map_or(doc.lang, |d| d.lang), place);
     }
     if let Some((doc, maps)) = target.zip(maps) {
         if let Some(svg) = maps.render_article_map(&doc.location, doc.route, &doc.url_path, &from, ordinal) {
@@ -138,14 +136,14 @@ pub(super) fn render_levels(parsed: &ParsedMarker<'_>, docs: &[ParsedDocument]) 
     let path = marker_decode(parsed.path);
     let from = marker_decode(parsed.from);
     let missing = || format!(r#"<div class="moss-embed-missing">Levels unavailable: {}</div>"#, html_escape(&path));
-    let map = docs.iter().find(|d| d.source_path.as_deref() == Some(path.as_str())).and_then(|d| d.country_map.as_ref().map(|m| (d, m)));
-    let Some((doc, model)) = map.filter(|_| !path.ends_with('/')) else {
+    let map = docs.iter().find(|d| d.source_path.as_deref() == Some(path.as_str())).and_then(|d| d.country_map.as_ref().and_then(|m| Some((d, m, m.joined.as_ref()?))));
+    let Some((doc, model, joined)) = map.filter(|_| !path.ends_with('/')) else {
         crate::build::cli_output::log_warn_problem!("[{from}] `style:levels` names '{path}', which is not a country map page");
         return missing();
     };
     let host = docs.iter().find(|d| d.source_path.as_deref() == Some(from.as_str()));
     match host.and_then(|h| h.country_lists.get(&path)) {
-        Some(ListPlacement::Apart | ListPlacement::Alone) => crate::build::place_map::country_map::render::list(model, host.map_or(doc.lang, |h| h.lang), &doc.url_path),
+        Some(ListPlacement::Apart | ListPlacement::Alone) => crate::build::place_map::country_map::render::list(model, joined, host.map_or(doc.lang, |h| h.lang), &doc.url_path),
         _ => missing(),
     }
 }
@@ -187,7 +185,7 @@ mod tests {
     fn expand(docs: &mut [ParsedDocument], maps: &PlaceMapRenderContext) {
         super::super::expand_markers_in_documents_with_place_maps(
             docs, &super::super::tests::test_project(), &Default::default(),
-            &crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &Default::default(), None, &Default::default()), None, Some(maps), None,
+            &crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &Default::default(), None, &Default::default()), None, &Default::default(), Some(maps), None, None,
             crate::build::inputs::now(),
         );
     }
@@ -242,7 +240,7 @@ mod tests {
     #[test]
     fn article_and_place_maps_share_a_unique_svg_sequence() {
         let (mut docs, maps) = fixture("![[story|style:map]]\n\n![[/places/kyoto/|style:map]]\n\n![[/places/kyoto/|style:map]]", "other.md");
-        let kind = crate::build::terms::TermKind {
+        let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".into(), fields: vec!["location".into()], title: "Places".into(),
             titles: Vec::new(), counts: Vec::new(), is_place: true, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),

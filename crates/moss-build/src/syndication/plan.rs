@@ -116,14 +116,20 @@ pub(super) struct PostFacts<'a> {
 
 /// One channel's verdict for a post. Only meaningful for a channel the post's
 /// resolved list names.
-pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool) -> Verdict {
+/// `edited`: this publish changed it. `live`: the page as it is live now, read
+/// for a waiting draft, which an earlier publish may have left behind it; `None`
+/// where that is not known.
+pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFacts<'_>, records: &Records, edited: bool, live: Option<&PublishedPost>) -> Verdict {
     let Some(info) = info else { return Verdict::NotSetUp };
-    let adopt = || post.listed.iter().find(|u| on_host(u, &info.domains)).map(|url| Verdict::Adopt { url: url.clone() });
+    let record = records.get(post.uid, channel);
+    // A second post's page lists the first one's address.
+    let first = |url: &str| record.as_ref().is_some_and(|r| r.was(url));
+    let adopt = || post.listed.iter().find(|u| on_host(u, &info.domains) && !first(u)).map(|url| Verdict::Adopt { url: url.clone() });
     if records.exists(post.uid, channel) {
-        return match records.get(post.uid, channel) {
+        return match &record {
             Some(r) if r.state == State::Posted && edited => Verdict::Update,
             // The author's waiting draft is rewritten or said again, not sent as a second copy.
-            Some(r) if r.state == State::HandedOff && edited => adopt().unwrap_or(Verdict::Update),
+            Some(r) if r.state == State::HandedOff && (edited || live.zip(r.post.as_deref()).is_some_and(|(live, sent)| !sent.makes_the_same_copy(live))) => adopt().unwrap_or(Verdict::Update),
             Some(r) if r.definite_first() && edited => {
                 adopt().unwrap_or(Verdict::Due)
             }
@@ -131,23 +137,24 @@ pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFact
             // send, is adopted once its address is listed.
             Some(r) if matches!(r.state, State::HandedOff | State::Unconfirmed | State::Due | State::Refused | State::Unavailable) => {
                 adopt().unwrap_or_else(|| if r.state == State::Unavailable {
-                    Verdict::Unavailable { reason: r.reason.unwrap_or_else(|| "the latest page cannot be copied".into()) }
+                    Verdict::Unavailable { reason: r.reason.clone().unwrap_or_else(|| "the latest page cannot be copied".into()) }
                 } else { Verdict::Settled(Some(r.state)) })
             }
-            other => Verdict::Settled(other.map(|r| r.state)),
+            other => Verdict::Settled(other.as_ref().map(|r| r.state)),
         };
     }
     adopt().unwrap_or(if post.already_live && !post.own.iter().any(|c| c == channel) { Verdict::LiveBeforeNamed } else { Verdict::Due })
 }
 
-/// Apply content constraints only after identity and adoption have been checked.
-pub(super) fn assess_verdict(verdict: Verdict, post: &ArticleInfo, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> Verdict {
-    if !matches!(verdict, Verdict::Due | Verdict::Update) { return verdict; }
+/// Apply content constraints only after identity and adoption have been checked;
+/// a copy that goes comes back with the form it is shaped in.
+pub(super) fn assess_verdict(verdict: Verdict, post: &ArticleInfo, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> (Verdict, Option<super::channel::Form>) {
+    if !matches!(verdict, Verdict::Due | Verdict::Update) { return (verdict, None); }
     let uid = post.uid.as_deref().unwrap_or_default();
     let record = records.get(uid, channel).unwrap_or_else(|| CopyRecord::due(uid, channel, &post.source_path, &post.url_path));
     match super::shape::assess(post, &info.spec, site, opts, &record) {
-        Ok(_) => verdict,
-        Err(reason) => Verdict::Unavailable { reason },
+        Ok(shaped) => (verdict, Some(shaped.form)),
+        Err(reason) => (Verdict::Unavailable { reason }, None),
     }
 }
 
@@ -178,6 +185,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
         let already_live = was_live.contains(uid.as_str()) || was_live.contains(post.url_path.as_str());
         let facts = PostFacts { uid: &uid, own: asked.own.ids(), listed: &listed, already_live };
 
+        let live = PublishedPost::new(post, inputs.articles);
         let mut entries = Vec::new();
         for channel in named.ids() {
             // The newsletter, which the app sends itself.
@@ -186,10 +194,10 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
             }
             let edited = inputs.edited_sources.contains(&post.source_path);
             let info = inputs.channels.get(channel);
-            let mut verdict = verdict(channel, info, &facts, records, edited);
+            let mut verdict = verdict(channel, info, &facts, records, edited, Some(&live));
             if let Some(info) = info {
                 let opts = super::shape::ShapeOptions::new(inputs.config, inputs.folder, inputs.articles, post, channel, None);
-                verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts);
+                verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts).0;
             }
             let Some(action) = verdict.into_action(channel) else { continue };
             entries.push(entry(channel, action));
@@ -237,6 +245,9 @@ pub fn apply(plans: Vec<PostPlan>, records: &Records, site_url: Option<&str>, pu
                     let mut r = CopyRecord::due(&plan.uid, &entry.channel, &entry.source_path, &entry.url_path);
                     r.site_url = site_url.map(str::to_string);
                     r.post = post_of(&plan.uid);
+                    if let Some(old) = records.get(&plan.uid, &entry.channel) {
+                        (r.again, r.before) = (old.again, old.before);
+                    }
                     records.save(&r)
                 }
                 Action::Adopt { url } => {

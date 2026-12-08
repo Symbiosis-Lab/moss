@@ -1,52 +1,39 @@
 ---
 title: Members-only pages
 url: members
+translationKey: docs-members
 uid: "16544c3b"
-weight: 19
+order: 19
 description: "Pages for your subscribers."
 builds_on:
   - "[[Subscribers]]"
   - "[[Page settings]]"
 ---
 
-Some pages are just for the people on your list. Add one line to a page's settings, and everyone else sees its title, its description and a subscribe box:
+A members-only page is for your [[Subscribers|subscribers]]. Everyone else sees its title, description and cover, and a subscribe box.[^media]
 
-```yaml
----
-title: Studio notes
-members: subscribers
----
-```
+## Make a page members-only
 
-Readers open members-only pages by subscribing, and unsubscribing closes them again. The page keeps one address for everyone.
+In moss
+: \+ after the chips above a page › Readers › Subscribers
 
-## A public opening
+**Everyone** opens it again. If a publish would open a members-only page to everyone, moss asks you first.
 
-To show the start of a page to everyone, put `<!--members-only-->` where the members' part begins. Without it, none of the text is public. Your whole page stays in your folder either way.
+## Leave the opening public
 
-## A whole folder
+In moss
+: \+ on an empty line › Members only from here
 
-To make every page in a folder members-only, set it once on the folder's home page:
+Everyone can read what's above the line. Without it, none of the text is public.
 
-```yaml
----
-title: Studio
-cascade:
-  members: subscribers
----
-```
+## How readers get in
 
-A page inside that sets `members: public` is open to everyone.
+Anyone can subscribe. The link in the confirmation email opens the page, and that browser stays signed in. Unsubscribing closes the page again.
 
-## Who can join
+[[Search on your site|Search]], feeds and lists show only the public part.
 
-Anyone can subscribe and read, unless you'd rather choose. With this in `.moss/config.toml`, only readers already on your list, the ones you added or imported, can open members-only pages:
+Members-only pages open on sites published with moss ([[Hosting]]). On another host, subscribers see only the public part too.
 
-```toml
-[members]
-join = "invite"
-```
+[^media]: Pictures, video and audio on the page stay open to anyone who has their address.
 
-## Where it works
-
-Members-only pages need a host that checks who's subscribed, so they work on sites published with moss; on another host, everyone sees the public version. Search, feeds, listings and embeds show the public version too. If a publish would open a page that was members-only to everyone, moss asks first.
+Details: [[Writing syntax]], [[Configuration]]

@@ -1,0 +1,8 @@
+identity/
+keys/
+data/
+!data/redirects.json
+deploy/
+build/cache/
+build/staging/
+agents/

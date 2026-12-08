@@ -1,8 +1,16 @@
 [workspace]
-members = ["crates/moss-core", "crates/moss-build", "crates/moss-cli", "crates/moss-bindings"]
+members = ["crates/moss-core", "crates/moss-build", "crates/moss-cli", "crates/moss-bindings",
+           "crates/moss-server", "crates/moss-desktop"]
+# A bare `cargo build` or `cargo test` never builds the desktop app, so engine
+# work does not compile Tauri or webkit. Name it with `-p moss-desktop`.
+default-members = ["crates/moss-core", "crates/moss-build", "crates/moss-cli", "crates/moss-bindings",
+                   "crates/moss-server"]
 resolver = "2"
 
 [workspace.package]
+# The app's version: moss-cli and moss-desktop release together. The library
+# crates keep their own semver.
+version = "0.15.34"
 edition = "2021"
 license = "MIT"
 rust-version = "1.89"
@@ -14,23 +22,86 @@ moss-core = { path = "crates/moss-core", version = "0.31.0" }
 disallowed_methods = "warn"
 too_many_lines = "warn"
 
-# CJK-friendly emphasis bridge — moss's FIRST [patch], temporary. Supplies
-# Options::ENABLE_CJK_FRIENDLY_EMPHASIS (pulldown-cmark#1059) so `**中文。**后面`
-# renders bold instead of a literal `**`. Source = a Symbiosis-Lab fork = the
-# v0.13.3 release + only the PR's CJK-emphasis commits, version-bumped to 0.13.5
-# so Cargo's [patch] resolves over the 0.13.3 lock. Basing on v0.13.3 (not the
-# PR's master base) keeps every other behavior identical to what moss ships —
-# no `$`-math / currency drift, no `std`-feature requirement.
-# The flag is applied only under moss-core's `cjk-friendly-emphasis` feature
-# (the desktop app turns it on); with it off the published moss-core still builds
-# against crates.io. RETIRE when #1059 lands + pulldown releases the flag: drop
-# this block, `cargo update -p pulldown-cmark`, keep the gated insert.
+# The release line lacks CJK emphasis and the inline math digit guard.
+# Keep the stable parser plus those fixes until an upstream release includes
+# both and passes moss's render and diagnostic tests.
 [patch.crates-io]
-pulldown-cmark = { git = "https://github.com/Symbiosis-Lab/pulldown-cmark", rev = "8cd9653dee49cfc242f3aef423b43f15eb0a899d" }
-# pagefind: the 1.5.2 release plus `add_html_files`, which parses a batch of
+pulldown-cmark = { git = "https://github.com/Symbiosis-Lab/pulldown-cmark", rev = "8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b" }
+# pagefind: the 1.6.0 release plus `add_html_files`, which parses a batch of
 # pages in parallel, and parallel gzip of the bundle; both produce the same
-# bundle bytes as stock 1.5.2. RETIRE when a pagefind release carries them.
-pagefind = { git = "https://github.com/Symbiosis-Lab/pagefind", rev = "262e9eb5ef727ec64666e0b381dd871f17211e38" }
+# bundle bytes as stock 1.6.0. RETIRE when a pagefind release carries them.
+pagefind = { git = "https://github.com/Symbiosis-Lab/pagefind", rev = "874e2154f3ca510073e40d3927fb70506310754f" }
+
+# Dev builds keep line tables for moss's own crates and none for dependencies,
+# and run the hot leaf crates optimised: image codecs, markdown and HTML
+# rewriting, regex (Tauri compiles its ACL patterns at start), math rendering,
+# hashing, and pagefind with its gzip and serialisation. At -O0 these made a
+# single-file save on a 200-page site take seconds and image tests tens of
+# seconds. Release profiles are unaffected.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.moss-core]
+debug = "line-tables-only"
+[profile.dev.package.moss-build]
+debug = "line-tables-only"
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.webp]
+opt-level = 2
+[profile.dev.package.libwebp-sys]
+opt-level = 2
+[profile.dev.package.zune-jpeg]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.pulldown-cmark]
+opt-level = 2
+[profile.dev.package.syntect]
+opt-level = 2
+[profile.dev.package.lol_html]
+opt-level = 2
+[profile.dev.package.regex]
+opt-level = 2
+[profile.dev.package.regex-automata]
+opt-level = 2
+[profile.dev.package.regex-syntax]
+opt-level = 2
+[profile.dev.package.ratex-parser]
+opt-level = 2
+[profile.dev.package.ratex-layout]
+opt-level = 2
+[profile.dev.package.ratex-svg]
+opt-level = 2
+[profile.dev.package.resvg]
+opt-level = 2
+[profile.dev.package.tiny-skia]
+opt-level = 2
+[profile.dev.package.sha2]
+opt-level = 2
+[profile.dev.package.pagefind]
+opt-level = 2
+[profile.dev.package.jieba-rs]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.sha1]
+opt-level = 2
+[profile.dev.package.serde_json]
+opt-level = 2
+[profile.dev.package.minicbor]
+opt-level = 2
+
+[profile.release]
+strip = true
+
+# wasm-opt learns from the module's target_features section that rustc emitted
+# bulk memory; a stripped module loses it and wasm-opt rejects memory.copy.
+[profile.release.package.moss-bindings]
+strip = false
 
 # The profile release assets ship with. opt-level stays 3: "z" and "s" cut a
 # few more MB but made site builds slower. Panics keep unwinding because the

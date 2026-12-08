@@ -413,7 +413,7 @@ pub(crate) fn encode_rungs(
             record.transforms.insert(
                 kind,
                 TransformEntry {
-                    kept_for: None, validation: None,
+                    validation: None,
                     oid: oid.clone(),
                     size: webp_bytes.len() as u64,
                     params: params.clone(),

@@ -1,8 +1,9 @@
 ---
 title: Comments
 url: comments
+translationKey: docs-comments
 uid: "ccb7542d"
-weight: 17
+order: 17
 description: "Readers reply on the page."
 builds_on:
   - "[[Hosting]]"
@@ -10,46 +11,26 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Turn on **Comments** in your site's Site settings, and readers can reply under each post with a name, and an email or website if they like. No account needed. Comments are off until you turn them on.
+Readers can comment under your posts without an account.
 
-```toml
-[services.comments]
-enabled = true
-```
+## Turn them on
 
-## With moss
+In moss
+: Settings (the gear) › Site › Comments
 
-On a site published with moss, moss runs the comments for you. Each time you build or publish, moss brings in the comments that have arrived, so they show on your pages from the next publish on.
+A reader gives a name and an email address, and a website if they like.[^host] The name, the website and the comment show on the page; the email address doesn't. To leave comments off one page, turn off its **Comments** setting ([[Page settings]]).
 
-## Review before you publish
+A comment shows as soon as it's sent: nothing reviews it first. moss emails you about new ones, and emails a reader when someone replies to them.
 
-Nothing reviews a comment before it goes live: everything that has arrived appears at the next publish, spam included. In the preview, hover a comment and click **Hide**. From the terminal:
+## Hide a comment
 
-```
-moss comments list <folder>
-moss comments hide <folder> <id>
-moss comments unhide <folder> <id>
-```
+In moss
+: The preview › point at a comment › Hide or Spam
 
-`list` shows every comment, newest first, with its page, its writer, the start of its text and whether it's hidden. A hidden comment and the replies under it leave the site at the next publish, and `unhide` brings it back.
+**Hide** takes the comment and the replies under it off your site at the next publish, and **Show** brings them back. **Spam** hides it too, and can block the sites it links to.
 
-Hiding is signed with your site's own key in `.moss/identity`, so a hide applies on any computer your folder is on, and fails on a folder without the key.
+Each publish copies the comments into your folder ([[Your records|your data]]).
 
-## Other providers
+[^host]: On a site published with moss ([[Hosting]]). A site that never was needs a comment server of its own: [[Configuration]].
 
-| Provider | Status | What it takes |
-|---|---|---|
-| moss | Built in | Nothing to set |
-| Your own Artalk server | Any service | Its address |
-
-To use your own [Artalk](https://artalk.js.org/) server, on any host, give its address:
-
-```toml
-[services.comments]
-enabled = true
-server_url = "https://comments.example.com"
-```
-
-## Switching
-
-Comments live with the server that received them, and moss copies them into your folder (see [[Your records]]). A new server starts with no comments, and the copies already in your folder stay there.
+Details: [[Configuration]], [[Data files]]

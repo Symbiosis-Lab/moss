@@ -11,19 +11,15 @@
 //! agent that happened to have a skill mechanism.
 
 use include_dir::{include_dir, Dir};
+use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 
 /// The authored, tool-neutral skill package, embedded at compile time.
 /// Precedent: `plugins::bundled` embeds `bundled-plugins/` the same way.
 static SKILL_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/src/assets/skills/moss");
 
-/// Strip a leading YAML frontmatter block (`---\n...\n---\n`) if present.
-fn strip_frontmatter(md: &str) -> &str {
-    match moss_core::frontmatter::frontmatter_span(md) {
-        // Char-aligned: `body` is a line-boundary offset from the splitter.
-        #[allow(clippy::string_slice)]
-        Some(span) => md[span.body..].trim_start_matches('\n'),
-        None => md,
-    }
+/// The skill's prose, without its frontmatter and the blank line under it.
+fn prose(md: &str) -> &str {
+    moss_core::frontmatter::body(md).trim_start_matches('\n')
 }
 
 fn skill_file(path: &str) -> &'static str {
@@ -40,7 +36,14 @@ fn skill_file(path: &str) -> &'static str {
 /// [`super::sync`], which writes the package into a project rather than into
 /// `$HOME`.
 pub(crate) fn package_files() -> Vec<(String, String)> {
-    fn walk(dir: &Dir, prefix: &str, out: &mut Vec<(String, String)>) {
+    package_sources()
+        .into_iter()
+        .map(|(name, text)| (name, text.to_string()))
+        .collect()
+}
+
+fn package_sources() -> Vec<(String, &'static str)> {
+    fn walk(dir: &Dir<'static>, prefix: &str, out: &mut Vec<(String, &'static str)>) {
         for file in dir.files() {
             let Some(name) = file.path().file_name().and_then(|n| n.to_str()) else {
                 continue;
@@ -53,7 +56,7 @@ pub(crate) fn package_files() -> Vec<(String, String)> {
             } else {
                 format!("{prefix}/{name}")
             };
-            out.push((rel, contents.to_string()));
+            out.push((rel, contents));
         }
         for sub in dir.dirs() {
             let Some(name) = sub.path().file_name().and_then(|n| n.to_str()) else {
@@ -89,21 +92,18 @@ pub(crate) fn package_files() -> Vec<(String, String)> {
 /// - **Say that a `moss guide <topic>` cross-reference is already here.** The
 ///   prose sends the reader to `moss guide authoring` and friends; in this
 ///   rendering those are sections below, so an agent that follows them literally
-///   re-runs moss to reread text it is holding. (Until 2026-08-06 this note
-///   warned about relative `references/<name>.md` links instead — the links the
-///   pointer rewrite replaced. It described a convention that no longer existed,
-///   which is the failure mode a comment about other text always has.)
+///   re-runs moss to reread text it is holding.
 pub(crate) fn render_flat() -> String {
     let mut out = String::from(
         "<!-- This is moss's complete agent guidance in one file. Where the text \
          below says to run `moss guide <topic>`, that topic is a section of THIS \
          file, below — you are already holding it. -->\n\n",
     );
-    out.push_str(&strip_frontmatter(skill_file("SKILL.md")));
-    for (name, body) in package_files() {
+    out.push_str(&prose(skill_file("SKILL.md")));
+    for (name, body) in package_sources() {
         if name.starts_with("references/") {
             out.push_str("\n\n---\n\n");
-            out.push_str(&body);
+            out.push_str(body);
         }
     }
     out.push('\n');
@@ -145,15 +145,19 @@ pub(crate) fn render_cursor_mdc() -> String {
 /// same way — except worse, because a topic that is missing from the table is
 /// unreachable rather than merely unmentioned.
 pub fn topics() -> Vec<String> {
-    let mut out: Vec<String> = package_files()
+    guide_topics().into_iter().map(|(name, _)| name).collect()
+}
+
+pub(in crate::cli) fn guide_topics() -> Vec<(String, &'static str)> {
+    let mut out: Vec<_> = package_sources()
         .into_iter()
-        .filter_map(|(name, _)| {
+        .filter_map(|(name, text)| {
             name.strip_prefix("references/")
                 .and_then(|n| n.strip_suffix(".md"))
-                .map(str::to_string)
+                .map(|n| (n.to_string(), text))
         })
         .collect();
-    out.sort();
+    out.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     out
 }
 
@@ -164,11 +168,13 @@ const TOPIC_SUMMARIES: &[(&str, &str)] = &[
     ("authoring", "read to style or write pages: styling rungs, dark mode, hero, gallery, lists"),
     ("comments", "read to review, hide or unhide a site's comments before publishing"),
     ("debugging", "read when a build, plugin or shortcode misbehaves: logs, build diffs, preview checks"),
+    ("design", "read before styling a new site or a redesign: research, first principles, taste, review"),
     ("editing", "read to edit in a browser, from another device, or with moss on a server behind a proxy"),
     ("example", "read when starting a new site: the canonical folder shape and file contents to copy"),
     ("import-and-redesign", "read to import an existing site and redesign it in moss rather than copy it"),
     ("importing", "read to convert an existing website or a folder of files into a moss project"),
     ("plugins", "read to build a plugin: deploy, syndicate, comments, anything needing a network or API"),
+    ("publishing", "read to put a site online: mosspub.com, another host, a custom domain, a handover"),
 ];
 
 pub fn topic_summary(topic: &str) -> Option<&'static str> {
@@ -178,7 +184,7 @@ pub fn topic_summary(topic: &str) -> Option<&'static str> {
 /// The `(name, line)` pairs `moss guide --list` prints: the overview first,
 /// then each topic.
 pub fn topic_listing() -> Vec<(String, &'static str)> {
-    let overview = "the overview: start here; holds the task recipes and where each kind of fact lives";
+    let overview = "start here: names the topic for each task, then the rules every task shares";
     let mut out = vec![("(no topic)".to_string(), overview)];
     out.extend(topics().into_iter().map(|t| {
         let line = topic_summary(&t).unwrap_or("");
@@ -187,21 +193,88 @@ pub fn topic_listing() -> Vec<(String, &'static str)> {
     out
 }
 
-/// The text `moss guide [topic]` prints.
-///
-/// `None` is the entry point (SKILL.md, frontmatter stripped — it is Claude
-/// Code's discovery metadata, not prose anyone reads). `Some(topic)` is one
-/// reference. An unknown topic returns `None` so the caller can name the ones
-/// that exist rather than printing nothing.
+/// The complete entry, reference topic or flattened package, before any outlining.
 pub fn guide_text(topic: Option<&str>) -> Option<String> {
     match topic {
-        None => Some(strip_frontmatter(skill_file("SKILL.md")).to_string()),
+        None => Some(guide_entry().to_string()),
         Some("all") => Some(render_flat()),
-        Some(t) if topics().iter().any(|k| k == t) => {
-            Some(skill_file(&format!("references/{t}.md")).to_string())
-        }
-        Some(_) => None,
+        Some(t) => guide_topics()
+            .into_iter()
+            .find(|(name, _)| name == t)
+            .map(|(_, text)| text.to_string()),
     }
+}
+
+pub(in crate::cli) fn guide_entry() -> &'static str {
+    prose(skill_file("SKILL.md"))
+}
+
+pub(in crate::cli) struct GuideSection<'a> {
+    pub name: String,
+    pub descendant_count: usize,
+    pub text: &'a str,
+}
+
+impl GuideSection<'_> {
+    pub fn matches_heading(&self, query: &str) -> bool {
+        self.name.to_lowercase() == query
+    }
+}
+
+/// Read the opening paragraph and split at every Markdown heading. Parser
+/// offsets keep the section text as written and leave fenced examples intact.
+pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSection<'_>>) {
+    let mut opening = None;
+    let mut headings = Vec::new();
+    let mut events = Parser::new(text).into_offset_iter();
+    while let Some((event, range)) = events.next() {
+        // allow:math-events-ignored Offsets preserve equations in the section source.
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                let mut name = String::new();
+                for (part, _) in events.by_ref() {
+                    // allow:math-events-ignored The default parser leaves math as text in headings.
+                    match part {
+                        Event::Text(text) | Event::Code(text) => name.push_str(&text),
+                        Event::SoftBreak | Event::HardBreak => name.push(' '),
+                        Event::End(TagEnd::Heading(_)) => break,
+                        _ => {}
+                    }
+                }
+                headings.push((range.start, level, name.trim().to_string()));
+            }
+            Event::Start(Tag::Paragraph)
+                if opening.is_none()
+                    && (headings.is_empty()
+                        || matches!(headings.as_slice(), [(_, HeadingLevel::H1, name)] if !name.is_empty())) =>
+            {
+                opening = text.get(range).map(str::trim);
+            }
+            _ => {}
+        }
+    }
+    let mut headings = headings.into_iter();
+    let mut sections = Vec::new();
+    while let Some((start, level, name)) = headings.next() {
+        // Unnamed headings are boundaries, but do not become guide entries.
+        if name.is_empty() {
+            continue;
+        }
+        let following = headings.as_slice();
+        let end = following.first().map_or(text.len(), |(next, _, _)| *next);
+        let body = text.get(start..end).expect("Markdown parser offsets");
+        let descendant_count = following
+            .iter()
+            .take_while(|(_, child_level, _)| *child_level > level)
+            .filter(|(_, _, child_name)| !child_name.is_empty())
+            .count();
+        sections.push(GuideSection {
+            name,
+            descendant_count,
+            text: body.trim_end(),
+        });
+    }
+    (opening, sections)
 }
 
 /// What moss writes to disk: a pointer at the binary, not a copy of the prose.
@@ -227,7 +300,7 @@ pub fn render_pointer() -> String {
          named above and is printed on demand, so there is no copy here to fall\n\
          behind the moss you are actually running.\n\n\
          ```\n\
-         moss guide              # start here: conventions, styling, hard rules\n\
+         moss guide              # start here: which topic for your task, rules for all\n\
          moss guide --list       # the topics below, as this binary defines them\n\
          moss guide all          # everything, one document\n\
          ```\n\n\
@@ -493,7 +566,7 @@ mod tests {
     }
 
     /// Scan for hardcoded live contract names — bare classes (`moss-foo`) OR
-    /// tokens (`--moss-foo`). Enforces the prose/reference split (D3): the skill
+    /// tokens (`--moss-foo`). Enforces the prose/reference split: the skill
     /// points at `moss describe --json`, never bakes in versioned names.
     /// NOT flagged: namespace placeholders guarded by a preceding backtick or
     /// slash, or whose `moss-` is not followed by a lowercase letter (`` `moss-*` ``,

@@ -113,7 +113,10 @@ fn strikethrough_nested_in_strong_survives() {
 #[test]
 fn strikethrough_in_blockquote_and_heading_survives() {
     let html = render("## ~~old~~ new\n\n> ~~quoted~~ out\n");
-    assert!(html.contains("<del>old</del> new"), "heading: {html}");
+    assert!(
+        html.contains(r##"<del>old</del><span class="moss-heading-end"> new<a class="moss-heading-anchor" href="#old-new""##),
+        "heading: {html}",
+    );
     assert!(html.contains("<del>quoted</del> out"), "blockquote: {html}");
     // The marker must not shift the heading's anchor slug.
     assert!(html.contains(r#"id="old-new""#), "slug drifted: {html}");
@@ -789,4 +792,80 @@ fn a_cell_definition_does_not_hoist_the_document_definition_of_the_same_label() 
         "duplicate DOM id: {html}"
     );
     assert_backrefs_resolve(&html);
+}
+
+#[test]
+fn cited_note_emits_pointer_only_number_link_and_keeps_backrefs() {
+    let html = render("First[^a], second[^b], again[^a].\n\n[^a]: shared note\n\n[^b]: single note\n");
+    assert!(
+        html.contains(
+            r##"<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><p>shared note"##
+        ),
+        "cited note must start with pointer-only anchor to first ref: {html}"
+    );
+    assert!(
+        html.contains(
+            r##"<li id="fn-2" tabindex="-1"><a class="moss-footnote-number" href="#fnref-2" tabindex="-1" aria-hidden="true"></a><p>single note"##
+        ),
+        "single-cited note must also start with pointer-only anchor: {html}"
+    );
+    assert_eq!(
+        html.matches(r#"class="moss-footnote-backref""#).count(),
+        3,
+        "every citation keeps its return arrow (two for shared note, one for single): {html}"
+    );
+    assert_backrefs_resolve(&html);
+}
+
+#[test]
+fn uncited_note_emits_number_span_not_link() {
+    let html = render("Cited[^1].\n\n[^1]: cited note\n\n[^orphan]: never cited\n");
+    assert!(
+        html.contains(
+            r#"<li id="fn-2" tabindex="-1"><span class="moss-footnote-number" aria-hidden="true"></span><p>never cited</p>"#
+        ),
+        "uncited note must emit a non-link span: {html}"
+    );
+    assert!(
+        !html.contains(r##"href="#fnref-2""##),
+        "uncited note must not emit a dangling link: {html}"
+    );
+    assert_backrefs_resolve(&html);
+}
+
+#[test]
+fn note_starting_with_list_or_code_gets_number_element() {
+    let html = render(
+        "List[^l] and code[^c].\n\n[^l]:\n    - item one\n    - item two\n\n[^c]:\n    ```txt\n    hello\n    ```\n",
+    );
+    assert!(
+        html.contains(
+            r##"<li id="fn-1" tabindex="-1"><a class="moss-footnote-number" href="#fnref-1" tabindex="-1" aria-hidden="true"></a><ul>"##
+        ),
+        "list-leading note must start with number anchor: {html}"
+    );
+    assert!(
+        html.contains(
+            r##"<li id="fn-2" tabindex="-1"><a class="moss-footnote-number" href="#fnref-2" tabindex="-1" aria-hidden="true"></a><div class="moss-code""##
+        ),
+        "code-leading note must start with number anchor: {html}"
+    );
+    assert_backrefs_resolve(&html);
+}
+
+#[test]
+fn disabling_footnote_anchors_emits_number_span_not_link() {
+    struct NoAnchors;
+    impl moss_core::ast::RenderHooks for NoAnchors {
+        fn emit_footnote_anchors(&self) -> bool {
+            false
+        }
+    }
+    let doc = parse("Text[^1].\n\n[^1]: note\n");
+    let html = render_document(&doc, &NoAnchors);
+    assert!(
+        html.contains(r#"<li><span class="moss-footnote-number" aria-hidden="true"></span><p>note</p>"#),
+        "no-anchor renderer must emit number span, not link: {html}"
+    );
+    assert!(!html.contains(r#"<a class="moss-footnote-number""#), "{html}");
 }

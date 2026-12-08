@@ -123,6 +123,7 @@ pub fn filename_text_with_root(file_path: &str, root_folder_name: Option<&str>) 
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
+        .map(str::trim)
         .unwrap_or("Untitled");
     // Parent folder name from the path, falling back to the project root
     // folder name for root-level files (whose `Path::parent()` yields the
@@ -918,7 +919,7 @@ mod tests {
         // to suppress the title anyway — so the page rendered with no visible
         // heading at all while `<title>`, OG and RSS all still had one.
         let s = compute(HeadingInputs {
-            file_path: "awards/writing/s4/part-one.md",
+            file_path: "annals/walking/s4/part-one.md",
             frontmatter_title: Some("港邊的一間小書店"),
             body_markdown: ":::hero {image=assets/cover.jpg}\n:::\n\n正文。",
             root_folder_name: None,
@@ -932,8 +933,7 @@ mod tests {
 
     #[test]
     fn an_image_only_hero_via_body_media_fallback_does_not_take_the_title_with_it() {
-        // The other 62-page regression: the client-site convention is a
-        // plain body-image line rather than an `image=` attribute —
+        // A hero written as a plain body-image line rather than an `image=` attribute —
         // `:::hero {.plate}` / `![cover](cover.jpg)` / `:::`. The image line
         // is non-blank, so a bare "any non-empty line" check wrongly counts
         // it as overlay content and suppresses the title exactly like the

@@ -1,7 +1,10 @@
 /**
- * Slash command menu for shortcode and block command insertion.
- * '/' at line start OR after whitespace opens a floating menu; selecting
- * inserts the appropriate syntax.
+ * The insert menu for shortcode and block command insertion.
+ * A `/` typed on an empty line, the margin `+` (cm/insert-plus.ts) and the
+ * insert shortcut all put the same pending `/` on the line (cm/pending-insert.ts):
+ * the letters typed next filter the menu, nothing reaches the file while it is
+ * pending, and choosing a row replaces the whole `/query` with the row's insert.
+ * A `/` anywhere else is plain text.
  *
  * Architecture notes:
  * - coordsAtPos() MUST NOT be called inside ViewPlugin.update() — throws
@@ -10,59 +13,30 @@
  * - ViewPlugin constructor reads from view.state directly (ViewUpdate private constructor).
  */
 
-// popup-dismiss: closes when the caret leaves the '/' trigger and on editor blur (slashBlurHandler); never anchored away from the text.
+// popup-dismiss: closes when the pending range ends (Escape, the caret leaving, a key that cannot belong to a name) and on editor blur (slashBlurHandler); never anchored away from the text.
 import { EditorView, ViewPlugin, ViewUpdate, keymap } from '@codemirror/view';
-import { Extension, Prec, StateEffect, StateField } from '@codemirror/state';
-import { SLASH_CATALOG, applyShortcodeTemplate, ts, type SlashCommandSpec } from './cm-shortcode-catalog.js';
+import { Extension, Facet, Prec, StateEffect, StateField, type EditorState } from '@codemirror/state';
+import { collectShortcodeBlocks, flattenBlocks, shortcodeBlockField } from '@symbiosis-lab/moss-syntax/cm6';
+import {
+  SLASH_CATALOG, applyShortcodeTemplate, menuMeta, specLabel,
+  type SlashCommandSpec,
+} from './cm-shortcode-catalog.js';
+import { beginPending, cancelPending, commitPending, pendingInsertExtension, pendingKept, pendingOf, pendingQuery } from './cm/pending-insert.js';
+import { narrow } from './cm/embed/popover/popover-shell.js';
+import { insertAllowed } from './cm/fence-insert.js';
+import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
-
-export type SlashContext = { query: string; from: number } | null;
-
-/**
- * Find the last "/" in lineText that is either at index 0 or immediately
- * preceded by whitespace, is before or at cursorInLine, and whose following
- * text up to cursorInLine contains no whitespace.
- *
- * Returns `{ query, from }` where `from` is the line-relative offset of the "/".
- * Returns null if no valid slash position is found.
- */
-export function parseSlashContext(lineText: string, cursorInLine: number): SlashContext {
-  // Scan backwards from cursor looking for a valid trigger "/"
-  for (let i = cursorInLine - 1; i >= 0; i--) {
-    if (lineText[i] !== '/') continue;
-
-    // The slash must be at index 0 or preceded by whitespace
-    const prevCh = i > 0 ? lineText[i - 1] : '';
-    if (i > 0 && !/\s/.test(prevCh)) {
-      // mid-word slash (e.g. "http://", "path/to") — keep scanning left
-      // but don't return a context for this slash
-      continue;
-    }
-
-    // The character right after "/" must not be whitespace (e.g. "/ text" is invalid)
-    const afterSlash = lineText[i + 1];
-    if (afterSlash !== undefined && /\s/.test(afterSlash)) return null;
-
-    // The text from slash+1 to cursor must not contain whitespace (query can't have spaces)
-    const query = lineText.slice(i + 1, cursorInLine);
-    if (query.includes(' ') || query.includes('\t')) return null;
-
-    return { query, from: i };
-  }
-
-  return null;
-}
+import { t } from "../i18n/index";
+import { INSERT_KEY } from "../utils/kbd-label";
 
 // ── State ───────────────────────────────────────────────────────────────
 
 export interface SlashMenuState {
   active: boolean;
-  query: string;
-  triggerFrom: number;
   selectedIndex: number;
 }
 
-const CLOSED: SlashMenuState = { active: false, query: '', triggerFrom: 0, selectedIndex: 0 };
+const CLOSED: SlashMenuState = { active: false, selectedIndex: 0 };
 
 // Exported for unit tests (activating the menu state in a test view).
 export const setSlashMenu = StateEffect.define<SlashMenuState>();
@@ -80,58 +54,111 @@ export const slashMenuField = StateField.define<SlashMenuState>({
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
-function filteredItems(query: string): SlashCommandSpec[] {
-  const q = query.toLowerCase();
-  return SLASH_CATALOG.filter(s =>
-    s.name.startsWith(q) || ts(s.labelKey).toLowerCase().startsWith(q)
+/** The innermost block named `name` whose body holds `pos`, for the entries that only make sense there. */
+function insideBlock(state: EditorState, pos: number, name: string): boolean {
+  if (!state.field(shortcodeBlockField, false)) return false;
+  return flattenBlocks(collectShortcodeBlocks(state)).some(
+    (b) => b.name === name && pos > state.doc.lineAt(b.from).to && pos <= b.closeFrom,
   );
 }
 
+/** 0 when a term starts with the query, 1 when it holds it, null when nothing does. */
+function matchRank(spec: SlashCommandSpec, q: string): number | null {
+  const terms = [spec.name, specLabel(spec), ...menuMeta(spec).aliases].map((w) => w.toLowerCase());
+  if (terms.some((w) => w.startsWith(q))) return 0;
+  return terms.some((w) => w.includes(q)) ? 1 : null;
+}
+
+/** Whether the page being edited is its folder's home, the tree's own election: there `![[./]]` lists that folder. Read live, as the open file changes. */
+export const ownFolderPage = Facet.define<() => boolean, () => boolean>({ combine: (all) => () => all.some((f) => f()) });
+
+/** Whether the bottom bar, which carries Heading and Quote, is in this editor; where it is not, Heading stays on the first screen. */
+export const formatBarPresent = Facet.define<boolean, boolean>({ combine: (all) => all.some(Boolean) });
+
+/** Rows on the first screen, context rows included. */
+const FIRST_SCREEN = 7;
+/** Context rows at most. */
+const CONTEXT_ROWS = 2;
+
 /**
- * Insert the selected command through the appropriate path:
+ * What the menu lists. An empty query shows the first screen: the rows that
+ * belong where the caret is (a grid's cell, a button group's button, a folder page's
+ * own listing; a gallery's picture is already the first fixed row), then the fixed few, no more than seven in
+ * all. A query lists matches on name, label and aliases, best first, over every
+ * row the caret's place allows.
+ */
+export function menuRows(state: EditorState, query: string, at = state.selection.main.head): SlashCommandSpec[] {
+  const folder = state.facet(ownFolderPage)();
+  const offered = SLASH_CATALOG.filter((s) => {
+    const within = menuMeta(s).within;
+    return !within || (within === 'folder' ? folder : insideBlock(state, at, within));
+  });
+  const q = query.toLowerCase();
+  if (q) {
+    return offered
+      .map((spec) => ({ spec, rank: matchRank(spec, q) }))
+      .filter((m): m is { spec: SlashCommandSpec; rank: number } => m.rank !== null)
+      .sort((a, b) => a.rank - b.rank)
+      .map(({ spec }) => spec);
+  }
+  const bar = state.facet(formatBarPresent);
+  const lead = offered.filter((s) => menuMeta(s).within).slice(0, CONTEXT_ROWS);
+  const first = offered
+    .filter((s) => !lead.includes(s) && menuMeta(s).first !== undefined && !(bar && menuMeta(s).inBar))
+    .sort((a, b) => menuMeta(a).first! - menuMeta(b).first!);
+  return [...lead, ...first].slice(0, FIRST_SCREEN);
+}
+
+
+/**
+ * Insert the selected command in place of the pending filter, through the
+ * path the row already uses:
+ * - picker row: the host's picker, then what it returns
  * - shortcode: applyShortcodeTemplate (snippet with tab stops)
  * - block command: spec.apply() (plain dispatch, no Tab-stop conflicts)
  * Exported for unit tests.
  */
-export function applyInsert(view: EditorView, spec: SlashCommandSpec, state: SlashMenuState): void {
-  const triggerTo = state.triggerFrom + 1 + state.query.length;
-  // Close the menu first.
+export function applyInsert(view: EditorView, spec: SlashCommandSpec): Promise<void> | void {
   view.dispatch({ effects: setSlashMenu.of(CLOSED) });
+  const picker = menuMeta(spec)?.picker;
+  const hooks = view.state.facet(mediaHooksFacet);
+  // A picker row writes nothing until the pick: the new line's newline goes in with the embed.
+  commitPending(view, picker && hooks ? '' : pendingKept(view.state));
+  const at = view.state.selection.main.head;
+  if (picker && hooks) {
+    view.focus();
+    return pickAndInsert(view, picker, hooks).catch((err) => console.error('media pick failed', err));
+  }
   if (spec.kind === 'block') {
-    spec.apply(view, state.triggerFrom, triggerTo);
+    spec.apply(view, at, at);
   } else {
-    // shortcode: existing snippet path
-    applyShortcodeTemplate(view, spec, state.triggerFrom, triggerTo, { fencePrefix: true });
+    applyShortcodeTemplate(view, spec, at, at, { fencePrefix: true });
   }
   view.focus();
 }
 
-/**
- * Close the menu WITHOUT selecting a command, deleting the provisional "/query"
- * trigger text so an abandoned trigger never lands in the document (and the
- * published site). Guarded: only deletes when the span still begins with "/"
- * (defends against position drift). Used by Escape, blur, and cursor-left-context.
- * Exported for unit tests.
- */
-export function removeTriggerAndClose(view: EditorView): void {
-  const state = view.state.field(slashMenuField);
-  if (!state.active) return;
-  const from = state.triggerFrom;
-  const to = Math.min(from + 1 + state.query.length, view.state.doc.length);
-  const startsWithSlash = view.state.doc.sliceString(from, from + 1) === '/';
-  view.dispatch({
-    changes: startsWithSlash ? { from, to, insert: '' } : undefined,
-    effects: setSlashMenu.of(CLOSED),
-    userEvent: 'delete',
-  });
+/** Closes the menu without a choice: the typed words stay as plain text, and nothing is left when none were typed. */
+export function closeInsertMenu(view: EditorView): void {
+  view.dispatch({ effects: setSlashMenu.of(CLOSED) });
+  cancelPending(view);
 }
 
 // ── ViewPlugin ──────────────────────────────────────────────────────────
 
+/** The bottom of the screen a software keyboard covers. */
+const keyboardHeight = (): number => {
+  const vv = window.visualViewport;
+  return vv ? Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height)) : 0;
+};
+
 class SlashMenuPlugin {
   private dom: HTMLElement | null = null;
+  /** How much of the editor's bottom the sheet and the keyboard under it cover. */
+  covered = 0;
+  private readonly onViewport = () => { if (this.dom) this.scheduleMeasure(); };
 
   constructor(private view: EditorView) {
+    window.visualViewport?.addEventListener('resize', this.onViewport);
     // Read initial state directly — do NOT call this.update(plainObject)
     // ViewUpdate has a private constructor and cannot be created from plain objects.
     const state = view.state.field(slashMenuField);
@@ -150,36 +177,25 @@ class SlashMenuPlugin {
       return;
     }
 
-    // Check if cursor moved away from the slash context
-    const line = update.state.doc.lineAt(curr.triggerFrom);
-    const cursorInLine = update.state.selection.main.head - line.from;
-    const ctx = parseSlashContext(line.text, cursorInLine);
-    if (!ctx) {
-      // The trigger context is gone. If the cursor merely MOVED away (selection
-      // changed, doc unchanged) the "/query" is an abandoned trigger → delete it
-      // so it never reaches the published site. If the user TYPED something that
-      // invalidated the query (docChanged — e.g. a space), that text is now
-      // authored content → keep it, just close.
-      const abandoned = !update.docChanged;
-      // Defer dispatch out of the update cycle — dispatching synchronously from
-      // inside ViewPlugin.update() can cause reentrant update loops (CM6 anti-pattern).
-      queueMicrotask(() => {
-        if (abandoned) removeTriggerAndClose(update.view);
-        else update.view.dispatch({ effects: setSlashMenu.of(CLOSED) });
-      });
+    // The pending range ends on its own (Escape, the caret leaving, a key that cannot belong to a name): the menu follows.
+    // Dispatching from inside update() is a CM6 anti-pattern, so defer it.
+    if (!pendingOf(update.state)) {
+      queueMicrotask(() => update.view.dispatch({ effects: setSlashMenu.of(CLOSED) }));
       return;
     }
 
-    // Update query if cursor advanced
-    if (ctx.query !== curr.query) {
-      queueMicrotask(() => update.view.dispatch({
-        effects: setSlashMenu.of({ ...curr, query: ctx.query, selectedIndex: 0 }),
-      }));
+    // No row matches what was typed: it is a sentence, so it ends the insert and stays as ordinary text.
+    if (!update.view.composing && menuRows(update.state, pendingQuery(update.state)).length === 0) {
+      queueMicrotask(() => closeInsertMenu(update.view));
       return;
     }
 
-    // Re-render if state or geometry changed
-    if (prev !== curr || update.geometryChanged || update.viewportChanged) {
+    if (curr.selectedIndex !== 0 && pendingQuery(update.state) !== pendingQuery(update.startState)) {
+      queueMicrotask(() => update.view.dispatch({ effects: setSlashMenu.of({ ...curr, selectedIndex: 0 }) }));
+      return;
+    }
+
+    if (prev !== curr || update.docChanged || update.geometryChanged || update.viewportChanged) {
       this.renderMenu(curr);
       this.scheduleMeasure();
     }
@@ -191,7 +207,8 @@ class SlashMenuPlugin {
       read: (view) => {
         const state = view.state.field(slashMenuField);
         if (!state.active) return null;
-        const coords = view.coordsAtPos(state.triggerFrom);
+        const pending = pendingOf(view.state);
+        const coords = pending ? view.coordsAtPos(pending.from + pending.open.length) : null;
         if (!coords) return null;
         // Measure the menu's own width HERE (read phase); reading layout in the
         // write phase would force an extra reflow.
@@ -201,6 +218,9 @@ class SlashMenuPlugin {
         if (!this.dom || !data) return;
         const { coords, menuW } = data;
         const MARGIN = 8;
+        if (narrow(this.view)) { this.placeSheet(); return; }
+        this.covered = 0;
+        delete this.dom.dataset.placement;
         const vh = window.innerHeight;
         const vw = window.innerWidth;
         const spaceBelow = vh - coords.bottom - MARGIN;
@@ -230,11 +250,28 @@ class SlashMenuPlugin {
     });
   }
 
+  private placeSheet(): void {
+    const dom = this.dom!;
+    const keyboard = keyboardHeight();
+    dom.dataset.placement = 'sheet';
+    dom.style.top = dom.style.left = dom.style.maxHeight = '';
+    dom.style.bottom = `${keyboard}px`;
+    dom.querySelector<HTMLElement>('.is-active')?.scrollIntoView({ block: 'nearest' });
+    const covered = keyboard + dom.offsetHeight;
+    if (covered === this.covered) return;
+    this.covered = covered;
+    // The line being typed on stays above the sheet. A measure's write phase may not dispatch.
+    requestAnimationFrame(() => {
+      if (!this.dom) return;
+      this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head, { y: 'nearest', yMargin: 8 }) });
+    });
+  }
+
   private releaseTooltips: (() => void) | null = null;
 
   private renderMenu(state: SlashMenuState) {
-    const items = filteredItems(state.query);
-    if (items.length === 0) { this.hideMenu(); return; }
+    const rows = menuRows(this.view.state, pendingQuery(this.view.state));
+    if (rows.length === 0) { this.hideMenu(); return; }
 
     if (!this.dom) {
       this.dom = document.createElement('div');
@@ -249,61 +286,72 @@ class SlashMenuPlugin {
     }
 
     this.dom.innerHTML = '';
-    items.forEach((item, i) => {
+    rows.forEach((item, i) => {
+      const active = i === state.selectedIndex;
       const el = document.createElement('div');
-      el.className = 'cm-slash-menu-item moss-menu-row' +
-        (i === state.selectedIndex ? ' is-active' : '');
+      el.className = 'cm-slash-menu-item moss-menu-row' + (active ? ' is-active' : '');
+      el.dataset.name = item.name;
 
       const label = document.createElement('span');
       label.className = 'cm-slash-menu-item-label';
-      label.textContent = ts(item.labelKey);
+      label.textContent = specLabel(item);
+      el.append(label);
 
-      const detail = document.createElement('span');
-      detail.className = 'cm-slash-menu-item-detail';
-      detail.textContent = ts(item.detailKey);
-
-      el.appendChild(label);
-      el.appendChild(detail);
+      // Only the highlighted row shows the syntax it writes.
+      if (active) {
+        const writes = document.createElement('span');
+        writes.className = 'cm-slash-menu-item-writes';
+        writes.textContent = menuMeta(item).writes;
+        el.append(writes);
+      }
       el.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        applyInsert(this.view, item, state);
+        applyInsert(this.view, item);
       });
-      this.dom?.appendChild(el);
+      this.dom!.appendChild(el);
     });
   }
 
   private hideMenu() {
     if (this.dom) { this.dom.remove(); this.dom = null; }
+    this.covered = 0;
     this.releaseTooltips?.();
     this.releaseTooltips = null;
   }
 
-  destroy() { this.hideMenu(); }
+  destroy() {
+    window.visualViewport?.removeEventListener('resize', this.onViewport);
+    this.hideMenu();
+  }
 }
 
 // ── Input handler ───────────────────────────────────────────────────────
 
-function slashInputHandler(): Extension {
-  return EditorView.inputHandler.of((view, from, to, text) => {
-    if (text !== '/') return false;
-    const line = view.state.doc.lineAt(from);
-    // Fire when "/" is at line start OR immediately after whitespace.
-    // Blocks "http://", "path/to", and mid-word slashes.
-    const prevCh = from > line.from ? view.state.doc.sliceString(from - 1, from) : '';
-    if (from !== line.from && !/\s/.test(prevCh)) return false;
-    view.dispatch({
-      changes: { from, to, insert: '/' },
-      // Place the caret AFTER the inserted "/". Without an explicit selection,
-      // CM6 maps the cursor to BEFORE the insertion (default association -1), so
-      // the ViewPlugin computes cursorInLine=0, parseSlashContext returns null,
-      // and the menu is closed (as "cursor left the slash") before it can render.
-      selection: { anchor: from + 1 },
-      effects: setSlashMenu.of({ active: true, query: '', triggerFrom: from, selectedIndex: 0 }),
-      userEvent: 'input.type',
-    });
-    return true;
-  });
+/** Puts the pending `/` at `at` (after `lead`, a newline for a new line below) and opens the menu on it. */
+function openSlash(view: EditorView, from: number, to: number, lead: string, typed: boolean): boolean {
+  const opened = beginPending(view, from, to, lead + '/', '', 'slash', { lead, typed });
+  if (opened) view.dispatch({ effects: setSlashMenu.of({ active: true, selectedIndex: 0 }) });
+  return opened;
 }
+
+/** The insert shortcut and the margin `+`: put the pending `/` on the caret's empty line, or on a new line below a text line; close the menu when open. */
+export function toggleInsertMenu(view: EditorView): boolean {
+  if (view.state.field(slashMenuField).active) { closeInsertMenu(view); return true; }
+  const { head } = view.state.selection.main;
+  const line = view.state.doc.lineAt(head);
+  if (!insertAllowed(view.state, head)) return true;
+  if (line.text.trim() === '') openSlash(view, head, head, '', false);
+  else openSlash(view, line.to, line.to, '\n', false);
+  return true;
+}
+
+/** `/` typed on an empty line opens the menu; typed anywhere else, in code or front matter, or while an input method composes, it is a character. */
+const slashTrigger = EditorView.inputHandler.of((view, from, to, text) => {
+  if (text !== '/' || view.composing || from !== to) return false;
+  const line = view.state.doc.lineAt(from);
+  if (line.text.trim() !== '' || !insertAllowed(view.state, from)) return false;
+  return openSlash(view, from, to, '', true);
+});
 
 // ── Keyboard handler ────────────────────────────────────────────────────
 
@@ -313,23 +361,24 @@ function slashInputHandler(): Extension {
  * CM6's default cursor keymap when the menu is showing options. Each `run`
  * returns false when the menu is not showing options, so normal Arrow/Enter/
  * Escape behaviour is preserved. Escape only needs the menu to be active (so a
- * menu showing no matches can still be cancelled + its "/" removed).
+ * menu showing no matches can still be cancelled).
  */
 function slashKeyHandler(): Extension {
   // The active state IFF the menu is showing options (has items). Returns null
   // otherwise, so the binding falls through to the default keymap.
   const shownState = (view: EditorView): SlashMenuState | null => {
     const state = view.state.field(slashMenuField);
-    if (!state.active || filteredItems(state.query).length === 0) return null;
+    if (!state.active || menuRows(view.state, pendingQuery(view.state)).length === 0) return null;
     return state;
   };
   return keymap.of([
+    { key: INSERT_KEY, run: toggleInsertMenu },
     {
       key: 'ArrowDown',
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const items = filteredItems(state.query);
+        const items = menuRows(view.state, pendingQuery(view.state));
         view.dispatch({ effects: setSlashMenu.of({
           ...state, selectedIndex: Math.min(state.selectedIndex + 1, items.length - 1),
         }) });
@@ -352,8 +401,8 @@ function slashKeyHandler(): Extension {
       run: (view) => {
         const state = shownState(view);
         if (!state) return false;
-        const selected = filteredItems(state.query)[state.selectedIndex];
-        if (selected) applyInsert(view, selected, state);
+        const selected = menuRows(view.state, pendingQuery(view.state))[state.selectedIndex];
+        if (selected) applyInsert(view, selected);
         return true;
       },
     },
@@ -361,7 +410,7 @@ function slashKeyHandler(): Extension {
       key: 'Escape',
       run: (view) => {
         if (!view.state.field(slashMenuField).active) return false;
-        removeTriggerAndClose(view);
+        closeInsertMenu(view);
         return true;
       },
     },
@@ -372,8 +421,7 @@ function slashKeyHandler(): Extension {
 
 /**
  * When the editor loses focus while the menu is open (e.g. the user clicks
- * outside the editor), treat it as an abandoned trigger and remove the
- * "/query". Clicking a menu item does NOT blur — the item's mousedown calls
+ * outside the editor), close it, keeping the typed words as text. Clicking a menu item does NOT blur — the item's mousedown calls
  * preventDefault — so this never fires for a real selection.
  */
 function slashBlurHandler(): Extension {
@@ -381,21 +429,28 @@ function slashBlurHandler(): Extension {
     blur(_e, view) {
       if (!view.state.field(slashMenuField).active) return false;
       // Defer: mutating the doc synchronously during the blur event is unsafe.
-      queueMicrotask(() => removeTriggerAndClose(view));
+      queueMicrotask(() => closeInsertMenu(view));
       return false;
     },
   });
 }
 
+const slashMenuPlugin = ViewPlugin.fromClass(SlashMenuPlugin);
+
 export function slashMenuExtension(): Extension {
   return [
     slashMenuField,
-    slashInputHandler(),
+    pendingInsertExtension,
+    slashTrigger,
     // Prec.highest so ArrowUp/Down/Enter/Escape reach the menu BEFORE CM6's
     // default keymap (registered earlier in the editor's extension array via
     // minimalSetup), which would otherwise move the cursor and dismiss the menu.
     Prec.highest(slashKeyHandler()),
     slashBlurHandler(),
-    ViewPlugin.fromClass(SlashMenuPlugin),
+    slashMenuPlugin,
+    EditorView.scrollMargins.of((view) => {
+      const bottom = view.plugin(slashMenuPlugin)?.covered ?? 0;
+      return bottom ? { bottom } : null;
+    }),
   ];
 }

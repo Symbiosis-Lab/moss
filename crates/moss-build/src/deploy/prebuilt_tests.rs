@@ -87,7 +87,7 @@ fn prebuilt_generation_id_is_deterministic() {
 // ---- single-flight: prebuilt shares ONE latch with the normal publish ----
 //
 // `push_prebuilt` runs its own full upload loop. If it doesn't take the same
-// latch `push_site` takes, `moss deploy --prebuilt` can run a second complete
+// latch `push_site` takes, `moss publish --prebuilt` can run a second complete
 // deploy on top of an in-flight one — the exact double-deploy these tests exist
 // to prevent. Both directions are asserted: prebuilt must be refused while a
 // normal publish holds the latch, and must itself hold it while it runs.
@@ -120,6 +120,7 @@ fn ok() -> Result<PushResult, String> {
         url: "https://x.mosspub.com".to_string(),
         files_uploaded: 1,
         files_removed: 0,
+        generation_id: "g1".to_string(),
     })
 }
 
@@ -377,9 +378,9 @@ fn a_prebuilt_manifest_lists_files_under_well_known() {
 }
 
 #[test]
-fn a_prebuilt_folder_sends_nothing_under_the_members_only_prefix() {
+fn a_prebuilt_folder_sends_no_members_only_file_and_no_letter() {
     let tmp = tempfile::tempdir().unwrap();
-    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members")] {
+    for (path, body) in [("index.html", "home"), ("post/index.html", "public"), ("_gated/post/index.html", "members"), (".moss-email/welcome.default.json", "{}")] {
         let full = tmp.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, body).unwrap();

@@ -79,8 +79,16 @@ fn test_format_article_date_standard_en() {
     // raw numbers joined by " · " — that numeric form is
     // `format_date_string`'s own documented card/listing display, not this
     // function's.
-    assert_eq!(format_article_date("2024-09-22", Language::En), "September 22, 2024");
-    assert_eq!(format_article_date("2025-11-17", Language::En), "November 17, 2025");
+    assert_eq!(format_article_date("2024-09-22", Language::En), "Sep 22, 2024");
+    assert_eq!(format_article_date("2025-11-17", Language::En), "Nov 17, 2025");
+}
+
+#[test]
+fn english_dates_abbreviate_the_month_and_other_languages_keep_theirs() {
+    assert_eq!(format_article_date("2026-11-13", Language::En), "Nov 13, 2026");
+    assert_eq!(format_article_date("2026-05-01", Language::En), "May 1, 2026");
+    assert_eq!(format_article_date("2026-11-13", Language::De), "13. November 2026");
+    assert_eq!(format_article_date("2026-11-13", Language::ZhHans), "2026年11月13日");
 }
 
 #[test]
@@ -93,14 +101,14 @@ fn test_format_article_date_standard_zh_hant() {
 fn test_format_article_date_iso_format() {
     assert_eq!(
         format_article_date("2025-09-24T20:49:08.546Z", Language::En),
-        "September 24, 2025"
+        "Sep 24, 2025"
     );
 }
 
 #[test]
 fn test_format_article_date_removes_leading_zeros() {
-    assert_eq!(format_article_date("2024-01-05", Language::En), "January 5, 2024");
-    assert_eq!(format_article_date("2024-09-01", Language::En), "September 1, 2024");
+    assert_eq!(format_article_date("2024-01-05", Language::En), "Jan 5, 2024");
+    assert_eq!(format_article_date("2024-09-01", Language::En), "Sep 1, 2024");
 }
 
 #[test]
@@ -112,7 +120,7 @@ fn test_format_article_date_invalid_returns_original() {
 fn test_format_article_date_partial_precision() {
     // Year+month: month name and year, no day. Year-only: unchanged in
     // every language — see the function's own doc comment for why.
-    assert_eq!(format_article_date("2025-11", Language::En), "November 2025");
+    assert_eq!(format_article_date("2025-11", Language::En), "Nov 2025");
     assert_eq!(format_article_date("2025-11", Language::ZhHant), "2025年11月");
     assert_eq!(format_article_date("1797", Language::En), "1797");
     assert_eq!(format_article_date("1797", Language::ZhHant), "1797");
@@ -206,8 +214,8 @@ fn test_format_vertical_cjk_date_compact_year_only() {
 
 #[test]
 fn compact_date_names_the_month_at_day_precision_as_at_month_precision() {
-    assert_eq!(format_compact_date("2026-04", Language::En, None), "April 2026");
-    assert_eq!(format_compact_date("2026-03-04", Language::En, None), "March 2026");
+    assert_eq!(format_compact_date("2026-04", Language::En, None), "Apr 2026");
+    assert_eq!(format_compact_date("2026-03-04", Language::En, None), "Mar 2026");
     assert_eq!(format_compact_date("2026-03-04", Language::ZhHant, None), "2026年3月");
     assert_eq!(format_compact_date("2026", Language::En, None), "2026");
 }

@@ -256,7 +256,7 @@ fn a_child_with_a_frontmatter_description_prunes_on_every_body_edit() {
         digest(&described, &key("writings")).contents,
         before.contents,
         "resolve_page_description short-circuits on frontmatter, so the body is \
-         invisible to the card — true of 136 of 223 files on the reference vault"
+         invisible to the card"
     );
 }
 
@@ -269,6 +269,18 @@ fn a_child_embedding_other_pages_leaves_the_digest_unchanged() {
         digest(&embedding, &key("writings")).contents,
         before.contents,
         "the embedded set is body-derived and the host's note reads it, not the card"
+    );
+}
+
+#[test]
+fn a_child_text_count_change_leaves_the_digest_unchanged() {
+    let mut counted = vault();
+    let before = digest(&counted, &key("writings"));
+    counted[ALPHA].article_text_count += 1;
+    assert_eq!(
+        digest(&counted, &key("writings")).contents,
+        before.contents,
+        "the count is shown in the page's own header, never on a card"
     );
 }
 
@@ -285,13 +297,13 @@ fn a_child_gaining_a_weight_moves_the_plan_while_every_card_stays_identical() {
     }
     let before = digest(&dated, &key("writings"));
 
-    let mut weighted = dated.clone();
-    weighted[ALPHA].weight = Some(3);
-    let after = digest(&weighted, &key("writings"));
+    let mut ordered = dated.clone();
+    ordered[ALPHA].order = Some(3);
+    let after = digest(&ordered, &key("writings"));
 
     assert_ne!(
         after.plan, before.plan,
-        "infer_axis flips Date -> Weight, which suppresses auto year grouping"
+        "infer_axis flips Date -> Order, which suppresses auto year grouping"
     );
 }
 
@@ -543,7 +555,7 @@ fn an_unmodelled_host_shape_yields_no_groups_and_therefore_renders() {
 
 #[test]
 fn a_term_claim_page_hosts_the_terms_group_and_its_membership_moves_with_authorship() {
-    let mut claim = article("about/ma/index.html", "bio");
+    let mut claim = article("about/jo/index.html", "bio");
     claim.term_listing = Some("authors/林小滿".to_string());
     assert!(hosts_listing(&claim));
 
@@ -614,7 +626,7 @@ fn an_ordered_folder_that_leaves_series_unset_has_no_series_members() {
     let parent_idx = docs.iter().position(|d| d.url_path == "series/index.html").unwrap();
     docs[parent_idx].series = None;
     docs[parent_idx].direct_children_sort = Some(moss_core::sort::ResolvedSort {
-        axis: moss_core::sort::SortAxis::Weight,
+        axis: moss_core::sort::SortAxis::Order,
         explicit_order: Some(vec!["part-1".to_string()]),
     });
     let part1 = docs.iter().find(|d| d.url_path == "series/part-1/index.html").unwrap().clone();
@@ -652,7 +664,7 @@ fn an_edit_moves_only_the_term_group_of_its_own_edition() {
     ];
     docs[0].author = vec!["Ada".into()];
     docs[1].author = vec!["Ada".into()];
-    let kinds = vec![crate::build::terms::TermKind {
+    let kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "authors".into(),
         fields: vec!["author".into()],

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<title>moss — ledger row spacing sweep</title>
+<link rel="stylesheet" href="../../app/styles/shared/analytics-geo.css" />
+    <link rel="stylesheet" href="../../node_modules/@symbiosis-lab/moss-ui/src/ui/style.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 24px 48px;
+         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: #efece7; color: #2b2724; }
+  body[data-theme="dark"] { background: #16181a; color: #d8d4cf; }
+  h1 { font-size: 17px; margin: 0 0 6px; }
+  p.note { font-size: 12.5px; line-height: 1.55; max-width: 66ch; opacity: .72; margin: 0 0 22px; }
+  .strip { display: flex; flex-wrap: wrap; gap: 24px 26px; }
+  .cell { display: flex; flex-direction: column; gap: 7px; }
+  .rowlab { font-size: 11px; opacity: .6; font-variant: small-caps; letter-spacing: .06em; }
+  .cap { font-size: 11px; opacity: .6; width: 300px; line-height: 1.5; }
+  .bg { padding: 18px; border-radius: 12px;
+        background: linear-gradient(135deg,#c9d6c2 0%,#e8e0d2 45%,#d3c9bb 100%); }
+  body[data-theme="dark"] .bg { background: linear-gradient(135deg,#2a3630 0%,#20222a 55%,#2e2822 100%); }
+  .moss-progress-panel[data-anchor="nav-pill"] {
+    position: static; transform: none; translate: none; margin: 0;
+    width: var(--moss-surface-width); border-radius: var(--moss-pill-radius);
+  }
+  .p-status { display: flex; flex-direction: column; padding: 0 0 7px; }
+  .p-head { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 500;
+            color: var(--moss-color-accent); white-space: nowrap; line-height: 1.25; }
+  .p-head__size { margin-left: auto; font-size: 11.5px; color: var(--moss-color-text-secondary);
+                  font-variant-numeric: tabular-nums; }
+  .p-sub { display: flex; align-items: baseline; gap: 8px; font-size: 11px;
+           color: var(--moss-color-muted); white-space: nowrap; line-height: 1.35; }
+  .p-sub__file { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .p-sub__file .dir { opacity: .55; }
+  .p-sub__rate { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .p-cond { display: flex; align-items: center; gap: 6px; font-size: 11px;
+            color: var(--moss-color-muted); padding: 0 0 7px; }
+  .moss-surface-handle { min-height: 26px !important; padding: 5px 12px !important; }
+  /* measurement overlay */
+  body.rulers .p-sub { box-shadow: inset 0 0 0 1px rgba(200,60,60,.35); }
+  body.rulers .p-head { box-shadow: inset 0 0 0 1px rgba(60,120,200,.35); }
+</style>
+</head>
+<body>
+<h1>Ledger rows — gap sweep</h1>
+<p class="note">
+  Headline is 13&nbsp;px/1.25, detail is 11&nbsp;px/1.35, so the rows already carry
+  ~3&nbsp;px and ~1.9&nbsp;px of half-leading respectively. The <code>gap</code> below is the
+  <em>extra</em> space between the two line boxes — the visible optical gap between the
+  descender of “Uploading…” and the cap of the filename is roughly gap&nbsp;+&nbsp;5&nbsp;px.
+  Press <b>r</b> to outline the line boxes.
+</p>
+<div class="strip" id="strip"></div>
+
+<script type="module">
+const GAPS = [
+  [[1,7], 'CURRENT — 1 within / 7 between. The pair is crowded AND the ratio is 1:7, so the condition line looks like it belongs to a different panel.'],
+  [[4,7], '4 / 7 — ratio 1:1.75. Pair reads well; separation from the condition is present but weak.'],
+  [[5,7], '5 / 7 — ratio 1:1.4. Too close to parity: the three lines start to read as an evenly-spaced list rather than a pair plus a note.'],
+  [[4,9], '4 / 9 — ratio 1:2.25. Clean proximity grouping.'],
+  [[5,10], 'RECOMMENDED — 5 / 10, ratio 1:2. Pair is unmistakably one block; the condition is unmistakably a separate register.'],
+  [[6,12], '6 / 12 — same 1:2 ratio, but both are loose; the panel grows for no gain.'],
+];
+document.getElementById('strip').innerHTML = GAPS.map(([[g, b], cap]) => `
+  <div class="cell">
+    <div class="rowlab">${g} within / ${b} between</div>
+    <div class="bg">
+      <div class="moss-progress-panel" data-anchor="nav-pill">
+        <div class="p-status" style="gap:${g}px;padding-bottom:${b}px">
+          <div class="p-head"><span>Uploading…</span><span class="p-head__size">12.4 / 58.0 MB</span></div>
+          <div class="p-sub">
+            <span class="p-sub__file"><span class="dir">assets/video/</span>harvest-timelapse.mp4</span>
+            <span class="p-sub__rate">9.8 MB/s</span>
+          </div>
+        </div>
+        <div class="p-cond">
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>
+          </svg><span>Rebuild paused until upload finishes</span>
+        </div>
+        <button class="moss-surface-handle" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="cap">${cap}</div>
+  </div>`).join('');
+addEventListener('keydown', e => { if (e.key === 'r') document.body.classList.toggle('rulers'); });
+</script>
+</body>
+</html>

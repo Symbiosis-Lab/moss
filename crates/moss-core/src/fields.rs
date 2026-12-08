@@ -75,8 +75,10 @@ pub struct FieldDecl {
     pub scope: Vec<String>,
     /// For a group: the fields it draws, in order.
     pub of: Vec<String>,
-    /// Whether every listing card and row draws this field's value for a page (never a link).
+    /// Whether every listing card and row draws this field's value for a page; see [`Self::card_action`].
     pub card: bool,
+    /// For a url card action: the declared `date` field whose day, once past, hides the action.
+    pub until: Option<String>,
     /// For a page field placed at `end`: how many of each linked page's pictures its card draws; 0 or 1 = the cover alone.
     pub pictures: usize,
 }
@@ -91,13 +93,33 @@ impl FieldDecl {
     pub fn text_for(&self, lang: &str) -> Option<&str> {
         label_in(&self.text, lang)
     }
+
+    /// The address a card draws as its own action link: a `card = true` url field with `text`, holding a web address.
+    /// Any other card field is drawn as plain text.
+    pub fn card_action<'v>(&self, value: &'v TypedValue) -> Option<&'v str> {
+        match value {
+            TypedValue::Url(u) if self.card && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
+            _ => None,
+        }
+    }
 }
+
+/// Field name → its declared `label` as `(language tag, label)` pairs.
+pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
 
 /// A declared name drawn as a label when it has none: `_` read as a space, first letter capitalised (`angabe_ort` → "Angabe ort").
 pub fn name_label(name: &str) -> String {
     let spaced = name.replace('_', " ");
     let mut chars = spaced.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The field name a person's typed words declare: lower case, each run of anything but letters and digits one `_`
+/// (`Catalogue Number` → `catalogue_number`); empty when nothing is left. [`name_label`] reads it back.
+pub fn field_key(typed: &str) -> String {
+    let lower = typed.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.join("_")
 }
 
 /// The label for `lang` (matched ignoring case), else the `en` one.
@@ -326,7 +348,7 @@ pub fn parse_value(decl: &FieldDecl, value: &Value, page: PageFormat) -> Result<
                 noun: None,
                 text: s.clone(),
             })),
-            _ => Err("expected text like \"1,382 flats\" or a number".to_string()),
+            _ => Err("expected text like \"1,250 flats\" or a number".to_string()),
         },
         FieldKind::Page => match value {
             Value::String(s) => page_target(s)
@@ -392,19 +414,27 @@ pub fn declare_one(
 /// folders of an `in` list. An empty list holds every page, and a page in a
 /// language tree (`de/Housing/x.md`) is also inside `Housing`.
 pub fn in_folders(scope: &[String], source_path: &str) -> bool {
-    let within_tree = crate::home::lang_tree_prefix(source_path).and_then(|_| source_path.split_once('/')).map(|(_, rest)| rest);
-    in_any(scope, source_path) || within_tree.is_some_and(|p| in_any(scope, p))
+    let Some(folders) = scope_folders(scope) else { return true };
+    let within = folders_of(source_path);
+    folders.iter().any(|folder| within.contains(folder))
 }
 
-fn in_any(scope: &[String], source_path: &str) -> bool {
-    if scope.is_empty() {
-        return true;
-    }
+/// The folders an `in` list names, as [`folders_of`] spells them; `None` for the whole site.
+pub fn scope_folders(scope: &[String]) -> Option<Vec<&str>> {
+    let folders: Vec<_> = scope.iter().map(|entry| strip_leading(entry).trim_end_matches('/')).collect();
+    (!folders.is_empty() && !folders.contains(&"")).then_some(folders)
+}
+
+/// Every entry of an `in` list that holds the page: each folder above it, then
+/// its own path, and for a page in a language tree the same without the tree.
+pub fn folders_of(source_path: &str) -> Vec<&str> {
     let path = strip_leading(source_path);
-    scope.iter().any(|entry| {
-        let entry = strip_leading(entry).trim_end_matches('/');
-        entry.is_empty() || path == entry || path.starts_with(&format!("{entry}/"))
-    })
+    let within_tree = crate::home::lang_tree_prefix(path).and_then(|_| path.split_once('/')).map(|(_, rest)| rest);
+    [Some(path), within_tree]
+        .into_iter()
+        .flatten()
+        .flat_map(|p| p.match_indices('/').map(|(at, _)| at).chain([p.len()]).filter_map(move |end| p.get(..end)))
+        .collect()
 }
 
 fn strip_leading(s: &str) -> &str {
@@ -443,7 +473,7 @@ fn date_text(value: &Value) -> Option<String> {
     }
 }
 
-/// `1,382 flats` → `{number: 1382, noun: "flats", text}`. A leading number with
+/// `1,250 flats` → `{number: 1250, noun: "flats", text}`. A leading number with
 /// no noun, or prose such as `about 65 million`, is `None`: the caller keeps the text.
 /// With `Comma`, `.` and spaces group digits and `,` is the decimal; with `Point`, it is the reverse.
 fn parse_count(s: &str, decimal: DecimalMark) -> Option<TypedValue> {

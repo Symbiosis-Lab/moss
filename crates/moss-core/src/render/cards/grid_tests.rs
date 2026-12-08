@@ -13,7 +13,6 @@ fn blank() -> ChildItemProps {
 fn test_render_item_english() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Posts".to_string(),
         url: Some("posts/".to_string()),
         child_count: Some(5),
@@ -28,7 +27,6 @@ fn test_render_item_english() {
 fn test_render_item_chinese() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Posts".to_string(),
         url: Some("posts/".to_string()),
         child_count: Some(5),
@@ -43,7 +41,6 @@ fn test_render_item_chinese() {
 fn test_render_item_with_cover() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -59,7 +56,6 @@ fn test_render_item_with_cover() {
 fn test_render_item_escapes_html() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Code & Tips".to_string(),
         url: Some("code/".to_string()),
         child_count: Some(2),
@@ -73,16 +69,7 @@ fn test_render_item_escapes_html() {
 #[test]
 fn test_render_list_empty() {
     let cards: Vec<ChildItemProps> = vec![];
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(html.is_empty());
 }
 
@@ -91,7 +78,6 @@ fn test_render_list_multiple() {
     let cards = vec![
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "Posts".to_string(),
             url: Some("posts/".to_string()),
             child_count: Some(5),
@@ -99,7 +85,6 @@ fn test_render_list_multiple() {
         },
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "Projects".to_string(),
             url: Some("projects/".to_string()),
             child_count: Some(3),
@@ -108,16 +93,7 @@ fn test_render_list_multiple() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(html.contains("5 articles"));
     assert!(html.contains("3 articles"));
 }
@@ -126,7 +102,6 @@ fn test_render_list_multiple() {
 fn test_render_item_with_subtitle_override() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "My Article".to_string(),
         url: Some("posts/my-article/".to_string()),
         date_display: Some("2025 · 06".to_string()),
@@ -152,7 +127,6 @@ fn test_render_item_with_subtitle_override() {
 fn grid_card_shows_the_resolved_place_next_to_the_date() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Lecture".to_string(),
         url: Some("lectures/1924/".to_string()),
         date_display: Some("1924".to_string()),
@@ -174,7 +148,6 @@ fn grid_card_shows_the_resolved_place_next_to_the_date() {
 fn grid_card_never_shows_a_place_beside_a_folders_count() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Kyoto Walk".to_string(),
         url: Some("works/kyoto-walk/".to_string()),
         child_count: Some(2),
@@ -194,7 +167,6 @@ fn grid_card_never_shows_a_place_beside_a_folders_count() {
 fn test_render_item_cover_uses_img_tag() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -218,7 +190,6 @@ fn test_render_item_cover_uses_img_tag() {
 fn test_render_item_no_cover_no_img() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Drafts".to_string(),
         url: Some("drafts/".to_string()),
         child_count: Some(2),
@@ -249,7 +220,6 @@ fn coverless_card_in_covered_list_gets_quote_slot() {
     let cards = vec![
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "First".to_string(),
             url: Some("first/".to_string()),
             cover: Some("cover1.jpg".to_string()),
@@ -257,7 +227,6 @@ fn coverless_card_in_covered_list_gets_quote_slot() {
         },
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "Second".to_string(),
             url: Some("second/".to_string()),
             cover: Some("cover2.jpg".to_string()),
@@ -265,7 +234,6 @@ fn coverless_card_in_covered_list_gets_quote_slot() {
         },
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "A Letter".to_string(),
             url: Some("letter/".to_string()),
             description: Some("Dear friend, the rain has stopped.".to_string()),
@@ -273,16 +241,7 @@ fn coverless_card_in_covered_list_gets_quote_slot() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
 
     let letter_start = html
         .find(r#"href="letter/""#)
@@ -322,7 +281,6 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
     let cards = vec![
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "Has Cover".to_string(),
             url: Some("has-cover/".to_string()),
             cover: Some("cover.jpg".to_string()),
@@ -330,23 +288,13 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
         },
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "Untitled Note".to_string(),
             url: Some("note/".to_string()),
             ..blank()
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
 
     let note_start = html.find(r#"href="note/""#).expect("note card present");
     let note_html = &html[note_start..];
@@ -356,7 +304,7 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
         note_html
     );
     let cover_slot_start = note_html.find("moss-card-cover").expect("cover slot present");
-    let cover_slot_end = note_html.find("moss-card-content").unwrap_or(note_html.len());
+    let cover_slot_end = note_html.find("moss-card-body").unwrap_or(note_html.len());
     assert!(
         !note_html[cover_slot_start..cover_slot_end].contains("Untitled Note"),
         "cover slot must not repeat the title when there is no description. Got: {}",
@@ -376,23 +324,13 @@ fn coverless_card_without_description_gets_empty_quote_slot() {
 fn coverless_card_in_coverless_list_keeps_no_cover_placeholder() {
     let cards = vec![ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Plain".to_string(),
         url: Some("plain/".to_string()),
         description: Some("A description.".to_string()),
         ..blank()
     }];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(
         html.contains("moss-card-no-cover"),
         "Got: {}",
@@ -409,7 +347,6 @@ fn coverless_card_in_coverless_list_keeps_no_cover_placeholder() {
 fn test_render_item_cover_img_has_alt() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -428,7 +365,6 @@ fn test_render_item_cover_img_has_alt() {
 fn file_card_renders_description_under_title() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "My Article".to_string(),
         url: Some("posts/my-article/".to_string()),
         // A file/article card.
@@ -472,7 +408,6 @@ fn file_card_renders_description_under_title() {
 fn folder_card_shows_its_count_and_no_description() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3), // folder card
@@ -496,7 +431,6 @@ fn folder_card_shows_its_count_and_no_description() {
 fn file_card_without_description_has_no_description_element() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Posts".to_string(),
         url: Some("posts/".to_string()),
         date_display: Some(String::new()),
@@ -514,7 +448,6 @@ fn file_card_without_description_has_no_description_element() {
 fn file_card_blank_description_is_not_rendered() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Posts".to_string(),
         url: Some("posts/".to_string()),
         description: Some("   ".to_string()),
@@ -532,7 +465,6 @@ fn file_card_blank_description_is_not_rendered() {
 fn file_card_escapes_description() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Posts".to_string(),
         url: Some("posts/".to_string()),
         description: Some("Tips & tricks <b>".to_string()),
@@ -552,7 +484,6 @@ fn file_card_escapes_description() {
 fn test_render_item_with_video_cover() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Demos".to_string(),
         url: Some("demos/".to_string()),
         child_count: Some(2),
@@ -579,7 +510,6 @@ fn test_render_item_with_video_cover() {
 fn test_render_item_with_iframe_cover() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Widgets".to_string(),
         url: Some("widgets/".to_string()),
         child_count: Some(1),
@@ -605,7 +535,6 @@ fn test_render_item_with_iframe_cover() {
 fn test_render_item_cover_type_defaults_to_image() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Photos".to_string(),
         url: Some("photos/".to_string()),
         child_count: Some(5),
@@ -638,7 +567,6 @@ fn cover_loading_counts_places_in_the_row_not_covers() {
 fn single_card_list_gets_eager_loading() {
     let cards = vec![ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Only".to_string(),
         url: Some("only/".to_string()),
         child_count: Some(1),
@@ -646,16 +574,7 @@ fn single_card_list_gets_eager_loading() {
         ..blank()
     }];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     assert!(
         html.contains(r#"loading="eager""#),
         "Single card should have loading=eager. Got: {}",
@@ -668,7 +587,6 @@ fn first_card_with_cover_gets_eager_even_if_not_first_overall() {
     let cards = vec![
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "NoCover".to_string(),
             url: Some("no-cover/".to_string()),
             child_count: Some(5),
@@ -676,7 +594,6 @@ fn first_card_with_cover_gets_eager_even_if_not_first_overall() {
         },
         ChildItemProps {
             credits: None,
-            tickets: None,
             title: "WithCover".to_string(),
             url: Some("with-cover/".to_string()),
             child_count: Some(3),
@@ -685,16 +602,7 @@ fn first_card_with_cover_gets_eager_even_if_not_first_overall() {
         },
     ];
 
-    let html = render_list_with_typesetting(
-            &cards,
-            &(),
-            Language::En,
-            None,
-            crate::sort::SortAxis::Title,
-            false,
-            &Default::default(),
-            false,
-        );
+    let html = titled_grid(&cards);
     // The first card with a cover should get eager loading
     assert!(
         html.contains(r#"loading="eager""#),
@@ -709,7 +617,6 @@ fn first_card_with_cover_gets_eager_even_if_not_first_overall() {
 fn test_render_item_pipe_encoded_cover_strips_attrs_from_src() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -733,7 +640,6 @@ fn test_render_item_pipe_encoded_cover_strips_attrs_from_src() {
 fn test_render_item_pipe_encoded_cover_adds_style() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -752,7 +658,6 @@ fn test_render_item_pipe_encoded_cover_adds_style() {
 fn test_render_item_cover_without_pipe_no_style() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Travel".to_string(),
         url: Some("travel/".to_string()),
         child_count: Some(3),
@@ -771,7 +676,6 @@ fn test_render_item_cover_without_pipe_no_style() {
 fn renders_kicker_above_title() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Essays".to_string(),
         url: Some("/essays/".to_string()),
         child_count: Some(12),
@@ -795,7 +699,6 @@ fn renders_kicker_above_title() {
 fn formats_count_as_chinese_numeral_in_vertical_cjk() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "文集".to_string(),
         url: Some("/essays/".to_string()),
         child_count: Some(12),
@@ -818,7 +721,6 @@ fn formats_count_as_chinese_numeral_in_vertical_cjk() {
 fn keeps_arabic_count_in_horizontal_western() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Essays".to_string(),
         url: Some("/essays/".to_string()),
         child_count: Some(12),
@@ -836,7 +738,6 @@ fn keeps_arabic_count_in_horizontal_western() {
 fn keeps_arabic_count_in_horizontal_cjk() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "文集".to_string(),
         url: Some("/essays/".to_string()),
         child_count: Some(12),
@@ -868,7 +769,7 @@ fn test_card_link_is_named_by_title_and_cover_is_decorative() {
 
     // The cover sits inside the link; the link's name is the title.
     assert!(html.contains(r#"alt="""#), "cover alt should be empty: {html}");
-    assert!(html.contains(r#"<a href="walks/lantern/" class="moss-card" aria-label="Lantern Walk">"#), "{html}");
+    assert!(html.contains(r#"<a href="walks/lantern/" class="moss-card" data-shape="grid" aria-label="Lantern Walk">"#), "{html}");
 }
 
 #[test]
@@ -897,7 +798,7 @@ fn event_grid_card_without_tickets_keeps_its_whole_card_anchor() {
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
     assert_eq!(
         html,
-        r#"<a href="spring-gala.html" class="moss-card" aria-label="Spring Gala"><div class="moss-card-cover moss-card-no-cover"></div><div class="moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Spring Gala</span></div></a>"#
+        r#"<a href="spring-gala.html" class="moss-card" data-shape="grid" aria-label="Spring Gala"><div class="moss-card-cover moss-card-no-cover"></div><div class="moss-card-body moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Spring Gala</span></div></a>"#
     );
 }
 
@@ -933,33 +834,16 @@ fn event_grid_card_with_only_online_links_title_and_carries_its_online_link() {
         credits: None,
         title: "Spring Gala".to_string(),
         url: Some("spring-gala.html".to_string()),
-        online: Some("https://example.test/live".to_string()),
+        actions: vec![CardAction { href: "https://example.test/live".into(), kind: CardActionKind::Online }],
         ..blank()
     };
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="grid">"#), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
-    assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
-}
-
-#[test]
-fn event_grid_card_with_both_links_puts_tickets_before_online() {
-    let props = ChildItemProps {
-        credits: None,
-        title: "Spring Gala".to_string(),
-        url: Some("spring-gala.html".to_string()),
-        tickets: Some("https://example.test/tickets".to_string()),
-        online: Some("https://example.test/live".to_string()),
-        ..blank()
-    };
-    let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
-    let tickets_at = html.find(r#"<a class="moss-event-link moss-event-tickets""#).unwrap();
-    let online_at = html.find(r#"<a class="moss-event-link moss-event-online""#).unwrap();
-    assert!(tickets_at < online_at, "got: {html}");
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
 }
 
@@ -970,11 +854,11 @@ fn event_grid_card_with_tickets_links_title_and_carries_its_own_tickets_link() {
         title: "Spring Gala".to_string(),
         url: Some("spring-gala.html".to_string()),
         description: Some("Doors open at seven.".to_string()),
-        tickets: Some("https://example.test/tickets".to_string()),
+        actions: vec![CardAction { href: "https://example.test/tickets".into(), kind: CardActionKind::Tickets }],
         ..blank()
     };
     let html = render_item_with_typesetting(&props, &(), crate::i18n::Language::En, None, Loading::Lazy, false, None);
-    assert!(html.starts_with(r#"<div class="moss-card">"#), "got: {html}");
+    assert!(html.starts_with(r#"<div class="moss-card" data-shape="grid">"#), "got: {html}");
     assert!(html.ends_with("</div>"), "got: {html}");
     assert_eq!(html.matches(r#"<a class="moss-card-link""#).count(), 1, "got: {html}");
     assert!(
@@ -982,12 +866,20 @@ fn event_grid_card_with_tickets_links_title_and_carries_its_own_tickets_link() {
         "got: {html}"
     );
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "got: {html}"
     );
     let title_at = html.find(r#"<a class="moss-card-link""#).unwrap();
-    let tickets_at = html.find(r#"<a class="moss-event-link moss-event-tickets""#).unwrap();
+    let tickets_at = html.find(r#"<a class="moss-card-action moss-event-link moss-event-tickets""#).unwrap();
     let description_at = html.find(r#"<p class="moss-card-description">"#).unwrap();
     assert!(title_at < description_at && description_at < tickets_at, "got: {html}");
     assert_eq!(crate::render::cards::max_anchor_depth(&html), 1, "got: {html}");
+}
+
+/// A title-sorted `grid` listing of `cards`, nothing else asked.
+fn titled_grid(cards: &[ChildItemProps]) -> String {
+    let sort = crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: None };
+    let upcoming = std::collections::HashSet::new();
+    let ask = crate::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+    render_list_with_typesetting(cards, &(), Language::En, None, &ask)
 }

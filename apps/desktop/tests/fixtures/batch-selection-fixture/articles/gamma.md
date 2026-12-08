@@ -1,0 +1,5 @@
+---
+title: gamma
+---
+
+gamma body

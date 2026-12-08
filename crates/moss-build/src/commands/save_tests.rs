@@ -29,6 +29,9 @@ impl CommandHost for SavingHost {
     fn served_dir(&self) -> PathBuf {
         self.root.join(".moss")
     }
+    fn preview_origin(&self) -> Option<String> {
+        None
+    }
     fn publish(&self, _: &crate::types::events::MossEvent) {}
     fn changed(&self, change: Change<'_>) {
         if let Change::Wrote(path) = change {

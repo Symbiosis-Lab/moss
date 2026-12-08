@@ -633,12 +633,12 @@ mod tests {
     fn cjk_math_emits_a_file_only_when_a_font_is_pinned() {
         let dir = tempfile::tempdir().unwrap();
         let mut pending = PendingManifest::new(crate::types::content::SiteHashes::default());
-        let docs = vec![doc_with("CJK: $\\text{线性注意力}$\n")];
+        let docs = vec![doc_with("CJK: $\\text{环形灯塔群}$\n")];
         emit_math_pngs(&docs, true, dir.path(), &mut pending).unwrap();
         let math_dir = dir.path().join("_moss").join("math");
         // Typeset when a verified font is pinned → a PNG; degraded otherwise →
         // no PNG (§3.6). The emit outcome tracks render eligibility.
-        match email_math_img(r"\text{线性注意力}", false) {
+        match email_math_img(r"\text{环形灯塔群}", false) {
             Ok(_) => assert!(math_dir.exists(), "typeset CJK must produce a PNG"),
             Err(_) => assert!(!math_dir.exists(), "degraded CJK must produce no PNG"),
         }

@@ -82,7 +82,7 @@ const {
         unchanged: [],
       },
     }),
-    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, text: '# Older' } }),
+    readVersion: vi.fn().mockResolvedValue({ status: 'ok', data: { kept: true, unreadable: false, text: '# Older' } }),
     restoreVersion: vi.fn().mockResolvedValue({
       status: 'ok',
       data: { restored: ['content/posts/hello.md'], failed: [], trashed: [], undo_id: 'undo-1' },
@@ -104,7 +104,7 @@ const {
     editorBand();
     return {
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
     };
   });

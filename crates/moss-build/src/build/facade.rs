@@ -67,8 +67,7 @@ impl<'a> PageKey<'a> {
 ///
 /// The body text does not go through `Debug`. `Debug for str` escapes every
 /// character via `char::escape_debug`, which is a Unicode-table lookup per
-/// char; on the CJK reference vault that rendered 13.1 MB at ~17 MB/s — 777 ms
-/// of CPU per build across 226 pages, 97% of the whole incremental verdict.
+/// char; on a large CJK site that was most of the whole incremental verdict.
 /// Hashing the same bytes runs about two orders of magnitude faster. So the
 /// three fields that carry the body (`content`, `html_content`, and the
 /// `body_plan` segments that `html_content` is flattened from) are fed to the
@@ -203,8 +202,7 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     // background media phase fills those in AFTER the build that first sees
     // the image. So every hero-bearing page's surface moved as soon as its
     // cover was enriched, and one enriched cover full-renders the site.
-    // Measured on the 223-page riverbend vault: ~390ms per edit, on four of
-    // six page classes.
+    // That costs several hundred milliseconds per edit on a large site.
     //
     // `hero_image_url` — the genuinely cross-page half, read by the homepage
     // — deliberately stays.
@@ -220,14 +218,8 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     }
     // The plan a `from=` hero is drawn from carries the same rendered markup.
     stripped.hero_from = None;
-    // `reading_time` is `word_count / 200` (`markdown/pipeline.rs`) — a
-    // non-monotone function of the body, so it steps on any edit that crosses
-    // a 200-word boundary. Same class as `hero_html`: an audit for this fix
-    // found no cross-page
-    // render consumer — every production read is the page's own
-    // `ParsedDocument` (`pipeline.rs` sets it once per doc) and every other
-    // hit is a test fixture. It stays in the FACADE and out of the surface.
-    stripped.reading_time = 0;
+    // The count belongs to this page's article header, not its cross-page surface.
+    stripped.article_text_count = 0;
     // The places JSON URL is embedded in the explorer-root map on this page
     // only. Its hash belongs in this page's facade, but it has no downstream
     // reader and must not widen a shared surface invalidation.
@@ -292,8 +284,8 @@ fn surface_debug(doc: &ParsedDocument) -> String {
     // the catch-all that lets an unmodeled or plugin-only key (`syndicated:`
     // and friends) still reach here — but that means it duplicates every
     // OTHER surface field the frontmatter also sets. Left whole, editing
-    // only `weight:` moves the opaque `raw_frontmatter` field right beside
-    // the named, classifiable `weight` field, and an opaque move can never
+    // only `order:` moves the opaque `raw_frontmatter` field right beside
+    // the named, classifiable `order` field, and an opaque move can never
     // be classified. Stripping the keys that already have their own
     // dedicated field removes exactly that duplication, not the catch-all
     // itself — see `dependents::strip_typed_frontmatter_keys`.
@@ -429,8 +421,7 @@ pub struct PageFingerprints {
     /// [`surface_field_names`] order — the explanation of `surface`, never an
     /// input to any verdict.
     ///
-    /// It costs ~500 bytes per page in `dep-cache.json` (90 KB -> ~205 KB on
-    /// the 223-page riverbend vault) and buys a `SurfaceChanged` line that
+    /// It costs ~500 bytes per page in `dep-cache.json` on a large site and buys a `SurfaceChanged` line that
     /// names the field. That trade was made after a full render whose cause
     /// took three diagnoses to find, two of them wrong, because the only
     /// evidence a whole-struct hash leaves is "something moved".
@@ -452,8 +443,8 @@ pub struct PageFingerprints {
 /// into its facade, so a toggle re-renders exactly the pages whose answer moved.
 #[derive(Debug, Clone, Default)]
 pub struct ShellFacts {
-    /// `render::page_chrome::shows_nav_island`.
-    pub nav_island: bool,
+    /// `render::page_chrome::has_path_menu`.
+    pub path_menu: bool,
     /// The head elements the page's copy records ask for (`LayoutConfig::page_link`).
     pub verify_link: Option<String>,
 }
@@ -519,8 +510,8 @@ pub struct FacadeCache {
     /// what goes in and why that list is exhaustive.
     ///
     /// The point of narrowing it: a home page's whole body used to invalidate
-    /// the site, so every save while editing the homepage re-rendered all 223
-    /// pages of the riverbend vault when the only thing other pages read from
+    /// the site, so every save while editing the homepage re-rendered every
+    /// page of a large site when the only thing other pages read from
     /// it is its extracted excerpt — which most edits do not touch at all.
     ///
     /// **Keyed by the page that contributes.** It was one digest over all of
@@ -658,6 +649,30 @@ pub enum DigestMap {
     SiteFeatures,
 }
 
+/// The cache each file last held when this process saved it, so a watch or
+/// app session does not parse it again every render. The stamp is the file's
+/// after that save: once another process (a CLI build of the same folder)
+/// rewrites the file, the kept cache describes a stage that is gone.
+static KEPT: crate::build::cache::ProcessMemo<(FileStamp, FacadeCache)> =
+    crate::build::cache::ProcessMemo::new(crate::build::cache::ROOTS);
+
+#[derive(PartialEq)]
+struct FileStamp(u64, std::time::SystemTime, u64);
+
+impl FileStamp {
+    /// The inode tells two saves apart where the modification time is too
+    /// coarse to: each save renames a temp file created while the old one
+    /// still existed, so consecutive saves never share one.
+    fn of(path: &Path) -> Option<Self> {
+        let md = fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&md);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Some(Self(md.len(), md.modified().ok()?, inode))
+    }
+}
+
 impl FacadeCache {
     /// Load a facade cache from a JSON file on disk. Returns an empty cache
     /// if the file doesn't exist or can't be parsed — same fail-open
@@ -678,7 +693,7 @@ impl FacadeCache {
             crate::build::io_utils::create_output_dir_all(parent)
                 .map_err(|e| format!("Failed to create dir {}: {}", parent.display(), e))?;
         }
-        let json = serde_json::to_string_pretty(self)
+        let json = serde_json::to_string(self)
             .map_err(|e| format!("Failed to serialize FacadeCache: {}", e))?;
         let tmp = path.with_extension(format!("json.pending.{}", uuid::Uuid::new_v4()));
         fs::write(&tmp, json.as_bytes())  // allow:raw_write the temp for this cache's own atomic save under .moss/cache
@@ -686,6 +701,24 @@ impl FacadeCache {
         // allow:unlink rename into place outside staging
         fs::rename(&tmp, path)
             .map_err(|e| format!("Failed to rename {} -> {}: {}", tmp.display(), path.display(), e))
+    }
+
+    /// [`Self::load`], from this process's last [`Self::save_kept`] while the
+    /// file is still the one it wrote.
+    pub fn load_kept(path: &Path) -> Self {
+        match (KEPT.take(path), FileStamp::of(path)) {
+            (Some((saved, cache)), Some(now)) if saved == now => cache,
+            _ => Self::load(path),
+        }
+    }
+
+    /// [`Self::save`], keeping the cache for the next [`Self::load_kept`].
+    pub fn save_kept(self, path: &Path) -> Result<(), String> {
+        self.save(path)?;
+        if let Some(stamp) = FileStamp::of(path) {
+            KEPT.keep(path, (stamp, self));
+        }
+        Ok(())
     }
 
     /// Build a cache directly from this build's computed fingerprints (the
@@ -1190,18 +1223,14 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_time_step_moves_the_facade_but_not_the_surface() {
-        // reading_time = word_count / 200 steps on any edit that crosses a
-        // 200-word boundary. No production code reads another page's
-        // reading_time (grep audit, see the comment in surface_debug), so a
-        // step must re-render this page's own HTML but not full-render the site.
-        let a = ParsedDocument { reading_time: 3, ..Default::default() };
-        let b = ParsedDocument { reading_time: 4, ..Default::default() };
-        assert_ne!(compute_page_facade(&a), compute_page_facade(&b), "reading_time is part of this page's own HTML");
+    fn an_article_count_change_moves_the_facade_but_not_the_surface() {
+        let a = ParsedDocument { article_text_count: 3, ..Default::default() };
+        let b = ParsedDocument { article_text_count: 4, ..Default::default() };
+        assert_ne!(compute_page_facade(&a), compute_page_facade(&b), "the count is part of this page's own HTML");
         assert_eq!(
             compute_page_surface(&a),
             compute_page_surface(&b),
-            "no other page reads this page's reading_time — it must not full-render the site"
+            "no other page reads this count — it must not full-render the site"
         );
     }
 
@@ -1303,28 +1332,28 @@ mod tests {
     /// `raw_frontmatter` is a whole-map catch-all kept in the surface so an
     /// unmodeled or plugin-only frontmatter key (`syndicated:`, say) still
     /// reaches it — but a real edit always moves the SAME key's copy inside
-    /// `raw_frontmatter` too. Left whole, editing only `weight:` would move
-    /// BOTH the named `weight` field AND the opaque `raw_frontmatter` field,
+    /// `raw_frontmatter` too. Left whole, editing only `order:` would move
+    /// BOTH the named `order` field AND the opaque `raw_frontmatter` field,
     /// and an opaque move can never be classified
     /// (`render::incremental::dependents::field_is_classified`) — every
-    /// weight edit on a nav-eligible page would still force
+    /// order edit on a nav-eligible page would still force
     /// `FullCause::SurfaceChanged` despite the narrowing this fix exists for.
-    /// Per-field attribution is what proves it: only `weight` may move here,
+    /// Per-field attribution is what proves it: only `order` may move here,
     /// not `raw_frontmatter` alongside it.
     #[test]
     fn a_typed_frontmatter_keys_raw_copy_does_not_also_move_the_surface() {
         use std::collections::BTreeMap;
-        let raw = |weight: i64| {
+        let raw = |order: i64| {
             let mut m = BTreeMap::new();
-            m.insert("weight".to_string(), serde_json::Value::Number(weight.into()));
+            m.insert("order".to_string(), serde_json::Value::Number(order.into()));
             m
         };
-        let a = ParsedDocument { weight: Some(10), raw_frontmatter: raw(10), ..Default::default() };
-        let b = ParsedDocument { weight: Some(25), raw_frontmatter: raw(25), ..Default::default() };
+        let a = ParsedDocument { order: Some(10), raw_frontmatter: raw(10), ..Default::default() };
+        let b = ParsedDocument { order: Some(25), raw_frontmatter: raw(25), ..Default::default() };
 
         let names = surface_field_names();
         let moved = moved_surface_fields(&PageFingerprints::of(&a, ShellFacts::default()).fields, &PageFingerprints::of(&b, ShellFacts::default()).fields, &names);
-        assert_eq!(moved, ["weight"], "raw_frontmatter must not also show up as moved: {moved:?}");
+        assert_eq!(moved, ["order"], "raw_frontmatter must not also show up as moved: {moved:?}");
     }
 
     /// The other half of the same fix: a key with NO dedicated struct field
@@ -1450,5 +1479,45 @@ mod tests {
         cache.save(&path).unwrap();
         let loaded = FacadeCache::load(&path);
         assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-a", "s-a")));
+    }
+
+    fn one_page(hash: &str) -> FacadeCache {
+        FacadeCache::from_facades(HashMap::from([("a.md".to_string(), fp(hash, "s-a"))]))
+    }
+
+    #[test]
+    fn a_kept_cache_is_read_without_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        let md = fs::metadata(&path).unwrap();
+        fs::write(&path, vec![b'x'; md.len() as usize]).unwrap();
+        filetime::set_file_mtime(&path, filetime::FileTime::from_last_modification_time(&md)).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-a", "s-a")));
+    }
+
+    #[test]
+    fn a_file_another_process_rewrote_is_read_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        one_page("hash-from-the-cli").save(&path).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-from-the-cli", "s-a")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_rewrite_in_the_same_clock_tick_is_read_from_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dep-cache.json");
+        one_page("hash-a").save_kept(&path).unwrap();
+        let md = fs::metadata(&path).unwrap();
+        one_page("hash-b").save(&path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().len(), md.len());
+        filetime::set_file_mtime(&path, filetime::FileTime::from_last_modification_time(&md)).unwrap();
+        let loaded = FacadeCache::load_kept(&path);
+        assert_eq!(loaded.entries.get("a.md"), Some(&fp("hash-b", "s-a")));
     }
 }

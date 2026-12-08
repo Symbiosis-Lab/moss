@@ -16,6 +16,7 @@
 pub mod abilities;
 pub mod blocks;
 pub mod derivation;
+pub mod entry_id;
 pub mod identity;
 pub mod listing_style;
 pub mod provider;
@@ -842,6 +843,13 @@ impl PluginManifest {
                 add_label: None,
                 scale: None,
                 unit: None,
+                format: None,
+                suggest: Vec::new(),
+                summary: Vec::new(),
+                key_from: None,
+                order_in: None,
+                names_in: None,
+                fold: false,
                 from: None,
                 at_sign_in: false,
             });
@@ -918,7 +926,7 @@ impl PluginContributes {
 
 /// The field names `T`'s derived `Deserialize` asks for, read by handing it a
 /// deserializer that records them and stops.
-fn field_names_of<'de, T: Deserialize<'de>>() -> &'static [&'static str] {
+pub(crate) fn field_names_of<'de, T: Deserialize<'de>>() -> &'static [&'static str] {
     struct Recorder<'a>(&'a mut &'static [&'static str]);
     impl<'de> serde::Deserializer<'de> for Recorder<'_> {
         type Error = serde::de::value::Error;
@@ -977,6 +985,19 @@ mod tests {
         assert_eq!(names.len(), 14, "{names:?}");
     }
     use moss_core::untrusted_text::{MAX_NAME, MAX_SENTENCE};
+
+    #[test]
+    fn a_misspelt_syndication_key_refuses_the_manifest() {
+        let channel = |syndication: &str| {
+            PluginManifest::parse(&format!(
+                r#"{{"name":"p","version":"1.0.0","entry":"main.js","contributes":{{"channel":{{"syndication":{syndication}}}}}}}"#
+            ))
+        };
+        assert!(channel(r#"{"forms":["short"],"max_chars":300,"images":{"max":4,"alt":true}}"#).is_ok());
+        let err = channel(r#"{"forms":["short"],"nope":1}"#).expect_err("an unknown key is refused").to_string();
+        assert!(err.contains("nope"), "{err}");
+        assert!(channel(r#"{"images":{"maximum":4}}"#).is_err(), "inside images too");
+    }
 
     fn manifest_with_setup(setup: &str) -> PluginManifest {
         PluginManifest::parse(&format!(

@@ -86,7 +86,7 @@ fn output_collisions_fail_strict_builds() {
 fn output_collisions_refuse_dry_run_with_the_build_messages() {
     for verbatim in [false, true] {
         let site = Site::new(verbatim);
-        let dry = site.run("deploy", &["--dry-run", "--json"]);
+        let dry = site.run("publish", &["--dry-run", "--json"]);
         assert_eq!(dry.status.code(), Some(1), "{}", String::from_utf8_lossy(&dry.stderr));
         let report: serde_json::Value = serde_json::from_slice(&dry.stdout)
             .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&dry.stderr)));

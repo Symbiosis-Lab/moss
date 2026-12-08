@@ -171,10 +171,10 @@ describe('WikilinkEmbed inline grammar', () => {
     expect(text(doc, ns.find(n => n.name === 'WikilinkTarget')!)).toBe('a.png');
   });
 
-  test('a Link may wrap an embed: [![[a.png]]](/awards/)', () => {
+  test('a Link may wrap an embed: [![[a.png]]](/annals/)', () => {
     // Before, the `[a.png]` inside the Image tripped
     // CommonMark's no-nested-links rule and destroyed the outer Link entirely.
-    const doc = '[![[a.png]]](/awards/)';
+    const doc = '[![[a.png]]](/annals/)';
     const ns = nodes(doc);
 
     const link = ns.find(n => n.name === 'Link');
@@ -182,7 +182,7 @@ describe('WikilinkEmbed inline grammar', () => {
     expect(text(doc, link!)).toBe(doc);
 
     const url = ns.find(n => n.name === 'URL');
-    expect(text(doc, url!)).toBe('/awards/');
+    expect(text(doc, url!)).toBe('/annals/');
 
     const embed = ns.find(n => n.name === 'WikilinkEmbed');
     expect(text(doc, embed!)).toBe('![[a.png]]');

@@ -1,4 +1,4 @@
-//! Domain search, purchase, and ownership endpoints for moss-seta.
+//! Domain search, purchase, and ownership endpoints for seta.
 //!
 //! The types these methods speak live in the sibling `wire` module and are
 //! re-exported here, so `seta::domains::X` keeps naming them.

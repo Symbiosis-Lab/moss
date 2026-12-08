@@ -25,7 +25,7 @@ describe('wikilinkTarget', () => {
   });
   it('drops the |alias / pothole, returning the path part', () => {
     expect(wikilinkTarget('[[DSCF4053.jpeg|600x400]]')).toBe('DSCF4053.jpeg');
-    expect(wikilinkTarget('[[文明的代价|悲伤的石狮子]]')).toBe('文明的代价');
+    expect(wikilinkTarget('[[海风的代价|安静的石灯笼]]')).toBe('海风的代价');
   });
   it('drops a #anchor', () => {
     expect(wikilinkTarget('[[note#section]]')).toBe('note');

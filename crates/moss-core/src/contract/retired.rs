@@ -1,7 +1,7 @@
 //! Every contract name moss has released and no longer writes: classes,
 //! `data-*` values and `--moss-*` properties a theme selects, and the
 //! shortcodes, attributes, front-matter fields, config keys and syntax a
-//! folder's pages are written in.
+//! folder's pages are written in, and the commands a script runs.
 //!
 //! A theme selects these names, so one going away changes how a site looks
 //! with no error anywhere; a page written in an old spelling must keep
@@ -35,6 +35,11 @@ pub enum RetiredKind {
     ConfigKey,
     /// A piece of markdown syntax moss reads.
     Syntax,
+    /// One value of a field or option, written `<key>: <value>`.
+    Value,
+    /// A `moss <name>` command. It is typed, not kept in a folder, so
+    /// `moss migrate` has nothing to rewrite.
+    Command,
 }
 
 /// What replaces a retired name, and how `moss migrate` rewrites a folder
@@ -81,6 +86,8 @@ impl RetiredKind {
             RetiredKind::FrontMatter => "front-matter",
             RetiredKind::ConfigKey => "config-key",
             RetiredKind::Syntax => "syntax",
+            RetiredKind::Value => "value",
+            RetiredKind::Command => "command",
         }
     }
 }
@@ -134,6 +141,11 @@ const fn renamed(kind: RetiredKind, name: &'static str, retired_in: &'static str
     Retired { kind, name, retired_in: Some(retired_in), migrate: Migrate::Rename(now), aliased: true, note, deprecated_on: None }
 }
 
+/// The rows `order` replaced `weight` by, announced on one day.
+const fn ordering(kind: RetiredKind, name: &'static str, now: &'static str, note: &'static str) -> Retired {
+    Retired { deprecated_on: Some("2026-11-30"), ..renamed(kind, name, "0.15.34", now, note) }
+}
+
 const fn removed_block(name: &'static str, retired_in: &'static str, note: &'static str) -> Retired {
     Retired { kind: RetiredKind::Shortcode, name, retired_in: Some(retired_in), migrate: Migrate::Gone, aliased: false, note, deprecated_on: None }
 }
@@ -154,7 +166,7 @@ pub const RETIRED: &[Retired] = &[
     class("moss-card-grid", None, Rename(".moss-cards[data-layout=grid] .moss-card"), COLLAPSED),
     class("moss-card-grid-cover", None, Rename(".moss-cards[data-layout=grid] .moss-card-cover"), COLLAPSED),
     class("moss-card-grid-no-cover", None, Rename(".moss-cards[data-layout=grid] .moss-card-no-cover"), COLLAPSED),
-    class("moss-card-grid-content", None, Rename(".moss-cards[data-layout=grid] .moss-card-content"), COLLAPSED),
+    class("moss-card-grid-content", None, Rename(".moss-card[data-shape=grid] .moss-card-body"), COLLAPSED),
     class("moss-card-grid-kicker", None, Rename(".moss-cards[data-layout=grid] .moss-card-kicker"), COLLAPSED),
     class("moss-card-grid-title", None, Rename(".moss-cards[data-layout=grid] .moss-card-title"), COLLAPSED),
     class("moss-card-grid-meta", None, Rename(".moss-cards[data-layout=grid] .moss-card-meta"), COLLAPSED),
@@ -220,6 +232,15 @@ pub const RETIRED: &[Retired] = &[
     class("moss-series-nav-text", Some("0.15.26"), Rename(".moss-series-nav-link"), "a series link holds its arrow and title directly"),
     class("moss-series-nav-label", Some("0.15.26"), Gone, "the direction word is hidden, read by screen readers only"),
     class("moss-form__hp", Some("0.15.30"), Gone, "request forms no longer carry a honeypot field"),
+    Retired {
+        kind: RetiredKind::Class,
+        name: "moss-card-content",
+        retired_in: Some("0.15.34"),
+        migrate: Rename(".moss-card-body"),
+        aliased: true,
+        note: "every card's text part is .moss-card-body, whatever its shape",
+        deprecated_on: Some("2026-11-30"),
+    },
     property("--moss-font-size", "0.7.4", Rename("--moss-reading-size"), "renamed"),
     property("--moss-font-size-base", "0.7.4", Rename("--moss-reading-size-base"), "renamed"),
     property("--moss-font-weight", "0.7.11", Rename("--moss-font-weight-body"), "renamed"),
@@ -229,6 +250,11 @@ pub const RETIRED: &[Retired] = &[
     renamed(RetiredKind::Syntax, "---", "0.6.5", "+++", "a `:::grid` cell ends at a `+++` line"),
     renamed(RetiredKind::FrontMatter, "sidebar", "0.6.5", "children", "a folder's pages go in the sidebar with `children_in: sidebar`"),
     renamed(RetiredKind::ConfigKey, "site.domain", "0.15.21", "site.url", "the site's address, path included, is `url`"),
+    ordering(RetiredKind::FrontMatter, "weight", "order", "a page's place among its siblings is `order:`"),
+    ordering(RetiredKind::ConfigKey, "terms.<key>.weight", "terms.<key>.order", "a term kind's place in the nav is `order`"),
+    ordering(RetiredKind::Value, "sort: weight", "sort: order", "the hand-ordered axis is `order`"),
+    ordering(RetiredKind::Value, "order: [list]", "sort: [list]", "a folder's list of its pages is `sort:`; `order:` is a page's own place"),
+    Retired { deprecated_on: Some("2026-12-03"), ..renamed(RetiredKind::Command, "deploy", "0.15.34", "publish", "the command has the app's word") },
     removed_block("apply", "0.15.13", APPLY),
     removed_block("toc", "0.6.5", "the :::toc block was removed"),
 ];
@@ -236,6 +262,19 @@ pub const RETIRED: &[Retired] = &[
 /// The retired row for `name` of `kind`, if there is one.
 pub fn find(kind: RetiredKind, name: &str) -> Option<&'static Retired> {
     RETIRED.iter().find(|r| r.kind == kind && r.name == name)
+}
+
+/// The retired row a `key: value` pair is written in, if moss still reads
+/// it under its new name: the schema must not flag it, and the build counts
+/// it toward the migration note.
+pub fn value_row(key: &str, value: &serde_yaml::Value) -> Option<&'static Retired> {
+    use serde_yaml::Value as V;
+    let written = match (key, value) {
+        ("order", _) if crate::frontmatter_typed::order_as_sort(value) => "order: [list]".to_string(),
+        (_, V::String(s)) => format!("{key}: {s}"),
+        _ => return None,
+    };
+    find(RetiredKind::Value, &written)
 }
 
 /// A row the parser names in its own message, so it is always there.

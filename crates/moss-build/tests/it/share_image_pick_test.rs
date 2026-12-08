@@ -48,13 +48,7 @@ fn page(front: &str, body: &str) -> String {
 }
 
 fn share_image(root: &Path, slug: &str) -> String {
-    let html = fs::read_to_string(MossPaths::new(root).staging_dir().join(format!("{slug}/index.html"))).unwrap();
-    let doc = scraper::Html::parse_document(&html);
-    doc.select(&scraper::Selector::parse(r#"meta[property="og:image"]"#).unwrap())
-        .next()
-        .and_then(|m| m.value().attr("content"))
-        .unwrap_or_else(|| panic!("{slug} has no og:image"))
-        .to_string()
+    meta_content(root, slug, r#"meta[property="og:image"]"#).unwrap_or_else(|| panic!("{slug} has no og:image"))
 }
 
 #[test]
@@ -169,4 +163,80 @@ fn share_cover_with_an_unknown_value_stops_the_build_naming_the_key() {
 
     let error = built.expect_err("an unknown value is a build error");
     assert!(error.contains("share_cover") && error.contains("original"), "{error}");
+}
+
+fn card_site(settings: &str) -> std::path::PathBuf {
+    let root = poster_site(settings);
+    write(&root, "plain.md", &page("", "No picture here."));
+    write(&root, "seal.md", &page("", "![s](pics/seal.png)"));
+    picture(&root, "pics/seal.png", 480, 480);
+    root
+}
+
+/// The cards the sealed manifest publishes.
+fn sealed_cards(root: &Path) -> Vec<String> {
+    let hashes: serde_json::Value = serde_json::from_str(&fs::read_to_string(MossPaths::new(root).hashes()).unwrap()).unwrap();
+    let mut cards: Vec<String> = ["files", "image_outputs"]
+        .iter()
+        .flat_map(|bucket| match &hashes[*bucket] {
+            serde_json::Value::Object(map) => map.keys().cloned().collect::<Vec<_>>(),
+            serde_json::Value::Array(list) => list.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+            _ => Vec::new(),
+        })
+        .filter(|path| path.starts_with("_moss/og/"))
+        .collect();
+    cards.sort();
+    cards.dedup();
+    cards
+}
+
+fn drawn_cards(root: &Path) -> usize {
+    fs::read_dir(MossPaths::new(root).staging_dir().join("_moss/og")).map_or(0, |dir| dir.count())
+}
+
+#[test]
+fn with_sharing_cards_off_a_page_shares_its_own_picture_or_none() {
+    let root = card_site("sharing_cards = false\n");
+    let built = build(&root);
+    assert!(built.is_ok(), "{built:?}");
+    let (poster, square) = (share_image(&root, "event"), share_image(&root, "seal"));
+    let plain = meta_content(&root, "plain", r#"meta[property="og:image"]"#);
+    let twitter = meta_content(&root, "plain", r#"meta[name="twitter:image"]"#);
+    let plain_html = fs::read_to_string(MossPaths::new(&root).staging_dir().join("plain/index.html")).unwrap();
+    let (drawn, sealed) = (drawn_cards(&root), sealed_cards(&root));
+    let _ = fs::remove_dir_all(&root);
+
+    assert!(poster.ends_with("/pics/poster.png"), "{poster}");
+    assert!(square.ends_with("/pics/seal.png"), "{square}");
+    assert_eq!((plain, twitter), (None, None), "a page with no picture names none");
+    assert!(!plain_html.contains("_moss/og/"), "no part of the page names a card");
+    assert_eq!(drawn, 0, "no card is written");
+    assert!(sealed.is_empty(), "no card is published: {sealed:?}");
+}
+
+#[test]
+fn switching_sharing_cards_off_drops_the_cards_and_on_again_brings_the_same_ones_back() {
+    let root = card_site("");
+    let config = |settings: &str| write(&root, ".moss/config.toml", &format!("schema_version = 6\n\n[site]\nlang = \"en\"\n{settings}"));
+    build(&root).unwrap();
+    let (before, page_before) = (sealed_cards(&root), share_image(&root, "plain"));
+    assert!(!before.is_empty(), "a page with no picture gets a card");
+
+    config("sharing_cards = false\n");
+    build(&root).unwrap();
+    assert_eq!(meta_content(&root, "plain", r#"meta[property="og:image"]"#), None, "every page is rendered again");
+    assert!(sealed_cards(&root).is_empty(), "the manifest drops the cards already made");
+
+    // A carried page must not bring them back.
+    write(&root, "event.md", &page("cover: pics/poster.png\n", "Doors at nine."));
+    build(&root).unwrap();
+    assert!(sealed_cards(&root).is_empty(), "a build that carries pages carries no card");
+
+    write(&root, "event.md", &page("cover: pics/poster.png\n", "Doors at eight."));
+    config("");
+    build(&root).unwrap();
+    let after = sealed_cards(&root);
+    let page_after = share_image(&root, "plain");
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!((after, page_after), (before, page_before));
 }

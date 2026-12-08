@@ -16,10 +16,26 @@
 import { COPY, langBucket, type Lang, type SubscribeCopy } from './i18n.js';
 import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
 import { solveCaptcha } from './captcha.js';
-import { clearField, markField } from '../forms/fields.js';
-import { answersOf, checkQuestions, showAddress, watchQuestions } from './questions.js';
+import { answersOf, showAddress } from './questions.js';
+import { subscribedHere } from './reader.js';
+import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
 
 const POST_MS = 30000;
+
+/** The token a mailed link carries on a host with no page of moss's service to open: `#moss-subscribe=<token>`. Taken once, and out of the address. */
+function takeToken(): string | null {
+  const token = /^#moss-subscribe=(.+)$/.exec(location.hash)?.[1] ?? null;
+  if (token) history.replaceState(history.state, '', location.pathname + location.search);
+  return token;
+}
+
+const postJson = (url: string, body: unknown): Promise<Response> =>
+  fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(POST_MS),
+  });
 
 type StatusKey = 'check-email' | 'error';
 
@@ -60,16 +76,49 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
   if (labelEl && form.dataset.buttonOverride !== 'true') labelEl.textContent = copy.label;
   const subscribedEl = form.querySelector<HTMLElement>('.moss-subscribe-subscribed');
   if (subscribedEl) subscribedEl.textContent = copy.subscribed;
-  // A form with questions is checked by moss before it is sent.
-  if (asks) watchQuestions(form);
+  watchForm(form);
+
+  // While it holds a token the form is one line and its button. A mail scanner
+  // opens links, so only the press spends it.
+  let token = takeToken();
+  if (token) {
+    form.dataset.confirm = '';
+    showStatus(form, 'check-email', copy, copy.confirm);
+    form.scrollIntoView({ block: 'center' });
+  }
+
+  const confirm = async () => {
+    lockSlotWidth(form, btn);
+    setState(form, 'loading', btn);
+    const res = await postJson(`${form.action}/confirm`, { token }).catch(() => null);
+    const data: SubscribeResponse = (await res?.json().catch(() => null)) ?? {};
+    if (res?.ok && data.subscribed === true) {
+      setState(form, 'idle', btn);
+      subscribedHere();
+      subscribedEl?.setAttribute('tabindex', '-1');
+      subscribedEl?.focus();
+      return;
+    }
+    // 410: spent or expired; 403: the site takes no new readers.
+    const dead = res?.status === 410 || res?.status === 403;
+    if (dead) {
+      token = null;
+      delete form.dataset.confirm;
+    }
+    showStatus(form, 'error', copy, dead ? copy.linkSpent : undefined);
+    setState(form, 'error', btn);
+  };
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (form.dataset.state === 'loading') return;
+    if (token) return confirm();
 
     const email = (input.value ?? '').trim();
-    if (asks ? !checkQuestions(form) : !email) {
-      if (!asks) input.focus();
+    if (!checkForm(form)) return;
+    // A form a theme wrote without the field markup still never sends an empty address.
+    if (!email) {
+      goTo(input);
       return;
     }
 
@@ -95,22 +144,18 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       return;
     }
 
-    // `return` brings the reader back here once the mailed link signs this browser in.
+    // `return` is the page the mailed link leads back to; `confirm` says this script takes a token there.
     const jsonBody = {
       email,
       scope: form.querySelector<HTMLInputElement>('input[name="scope"]')?.value,
       lang,
       return: location.pathname + location.search + location.hash,
+      confirm: 'page',
       ...(asks ? { answers: answersOf(form) } : {}),
     };
 
     const post = async (): Promise<[Response, SubscribeResponse]> => {
-      const res = await fetch(form.action, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(jsonBody),
-        signal: AbortSignal.timeout(POST_MS),
-      });
+      const res = await postJson(form.action, jsonBody);
       return [res, await res.json().catch(() => ({}))];
     };
 
@@ -135,7 +180,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       if (res.status === 400 && data.code === 'invalid_email' && asks && emailField) {
         clearField(emailField);
         markField(form, emailField, 'email');
-        input.focus();
+        goTo(emailField);
         setState(form, 'idle', btn);
         return;
       }

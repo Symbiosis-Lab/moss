@@ -238,7 +238,7 @@ fn forget_legacy_json(config: &Path) -> Result<bool, String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(tag = "state", rename_all = "kebab-case")]
 pub enum AccountState {
-    SignedIn { name: Option<String> },
+    SignedIn { name: Option<String>, #[serde(skip_serializing_if = "Option::is_none")] verified_id: Option<String> },
     /// The folder is bound, to `name` when it has one, and this computer has
     /// no session for it.
     SignedOut { name: Option<String> },
@@ -264,11 +264,11 @@ impl PluginManager {
         match self.copy_account(plugin).await {
             super::copies::Account::Known { id, name } => {
                 let same = bound.filter(|b| b.id.as_deref() == Some(id.as_str()));
-                AccountState::SignedIn { name: name.or_else(|| same.and_then(|b| b.name)) }
+                AccountState::SignedIn { name: name.or_else(|| same.and_then(|b| b.name)), verified_id: Some(id) }
             }
             super::copies::Account::SignedOut => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedOut { name: b.name }),
             super::copies::Account::Unknown(why) => account_unread(&self.project_path, plugin, Some(why)),
-            super::copies::Account::Unsaid => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedIn { name: b.name }),
+            super::copies::Account::Unsaid => bound.map_or(AccountState::NoAccount, |b| AccountState::SignedIn { name: b.name, verified_id: None }),
         }
     }
 
@@ -347,7 +347,7 @@ impl PluginManager {
         // answer to the cancel must reach the old run, and its teardown (which
         // closes the panel) must finish, before the new run registers.
         if self.host.state.hooks.sign_ins.end_wait(name) {
-            self.engine.cancel_hook(name, "login");
+            self.engine.cancel_hook(name, "login", std::time::Duration::ZERO);
             self.host.state.hooks.in_flight_hooks.settled(&super::singleflight_key(name, "login", super::AskedBy::Person)).await;
         }
         let (_, returned) = self.execute_plugin_javascript(plugin, "login", context_json, super::AskedBy::Person).await?;
@@ -462,14 +462,14 @@ mod tests {
     /// How Matters and every channel from before `LoginResult` bind: `login`
     /// returns no status and writes the handle into its own config.
     #[tokio::test]
-    async fn an_older_login_that_writes_its_own_binding_binds_the_folder_and_a_dismiss_does_not() {
+    async fn an_older_login_that_writes_its_own_binding_binds_the_folder_and_an_empty_one_does_not() {
         let write_config = |config: &str| format!(
             r#"await globalThis.__TAURI__.core.invoke("write_plugin_file", {{ relativePath: "config.json", content: JSON.stringify({config}) }}); return {{ success: true }};"#
         );
         let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "@ada" }"#));
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: true });
         assert!(!sign_in(&project).await.newly_bound, "a re-login syncs on the next build");
-        let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "", login_dismissed: true }"#));
+        let (_dir, project) = folder_with_channel(&write_config(r#"{ boundUserName: "" }"#));
         assert_eq!(sign_in(&project).await, SignedIn { outcome: LoginOutcome::Unsaid, newly_bound: false });
         let (_dir, project) = folder_with_channel(r#"return { success: false, message: "wrong password" };"#);
         assert_eq!(try_sign_in(&project).await, Err("Hook failed: wrong password".into()), "an older login's failure keeps its message");
@@ -553,8 +553,8 @@ mod tests {
         assert_eq!(account_binding(project, "social"), Some(BoundAccount { id: None, name: Some("@ada".into()) }), "a handle is never an id");
         write(project, ".moss/plugins/social/config.json", r#"{"boundUserId": 42, "boundUserName": ""}"#);
         assert_eq!(account_binding(project, "social"), Some(BoundAccount { id: Some("42".into()), name: None }));
-        write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": "", "login_dismissed": true}"#);
-        assert_eq!(account_binding(project, "social"), None, "a dismissed sign-in is not an account");
+        write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": ""}"#);
+        assert_eq!(account_binding(project, "social"), None, "an empty handle is not an account");
         write(project, ".moss/plugins/social/config.json", r#"{"boundUserName": "@old"}"#);
         bind_account(project, "social", &AccountBinding { id: "acct:2".into(), name: Some("@new".into()), host: None }).unwrap();
         assert_eq!(account_binding(project, "social").and_then(|b| b.name), Some("@new".into()));
@@ -772,12 +772,12 @@ mod tests {
         assert_eq!(state_with(signed_out, ADA).await, AccountState::SignedOut { name: named("@ada") });
         assert_eq!(state_with(signed_out, None).await, AccountState::NoAccount);
         let same = r#"{ success: true, copy: { account: "acct:1" } }"#;
-        assert_eq!(state_with(same, ADA).await, AccountState::SignedIn { name: named("@ada") });
+        assert_eq!(state_with(same, ADA).await, AccountState::SignedIn { name: named("@ada"), verified_id: named("acct:1") });
         let other = r#"{ success: true, copy: { account: "acct:9" } }"#;
-        assert_eq!(state_with(other, ADA).await, AccountState::SignedIn { name: None }, "another account's session is neither shown under this binding's name nor by its id");
+        assert_eq!(state_with(other, ADA).await, AccountState::SignedIn { name: None, verified_id: named("acct:9") }, "another account's session is neither shown under this binding's name nor by its id");
         let (_dir, project) = folder_with_hooks("");
         bind_account(&project, "social", &AccountBinding { id: "acct:1".into(), name: Some("@ada".into()), host: None }).unwrap();
-        assert_eq!(manager(&project).0.account_state("social").await, AccountState::SignedIn { name: named("@ada") }, "no copy_account: the binding");
+        assert_eq!(manager(&project).0.account_state("social").await, AccountState::SignedIn { name: named("@ada"), verified_id: None }, "no copy_account: the binding");
         let failed = r#"{ success: false, error: "rate limited" }"#;
         assert!(matches!(state_with(failed, ADA).await, AccountState::Unread { name: Some(n), bound: true, why: Some(_) } if n == "@ada"), "a failed read is neither signed in nor signed out");
         assert!(matches!(state_with(failed, None).await, AccountState::Unread { name: None, bound: false, why: Some(_) }));
@@ -791,16 +791,16 @@ mod tests {
     #[tokio::test]
     async fn an_account_row_never_shows_an_id_as_its_name() {
         let same = r#"{ success: true, copy: { account: "acct:1" } }"#;
-        assert_eq!(state_with(same, ID_ONLY).await, AccountState::SignedIn { name: None }, "a binding without a name");
+        assert_eq!(state_with(same, ID_ONLY).await, AccountState::SignedIn { name: None, verified_id: named("acct:1") }, "a binding without a name");
         let echoed = r#"{ success: true, copy: { account: "acct:1", name: "acct:1" } }"#;
-        assert_eq!(state_with(echoed, None).await, AccountState::SignedIn { name: None }, "a channel that answers its id as the name");
+        assert_eq!(state_with(echoed, None).await, AccountState::SignedIn { name: None, verified_id: named("acct:1") }, "a channel that answers its id as the name");
         let signed_out = r#"{ success: true, copy: { signed_out: true } }"#;
         assert_eq!(state_with(signed_out, ID_ONLY).await, AccountState::SignedOut { name: None });
         let failed = r#"{ success: false, error: "rate limited" }"#;
         assert!(matches!(state_with(failed, ID_ONLY).await, AccountState::Unread { name: None, bound: true, why: Some(_) }), "an unread row keeps its binding without a name");
         let (_dir, project) = folder_with_hooks("");
         bind_account(&project, "social", &AccountBinding { id: "acct:1".into(), name: Some("acct:1".into()), host: None }).unwrap();
-        assert_eq!(manager(&project).0.account_state("social").await, AccountState::SignedIn { name: None }, "a binding whose name is its id");
+        assert_eq!(manager(&project).0.account_state("social").await, AccountState::SignedIn { name: None, verified_id: None }, "a binding whose name is its id");
     }
 
     /// The desktop as a sign-in page sees it: one browser panel, and an event
@@ -849,7 +849,7 @@ mod tests {
         async fn get_plugin_cookies(&self, _: &str, _: &str) -> Result<String, String> { unreachable!() }
         async fn set_plugin_cookies(&self, _: &str, _: &str, _: Value) -> Result<(), String> { unreachable!() }
         async fn clear_plugin_cookies(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
-        async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: bool, _: Option<String>) -> Result<(), String> { unreachable!() }
+        async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> { unreachable!() }
         async fn set_action_panel_html(&self, html: String, _: Option<String>, _: Option<String>) -> Result<(), String> {
             self.pages.lock().unwrap().push(html);
             Ok(())
@@ -868,7 +868,7 @@ mod tests {
             Ok(())
         }
         async fn return_to_editor(&self) -> Result<(), String> { unreachable!() }
-        async fn fill_browser_panel(&self, _: &str, _: &str, _: Value) -> Result<Value, String> { unreachable!() }
+        async fn fill_browser_panel(&self, _: &str, _: &str, _: Value) -> Result<Value, crate::engine::app_host::FillError> { unreachable!() }
         async fn prompt_credential(&self, _: &str, _: &str, _: &str, _: Option<String>) -> Result<Option<String>, String> { unreachable!() }
         fn listen(&self, name: String, handler: Box<dyn Fn(&str) + Send + Sync + 'static>) -> crate::engine::app_host::ListenerId {
             let mut listeners = self.listeners.lock().unwrap();
@@ -1004,6 +1004,7 @@ mod tests {
     /// one left waiting, for each shape a channel's login takes.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_press_after_the_browser_tab_closed_starts_a_fresh_sign_in() {
+        use crate::plugins::runtime::browser_sign_in::tests::stops_listening;
         // One test with its own plugin name: a waiting sign-in is kept per plugin
         // name for the whole process, so any other test's press would end it.
         let shapes = [
@@ -1057,33 +1058,19 @@ mod tests {
                         if let Some(url) = desk.browsed.lock().unwrap().get(n - 1) {
                             return url::Url::parse(url).unwrap().query_pairs().find(|(k, _)| k == "redirect_uri").map(|(_, v)| v.into_owned()).unwrap();
                         }
+                        // The page is open before the sign-in listens for the click on it.
+                        if picks && desk.pages.lock().unwrap().len() >= n {
+                            desk.fire("picker:continue", r#"{"server":"social.example.net"}"#);
+                        }
                         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     }
                     panic!("{shape}: sign-in {n} never opened the browser");
                 }
             };
-            let pick = |n: usize| {
-                let desk = desk.clone();
-                async move {
-                    if !picks {
-                        return;
-                    }
-                    for _ in 0..500 {
-                        if desk.pages.lock().unwrap().len() >= n {
-                            desk.fire("picker:continue", r#"{"server":"social.example.net"}"#);
-                            return;
-                        }
-                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                    }
-                    panic!("{shape}: sign-in {n} never opened its picker");
-                }
-            };
             let presses = async {
                 let (first, (abandoned, second)) = tokio::join!(manager.sign_in(&plugin, &ctx), async {
-                    pick(1).await;
                     let abandoned = browsed(1).await;
                     let (second, ()) = tokio::join!(manager.sign_in(&plugin, &ctx), async {
-                        pick(2).await;
                         let redirect = browsed(2).await;
                         let client = crate::system::proxy_reqwest::client_builder().no_proxy().build().unwrap();
                         client.get(format!("{redirect}?code=again")).send().await.unwrap_or_else(|e| panic!("{shape}: the second sign-in's redirect: {e:?}"));
@@ -1098,8 +1085,7 @@ mod tests {
             let id = match shape { "mastodon" => "social.example.net/again".to_string(), "bluesky" => "did:again".to_string(), _ => format!("{shape}/again") };
             assert_eq!(second.unwrap().outcome, completed(&id, None), "{shape}");
             assert!(!matches!(first.map(|s| s.outcome), Ok(LoginOutcome::Completed(_))), "{shape}: the abandoned sign-in finishes nothing");
-            let port = abandoned.trim_start_matches("http://").split('/').next().unwrap().to_string();
-            assert!(tokio::net::TcpStream::connect(&port).await.is_err(), "{shape}: the abandoned sign-in stopped listening");
+            assert!(stops_listening(&abandoned).await, "{shape}: the abandoned sign-in stopped listening");
             assert_eq!(account_binding(&project, "browsing").and_then(|b| b.id), Some(id), "{shape}");
         }
     }

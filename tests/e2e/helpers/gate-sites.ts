@@ -12,10 +12,7 @@
  * of identical scaffolding; the `ui-accent-seam` fixture had additionally been
  * pasted a second time into its config, and the two copies had already drifted.
  *
- * Ported set: only the gates whose spec lives under `tests/render-gates/site/`
- * or `tests/render-gates/cascade/` and is actually wired into
- * `scripts/render-gates.sh`. The app/editor/preview gates, and a few site
- * gates not yet wired anywhere, stay in the private desktop repo.
+ * Only for gates wired into `scripts/render-gates.sh`.
  */
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
@@ -44,8 +41,7 @@ lang = "en"
 const CONFIG_TOML_WITH_ISLAND = `${CONFIG_TOML}floating_nav = true
 `;
 
-// Eighty invented words: two sections of this much make a page long enough
-// for heading permalinks (a page shows them when two sections hold 80 words).
+// Eighty invented words: two sections of this much give a page a contents list.
 export const EIGHTY_WORDS = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
 
 const MOSS_CSS = /\/_moss\/style\.[a-f0-9]+\.css/;
@@ -987,7 +983,7 @@ typesetting: vertical
 [![第二篇文章：占位標題](tile.svg)](/about/)
 :::
 
-![人形物體載浮載沉](tile.svg)
+![紙船燈籠載浮載沉](tile.svg)
 `,
     "About.md": `---
 title: About
@@ -1073,6 +1069,44 @@ ${Array.from({ length: 14 }, (_, i) => `[![Card ${i + 1}](tile.svg)](https://exa
 :::
 
 After the row.
+`,
+    // A plain grid, a fitting row and an overflowing row of one N on one
+    // page: all three draw the same card width, and the overflowing row's
+    // peek sits past the column edge rather than inside it.
+    "scroll-row-widths.md": `---
+title: Scroll Row Widths
+uid: "gcis0111"
+---
+
+:::grid 3
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Fits"}
+Card 1
++++
+Card 2
++++
+Card 3
+:::
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+After the rows.
 `,
     "scroll-row-fits.md": `---
 title: Scroll Row Fits
@@ -1407,12 +1441,6 @@ Scratch site; the assertions run against the probe page.
 // is about what the emitter emits: a `:::grid` cell's heading is a card title
 // and must carry no permalink at all. Served by
 // playwright/heading-anchor.config.ts.
-//
-// Two pages carry the same `## Introduction` section: the home page, whose
-// headings lost the anchor entirely, and `page/`, an ordinary non-home page
-// where an author-written `##` heading still gets one. The permalink-
-// selection tests run against `page/`, where the anchor exists to be
-// selected; the home page's own `h2` is asserted anchor-less separately.
 export const HEADING_ANCHOR_GATE: ScratchSiteSpec = {
   name: "heading-anchor-gate",
   files: {
@@ -1464,6 +1492,20 @@ Only a few words here.
 ## Background
 
 Only a few more.
+
+:::grid 2
+### Plain card
+
+The cell's own text.
++++
+### Named card {#named-card}
+
+The other cell's text.
+:::
+`,
+    "footer.md": `## Contact
+
+The harbour office.
 `,
     "named/index.md": `---
 title: A short page with named ids
@@ -1483,6 +1525,48 @@ The cell's own text.
 
 The other cell's text.
 :::
+`,
+    // What a heading can end in: text, a link, a link under a heading with an
+    // old id, and emphasis.
+    "ends/index.md": `---
+title: What headings end in
+uid: "hag00109"
+---
+
+${EIGHTY_WORDS}
+
+## A plain title about the harbour and the boats
+
+${EIGHTY_WORDS}
+
+## [A linked title about the harbour and the boats](/page/)
+
+${EIGHTY_WORDS}
+
+## [The harbour, the boats and the evening tide](/page/)
+
+${EIGHTY_WORDS}
+
+## Harbour, boats and **the long evening tide**
+
+${EIGHTY_WORDS}
+`,
+    "wide-end/index.md": `---
+title: Headings that end in a wide closing mark
+uid: "hag00110"
+---
+
+## 【新书讯】海港纪实摄影《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 一场关于灯塔与潮汐的摄影展在旧码头开幕《远航旧事》
+
+${EIGHTY_WORDS}
+
+## 港と灯台についての物語「さらば」
+
+${EIGHTY_WORDS}
 `,
     "edge/index.md": `---
 title: Headings that fill their lines
@@ -1521,9 +1605,64 @@ ${EIGHTY_WORDS}
 
 ${EIGHTY_WORDS}
 
+## Crash reports, log streaming and support logs
+
+${EIGHTY_WORDS}
+
+## What leaves your computer
+
+${EIGHTY_WORDS}
+
 ## 港口停泊费用与过路税的历史记录以及相关的各种争议和裁决
 
 ${EIGHTY_WORDS}
+`,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": null,
+  },
+};
+
+/** The heading-anchor site with `heading_anchors = false`. */
+export const HEADING_ANCHOR_OFF_GATE: ScratchSiteSpec = {
+  name: "heading-anchor-off-gate",
+  files: { ...HEADING_ANCHOR_GATE.files, ".moss/config.toml": `${CONFIG_TOML}heading_anchors = false\n` },
+};
+
+// The clipboard, hover, focus and hit areas are the engine's. Served by
+// playwright/code-copy.config.ts.
+export const CODE_COPY_GATE: ScratchSiteSpec = {
+  name: "code-copy-gate",
+  files: {
+    "index.md": `---
+title: Code to copy
+uid: "ccg00101"
+---
+
+Run \`inline --code\` inside a sentence.
+
+\`\`\`sh
+first --line "<a> & b"
+
+  third --line that is long enough to scroll sideways on every window this gate opens, however wide the column is drawn, and on
+\`\`\`
+
+\`Build a site: example.com/start.md, then read every word it says before you begin\`
+
+- \`term\`
+
+  What the term means.
+
+- \`other\`
+
+  What the other means.
+`,
+    "zh.md": `---
+title: 代码
+lang: zh-Hans
+uid: "ccg00102"
+---
+
+\`npm i\`
 `,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": null,
@@ -2047,6 +2186,32 @@ A cell that fills the column's last quarter, where the note must not sit.
 
 [^w]: A note long enough to run over several lines of the margin, as a step
     for one system does.
+`,
+    // A note cited just above an overflowing scroll row: the row's peek must
+    // stop short of the note in the gutter.
+    "Scroll.md": `---
+title: Scroll beside a note
+uid: "ftg00106"
+---
+
+# Scroll beside a note
+
+One line.[^s]
+
+:::grid 3 {scroll label="Overflows"}
+Card 1
++++
+Card 2
++++
+Card 3
++++
+Card 4
++++
+Card 5
+:::
+
+[^s]: A note long enough to run over several lines of the margin, down beside
+    the row of cards below it.
 `,
     ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
     ".moss/theme/style.css": `.fine p { font-size: 0.8rem; max-inline-size: 36rem; }
@@ -3498,7 +3663,7 @@ export const PLACES_EXPLORER_REAL_GATE: ScratchSiteSpec = {
       "京都一座隱藏在竹林深處的古老庭園與其悠長的歷史故事",
       "Kyoto",
       "2024-04-15",
-      "  作者　[黃毛](/people/huang-mao/)\n  編輯　[蘇美智](/people/su-meizhi/)\n  首發媒體　[遠聲媒體](https://example.org/a)\n",
+      "  作者　[阿潮](/people/a-chao/)\n  編輯　[蘇映川](/people/su-yingchuan/)\n  首發媒體　[遠聲媒體](https://example.org/a)\n",
       "cover.png",
     ),
     "tokyo-crossing.md": placesExplorerRealWork(
@@ -5004,6 +5169,86 @@ Body.
 `,
     "footer.md": `Written by [an editor](/notes/) for this scratch site.
 `,
+    // The reorder-invariance gate moves the sections of these two pages; the
+    // audit above does not read them. One page holds every core block kind;
+    // the other opens with a band that the page title hides above.
+    "blocks.md": `---
+title: Blocks
+uid: "wcag0006"
+---
+
+An opening line that leads the page.
+
+A second line of the preamble, long enough to wrap on a phone screen at least once.
+
+## Lists and quotes
+
+- One
+- Two
+
+1. First
+2. Second
+
+> A quoted line.
+
+### A smaller heading
+
+Text under it.
+
+## Table and code
+
+| Name | Count |
+|------|-------|
+| Alpha | 1 |
+
+\`\`\`js
+const x = 1;
+\`\`\`
+
+## Pictures and grids
+
+![A cover](cover.svg)
+
+:::grid 2
+Left cell text.
++++
+Right cell text.
+:::
+
+---
+
+## Callouts and buttons
+
+> [!note]
+> A note callout.
+
+:::buttons
+[Read the notes](/notes/)
+[Write to us](/notes/first/)
+:::
+
+[First note](/notes/first/)
+[Second note](/notes/second/)
+
+A closing line with a footnote.[^1]
+
+[^1]: The footnote.
+`,
+    "band.md": `---
+title: Band
+uid: "wcag0007"
+---
+
+::: {screen header=over}
+![A cover](cover.svg)
+:::
+
+The line under the band.
+
+## After the band
+
+Text of the section.
+`,
   },
 };
 
@@ -5274,7 +5519,57 @@ Thanks.
 };
 
 // A country map and a page that embeds it, for reading how the map paints and
-// opens its panel. Served by playwright/country-map.config.ts.
+// opens its panel. Its borders are the site's own, the test files moss's unit
+// tests read. Served by playwright/country-map.config.ts.
+const SHAPES = (name: string) => fs.readFileSync(path.join(WORKTREE, "crates/moss-build/tests/fixtures/shapes", name), "utf8");
+
+/** One work in a town of a region the site's shapes outline. Served by playwright/places-explorer-region.config.ts. */
+export const PLACES_EXPLORER_REGION_GATE: ScratchSiteSpec = {
+  name: "places-explorer-region-gate",
+  files: {
+    "places/index.md": `---
+title: Places
+---
+
+Every work this site locates, gathered on one map.
+`,
+    "concert.md": `---
+title: Concert
+uid: "per001aa"
+location: "Leipzig"
+date: 2024-06-10
+---
+
+A concert.
+`,
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+shapes = "maps/germany-states.geojson"
+`,
+    ".moss/places.toml": `["Germany"]
+precision = "country"
+
+["Sachsen"]
+precision = "region"
+parent = "Germany"
+
+["Leipzig"]
+lat = 51.34
+lng = 12.37
+precision = "city"
+parent = "Sachsen"
+`,
+    ".moss/theme/style.css": null,
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+  },
+};
+
 export const COUNTRY_MAP_GATE: ScratchSiteSpec = {
   name: "country-map-gate",
   files: {
@@ -5308,6 +5603,7 @@ country_map:
     - High
   unrated: "No assessment yet."
   action: { label: "Plan a trip", link: "/ask/?to={country}" }
+  shapes: maps/world.geojson
 ---
 | Country | Level | Note |
 |---|---|---|
@@ -5325,12 +5621,32 @@ country_map:
   by: Level
   levels: [Closed, Open]
   as_of: today
+  shapes: maps/world.geojson
 ---
 | Country | Level |
 |---|---|
 | Japan | Open |
 | Chile | Closed |
 `,
+    "laender.md": `---
+title: Länder
+country_map:
+  by: Count
+  binned: [1, 5, 10, 20]
+  within: Germany
+  shapes: maps/germany-states.geojson
+---
+| Land | Count | Note |
+|---|---|---|
+| DE-BY | 12 | Most offices. |
+| Hessen | 3 | |
+| Baden-Württemberg | 25 | |
+| Bremen | 0 | |
+| Berlin | | |
+`,
+    "maps/world.geojson": SHAPES("world.geojson"),
+    "maps/germany-states.geojson": SHAPES("germany-states.geojson"),
+    "maps/NOTICE": SHAPES("NOTICE"),
     ".moss/config.toml": `schema_version = 6
 
 [site]
@@ -5569,7 +5885,7 @@ After.
   },
 };
 
-// A masthead held to one 64px row by its theme, the way a client theme does it: one row, no wrap, with
+// A masthead held to one 64px row by its theme, the way a theme may do it: one row, no wrap, with
 // the theme's own menu button below 48rem. From 48rem until about 900px the links do not fit.
 export const NAV_NOWRAP_GATE: ScratchSiteSpec = {
   name: "nav-nowrap-gate",
@@ -5582,7 +5898,7 @@ uid: "nnw00101"
 # Harbour Watch
 `,
     ...Object.fromEntries(
-      ["Training", "Veterans", "Application", "Contact", "Request A Consultation"].map((title, i) => [
+      ["Lanterns", "Visitors", "Observatory", "Contact", "Request A Night Passage"].map((title, i) => [
         `${title.replace(/ /g, "")}.md`,
         `---\ntitle: ${title}\nuid: "nnw0020${i}"\nnav: true\nweight: ${i + 2}\n---\n\n# ${title}\n`,
       ]),
@@ -5676,8 +5992,8 @@ export const NAV_THEMED_COMPACT_GATE: ScratchSiteSpec = {
   files: {
     "index.md": `---\ntitle: Field Notes from the Northern Coast\nuid: "nth0c101"\nbreadcrumb: true\n---\n\n# Field Notes from the Northern Coast\n`,
     "Blog.md": `---\ntitle: Blog\nuid: "nth0c102"\nnav: true\n---\n\n# Blog\n`,
-    "Awards/index.md": `---\ntitle: Awards\nuid: "nth0c103"\n---\n\n# Awards\n`,
-    "Awards/Writing.md": `---\ntitle: Writing\nuid: "nth0c104"\n---\n\n# Writing\n`,
+    "Annals/index.md": `---\ntitle: Annals\nuid: "nth0c103"\n---\n\n# Annals\n`,
+    "Annals/Writing.md": `---\ntitle: Writing\nuid: "nth0c104"\n---\n\n# Writing\n`,
     ".moss/theme/style.css": `.site-name { font-weight: 500; }\n`,
   },
 };
@@ -5760,5 +6076,402 @@ uid: "nfb00101"
   .nav-content .nav-icons { margin-inline-start: revert-layer; }
 }
 `,
+  },
+};
+
+// What a folder's word in the path opens, in the header and in the bar that
+// comes back on scroll-up. Served by playwright/path-menu.config.ts.
+const SCROLLS = Array.from({ length: 8 }, () => `${EIGHTY_WORDS}\n`).join("\n");
+const pathMenuPage = (front: string, body = "") => `---\n${front}\n---\n\n${body}`;
+export const PATH_MENU_GATE: ScratchSiteSpec = {
+  name: "path-menu-gate",
+  files: {
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND,
+    "index.md": pathMenuPage("title: The Harbour Handbook\nbreadcrumb: true", "Home.\n"),
+    "guide/index.md": pathMenuPage("title: Get started\nnav_label: Guide\nsort: order"),
+    "guide/write/index.md": pathMenuPage("title: Writing and pictures\norder: 1\nsort: title"),
+    "guide/write/tables.md": pathMenuPage("title: Tables"),
+    "guide/write/links.md": pathMenuPage("title: Links", SCROLLS),
+    "guide/write/forms/index.md": pathMenuPage("title: Forms and answers"),
+    "guide/write/forms/request.md": pathMenuPage("title: A request form", SCROLLS),
+    "guide/share.md": pathMenuPage("title: Share\norder: 2"),
+    // One section: a path, and nothing for the bar's sections button.
+    "guide/hosting.md": pathMenuPage("title: Hosting\norder: 3", `## Servers\n\n${SCROLLS}`),
+    "guide/long.md": pathMenuPage("title: Two sections\norder: 4", `## One\n\n${SCROLLS}\n## Two\n\n${SCROLLS}`),
+    "guide/bare.md": pathMenuPage("title: Bare\norder: 5\nchrome: none", SCROLLS),
+    "guide/dated.md": pathMenuPage("title: Dated\nlisted: false\ndate: 2025-12-03", SCROLLS),
+    "guide/unlisted.md": pathMenuPage("title: Unlisted\nlisted: false", `A claim[^1].\n\n${SCROLLS}\n[^1]: A margin note, which moves the column.\n`),
+  },
+};
+
+/** The same site published under a path. */
+export const PATH_MENU_MOUNT_GATE: ScratchSiteSpec = {
+  name: "path-menu-mount-gate",
+  files: { ...PATH_MENU_GATE.files, ".moss/config.toml": `${CONFIG_TOML_WITH_ISLAND}url = "https://example.edu/~alice/"\n` },
+};
+
+// A note long enough to run well past the short paragraph and heading that
+// follow its marker at every gated width.
+const LONG_NOTE = Array.from(
+  { length: 14 },
+  (_, i) => `Sentence ${i + 1} of a long source note that keeps the margin busy.`,
+).join(" ");
+
+function notePage(title: string, uid: string, body: string): string {
+  return `---
+title: ${title}
+uid: "${uid}"
+---
+
+# ${title}
+
+${body}
+`;
+}
+
+// The three section breaks a note may run past, with the markdown that writes each.
+const BREAKS = { h2: "## After the note", h3: "### After the note", hr: "---" } as const;
+
+// Served by playwright/margin-notes.config.ts. Each page isolates one way a
+// floated margin note meets a section break, a wrap picture, a wide band or
+// the end of the article; each plain-* page is its long-* twin without the
+// long note, the baseline the break's position is measured against.
+export const MARGIN_NOTES_GATE: ScratchSiteSpec = {
+  name: "margin-notes-gate",
+  files: {
+    "tall.svg": TALL_SVG,
+    "wide.svg": WIDE_SVG,
+    "index.md": `---
+title: Margin Notes Gate
+uid: "mng00101"
+breadcrumb: true
+---
+
+# Margin Notes Gate
+
+Home page for the margin-note render gate.
+`,
+    ...Object.fromEntries(Object.entries(BREAKS).flatMap(([kind, md], i) => [
+      [`Long-${kind}.md`, notePage(`Long ${kind}`, `mng0020${i}`, `A claim with a long note[^1].
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+[^1]: ${LONG_NOTE}`)],
+      [`Plain-${kind}.md`, notePage(`Plain ${kind}`, `mng0030${i}`, `A claim with a long note.
+
+A short paragraph.
+
+${md}
+
+Text after the break.
+
+A second paragraph cites a short note[^1] so this page ships the same notes code.
+
+[^1]: Short.`)],
+    ])),
+    "Stack.md": notePage("Stack", "mng00104", `A claim with a long note[^1].
+
+## Between the notes
+
+A claim right after the heading with its own note[^2].
+
+[^1]: ${LONG_NOTE}
+[^2]: The second note.`),
+    "Wrap.md": notePage("Wrap", "mng00105", `![[tall.svg|align-left]]
+
+A short paragraph beside the left picture.
+
+## After the left picture
+
+Text after the heading.
+
+![[tall.svg|align-right]]
+
+A short paragraph beside the right picture.
+
+## After the right picture
+
+Text after the heading.`),
+    "Mixed.md": notePage("Mixed", "mng00106", `![[tall.svg|align-right]]
+
+A paragraph beside the right picture with a long note[^1].
+
+## After both
+
+Text after the heading.
+
+[^1]: ${LONG_NOTE}`),
+    "Band.md": notePage("Band", "mng00107", `A claim with a long note[^1].
+
+![[wide.svg|wide]]
+
+Text after the band.
+
+[^1]: ${LONG_NOTE}`),
+    "End.md": notePage("End", "mng00108", `The last paragraph carries a long note[^1].
+
+[^1]: ${LONG_NOTE}`),
+    "Title.md": notePage("Title", "mng00109", `## Straight after the title
+
+A paragraph with a note[^1].
+
+[^1]: The note.`),
+    "Passages.md": `---
+title: Passages
+uid: "mng00110"
+lang: zh-hans
+---
+
+这段中文谈论河流如何穿过城市，也记下人们走过街道时看到的树木与桥梁。
+
+This English paragraph describes how a river crosses a city and what a walker sees from a bridge.
+
+更多资料见 https://example.com/river/archive/notes，读者也可以在这里查看河流沿岸的地图。
+`,
+    // No header pins the island, which puts the nav controls beside the
+    // title: the only setting that carries their float.
+    ".moss/config.toml": CONFIG_TOML_WITH_ISLAND.replace("[site]", '[site]\nheader = "none"'),
+  },
+};
+
+// Served by playwright/note-number.config.ts.
+export const NOTE_NUMBER_GATE: ScratchSiteSpec = {
+  name: "note-number-gate",
+  files: {
+    "index.md": `---
+title: Note Number Gate
+uid: "nng00101"
+---
+
+# Note Number Gate
+
+Home page for the footnote number return-link render gate.
+`,
+    "Notes.md": `---
+title: Notes
+uid: "nng00102"
+---
+
+# Notes
+
+The first claim carries a note[^1], and later cites it again[^1].
+
+A short second claim[^2] sits beside a third[^3], a list note[^4], and a code note[^5].
+
+## Filler section
+
+Enough body copy that the endnotes sit well below the fold, so pressing the
+number beside a note performs a real upward scroll back to its reference.
+
+Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod
+tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim
+veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea
+commodo consequat.
+
+Duis aute irure dolor in reprehenderit in voluptate velit esse cillum
+dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non
+proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
+
+## Another section
+
+Sed ut perspiciatis unde omnis iste natus error sit voluptatem
+accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab
+illo inventore veritatis et quasi architecto beatae vitae dicta sunt
+explicabo.
+
+Nemo enim ipsam voluptatem quia voluptas sit aspernatur aut odit aut
+fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem
+sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor
+sit amet, consectetur, adipisci velit.
+
+A closing paragraph near the bottom of the article so the endnotes list is
+clearly separated from the first reference[^6].
+
+[^1]: First note, cited twice so both the number and the two arrows work.
+[^2]: Short one-line second note.
+[^3]: Short one-line third note.
+[^4]:
+    - List item one in note four.
+    - List item two in note four.
+[^5]:
+    \`\`\`txt
+    code in note five
+    \`\`\`
+[^6]: Final cited note near the end of the page.
+[^orphan]: An uncited note whose number is not a link.
+`,
+    "Vertical.md": `---
+title: Vertical Notes
+uid: "nng00103"
+typesetting: vertical
+---
+
+# 豎排附註
+
+第一段文字附有一個註釋[^v1]，用來確認直排模式下返回箭頭仍然能回到正文位置。
+
+此處加入數段正文，使頁尾註釋與正文中的標記之間有足夠的捲動距離。春江潮水連海平，海上明月共潮生。灩灩隨波千萬里，何處春江無月明。
+
+江流宛轉繞芳甸，月照花林皆似霰。空裏流霜不覺飛，汀上白沙看不見。江天一色無纖塵，皎皎空中孤月輪。
+
+江畔何人初見月，江月何年初照人。人生代代無窮已，江月年年望相似。不知江月待何人，但見長江送流水。
+
+[^v1]: 直排註釋內容，返回箭頭應回到正文標記。
+`,
+  },
+};
+
+// An all-white picture is the worst case for white words over a cover. Served
+// by playwright/poster-listing.config.ts.
+const POSTER_WHITE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#fff"/></svg>
+`;
+
+const posterFilm = (slug: string, title: string, date: string, cover: boolean, subtitle = "", tickets = false) => [
+  `films/${slug}.md`,
+  `---
+title: ${title}
+${subtitle ? `subtitle: ${subtitle}\n` : ""}uid: "poster${slug}"
+date: ${date}
+${cover ? "cover: white.svg\n" : ""}${tickets ? "start: 2099-03-01 19:30\ntickets: https://tickets.example.com/harbour\n" : ""}---
+
+A film.
+`,
+] as const;
+
+export const POSTER_LISTING_GATE: ScratchSiteSpec = {
+  name: "poster-listing-gate",
+  files: {
+    "films/white.svg": POSTER_WHITE_SVG,
+    "index.md": `---
+title: Poster Listing
+uid: "poster0001"
+---
+
+![[films/|style:poster,limit:1]]
+`,
+    "films/index.md": `---
+title: Films
+uid: "poster0010"
+children_style: poster
+---
+
+Films.
+`,
+    ...Object.fromEntries([
+      posterFilm("one", "A long title for a film that wraps onto a second line", "2026-04-01", true),
+      posterFilm("two", "Harbour", "2026-03-01", true, "A short film", true),
+      posterFilm("three", "No picture", "2026-02-01", false),
+    ]),
+  },
+};
+
+/**
+ * A picture hero wide enough for the webp ladder, and a theme that paints the
+ * same picture again as the page's ground through `--moss-hero-image`.
+ */
+export const HERO_IMAGE_PROPERTY_GATE: ScratchSiteSpec = {
+  name: "hero-image-property-gate",
+  files: {
+    "cover.png": syntheticBusyImage(2000, 1125),
+    "index.md": `---
+title: Example Cinema
+uid: "hip00101"
+---
+
+:::hero {image=cover.png}
+# A season of films
+:::
+
+The programme follows.
+`,
+    ".moss/theme/style.css": `body {
+  background: #16232b var(--moss-hero-image, none) center top / 100vw auto repeat-y;
+}
+`,
+  },
+};
+
+// Plain listings of rows, and a theme that centres a grid's short last row: the recipe is copied from
+// "Centre a short last row" in the guide's authoring reference; change both together.
+// Served by playwright/listing-rows.config.ts.
+const EVENT = (title: string, start: string) => `---
+title: ${title}
+start: ${start}
+location: Riverside Community Hall
+---
+
+Doors at seven.
+`;
+
+export const LISTING_ROWS_GATE: ScratchSiteSpec = {
+  name: "listing-rows-gate",
+  files: {
+    ".moss/config.toml": `schema_version = 6
+
+[site]
+lang = "en"
+
+[terms.places]
+type = "place"
+fields = ["location"]
+`,
+    ".moss/places.toml": `["Riverside Community Hall"]
+lat = 40.7
+lng = -74.0
+precision = "city"
+
+["Harbour Pavilion"]
+lat = 40.71
+lng = -74.01
+precision = "city"
+`,
+    ".moss/theme/style.css": `.moss-cards[data-layout="grid"] { display: flex; flex-wrap: wrap; justify-content: center; }
+.moss-cards[data-layout="grid"] > .moss-card { display: block; flex: 0 1 var(--moss-card-min, 280px); min-inline-size: 0; }
+`,
+    "index.md": `---
+title: River Notes
+uid: "lrows0001"
+children: false
+---
+
+What is on this season.
+
+![[events/]]
+
+Every event is free; bring a friend.
+`,
+    "events/index.md": `---
+title: Events
+uid: "lrows0010"
+children_style: list
+children_group: none
+---
+`,
+    "events/reading.md": EVENT("An evening of readings from the winter anthology", "2026-03-14T19:00"),
+    "events/workshop.md": EVENT("Workshop", "2026-04-02T18:30"),
+    "events/film.md": EVENT("Film night: three short documentaries", "2026-05-20T20:00"),
+    // A folder with a description draws its date, places and count after the title.
+    "events/festival/index.md": `---
+title: Harbour festival
+uid: "lrows0011"
+date: 2026-06-13
+location: [Riverside Community Hall, Harbour Pavilion]
+description: Two days of music by the water.
+---
+`,
+    "events/festival/opening.md": EVENT("Opening concert", "2026-06-13T11:00"),
+    "season/index.md": `---
+title: Season
+uid: "lrows0020"
+children_style: grid
+---
+`,
+    ...Object.fromEntries(
+      ["First", "Second", "Third", "Fourth", "Fifth"].map((n) => [`season/${n.toLowerCase()}.md`, `---\ntitle: ${n} round\n---\n\nShortlist.\n`]),
+    ),
   },
 };

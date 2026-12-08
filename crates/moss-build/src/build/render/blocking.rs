@@ -26,7 +26,6 @@ use crate::build::scan::classify::folder_index_keys;
 use crate::build::components::nav::NavigationBuilder;
 use crate::build::page::layout::LayoutConfig;
 use crate::build::markdown::{process_markdown_file, resolve_duplicate_slugs_with_lang, PageContext};
-use crate::build::folder_embed::{generate_children, resolve_children_config};
 use crate::build::assets::paths::{compute_binary_hash, compute_content_hash, PathResolver};
 use crate::build::context::BuildContext;
 use crate::build::manifest::{HashBucket, PendingManifest};
@@ -49,7 +48,6 @@ pub use super::config::SiteConfig;
 pub use crate::build::incremental_gates::IncrementalGates;
 use super::config::logo_src;
 use super::page_chrome::{ChromeAssets, PageChromeContext, PageFamily, PageOwnedAssets};
-use super::image_util::PREVIEW_MAX_CHARS;
 use super::preflight::{check_misplaced_theme_files, check_mixed_multilingual_structure};
 use super::html::{RenderCtx, render_page, tab_title};
 use super::source_evidence::{flatten_occurrences, AuthoredEvidence, SourceRecord};
@@ -123,7 +121,7 @@ fn synthetic_folder_lang(
 ///
 /// Title: a term pseudo-folder takes the term's display name (the
 /// first-seen original-case form — never `filename_text`, which would
-/// mangle a hyphenated slug like "david-yang"); a term namespace root takes
+/// mangle a hyphenated slug like "dario-yarn"); a term namespace root takes
 /// its i18n heading; any other folder its ORIGINAL on-disk name (proper
 /// case, "Writings") over the lowercased URL-slug leaf ("writings"), routed
 /// through `filename_text` (no title-casing) so a folder named
@@ -194,6 +192,7 @@ fn synthetic_folder_doc(
         is_place_namespace_root: is_place_root,
         term_sections: term_index.sections(folder).map(|sections| sections.to_vec()),
         place_children: term_index.children(folder).map(|children| children.to_vec()),
+        direct_children_sort: crate::build::scan::sort_inference::kind_root_order(term_index, folder),
         ..Default::default()
     }
 }
@@ -375,8 +374,9 @@ pub fn generate_blocking_content_for_build(
     // 1. Video conversion caching (sources) — needed by BackgroundContext
     // 2. Carry-forward is already in `pending.inner` (seeded by caller via PendingManifest::new)
     let hashes_path = paths.hashes();
-    let previous_hashes: SiteHashes =
+    let mut previous_hashes: SiteHashes =
         fs::read_to_string(&hashes_path).ok().and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+    let unsettled_cards = previous_hashes.take_unsettled_cards();
     // Note: the carry-forward of files/video_outputs/image_outputs/notebook_outputs is now
     // implicit in `pending` (caller seeded it with PendingManifest::new(previous_hashes)).
     // We still need `previous_hashes` for BackgroundContext.previous_hashes.
@@ -437,7 +437,9 @@ pub fn generate_blocking_content_for_build(
         &project_structure.passthrough_roots,
     );
     let reserved_dirs = crate::build::scan::classify::reserved_home_dirs(&project_structure.html_files, &project_structure.passthrough_roots);
-    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs);
+    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
+    let mut frontmatter_scan_cache = FrontmatterScanCache::for_build(&frontmatter_scan_cache_path, project_structure);
+    let (home_overrides, home_file_winners) = elect_homes(&project_structure.markdown_files, root, &reserved_dirs, &frontmatter_scan_cache);
     // The theme's stylesheet, read before the pages render (a faded closing
     // picture is measured over its page colour); hashed and copied to the
     // output with the CSS/JS assets below. Canonical location:
@@ -482,8 +484,6 @@ pub fn generate_blocking_content_for_build(
     // at all. Before this, both scans ran full-corpus on EVERY build
     // regardless of what changed: measured on a 226-page vault, ~150ms +
     // ~180ms on a rebuild that touched exactly one file.
-    let frontmatter_scan_cache_path = paths.cache_frontmatter_scan();
-    let mut frontmatter_scan_cache = FrontmatterScanCache::load(&frontmatter_scan_cache_path);
     let (page_map, dir_overrides, external_url_map) = build_page_map_and_external_urls_cached(
         &project_structure.markdown_files,
         source_path_buf,
@@ -566,7 +566,7 @@ pub fn generate_blocking_content_for_build(
     crate::build::markdown::math::set_disk_cache(crate::build::cache::TransformCache::for_site(
         &paths,
     ));
-    let members_policy = &frontmatter_scan_cache.members_policy;
+    let source_policy = &frontmatter_scan_cache.source_policy;
     let parse_session = crate::build::parse_cache::ParseSession::begin(
         Path::new(source_path),
         &paths.cache_hash_index(),
@@ -585,7 +585,7 @@ pub fn generate_blocking_content_for_build(
             // same commit. The `[site]` flags ride as one `SiteMarkdown`, the
             // same value the call takes, so a field added to it needs no edit
             // here.
-            &(members_policy, crate::build::parse_cache::site_scalars(
+            &(source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
                 seta_url_for_build.as_str(),
@@ -772,7 +772,7 @@ pub fn generate_blocking_content_for_build(
                         crate::build::cloud_readiness::read_page_source(path, &deferred_mutex, &input_evidence)
                     });
                     let source_content = content?;
-                    let content = members_policy.public_source(&file_info.path, &source_content);
+                    let (readable, content) = source_policy.read(&file_info.path, &source_content);
                     let empty_page = super::empty_home::is_empty_source(&content);
                     if empty_page && super::empty_home::skips_empty_source(&file_info.path, root_folder_name) { return None; }
                     md_read_ns.fetch_add(t_read.elapsed().as_nanos() as u64, Ordering::Relaxed);
@@ -812,7 +812,7 @@ pub fn generate_blocking_content_for_build(
                         table: d.table(),
                         reader: &read_derived,
                     });
-                    let mut resolve_result = moss_core::resolve::resolve_content_with_derivations(
+                    let mut resolve_result = moss_core::resolve::resolve_content_mapped(
                         &file_info.path,
                         &content,
                         &content_graph,
@@ -823,11 +823,12 @@ pub fn generate_blocking_content_for_build(
                                 crate::build::cloud_readiness::request_download_foreground(&full_path);
                             }
                             crate::build::cloud_readiness::read_page_source(&full_path, &deferred_mutex, &input_evidence)
-                                .map(|source| members_policy.public_source(path, &source).into_owned())
+                                .map(|source| source_policy.public_source(path, &source).into_owned())
                         },
                         &resolve_marker_handlers,
                         asset_snapshot,
                         derivations.as_ref(),
+                        emit_source_lines,
                     );
                     md_resolve_ns.fetch_add(t_resolve.elapsed().as_nanos() as u64, Ordering::Relaxed);
                     if shows_unready.get() {
@@ -875,10 +876,11 @@ pub fn generate_blocking_content_for_build(
                         seta_url: Some(&seta_url_for_build),
                         folder_lang,
                         derived_facts: &resolve_result.derived_facts,
-                        authored_source: Some(&content),
+                        authored_source: Some(&content), plain: source_policy.plain().is_plain(&file_info.path),
+                        line_map: resolve_result.line_map.as_ref(),
                     };
 
-                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
+                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
                     if empty_page { doc.mark_empty_source(); }
                     // Keep the transclusion
                     // edges the resolve phase just computed instead of dropping
@@ -999,8 +1001,8 @@ pub fn generate_blocking_content_for_build(
                     };
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
-                        if crate::build::scan::members::has_gated_version(&content, &source_content) {
-                            doc.members_full = parse(&source_content).map(Box::new);
+                        if crate::build::scan::members::has_gated_version(&content, &readable) {
+                            doc.members_full = parse(&readable).map(Box::new);
                         }
                         Some(doc)
                     })?;
@@ -1058,7 +1060,7 @@ pub fn generate_blocking_content_for_build(
     let mut gated_embeds = Vec::new();
     for record in &source_records {
         let doc = &mut documents[record.document_index];
-        let public_source = members_policy.public_source(&record.source_path, &record.source);
+        let (readable, public_source) = source_policy.read(&record.source_path, &record.source);
         let evidence = parse_session.recording(&record.source_path, &parse_answers, || {
             AuthoredEvidence::from_authored_source(
                 &record.source_path,
@@ -1069,15 +1071,23 @@ pub fn generate_blocking_content_for_build(
         });
         doc.missing_reference_occurrences = evidence.missing;
         doc.remote_picture_occurrences = evidence.remote_pictures;
-        gated_embeds.extend(crate::build::scan::members::gated_embeds(members_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(record.source.as_str()), &authored_evidence_parse_config, &content_graph));
+        gated_embeds.extend(crate::build::scan::members::gated_embeds(source_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(&*readable), &authored_evidence_parse_config, &content_graph));
         parse_session.note_source_bytes(&record.source_path, record.source.as_bytes(), record.stat());
         parse_session.verify_shadow(&record.source_path, doc);
         page_source_hashes.insert(record.source_path.clone(), record.source_metadata());
     }
     page_source_hashes.extend(parse_session.replayed_sources());
-    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, members_policy)?;
+    crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
     drop(evidence_phase);
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
+        reporter.report(&event);
+    }
+    // A drive's copy of a page leaves before uids are assigned, so it claims no
+    // address and no uid; the file stays, and the person is asked.
+    let held_copies = super::drive_copies::held_copies(&documents, || load_publish_record(&paths, &input_evidence));
+    documents.retain(|d| !held_copies.iter().any(|h| d.source_path.as_deref() == Some(h.copy.as_str())));
+    pending.register_held_copies(held_copies.iter().map(|h| h.copy.clone()));
+    if let Some(event) = crate::build::progress::make_held_copy_advisory(&held_copies) {
         reporter.report(&event);
     }
     // `selection_comments` is whether the comments service is on.
@@ -1163,6 +1173,16 @@ pub fn generate_blocking_content_for_build(
         documents.push(doc);
     }
 
+    let folder_rows = crate::build::folder_embed::folder_rows::add(
+        &mut documents,
+        source_path_buf,
+        &project_structure.html_files,
+        &crate::build::site_config::get_build_passthrough(source_path).unwrap_or_default(),
+        &dir_overrides,
+        &input_evidence,
+        |folder| synthetic_folder_lang(folder, &folder_languages, site_lang),
+    );
+
     // Resolve slugs, build translation links, layout config.
     // `site_lang` was computed eagerly before the markdown loop (above) so that
     // per-document language resolution and slug deduplication agree on the same
@@ -1176,6 +1196,7 @@ pub fn generate_blocking_content_for_build(
     let editions: moss_core::home::Editions;
     // Out here because the pipeline writes it after this function returns.
     let places_data;
+    let listing_counts = crate::build::folder_embed::ListingCounts { site: site_config.children_count.clone(), ..Default::default() };
     let (layout_config, site_url, has_rss, show_rss_in_footer, term_index, calendar, now) = {
         // Profile the whole-corpus Reduce chain. Each pass
         // below folds OTHER pages' state into `documents`, so (unlike Loop A)
@@ -1195,6 +1216,7 @@ pub fn generate_blocking_content_for_build(
             doc.edition = editions.of(&doc.url_path);
         }
         crate::build::types::mark_hidden_folders(&mut documents);
+        crate::build::folder_embed::folder_rows::hide_noindex(&mut documents, &folder_rows);
         log::debug!(target: "timing", "[reduce] slug_dedup ({} docs): {:?}", documents.len(), reduce_start.elapsed());
 
         if documents.iter().any(|d| d.slot_only && d.html_content.contains("moss-hero-closing")) {
@@ -1237,6 +1259,9 @@ pub fn generate_blocking_content_for_build(
             crate::build::cli_output::log_note!("{note}");
         }
         pending.note_unlinked_folders(unlinked);
+        if let Some(note) = crate::build::scan::sort_inference::older_order_note(&documents) {
+            crate::build::cli_output::log_note!("{note}");
+        }
         log::debug!(target: "timing", "[reduce] populate_direct_children_sorts: {:?}", reduce_start.elapsed());
 
         // Term derivation:
@@ -1257,6 +1282,7 @@ pub fn generate_blocking_content_for_build(
         // keys) and before the incremental verdict (so listing digests see
         // the derived membership).
         let term_index = crate::build::terms::derive_terms(&mut documents, site_config.term_kinds.clone());
+        crate::build::scan::sort_inference::order_pages_on_kind_roots(&mut documents, &term_index);
         // Design rule 3, byline surface: a name-list field's value that the
         // author also typed in a `byline:` row becomes a markdown link to
         // its term page. Before the verdict for the same reason as above —
@@ -1275,7 +1301,7 @@ pub fn generate_blocking_content_for_build(
         if let Some(maps) = site_config.place_maps.as_ref() {
             crate::build::terms::places::warn_unknown_places(&documents, &site_config.term_kinds, maps.gazetteer());
         }
-        crate::build::place_map::country_map::warn_problems(&documents);
+        crate::build::place_map::country_map::resolve::join(&mut documents, std::path::Path::new(source_path));
         log::debug!(target: "timing", "[reduce] derive_terms: {:?}", reduce_start.elapsed());
 
         // Now, while `documents` carries this pass's finished output.
@@ -1364,7 +1390,9 @@ pub fn generate_blocking_content_for_build(
                 &dir_overrides,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
+                &listing_counts,
                 site_config.place_maps.as_ref(),
+                Some(&term_index),
                 Some((&calendar, &site_url)),
                 now,
             )
@@ -1505,6 +1533,28 @@ pub fn generate_blocking_content_for_build(
         .iter()
         .all(|(_, items)| items.is_empty());
 
+    // Check for user custom JS and compute its hash for cache busting.
+    // Canonical location: .moss/theme/script.js. Files at the project root are
+    // ignored; check_misplaced_theme_files() warns about them.
+    let user_js_path = {
+        let theme_js = source_path_buf.join(".moss").join("theme").join("script.js");
+        if theme_js.exists() || crate::build::icloud::is_still_in_the_cloud(&theme_js) { Some(theme_js) } else {
+            input_evidence.require(&theme_js, crate::build::cloud_ledger::InputRole::Theme);
+            input_evidence.absent(&theme_js);
+            None
+        }
+    };
+    let (user_js_stat, user_js_content) = match user_js_path {
+        Some(ref js_path) => {
+            let (stat, content) = crate::build::stat::stat_then(js_path, |path| {
+                cloud_readiness::read_optional_build_input(path, "user script.js", &input_evidence)
+            });
+            (stat, content?)
+        }
+        None => (None, None),
+    };
+    let theme_modules = crate::build::assets::theme_modules::ThemeModules::read(&source_path_buf.join(".moss").join("theme"), &input_evidence)?;
+
     let site_assets = crate::build::types::SiteAssets::of(
         &documents,
         layout_config.typesetting.as_deref(),
@@ -1514,13 +1564,14 @@ pub fn generate_blocking_content_for_build(
             video_ladder: services
                 .and_then(|s| s.assets.as_deref())
                 .is_some_and(|r| r.iter_registered_variants().values().any(|k| k.hls)),
+            theme_script: user_js_content.is_some() || theme_modules.has_entry(),
             places_explorer: crate::build::features::should_inject_places_explorer(&term_index, &site_config),
             map_layers: site_config.place_maps.as_ref().is_some_and(|maps| maps.has_layers()),
             colophon_credit: site_config.colophon_credit.is_some(),
             selection_tools: site_config.selection_tools,
             selection_comments: site_config.selection_comments,
             subscribe: site_config.email_installed,
-            theme_hr: crate::build::theme_lint::styles_element(user_css_content.as_deref(), "hr"),
+            theme_takes: moss_core::css::ThemeTakes::of(user_css_content.as_deref()),
             // `search`, `link_preview`, `heading_anchors` and `math` already
             // live here, written by the config phase above. Re-reading them
             // from `site_config` would be a second copy of the same four
@@ -1543,7 +1594,7 @@ pub fn generate_blocking_content_for_build(
 
     // Warn when user placed style.css / script.js at the project root instead
     // of the canonical `.moss/theme/` directory. Silently ignoring these files
-    // cost a dogfood user ~3 hours of debugging on a real site — surface it.
+    // leaves a theme that has no effect and no reason why.
     for warning in check_misplaced_theme_files(source_path_buf) {
         log_warn_problem!("{}", warning);
     }
@@ -1574,7 +1625,7 @@ pub fn generate_blocking_content_for_build(
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
-    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, std::sync::Arc::clone(&card_theme));
+    let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));
     let user_css_version = user_css_content.as_ref().zip(theme_css.as_ref()).map(|(content, themed)| {
         // Non-fatal: a theme problem never fails a build.
         for warning in crate::build::theme_lint::lint_theme_css(content, site_config.color_scheme) {
@@ -1597,27 +1648,6 @@ pub fn generate_blocking_content_for_build(
         );
     }
 
-    // Check for user custom JS and compute its hash for cache busting.
-    // Canonical location: .moss/theme/script.js. Files at the project root are
-    // ignored; check_misplaced_theme_files() warns about them.
-    let user_js_path = {
-        let theme_js = source_path_buf.join(".moss").join("theme").join("script.js");
-        if theme_js.exists() || crate::build::icloud::is_still_in_the_cloud(&theme_js) { Some(theme_js) } else {
-            input_evidence.require(&theme_js, crate::build::cloud_ledger::InputRole::Theme);
-            input_evidence.absent(&theme_js);
-            None
-        }
-    };
-    let (user_js_stat, user_js_content) = match user_js_path {
-        Some(ref js_path) => {
-            let (stat, content) = crate::build::stat::stat_then(js_path, |path| {
-                cloud_readiness::read_optional_build_input(path, "user script.js", &input_evidence)
-            });
-            (stat, content?)
-        }
-        None => (None, None),
-    };
-    let has_user_js = user_js_content.is_some();
     let user_js_version = user_js_content.as_ref().map(|c| compute_content_hash(c));
     if let Some(content) = user_js_content.as_ref() {
         pending.register_page_source_hash(
@@ -1625,8 +1655,6 @@ pub fn generate_blocking_content_for_build(
             source_metadata(user_js_stat, content.as_bytes()),
         );
     }
-
-    let theme_modules = crate::build::assets::theme_modules::ThemeModules::read(&source_path_buf.join(".moss").join("theme"), &input_evidence)?;
 
     // `.moss/config.toml`: read fresh here (the many small readers elsewhere
     // in this crate each pull one field; this is the one place the whole
@@ -1717,6 +1745,7 @@ pub fn generate_blocking_content_for_build(
         &input_evidence,
         |folder| synthetic_folder_doc(folder, &term_index, &folder_display, &folder_languages, site_lang, &editions),
     );
+    crate::build::scan::cascade::apply_cascade_to_generated_folders(&mut documents, &folder_plan.entries.iter().map(|e| e.document_index).collect::<Vec<_>>());
     crate::build::terms::link_term_translations(&mut documents, &term_index);
     // A term card reads its members' pictures and dates, so it is set once
     // every pseudo-folder document exists.
@@ -1738,7 +1767,11 @@ pub fn generate_blocking_content_for_build(
     // The computation itself lives in `render/incremental/verdict.rs`: it was
     // produced here, logged here, and consumed by exactly one `partition`
     // fifty lines below, so nothing else in the build could learn it.
-    let staged_render = crate::build::emit::slots::staged_render(&paths);
+    // Without what that render planned, a page it left on the stage is rendered
+    // again: its card is in no manifest.
+    let staged_render = crate::build::emit::slots::staged_render(&paths).filter(|render| {
+        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(source_path).describes(render)
+    });
     let verdict = crate::build::render::incremental::verdict::compute(
         &documents,
         &crate::build::render::incremental::verdict::VerdictInputs {
@@ -1757,6 +1790,7 @@ pub fn generate_blocking_content_for_build(
             staged_render_id: staged_render.as_deref(),
             graph: Some(&content_graph),
             site_assets: &site_assets,
+            unsettled_cards: &unsettled_cards,
         },
     );
     // The carry machinery's own price, and on a real vault the largest single
@@ -1771,6 +1805,7 @@ pub fn generate_blocking_content_for_build(
     let mut shared = super::build_shared::BuildShared::new(scripts, &event_level_image_lookup, now);
     shared.calendar = calendar;
     shared.theme_modules = theme_modules;
+    shared.listing_counts = listing_counts;
 
     let rss_href = ServedPath::for_rss("").unwrap().to_relative_url();
     let page_rss_link = has_rss.then(|| format!(r#"<link rel="alternate" type="application/rss+xml" title="RSS" href="{rss_href}">"#));
@@ -1786,12 +1821,12 @@ pub fn generate_blocking_content_for_build(
         chrome: PageChromeContext {
             documents: &documents, project: project_structure, layout: &layout_config, site_lang,
             assets: ChromeAssets {
-                paths: page_paths, scripts: &shared.scripts, has_user_css, has_user_js, page_owned: &page_owned,
+                paths: page_paths, scripts: &shared.scripts, has_user_css, has_user_js: user_js_content.is_some(), page_owned: &page_owned,
                 head_alternates: page_rss_link.as_deref(),
                 theme_modules: &shared.theme_modules,
             },
             show_rss_in_footer, emit_source_lines, has_sidebar_layout,
-            home_breadcrumb: moss_core::page::nav::home_breadcrumb_setting(&documents),
+            trail: moss_core::page::nav::TrailRule::of(&documents, project_structure.has_content_folders),
             media_lookup: shared.media_lookup,
         },
         content_graph: Some(&content_graph), dir_overrides: &dir_overrides,
@@ -1869,11 +1904,10 @@ pub fn generate_blocking_content_for_build(
         // `hashes.json` is byte-identical. HTML generation (the ~8s cost on a
         // large image site) is embarrassingly parallel: each page writes its
         // own HTML + OG PNGs to distinct paths and reads only immutable inputs.
-        struct RenderedPage {
+        struct RenderedPage<'a> {
             url_sp: ServedPath,
             html: String,
-            og_cards: Vec<crate::build::page::og_card::CardOutput>,
-            og_requests: Vec<crate::build::page::og_card::deferred::CardRequest>,
+            og_outputs: crate::build::page::og_card::OgSink<'a>,
             source_mapping: Option<(String, ServedPath)>,
             /// This page's title/date, registered into `SiteHashes::page_meta`
             /// alongside `source_mapping` (same `Some` condition — both come
@@ -2059,12 +2093,10 @@ pub fn generate_blocking_content_for_build(
                     });
                 }
 
-                let (og_cards, og_requests) = og_outputs.into_parts();
                 Ok(RenderedPage {
                     url_sp,
                     html: html_page,
-                    og_cards,
-                    og_requests,
+                    og_outputs,
                     source_mapping,
                     page_meta,
                     carried_previous,
@@ -2096,14 +2128,7 @@ pub fn generate_blocking_content_for_build(
                 if let (Some(verify), Some((url_path, previous))) = (verify.as_mut(), page.carried_previous) {
                     verify.record(url_path, previous);
                 }
-                // Site 4: register OG cards from the receipts the render
-                // returned — the bytes it wrote, or the previous entry it chose
-                // to carry. The ImageOutputs bucket routes them to
-                // image_outputs + blocking_keys.
-                for card in &page.og_cards {
-                    card.register(pending);
-                }
-                og_requests.extend(page.og_requests);
+                page.og_outputs.register(&page.url_sp, pending, &mut og_requests);
                 // A static host shows the root `404.html` for an unknown
                 // address, so the not-found page is also written there; an
                 // author's own `404.html` file wins.
@@ -2136,6 +2161,7 @@ pub fn generate_blocking_content_for_build(
             // identical to the previous build across the skipped region.
             for (doc, proof) in &to_carry {
                 proof.register_all(pending);
+                shared.listing_counts.carry(&doc.url_path);
                 if let Some(src) = doc.source_path.as_ref() {
                     pending.register_source_mapping(src.clone(), proof.html_path());
                     register_page_source(pending, &page_source_hashes, src);
@@ -2171,7 +2197,7 @@ pub fn generate_blocking_content_for_build(
             // A page's auto-generated OG card is written and registered by
             // the SAME render call the carry above skipped, so the cards of
             // every carried page have to be re-registered too.
-            if !to_carry.is_empty() || homepage_carried {
+            if layout_config.share_cover.draws_cards() && (!to_carry.is_empty() || homepage_carried) {
                 crate::build::page::og_card::carry_previous_cards(
                     &previous_hashes,
                     output_dir,
@@ -2237,13 +2263,16 @@ pub fn generate_blocking_content_for_build(
             // "one selector, therefore no drift" was false and the listing
             // digest could not honour a rule the renderer honours. `folder` is
             // already a URL-space (slugified) key, and the synthetic index
-            // always lists direct children with neither homepage filter.
-            // An edition's generated home lists like an authored one.
-            let home = moss_core::page::listing::home_defaults(&documents[entry.document_index]);
+            // lists direct children, with neither homepage filter, unless the
+            // plan gave it a depth. An edition's generated home lists like an
+            // authored one.
+            let index = &documents[entry.document_index];
+            let home = moss_core::page::listing::home_defaults(index);
+            let depth_all = index.children_depth.as_deref().map_or(home.depth_all, |d| d == "all");
             let folder_docs: Vec<&ParsedDocument> =
                 crate::build::folder_embed::select_children_by_slug(
                     folder,
-                    home.depth_all,
+                    depth_all,
                     home.scoped,
                     home.scoped,
                     &documents[entry.document_index].edition,
@@ -2268,61 +2297,24 @@ pub fn generate_blocking_content_for_build(
                         .map(|(_, previous)| previous);
                 } else {
                     proof.register_all(pending);
+                    shared.listing_counts.carry(&folder_doc.url_path);
                     generated_index_urls.push(format!("{}/", folder));
                     page_count += 1;
                     auto_index_carried += 1;
                     continue;
                 }
             }
-            let folder_lang = folder_doc.lang;
             let page_title = folder_doc.title.clone();
             let localized_site_name = render_context.chrome.site_title(Some(folder_doc));
 
-            // Generate the folder index content listing using generate_children
-            // (folder-aware: distinguishes subfolders from articles)
             generated_index_urls.push(format!("{}/", folder));
 
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
-
-            let (style_resolved, group_resolved) =
-                resolve_children_config(&folder_docs, None, None);
-            let children_style = style_resolved.value;
-            let children_group = group_resolved.value;
-            // group_was_explicit always false when passing None — no override gate
-            // needed; the synthetic index always lets Date-axis year grouping fire.
-
-            let render_group = |docs: &[&ParsedDocument]| generate_children(
-                docs,
-                &all_docs_refs,
-                project_structure,
-                &children_style,
-                &children_group,
-                folder_lang,
-                false,
-                &dir_overrides,
-                layout_config.typesetting.as_deref(),
-                Some(&event_level_image_lookup),
-                // A generated index has no sort: it lists by date and is never typed.
-                None,
-                &crate::build::folder_embed::ListingRowOptions { listing_tag: Some(moss_core::page::site_page::SitePage::content_lang(folder_doc)), host_url_path: &folder_doc.url_path, ..Default::default() },
-                now,
+            let article_list = crate::build::folder_embed::generated_folder_listing(
+                folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
+                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang,
+                &shared.listing_counts, now,
             );
-            // The generated half of the same split the claimed term page gets
-            // in `folder_embed`, through the same function: a term no page
-            // claims still lists its members under the field each was named
-            // through. `folder` is the term key here, and the sections come
-            // from the index that derived them — `None` for every ordinary
-            // folder, and for a term reached through one field only, which
-            // then renders exactly as it did before. `site_lang`, not
-            // `folder_lang`: a role heading is term chrome, and the term's
-            // two pages have to say the same word.
-            let article_list = crate::build::terms::render_term_sections(
-                folder_doc.term_sections.as_deref(),
-                &folder_docs,
-                site_lang,
-                render_group,
-            )
-            .unwrap_or_else(|| render_group(&folder_docs));
             let place_children_html = crate::build::components::place_hierarchy::render_children(
                 folder_doc.place_children.as_deref().unwrap_or(&[]),
             )
@@ -2485,13 +2477,17 @@ pub fn generate_blocking_content_for_build(
     if has_rss && site_config.ai.publishes_llms_txt() {
         site_files.llms();
     }
-    // Only the moss host keeps `.moss-email/` private; any other host would
-    // publish the templates and the Reply-to.
-    let on_moss_host = deploy.on_moss_host();
-    if on_moss_host { crate::build::emit::welcome_email::emit(&documents, output_dir, pending)?; crate::build::emit::members::emit_sender(&site_config.members, output_dir, pending)?; }
+    // Beside the output, never in it: they carry a personal address, and a person
+    // or a hook may publish the output as it is.
+    let mut service = crate::build::manifest::ServiceFiles::new();
+    if deploy.seta_site_id().is_some() {
+        crate::build::emit::welcome_email::emit(&documents, &mut service)?;
+        crate::build::emit::members::emit_sender(&site_config.members, &mut service);
+    }
+    pending.record_service_files(service);
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
     crate::plugins::contributions::public_data::emit(&site_config.public_data, output_dir, pending)?;
-    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), on_moss_host, output_dir, pending)?;
+    crate::build::emit::commerce::emit(&documents, site_config.forms.as_deref().map_err(|off| *off), site_config.booking.as_ref(), site_config.newsletter.as_ref(), deploy.seta_site_id(), output_dir, pending)?;
     crate::build::emit::members::emit(&site_config.members, output_dir, pending)?;
     crate::build::features::comment::link_block::emit(site_config.comment_moderation.as_ref(), output_dir, pending)?;
     let own_icon = (!favicon.used_default).then_some(crate::build::site_meta::site_identity::OwnIcon { file: &favicon_filename, raster_sizes: &favicon_raster_sizes });
@@ -2525,19 +2521,14 @@ pub fn generate_blocking_content_for_build(
             // reads has moved — reuse the previous build's index.html
             // verbatim instead of re-running folder_embed's card synthesis.
             homepage_carry_proof.as_ref().expect("homepage carry has proof").register_all(pending);
+            shared.listing_counts.carry("index.html");
         } else if !authored_home {
             let _phase_home = PhaseTrace::start("render_homepage");
             let mut homepage_og_outputs = new_og_sink();
             let index_html = render_page(&render_context,
                 homepage_doc, homepage_doc.is_some(), Some(&mut homepage_og_outputs),
             )?;
-            // Site 14b: register the homepage's OG cards from their receipts.
-            let (cards, requests) = homepage_og_outputs.into_parts();
-            og_requests.extend(requests);
-            for card in cards {
-                card.register(pending);
-            }
-
+            homepage_og_outputs.register(&homepage_index_sp, pending, &mut og_requests);
             pending.register_unwritten_page(&homepage_index_sp, index_html);
         }
         // Register source→output for the homepage's source markdown (e.g.
@@ -2634,47 +2625,25 @@ pub fn generate_blocking_content_for_build(
         project_structure.has_content_folders,
         &layout_config.lang_tag,
         layout_config.typesetting.as_deref(),
+        &shared.listing_counts.reads.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
     ) {
         log::info!("⚠️ Failed to save inventory: {}", e);
     }
 
-    // Generate _previews.json for hover link previews
-    // Compact JSON mapping permalink → { title, description, preview }
-    // Keyed on `is_indexable` (not `is_listable`): a `listed: false` page can
-    // be linked (footer / wikilink), so its hover preview should still resolve;
-    // a page reached only by its link must not be named in this site-wide file.
-    // Emitted only when [site].link_preview is on — the same gate that
-    // controls the <script> tag and preview.js file below, so the runtime,
-    // its data file, and the tag that loads it always agree.
-    if site_config.link_preview {
-        use std::collections::BTreeMap;
-        let mut previews: BTreeMap<String, serde_json::Value> = BTreeMap::new();
-        let mut excerpts = crate::build::feeds::previews::PreviewCache::begin(Path::new(source_path));
-        for doc in &documents {
-            if !doc.is_indexable() {
-                continue;
-            }
-            let preview_text = excerpts.excerpt(&doc.url_path, &doc.content, site_config.math, |content| {
-                crate::build::page::meta::extract_preview(content, PREVIEW_MAX_CHARS, site_config.math)
-            });
-            // Hover-preview tooltips are chrome; use the plain-text label.
-            let Some(entry) = crate::build::page::meta::preview_entry(&doc.label, doc.description.as_deref(), &preview_text)
-            else {
-                continue;
-            };
-            let permalink = format!("/{}", doc.url_path.trim_start_matches('/')); // allow:served-path-url-construct (page permalink key for previews.json index, not an HTML-emitted URL)
-            let pretty = crate::build::scan::article_map::to_pretty_url(&permalink);
-            let pretty_url = format!("/{}", pretty.trim_start_matches('/')); // allow:served-path-url-construct (pretty URL key for previews.json index, derived from permalink)
-            previews.insert(pretty_url, serde_json::Value::Object(entry));
-        }
-        excerpts.finish();
-        // Site 14c (Pattern A): emit _moss/previews.json (conditional on serialization success).
-        if let Ok(json) = serde_json::to_string(&previews) {
-            if let Err(e) = BuildContext::for_render(output_dir, pending)
-                .emit_held(&ServedPath::for_previews_manifest(), json.into_bytes(), HashBucket::Files)
-            {
-                log::info!("Failed to emit _moss/previews.json: {}", e);
-            }
+    // Data the page scripts fetch, each written only where its script reads it.
+    let script_data = [
+        site_config.link_preview.then(|| (
+            ServedPath::for_previews_manifest(),
+            crate::build::feeds::previews::previews_json(&documents, Path::new(source_path), site_config.math),
+        )),
+        site_config.floating_nav.then(|| (
+            ServedPath::for_folder_index(),
+            crate::build::folder_embed::path_menu::folder_index(&documents, project_structure, now),
+        )),
+    ];
+    for (path, json) in script_data.into_iter().flatten() {
+        if let Err(e) = BuildContext::for_render(output_dir, pending).emit_held(&path, json.into_bytes(), HashBucket::Files) {
+            log::info!("Failed to emit {}: {}", path.as_str(), e);
         }
     }
 
@@ -3353,6 +3322,7 @@ pub fn generate_blocking_content_for_build(
     // Thread ffmpeg_bin_path from scan so build.rs doesn't re-download
     let background_ctx = BackgroundContext {
         og_requests,
+        carried_unsealed: pending.rereads_left().cloned().collect(),
         site_files: Some(site_files),
         video_items,
         image_items,
@@ -3370,7 +3340,7 @@ pub fn generate_blocking_content_for_build(
         notebook_files: project_structure.notebook_files.clone(),
         rung_plan,
         carried_advisories: Vec::new(),
-        members_policy: members_policy.clone(),
+        source_policy: source_policy.clone(),
         source_oids: Default::default(),
     };
 

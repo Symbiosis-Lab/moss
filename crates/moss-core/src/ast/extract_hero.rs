@@ -219,11 +219,11 @@ fn split_hero_directive_args(args: &str) -> (&str, crate::ast::attrs::AttrBlock)
 /// Mirrors [`parse_hero`]'s image-source priority rather than a bare
 /// "any non-blank line" check: when the image comes from the `image=`
 /// attribute or a directive-line path, every body line is overlay text.
-/// But the common client-site shape is Priority 3 (body-image fallback,
+/// But the common shape is Priority 3 (body-image fallback,
 /// e.g. `:::hero {.plate}` / `![cover](cover.jpg)` / `:::`) — there the
 /// leading run of media lines IS the image, not a title, and treating it
-/// as "content" reproduces the 87-page regression `hero_at_top_owns_title`
-/// was written to fix, just via the other image syntax.
+/// as "content" drops the page title, the fault `hero_at_top_owns_title`
+/// exists to prevent.
 pub(crate) fn hero_body_has_overlay_content(args: &str, body: &str) -> bool {
     let (positional, parsed) = split_hero_directive_args(args);
     let has_image_attr = parsed.get("image").is_some();
@@ -290,7 +290,7 @@ pub fn promote_wide_banner(doc: &mut Document, markdown: &str, config: &ParseCon
 /// 1. `image=path` attribute in the `{...}` block (new grammar).
 /// 2. **Directive-line path**: `:::hero ./path.jpg` or
 ///    `:::hero ./path.jpg|attrs` or `:::hero ./path.jpg {.classes}` —
-///    moss-releases / client-site backward-compat. The path appears as
+///    backward-compat. The path appears as
 ///    raw text before any `{...}` attribute block.
 /// 3. **Body-image fallback**: scan first non-empty body line for a
 ///    media reference (`![[path|attrs]]`, `![alt](path|attrs)`, or

@@ -109,7 +109,7 @@ where
 /// The flat view is split, not stored: project-scoped fields overwrite in
 /// place, per-target fields land in the ACTIVE target's
 /// `[deployment.targets.<slot>]` record, and every other target's record is
-/// carried through untouched — so a moss deploy structurally cannot reach
+/// carried through untouched — so a moss publish structurally cannot reach
 /// what moss knows about an onion, and vice versa. The derived
 /// `deploy_method` on the view is dropped here: `[hooks] deploy` in
 /// config.toml is the selector's only home.
@@ -125,7 +125,7 @@ pub fn save_domain_config(
 
 /// What one successful publish reports back.
 ///
-/// Every field is written to the active target's deployment record, so this
+/// Every field is written to that target's deployment record, so this
 /// struct is the answer to "what does a publish know that the record keeps".
 /// Construct it with struct-update syntax — `PublishOutcome { url,
 /// deployed_at, ..Default::default() }` — and set only what the path
@@ -147,9 +147,26 @@ pub struct PublishOutcome {
     /// Every way to reach the published site — see
     /// [`DeployAddress`].
     pub addresses: Vec<DeployAddress>,
-    /// The generation this publish shipped. `None` from callers with no
+    /// The sealed build this publish shipped, by the name of its folder here,
+    /// never the host's id for it (`PublishedSnapshot::live_generation_id`). `None` from callers with no
     /// generation context, which must NOT erase a previously-persisted id.
     pub generation_id: Option<String>,
+}
+
+/// Names the build the host turned out to be serving already, where the state
+/// names another or none: a folder published by an older moss holds the host's
+/// id there. `slot` is [`record_publish`]'s.
+pub fn record_live_build(project_path: &str, slot: &str, generation_id: &str) -> Result<(), String> {
+    update_deployment_state(project_path, |state| {
+        state.targets.entry(slot.to_string()).or_default().last_deployed_generation_id = Some(generation_id.to_string());
+    })
+}
+
+/// Record the site id moss's service gave this folder. Only the id: it says
+/// nothing about where the site is published, and a publish may be writing its
+/// own record meanwhile.
+pub fn record_site_id(project_path: &str, site_id: &str) -> Result<(), String> {
+    update_deployment_state(project_path, |state| state.site_id = Some(site_id.to_string()))
 }
 
 /// Record what one publish did, preserving every field it does not report.
@@ -159,19 +176,16 @@ pub struct PublishOutcome {
 /// target. A terminal publish records here and decorates nothing; the app also
 /// stamps the folder's Finder icon, which is objc2/AppKit and cannot cross.
 ///
-/// **The stamp is not proved by this function's name.** It used to be: all
-/// three app paths spelled `domain::config::save_deployment_to_config`, the
-/// wrap that stamps, and reaching this writer directly was the mistake the two
-/// names existed to make hard. All three now reach it directly — the prebuilt
-/// path since track C4c, the moss-hosted body since C4e, the deploy-plugin
-/// body since track P slice P3 — because the body each lives in crossed to
-/// this crate, and the wrap was deleted with the last of them. So the app
-/// stamps at each of its three call sites instead, and what holds that
-/// together is
-/// `publish_record_ordering_test::every_app_publish_path_stamps_the_folder`.
-/// Add an app-side publish path and that scan is what you must extend.
+/// The app stamps at each of its call sites, which
+/// `publish_record_ordering_test::every_app_publish_path_stamps_the_folder`
+/// scans: add an app-side publish path and extend it.
+///
+/// `slot` names the publish that ran ([`crate::config::deployment::slot_for`]),
+/// never the one the folder's settings name now: a first publish to moss is
+/// what makes moss the host, so before this write nothing names it.
 pub fn record_publish(
     project_path: &str,
+    slot: &str,
     outcome: PublishOutcome,
 ) -> Result<(), String> {
     let PublishOutcome {
@@ -184,37 +198,24 @@ pub fn record_publish(
         generation_id,
     } = outcome;
 
-    // Get existing config to preserve other fields
-    let mut config = crate::build::site_config::get_domain_config(project_path)?;
-
-    // Update deployment fields — all per-target, so `save_domain_config`
-    // files them under the active target's record and no other target's
-    // state is reachable from here.
-    config.last_deployment_url = Some(url);
-    config.last_deployment_at = Some(deployed_at.clone());
-    config.metadata = metadata;
-    config.addresses = addresses;
-    config.site_url = site_url;
-    // Non-clobbering: see PublishOutcome::generation_id.
-    if let Some(g) = generation_id {
-        config.last_deployed_generation_id = Some(g);
-    }
-
-    // Save updated config
-    save_domain_config(project_path, &config)?;
-
-    // A deploy that reports DNS targets is refreshing the domain observation,
-    // not the target record — the records describe the domain, which is
-    // project-scoped (see `DomainObservation`).
-    if let Some(target) = dns_target {
-        update_domain_observation(project_path, |mut o| {
-            o.dns_target = Some(target);
-            o.checked_at = deployed_at;
-            Some(o)
-        })?;
-    }
-
-    Ok(())
+    update_deployment_state(project_path, |state| {
+        // The records describe the domain, which is the project's, not the target's.
+        if let Some(target) = dns_target {
+            let observed = state.observed.get_or_insert_with(Default::default);
+            observed.dns_target = Some(target);
+            observed.checked_at = deployed_at.clone();
+        }
+        let record = state.targets.entry(slot.to_string()).or_default();
+        record.last_deployment_url = Some(url);
+        record.last_deployment_at = Some(deployed_at);
+        record.metadata = metadata;
+        record.addresses = addresses;
+        record.site_url = site_url;
+        // Non-clobbering: see PublishOutcome::generation_id.
+        if generation_id.is_some() {
+            record.last_deployed_generation_id = generation_id;
+        }
+    })
 }
 
 /// Record that the DNS-verification flow just found the records serving —
@@ -239,24 +240,10 @@ pub fn record_cdn_status(project_path: &str, status: &str) -> Result<(), String>
     })
 }
 
-/// Clear site_id, triggering the first-publish modal on next deploy. Called
-/// when the server reports the site no longer exists. With no `[hooks]
-/// deploy` and no site_id, the derived `deploy_method` reads back as `None`
-/// — there is no stored copy left to clear.
+/// Forget the site id, when the server reports the site no longer exists.
+/// What each host was sent stays on disk under its own slot.
 pub fn clear_site_id(project_path: &str) -> Result<(), String> {
-    let mut config = crate::build::site_config::get_domain_config(project_path)?;
-    config.site_id = None;
-    // The per-target fields on this view belong to the moss:<old-id> record,
-    // which stays on disk under its own slot; with site_id gone the view
-    // names no target, so hand `save_domain_config` nothing to file.
-    config.site_url = None;
-    config.last_deployment_url = None;
-    config.last_deployment_at = None;
-    config.metadata = None;
-    config.addresses = Vec::new();
-    config.last_deployed_generation_id = None;
-    config.last_verified_generation = None;
-    save_domain_config(project_path, &config)
+    update_deployment_state(project_path, |state| state.site_id = None)
 }
 
 /// Persist a plugin-supplied canonical `site_url` into `[deployment]`.
@@ -420,5 +407,58 @@ mod schema_version_tests {
 
         let after = fs::read_to_string(dir.path().join(".moss/state.toml")).unwrap();
         assert_eq!(after, original, "the file must be untouched byte-for-byte");
+    }
+
+    const GITHUB: &str = "schema_version = 1\n\n[deployment]\nsite_id = \"blog\"\n\n[deployment.targets.github]\nlast_deployment_url = \"https://her.example.org\"\n";
+
+    fn landed(url: &str) -> PublishOutcome {
+        PublishOutcome { url: url.into(), deployed_at: "2026-12-04T00:00:00Z".into(), ..Default::default() }
+    }
+
+    fn method(path: &str) -> Option<String> {
+        crate::build::site_config::get_domain_config(path).unwrap().deploy_method
+    }
+
+    /// Sign in, publish to moss, publish again: the second one asks nothing.
+    #[test]
+    fn the_publish_that_lands_on_moss_chooses_moss_and_the_sign_in_does_not() {
+        let dir = vault_with_state("");
+        let path = dir.path().to_str().unwrap();
+        record_site_id(path, "blog").unwrap();
+        assert_eq!(method(path), None);
+        record_publish(path, "moss:blog", landed("https://blog.mosspub.page")).unwrap();
+        assert_eq!(method(path).as_deref(), Some("moss"));
+    }
+
+    /// The host serves this build already, and the state lost its record.
+    #[test]
+    fn a_build_found_live_on_moss_is_a_publish_to_moss() {
+        let dir = vault_with_state("[deployment]\nsite_id = \"blog\"\n");
+        let path = dir.path().to_str().unwrap();
+        record_live_build(path, "moss:blog", "g1").unwrap();
+        assert_eq!(method(path).as_deref(), Some("moss"));
+    }
+
+    #[test]
+    fn a_publish_files_under_the_host_that_ran_whatever_the_settings_name() {
+        let dir = vault_with_state(GITHUB);
+        let path = dir.path().to_str().unwrap();
+        fs::write(dir.path().join(".moss/config.toml"), "[hooks]\ndeploy = \"github\"\n").unwrap();
+        record_publish(path, "moss:blog", landed("https://blog.mosspub.page")).unwrap();
+        let state = crate::build::site_config::read_deployment_state(path).unwrap();
+        assert_eq!(state.targets["github"].last_deployment_url.as_deref(), Some("https://her.example.org"));
+        assert_eq!(state.targets["moss:blog"].last_deployment_url.as_deref(), Some("https://blog.mosspub.page"));
+    }
+
+    /// The service forgot the site of a folder another host publishes.
+    #[test]
+    fn forgetting_the_site_id_keeps_what_another_host_was_sent() {
+        let dir = vault_with_state(GITHUB);
+        let path = dir.path().to_str().unwrap();
+        fs::write(dir.path().join(".moss/config.toml"), "[hooks]\ndeploy = \"github\"\n").unwrap();
+        clear_site_id(path).unwrap();
+        let state = crate::build::site_config::read_deployment_state(path).unwrap();
+        assert_eq!(state.site_id, None);
+        assert_eq!(state.targets["github"].last_deployment_url.as_deref(), Some("https://her.example.org"));
     }
 }

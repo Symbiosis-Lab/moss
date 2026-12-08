@@ -48,7 +48,7 @@ use moss_core::page::site_config::{ConfigValue, CoreConfig};
 use toml::Value;
 
 /// The keys a `[fields.<name>]` table may set.
-pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "pictures"];
+pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "until", "pictures"];
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -94,8 +94,14 @@ impl ConfigFile {
     /// migrate still renders with the keys it can read, matching the app's
     /// "corrupt config renders with absent-key defaults" stance.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let mut table: toml::Table =
-            toml::from_str(text).map_err(|e| format!("Failed to parse config.toml: {}", e))?;
+        let mut table: toml::Table = toml::from_str(text).map_err(|error| {
+            let tail = error.span().and_then(|span| text.get(span.start..)).unwrap_or_default();
+            let token = tail.strip_prefix('.').map_or(tail, |rest| rest.trim_start_matches([' ', '\t']));
+            let hint = if token.chars().next().is_some_and(|c| !c.is_ascii()) {
+                "\nPut non-ASCII keys or text values in quotes, for example [fields.\"階段\"]."
+            } else { "" };
+            format!("Failed to parse config.toml: {error}{hint}")
+        })?;
         if let Err(e) = crate::config::migrations::migrate_to_current(&mut table) {
             log::info!(target: "config", "in-memory config migration failed, reading raw values: {e}");
         }
@@ -215,12 +221,12 @@ impl ConfigFile {
     /// the file, and the nearest known key when one is near. A note, not a
     /// problem, because older moss versions left keys that no code reads now.
     pub fn unknown_site_keys(&self) -> Vec<String> {
-        use crate::config::site_settings::{nearest_known_key, site_settings};
+        use crate::config::site_settings::{nearest_known_key, SITE_SETTINGS};
         use moss_core::contract::retired::{find, RetiredKind};
         let Some(site) = self.root.get("site").and_then(|v| v.as_table()) else {
             return Vec::new();
         };
-        let known: Vec<&str> = site_settings().iter().map(|s| s.name).collect();
+        let known: Vec<&str> = SITE_SETTINGS.iter().map(|s| s.name).collect();
         site.keys()
             .filter(|key| !known.contains(&key.as_str()))
             .map(|key| {
@@ -279,6 +285,11 @@ impl ConfigFile {
             .unwrap_or_default()
     }
 
+    /// [`CoreConfig::plain_folders`].
+    pub fn plain_folders(&self) -> Result<moss_core::frontmatter::plain_folders::PlainFolders, String> {
+        self.core.plain_folders().cloned().map_err(str::to_string)
+    }
+
     /// `[build].keep_generations` — how many generation directories survive
     /// retention. `None` when absent or not an integer; a malformed knob means
     /// "use the default", never "stop the build".
@@ -325,21 +336,31 @@ impl ConfigFile {
         Some(cursor)
     }
 
+    /// `[site] children_count` as language pairs.
+    pub fn children_count(&self) -> &[(String, String)] {
+        self.core.children_count()
+    }
+
     /// Every declared term kind, plus the built-ins no table replaced.
     pub fn terms_kinds(&self) -> Vec<moss_core::terms::config::RawKind> {
         self.core.terms_kinds()
     }
 
+    /// The `[fields.<name>] label`s core reads, and their problems.
+    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, Vec<String>) {
+        self.core.field_labels(raw_kinds)
+    }
+
     /// The kinds whose `[terms.<key>]` block says `nav = true`, in the order
-    /// the file writes them, each with its `weight` if it set one.
+    /// the file writes them, each with its `order` if it set one.
     /// Whether a kind has a root page to link is decided later, from the terms
     /// the site actually has (`TermIndex::nav_entries`).
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
         let mut nav: Vec<_> = self.core.terms_nav().into_iter()
-            .map(|(key, weight)| (self.written_position("terms", &key), key, weight))
+            .map(|(key, order)| (self.written_position("terms", &key), key, order))
             .collect();
         nav.sort();
-        nav.into_iter().map(|(_, key, weight)| (key, weight)).collect()
+        nav.into_iter().map(|(_, key, order)| (key, order)).collect()
     }
 
     /// The `[map.layers.<name>]` tables in written order. An error names the
@@ -415,6 +436,11 @@ impl ConfigFile {
             problems.push("[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
             return (decls, problems);
         };
+        let raw_kinds = self.terms_kinds();
+        let (labels, label_problems) = self.field_labels(&raw_kinds);
+        problems.extend(label_problems);
+        let (name_lists, _) = moss_core::terms::config::declared_name_list_fields(&raw_kinds);
+        let label_of = |name: &str| labels.get(name).cloned().unwrap_or_default();
         let mut written: Vec<_> = table.iter().collect();
         written.sort_by_key(|(name, _)| self.written_position("fields", name));
         for (name, value) in written {
@@ -440,11 +466,14 @@ impl ConfigFile {
                     }
                 }
                 let place = Self::declared_place(sub, name, FieldKind::Text, &mut problems);
-                let label = Self::declared_labels(sub, "label", name, &mut problems);
-                decls.push(FieldDecl { name: name.clone(), place, label, ..Default::default() });
+                decls.push(FieldDecl { name: name.clone(), place, label: label_of(name), ..Default::default() });
                 continue;
             }
             let Some(type_name) = sub.get("type").and_then(|v| v.as_str()) else {
+                // A name list's label is its role on the kind that reads it; the kind is its type.
+                if name_lists.contains(name) {
+                    continue;
+                }
                 problems.push(format!("[fields.{name}] has no type; one of: {}", FieldKind::names().join(", ")));
                 continue;
             };
@@ -499,7 +528,7 @@ impl ConfigFile {
                 (_, None) => Vec::new(),
             };
             let place = Self::declared_place(sub, name, kind, &mut problems);
-            let label = Self::declared_labels(sub, "label", name, &mut problems);
+            let label = label_of(name);
             let pictures = Self::declared_pictures(sub, name, place, &mut problems);
             let text = if kind == FieldKind::Url {
                 Self::declared_labels(sub, "text", name, &mut problems)
@@ -511,7 +540,14 @@ impl ConfigFile {
             };
             let scope = Self::string_list(sub, "in", &format!("fields.{name}"), &mut problems);
             let card = Self::declared_card(sub, name, kind, &mut problems);
-            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, pictures });
+            let until = Self::declared_until(sub, name, kind == FieldKind::Url && card && !text.is_empty(), &mut problems);
+            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, until, pictures });
+        }
+        let dates: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Date).map(|d| d.name.clone()).collect();
+        for d in &mut decls {
+            if let Some(until) = d.until.take_if(|u| !dates.contains(u)) {
+                problems.push(format!("[fields.{}] `until` names \"{until}\", which is not a declared date field; ignoring it", d.name));
+            }
         }
         let declared: Vec<String> = decls.iter().filter(|d| d.kind != FieldKind::Group).map(|d| d.name.clone()).collect();
         let groups: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Group).map(|d| d.name.clone()).collect();
@@ -608,6 +644,23 @@ impl ConfigFile {
             Some(_) => {
                 problems.push(format!("[fields.{name}] `card` must be true or false; ignoring it"));
                 false
+            }
+        }
+    }
+
+    /// A declaration's `until`: the date field whose day, once past, hides a card action. Only a url field with
+    /// `card = true` and `text` is drawn as one.
+    fn declared_until(sub: &toml::Table, name: &str, is_action: bool, problems: &mut Vec<String>) -> Option<String> {
+        match sub.get("until") {
+            None => None,
+            Some(_) if !is_action => {
+                problems.push(format!("[fields.{name}] has `until`, which only a url field with `card = true` and `text` takes; ignoring it"));
+                None
+            }
+            Some(Value::String(s)) => Some(s.clone()),
+            Some(_) => {
+                problems.push(format!("[fields.{name}] `until` must name a date field; ignoring it"));
+                None
             }
         }
     }

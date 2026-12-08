@@ -1,4 +1,4 @@
-//! The copies as data before anything is sent, for `moss deploy --dry-run`.
+//! The copies as data before anything is sent, for `moss publish --dry-run`.
 
 use std::path::Path;
 

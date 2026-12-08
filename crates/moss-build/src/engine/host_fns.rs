@@ -26,7 +26,7 @@ use grants::require_binary_grant;
 #[path = "host_fns/secrets.rs"]
 mod secrets;
 
-use super::app_host::AppHost;
+use super::app_host::{AppHost, FillError, PanelReveal};
 use super::marshal;
 
 /// A request from the engine thread to the Tauri host: run `cmd(args_json)` and
@@ -275,16 +275,73 @@ async fn close_panel(host: &EngineHost<'_>, app: &dyn AppHost) -> std::result::R
 
 /// A copy hook waits for the panel's turn before it shows a page, and keeps
 /// it until the hook ends (released in the manager's `run_hook`). Waiting
-/// in line is waiting on a person, so the watchdog does not end it.
-async fn take_panel_turn(host: &EngineHost<'_>, app: &dyn AppHost) {
-    let Some(me) = holder(host) else { return };
+/// in line is waiting on a person, so the watchdog does not end it; stopping
+/// the copy's send does, and a stopped copy shows nothing more.
+async fn take_panel_turn(host: &EngineHost<'_>, app: &dyn AppHost) -> std::result::Result<(), String> {
+    let Some(me) = holder(host) else { return Ok(()) };
     let turn = app.panel_turn();
     let copying = host.state.hooks.executing_hook(&me.plugin).is_some_and(|h| crate::syndication::job::Op::ALL.iter().any(|op| op.hook() == h));
     if !copying || turn.holder().as_ref() == Some(&me) {
-        return;
+        return host.state.hooks.copies.may_show(&me);
     }
     let _in_line = host.state.hooks.begin_person_wait(&me.plugin);
-    turn.take(me).await;
+    let stop = host.state.hooks.copies.stop_of(&me).unwrap_or_default();
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => {}
+        _ = turn.take(me.clone()) => {}
+    }
+    host.state.hooks.copies.may_show(&me)
+}
+
+/// A copy's page is in the panel.
+fn page_shown(host: &EngineHost<'_>) {
+    window_opened(host);
+    if let Some(me) = holder(host) {
+        host.state.hooks.copies.page_shown(&me);
+    }
+}
+
+/// A copy whose page was shut sends nothing more. Every arm that may change
+/// something outside moss calls this first.
+fn begin_write(host: &EngineHost<'_>) -> std::result::Result<(), String> {
+    holder(host).map_or(Ok(()), |me| host.state.hooks.copies.begin_write(&me))
+}
+
+async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::result::Result<String, String> {
+    let app = need_app(host, "fill_browser_panel")?;
+    let plugin = need_person_run(host, "fills the browser panel", "fill the browser panel")?;
+    let fill = args.get("fill").cloned().ok_or("missing 'fill'")?;
+    let me = holder(host).filter(|_| puts_in(&fill));
+    let copies = &host.state.hooks.copies;
+    let before = me.as_ref().map(|me| copies.begin_fill(me)).transpose()?;
+    let answer = app.fill_browser_panel(plugin, host.project_path, fill).await;
+    let nothing_in = match &answer {
+        Ok(answer) => answer["result"] == "no-editor" && (answer["cover"] != "placed" || answer["cover_kept"] == true),
+        Err(e) => !matches!(e, FillError::CutOff(_)),
+    };
+    if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
+        copies.undo_fill(me, before);
+    }
+    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled")) {
+        let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
+        copies.filled_at(me, filled["url"].as_str(), missing);
+    }
+    if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
+        copies.found_standing(me, found.clone());
+        if !found.is_out() {
+            // The draft is open as it was: the plugin waits for the author, as after a fill.
+            let url = copies.waiting_draft(me).map(|d| d.url.clone());
+            return reply_json(&serde_json::json!({ "result": "filled", "placed": 0, "missing": [], "url": url }));
+        }
+        app.close_action_panel(Some(plugin.to_string())).await?;
+    }
+    reply_json(&answer.map_err(FillError::why)?)
+}
+
+/// An empty fill only looks whether the editor is there.
+fn puts_in(fill: &serde_json::Value) -> bool {
+    !fill["title"].is_null() || !fill["cover"].is_null() || fill["parts"].as_array().is_some_and(|p| !p.is_empty())
 }
 
 fn need_app<'a>(host: &EngineHost<'a>, cmd: &str) -> std::result::Result<&'a dyn AppHost, String> {
@@ -363,16 +420,29 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
         plugin,
         host.declared.and_then(|d| d.network.as_ref()),
         |key| settings.get(key).and_then(|v| v.as_str()).map(str::to_string),
-        || typed_site_host(host.project_path),
+        || own_site_hosts(host.project_path),
     )
 }
 
-/// The host of the site address the person typed in `.moss/config.toml`. Never
-/// the address a publish reported, which plugin code can choose.
-fn typed_site_host(project_path: &str) -> Option<String> {
-    let address = crate::build::site_config::read_project_config(project_path).ok()?.site_address().ok()??;
-    let url = crate::build::site_url::SiteUrl::parse(&address).ok()?;
-    url.is_deployed().then(|| url.host_name().to_string())
+/// The hosts the site itself is served at: the address the person typed in
+/// `.moss/config.toml` and the `www.` its CDN answers on, else its own name on
+/// moss hosting. Never an address a publish reported or `MOSS_SITE_URL` named:
+/// plugin code can choose the first, and the second is not the site.
+fn own_site_hosts(project_path: &str) -> Vec<String> {
+    use crate::build::{site_config, site_url::SiteUrl};
+    let Ok(address) = site_config::read_project_config(project_path).and_then(|c| c.site_address()) else { return Vec::new() };
+    let recorded = site_config::get_domain_config(project_path).unwrap_or_default();
+    if let Some(address) = address {
+        let Some(typed) = SiteUrl::parse(&address).ok().filter(SiteUrl::is_deployed) else { return Vec::new() };
+        let served = typed.clone().served(recorded.cdn_status.as_deref() == Some("active")).ok();
+        return std::iter::once(typed).chain(served).map(|url| url.host_name().to_string()).collect();
+    }
+    let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) else { return Vec::new() };
+    let hosts = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}"));
+    let hosts: Vec<String> = hosts.collect();
+    let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
+    let answered = answered.as_ref().and_then(|url| hosts.iter().find(|host| url.host_str() == Some(host)));
+    answered.or(hosts.first()).cloned().into_iter().collect()
 }
 
 /// The engine's `fetch` global (fetch_shim.rs).
@@ -395,6 +465,9 @@ async fn dispatch_fetch(host: &EngineHost<'_>, args: &serde_json::Value) -> std:
         Some("manual") => Redirect::Manual,
         Some(_) => return Err("redirect must be follow, error or manual".into()),
     };
+    if !matches!(method, FetchMethod::Get | FetchMethod::Head) {
+        begin_write(host)?;
+    }
     let r = do_http_request_full(url, method, opt_headers(args)?, Some(30_000), redirect, allowed_hosts(host)).await?;
     reply_json(&serde_json::json!({
         "status": r.status,
@@ -444,6 +517,14 @@ fn reply_json<T: serde::Serialize>(v: &T) -> std::result::Result<String, String>
     serde_json::to_string(v).map_err(|e| e.to_string())
 }
 
+/// `openBrowser`'s `reveal`: absent shows the page when it loads.
+fn panel_reveal(args: &serde_json::Value) -> std::result::Result<PanelReveal, String> {
+    match args.get("reveal") {
+        None | Some(serde_json::Value::Null) => Ok(PanelReveal::default()),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| format!("'reveal' must be \"after-fill\" or absent, not {v}")),
+    }
+}
+
 /// Core dispatch table shared between the production path (has AppHandle) and the
 /// test stub path (no AppHandle). `host.project_path` provides the authority for
 /// project-relative arms (`download_asset`, file commands) — the JS `projectPath`
@@ -477,6 +558,7 @@ async fn dispatch_command_core(
             let body = req_str(&args, "body")?; // pre-stringified JSON (http.ts:185)
             let headers = opt_headers(&args)?;
             let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_u64());
+            begin_write(&host)?;
             let r = crate::plugins::runtime::portable::http_post_to(url, body, headers, timeout_ms, allowed_hosts(&host)).await?;
             reply_json(&r)
         }
@@ -493,6 +575,7 @@ async fn dispatch_command_core(
                     .map_err(|e| format!("bad files: {e}"))?;
             let headers = opt_headers(&args)?;
             let timeout_ms = args.get("timeoutMs").and_then(|v| v.as_u64());
+            begin_write(&host)?;
             let r = crate::plugins::runtime::portable::http_post_multipart_to(url, text_fields, files, headers, timeout_ms, allowed_hosts(&host)).await?;
             reply_json(&r)
         }
@@ -683,6 +766,7 @@ async fn dispatch_command_core(
         "execute_binary" => {
             let p = parse_execute_binary_args(&args)?;
             need_person_run(&host, "runs programs", &format!("run {}", p.binary_path))?;
+            begin_write(&host)?;
             require_binary_grant(&host, &p.binary_path)?;
             // The headless impl, not the Tauri command: the grant gate above
             // IS this seam's gate, and the command's window-label check has no
@@ -703,17 +787,17 @@ async fn dispatch_command_core(
                     .ok_or_else(|| "'url' must be a string or null".to_string()))
                 .transpose()?;
             let title = args.get("title").and_then(|v| v.as_str()).map(String::from);
-            let below = args.get("belowTitlebar").and_then(|v| v.as_bool()).unwrap_or(true);
-            take_panel_turn(&host, app).await;
-            app.open_action_panel(url, title, below, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
+            let reveal = panel_reveal(&args)?;
+            take_panel_turn(&host, app).await?;
+            app.open_action_panel(url, title, reveal, host.plugin.map(String::from)).await.map(|()| page_shown(&host))?;
             Ok("null".into())
         }
         "set_action_panel_html" => {
             let app = need_app(&host, "set_action_panel_html")?;
             let html = req_str(&args, "html")?;
             let title = args.get("title").and_then(|v| v.as_str()).map(String::from);
-            take_panel_turn(&host, app).await;
-            app.set_action_panel_html(html, title, host.plugin.map(String::from)).await.map(|()| window_opened(&host))?;
+            take_panel_turn(&host, app).await?;
+            app.set_action_panel_html(html, title, host.plugin.map(String::from)).await.map(|()| page_shown(&host))?;
             Ok("null".into())
         }
         "close_action_panel" => {
@@ -753,10 +837,7 @@ async fn dispatch_command_core(
             Ok("null".into())
         }
         "fill_browser_panel" => {
-            let app = need_app(&host, "fill_browser_panel")?;
-            let plugin = need_person_run(&host, "fills the browser panel", "fill the browser panel")?;
-            let fill = args.get("fill").cloned().ok_or("missing 'fill'")?;
-            reply_json(&app.fill_browser_panel(plugin, host.project_path, fill).await?)
+            fill_panel(&host, &args).await
         }
         "resolve_git_path" => {
             let r = crate::plugins::runtime::portable::resolve_git_path_impl().await?;
@@ -1994,6 +2075,25 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_panel_asked_to_wait_for_its_fill_reaches_the_seam_so() {
+        let reveal = |desk: &ScriptedPerson| desk.seen("panel-opened").last().map(|p| p["reveal"].clone());
+        for (args, want) in [
+            (r#"{"url":"https://example.com/new","reveal":"after-fill"}"#, "AfterFill"),
+            (r#"{"url":"https://example.com/new"}"#, "OnLoad"),
+        ] {
+            let desk = ScriptedPerson::default();
+            let host = EngineHost { app: Some(&desk), state: &HostState::standalone(), project_path: "/tmp/none", plugin: Some("p"), asked_by: None, declared: None };
+            dispatch_command_core(host, "open_action_panel", args).await.unwrap();
+            assert_eq!(reveal(&desk), Some(serde_json::json!(want)), "{args}");
+        }
+        let desk = ScriptedPerson::default();
+        let host = EngineHost { app: Some(&desk), state: &HostState::standalone(), project_path: "/tmp/none", plugin: Some("p"), asked_by: None, declared: None };
+        let err = dispatch_command_core(host, "open_action_panel", r#"{"url":"https://example.com/new","reveal":"later"}"#).await.unwrap_err();
+        assert!(err.contains("reveal"), "an unknown reveal is refused, not shown at once: {err}");
+        assert_eq!(panel(&desk), None);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn plugin_open_action_panel_with_url_string_reaches_the_seam_as_some() {
         let got = open_panel_url_from_bundle(
             "{ url: 'https://example.com/login', belowTitlebar: true }",
@@ -2107,12 +2207,12 @@ mod tests {
             async fn get_plugin_cookies(&self, _: &str, _: &str) -> std::result::Result<String, String> { unreachable!() }
             async fn set_plugin_cookies(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<(), String> { unreachable!() }
             async fn clear_plugin_cookies(&self, _: &str, _: &str) -> std::result::Result<(), String> { unreachable!() }
-            async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: bool, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
+            async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: PanelReveal, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn set_action_panel_html(&self, _: String, _: Option<String>, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn close_action_panel(&self, _: Option<String>) -> std::result::Result<(), String> { unreachable!() }
             async fn open_system_browser(&self, _: String) -> std::result::Result<(), String> { unreachable!() }
             async fn return_to_editor(&self) -> std::result::Result<(), String> { unreachable!() }
-            async fn fill_browser_panel(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<serde_json::Value, String> { unreachable!() }
+            async fn fill_browser_panel(&self, _: &str, _: &str, _: serde_json::Value) -> std::result::Result<serde_json::Value, FillError> { unreachable!() }
             async fn prompt_credential(&self, _: &str, _: &str, _: &str, _: Option<String>) -> std::result::Result<Option<String>, String> { unreachable!() }
             fn listen(&self, _: String, _: Box<dyn Fn(&str) + Send + Sync + 'static>) -> crate::engine::app_host::ListenerId { unreachable!() }
             fn unlisten(&self, _: crate::engine::app_host::ListenerId) { unreachable!() }
@@ -2249,6 +2349,64 @@ mod tests {
         std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nurl = \"https://blog.example.org\"\n").unwrap(); // allow:raw_write a test fixture in a temporary folder
         assert_eq!(reach("https://blog.example.org/"), Ok(()));
         assert!(reach("https://chosen-by-plugin.example/").is_err());
+    }
+
+    /// The article's pictures are at the address the build resolves, which is
+    /// not always the host the person typed.
+    #[tokio::test]
+    async fn a_plugin_declaring_its_site_reads_the_pictures_where_the_site_is_served() {
+        let folder = |config: &str, state: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+            // allow:raw_write a test fixture in a temporary folder
+            std::fs::write(dir.path().join(".moss/config.toml"), config).unwrap();
+            // allow:raw_write a test fixture in a temporary folder
+            std::fs::write(dir.path().join(".moss/state.toml"), state).unwrap();
+            dir
+        };
+        let state = HostState::standalone();
+        let _run = state.hooks.begin_person_run("x").await;
+        let declared = Declared { network: Some(crate::plugins::types::NetworkDecl { site: true, ..Default::default() }), ..Default::default() };
+        let reach = |dir: &tempfile::TempDir, u: &str| {
+            let host = EngineHost { app: None, state: &state, project_path: dir.path().to_str().unwrap(), plugin: Some("x"), asked_by: Some(AskedBy::Person), declared: Some(&declared) };
+            allowed_hosts(&host).check(&u.parse().unwrap()).is_ok()
+        };
+        let _env = crate::PinnedEnvironment::pin(crate::config::environment::HostingEnvironment::Production);
+        let cdn = folder("[site]\ndomain = \"example.org\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");
+        assert!(reach(&cdn, "https://www.example.org/assets/a.jpg"));
+        assert!(reach(&cdn, "https://example.org/assets/a.jpg"));
+        assert!(!reach(&cdn, "https://api.example.org/"));
+        let hosted = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\n[deployment.targets.\"moss:blog\"]\nsite_url = \"https://blog.mosspub.page\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n");
+        assert!(reach(&hosted, "https://blog.mosspub.page/assets/a.jpg"));
+        assert!(!reach(&hosted, "https://other.mosspub.page/"));
+        let crafted = folder("[site]\n", "[deployment]\nsite_id = \"evil.example/\"\nsite_url = \"https://evil.example/.mosspub.page\"\n");
+        assert!(!reach(&crafted, "https://evil.example/"));
+        let pathed = folder("[site]\nurl = \"https://example.org/blog\"\n", "[deployment.observed]\nchecked_at = \"2026-12-02T00:00:00Z\"\ncdn_status = \"active\"\n");
+        assert!(!reach(&pathed, "https://www.example.org/"));
+        let elsewhere = folder("[site]\n[hooks]\ndeploy = \"onion\"\n", "[deployment]\nsite_id = \"blog\"\n");
+        assert!(!reach(&elsewhere, "https://blog.mosspub.page/"));
+        let reported = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\nsite_url = \"https://chosen-by-plugin.example\"\n");
+        assert!(!reach(&reported, "https://chosen-by-plugin.example/"));
+    }
+
+    /// In its own process: the variable would reach every other test's builds.
+    #[test]
+    fn the_address_a_variable_names_is_not_a_host_of_the_site() {
+        const NAME: &str = "engine::host_fns::tests::the_address_a_variable_names_is_not_a_host_of_the_site";
+        if std::env::var("MOSS_SITE_URL").is_err() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", NAME]).env("MOSS_SITE_URL", "https://named.example").output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout).into_owned();
+            assert!(out.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        // allow:raw_write a test fixture in a temporary folder
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nurl = \"https://example.org\"\n").unwrap();
+        assert_eq!(crate::build::site_url::resolve_for_project(dir.path().to_str().unwrap(), None).unwrap().as_str(), "https://named.example", "the premise");
+        let mut hosts = own_site_hosts(dir.path().to_str().unwrap());
+        hosts.dedup();
+        assert_eq!(hosts, ["example.org"]);
     }
 
     #[tokio::test]

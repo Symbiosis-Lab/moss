@@ -5,6 +5,7 @@
 
 import { loadPlaywright } from './landing-harness.mjs';
 import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
+import { readFileSync } from 'node:fs';
 import { findMarkdownFiles, findSceneLinks, SITE_DIR } from './check-demo-scenes.mjs';
 
 const input = process.argv[2];
@@ -17,31 +18,26 @@ const playwright = await loadPlaywright();
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 
-// This checker's own policy — which built URLs to exercise in a real browser, at which source
-// file — locale/viewport, not the walk itself. zh-hans is skipped here to keep the per-engine run
-// short: scene names are locale-independent (docs/reference/docs-demo.md), so en and zh-hant already
-// exercise the same scenes zh-hans would.
-const CHECKED_PAGES = [
-  { path: '/docs/write/editor/', source: 'site/docs/Write/The editor.md' },
-  { path: '/zh-hant/開始使用/editor/', source: 'site/zh-hant/開始使用/認識編輯器.md' },
-];
-
-// The markers each page carries (in source order) come from the same page→scene-link walk
-// check-demo-scenes.mjs uses, so this list can't drift from what the Markdown actually links.
+// Every built page that links a scene, in every language, found through the built sitemap. Each
+// scene link in the Markdown has to be met on one of them, so a page the sitemap misses is red.
 async function loadDemoPages() {
-  const files = await findMarkdownFiles(SITE_DIR);
-  const links = await findSceneLinks(files);
-  const markersBySource = new Map();
-  for (const { page, name } of links) {
-    if (name === '') continue; // "just open the surface" — no marker click to script here
-    if (!markersBySource.has(page)) markersBySource.set(page, []);
-    markersBySource.get(page).push(name);
+  const read = async (path) => {
+    const res = await fetch(new URL(path, base));
+    assert(res.ok, `check-docs-demo: ${path} answered ${res.status}`);
+    return res.text();
+  };
+  const sitemap = await read('/sitemap.xml');
+  const pages = [];
+  for (const [, loc] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+    const path = new URL(loc, base).pathname;
+    if (!/\/docs\//.test(path)) continue;
+    const markers = [...(await read(path)).matchAll(/href="#scene=([^"]+)"/g)].map(([, name]) => decodeURIComponent(name));
+    if (markers.length) pages.push({ path, markers });
   }
-  return CHECKED_PAGES.map(({ path, source }) => {
-    const markers = markersBySource.get(source);
-    assert(markers?.length > 0, `check-docs-demo: no scene links found for ${source} (CHECKED_PAGES source path stale?)`);
-    return { path, markers };
-  });
+  const written = (await findSceneLinks(await findMarkdownFiles(SITE_DIR))).length;
+  const built = pages.reduce((sum, { markers }) => sum + markers.length, 0);
+  assert(built === written, `check-docs-demo: the Markdown links ${written} scenes and the built pages carry ${built}`);
+  return pages;
 }
 const DEMO_PAGES = await loadDemoPages();
 
@@ -64,22 +60,31 @@ const PRESS_MS = 150;
 async function paceBoundMs(name) {
   const scene = await sceneData(name);
   let total = 15000; // fetch latency, "after"-chain resolution, and a fresh iframe reload of the
-  // ~1.7MB harvested document + its own editor-ready bootstrap before ANY step plays (every Play
+  // ~1.7MB framed document + its own editor-ready bootstrap before ANY step plays (every Play
   // is a fresh load — docs/reference/docs-demo.md) — slower in a cold headless browser than the README's own
   // "about a fifth of a second" figure for a warm one, and slower again under WebKit.
   for (const step of scene.steps) {
     if (step.typeInto) { total += 2500; continue; }
-    total += travelDurationMs(2000) + DWELL_MAX_MS + PRESS_MS + holdAfterResultMs(step.reveals);
+    const glides = step.drag ? 2 : 1;
+    total += glides * (travelDurationMs(2000) + DWELL_MAX_MS) + PRESS_MS + holdAfterResultMs(step.reveals);
   }
   return total;
 }
 
+// A published page reports its visits. The check's own go nowhere: they are not visits, and the
+// counter's address may answer 404, which WebKit prints as a console error.
+async function openPage(browser, viewport, options = {}) {
+  const page = await browser.newPage({ viewport, ...options });
+  await page.route(/\/api\/sites\/[^/]+\/beacon/, (route) => route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } }));
+  return page;
+}
+
 // Navigates and waits for the demo frame's iframe to exist — nothing more. The frame starts
-// loading the default fixture as soon as it connects (see docs/reference/docs-demo.md, "the frame is
+// loading the interface as soon as it connects (see docs/reference/docs-demo.md, "the frame is
 // never empty"), but that load is asynchronous, so this helper still returns before it settles.
 // Callers that need editor content ready wait for that themselves, via waitEditorReady.
 async function gotoDemo(browser, path, viewport) {
-  const page = await browser.newPage({ viewport });
+  const page = await openPage(browser, viewport);
   await page.goto(new URL(path, base).href, { waitUntil: 'load' });
   await page.waitForSelector('moss-editor-demo iframe');
   return page;
@@ -96,9 +101,9 @@ async function withPage(browser, path, viewport, fn) {
   }
 }
 
-// For a page that carries no <moss-editor-demo> at all (the divider-width check's control case).
+// For a page that carries no <moss-editor-demo> at all (checkPageEdges' control case).
 async function withPlainPage(browser, path, viewport, fn) {
-  const page = await browser.newPage({ viewport });
+  const page = await openPage(browser, viewport);
   await page.goto(new URL(path, base).href, { waitUntil: 'load' });
   try {
     await fn(page);
@@ -110,7 +115,7 @@ async function withPlainPage(browser, path, viewport, fn) {
 async function waitEditorReady(page, timeout = 15000) {
   await page.waitForFunction(() => {
     const frame = document.querySelector('moss-editor-demo iframe');
-    return Boolean(frame?.contentWindow?.__editor) && frame.contentDocument?.documentElement.dataset.ready === '1';
+    return frame?.contentDocument?.documentElement?.dataset.ready === '1';
   }, null, { timeout });
 }
 
@@ -214,7 +219,7 @@ async function readVersionsMenuLabel(browser, path) {
 
 async function checkContextMenuFollowsLocale(browser, engine) {
   const en = await readVersionsMenuLabel(browser, '/docs/write/editor/');
-  const zhHant = await readVersionsMenuLabel(browser, '/zh-hant/開始使用/editor/');
+  const zhHant = await readVersionsMenuLabel(browser, '/zh-hant/docs/write/editor/');
   assert(en === 'Versions…', `[${engine}] English guide's context-menu versions row reads "${en}", not "Versions…"`);
   assert(zhHant.length > 0 && zhHant !== en && /[一-鿿]/.test(zhHant),
     `[${engine}] zh-hant guide's context-menu versions row did not localize: en="${en}" zh-hant="${zhHant}"`);
@@ -234,7 +239,7 @@ async function checkFixturesFrameDifferentProjects(browser, engine) {
     return text;
   };
   const en = await leafPath('/docs/write/editor/');
-  const zhHant = await leafPath('/zh-hant/開始使用/editor/');
+  const zhHant = await leafPath('/zh-hant/docs/write/editor/');
   assert(en.length > 0 && zhHant.length > 0, `[${engine}] one of the two fixtures framed no open file: en="${en}" zh-hant="${zhHant}"`);
   assert(en !== zhHant, `[${engine}] en and zh-hant framed the same open file: "${en}"`);
   assert(!/[一-鿿]/.test(en), `[${engine}] en fixture's open-file path contains CJK characters: "${en}"`);
@@ -293,67 +298,19 @@ async function checkRightClickHollowTiming(browser, engine) {
   });
 }
 
-// The collapse-tree scene's pointer must visibly land ON the tree's bottom border (#divider), not
-// merely dispatch a functionally-correct dblclick at it — the two had drifted apart: the real
-// event's coordinates come from a fresh centerOf(el) at press time (driver.js), so it always hit
-// #divider regardless, while the pointer's own glide target was a ONE-TIME reading of #divider's
-// rect taken while the preceding "tree" scene's rows were still mounting (a CSS-driven height
-// change measured at ~140ms), so the dot would glide to and visibly rest at a stale position well
-// above the settled border. Regression guard: once the pointer arrives and stops moving, convert
-// its own on-screen center to the harvested iframe's local coordinate space and assert
-// elementFromPoint there is #divider itself.
-async function checkCollapseTreePointerOnBorder(browser, engine) {
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
-    await waitEditorReady(page);
-    await page.evaluate(() => document.querySelector('moss-demo-marker[name="collapse-tree"] button').click());
-
-    // Wait for the pointer to arrive and hold still (two consecutive polls reading the same
-    // transform) — glideTo commits its final inline transform only once the glide animation
-    // finishes, and it stays put through dwell/press/hold.
-    await page.evaluate(() => { window.__lastPointerT = undefined; });
-    await page.waitForFunction(() => {
-      const pointer = document.querySelector('.moss-demo__pointer');
-      if (pointer.hidden) return false;
-      const t = pointer.style.transform;
-      if (!t) return false;
-      const stable = window.__lastPointerT === t;
-      window.__lastPointerT = t;
-      return stable;
-    }, null, { timeout: await paceBoundMs('collapse-tree') });
-
-    const hit = await page.evaluate(() => {
-      const pointerRect = document.querySelector('.moss-demo__pointer').getBoundingClientRect();
-      const cx = pointerRect.left + pointerRect.width / 2;
-      const cy = pointerRect.top + pointerRect.height / 2;
-      const iframe = document.querySelector('moss-editor-demo iframe');
-      const iframeRect = iframe.getBoundingClientRect();
-      const doc = iframe.contentDocument;
-      const el = doc.elementFromPoint(cx - iframeRect.left, cy - iframeRect.top);
-      return { id: el?.id ?? null, tag: el?.tagName ?? null };
-    });
-    assert(hit.id === 'divider', `[${engine}] the collapse-tree pointer's final position is not on #divider: elementFromPoint found ${JSON.stringify(hit)}`);
-
-    // Let the scene actually finish, and confirm the double-click it dispatched really collapsed
-    // the tree — the pointer landing correctly is not itself proof the gesture worked.
-    await page.waitForFunction(() => document.querySelector('moss-demo-marker[name="collapse-tree"] .moss-demo-marker__verb-text').textContent === 'Play', null, { timeout: await paceBoundMs('collapse-tree') });
-  });
-}
-
 // e. A load whose own scene-JSON fetch is still pending when a second, different scene is
 // explicitly requested must not be able to claw back state once that stale fetch resolves — nor
 // navigate the shared iframe again after a newer load has already finished (docs/reference/docs-demo.md, "One
-// load at a time"). Every Play now navigates afresh regardless of fixture (docs/reference/docs-demo.md,
-// "Play"), and app-editor.html reads no fixture-selecting query params at all (surfaces/editor.js), so the
-// iframe's own `src` is identical across every load and can no longer serve as the "did it
-// navigate again" signal. A real navigation always replaces `contentWindow` with a fresh object
+// load at a time"). Every Play loads the same address, so the iframe's `src` can't say whether it
+// navigated again. A real navigation always replaces `contentWindow` with a fresh object
 // regardless of whether the URL changed, so this stamps a marker on the window once "tree" settles
 // and checks it is still there.
 async function checkSecondLoadDoesNotNavigate(browser, engine) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await openPage(browser, { width: 1440, height: 900 });
   try {
     await page.goto(new URL('/docs/write/editor/', base).href, { waitUntil: 'load' });
     await page.waitForSelector('moss-editor-demo iframe');
-    await waitEditorReady(page); // let the connect-time default-fixture load settle first
+    await waitEditorReady(page); // let the connect-time load settle first
 
     let releaseA;
     const aHeld = new Promise((resolve) => { releaseA = resolve; });
@@ -361,7 +318,7 @@ async function checkSecondLoadDoesNotNavigate(browser, engine) {
       await aHeld;
       await route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ open: '', steps: [{ click: 'properties.add' }, { typeInto: { target: 'properties.search', text: 'cover' } }] }),
+        body: JSON.stringify({ steps: [{ click: 'properties.add' }, { typeInto: { target: 'properties.search', text: 'cover' } }] }),
       });
     });
 
@@ -389,7 +346,7 @@ async function checkSecondLoadDoesNotNavigate(browser, engine) {
 
     const load = await page.evaluate(() => {
       const demo = document.querySelector('moss-editor-demo');
-      const step = demo.load?.scene?.steps?.[0];
+      const step = demo.load?.chain?.at(-1).scene.steps[0];
       return { name: demo.load?.name, phase: demo.phase, step: step?.click ?? step?.context };
     });
     assert(load.name === 'tree' && load.step === 'tree.breadcrumb', `[${engine}] the superseded "properties" load clobbered the current load's scene data once it resolved: ${JSON.stringify(load)}`);
@@ -434,28 +391,55 @@ async function checkLoadFailureRetries(browser, engine) {
 // pinned fits a 1440×800 viewport; at 390px no horizontal overflow and the demo frame follows
 // the first paragraph.
 
+// The frame takes the right half of the article from 1100 px, right after the title.
+async function checkTakesTheRightHalf(browser, engine) {
+  for (const width of [1100, 1440]) await withPage(browser, '/docs/write/editor/', { width, height: 900 }, async (page) => {
+    const at = await page.evaluate(() => {
+      const article = document.querySelector('article');
+      const box = article.getBoundingClientRect();
+      const { paddingLeft, paddingRight } = getComputedStyle(article);
+      const demo = document.querySelector('moss-editor-demo');
+      const { left, right } = demo.getBoundingClientRect();
+      return { after: demo.previousElementSibling?.tagName, left, right, textLeft: box.left + parseFloat(paddingLeft), textRight: box.right - parseFloat(paddingRight) };
+    });
+    assert(at.after === 'H1', `[${engine}] the demo frame does not follow the title at ${width}px: ${JSON.stringify(at)}`);
+    assert(Math.abs(at.right - at.textRight) <= 1 && Math.abs(at.left - (at.textLeft + at.textRight) / 2) <= 1,
+      `[${engine}] the demo frame is not the article's right half at ${width}px: ${JSON.stringify(at)}`);
+  });
+}
+
 async function checkStickyLayout(browser, engine) {
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
-    const scrollHeight = await page.evaluate(() => document.querySelector('article').getBoundingClientRect().height + document.querySelector('article').getBoundingClientRect().top + window.scrollY);
-    const tops = [];
+    const { scrollHeight, start, inset, room } = await page.evaluate(() => {
+      const demo = document.querySelector('moss-editor-demo');
+      const { top, height } = demo.getBoundingClientRect();
+      const style = getComputedStyle(demo);
+      return {
+        scrollHeight: document.querySelector('article').getBoundingClientRect().bottom + window.scrollY,
+        start: top + window.scrollY,
+        inset: parseFloat(style.top),
+        room: height + parseFloat(style.marginBottom),
+      };
+    });
+    let pinned = 0;
     for (const frac of [0, 0.1, 0.25, 0.4, 0.55, 0.7]) {
       await page.evaluate((y) => window.scrollTo(0, y), Math.floor(scrollHeight * frac));
       await page.waitForTimeout(80);
       const rect = await page.evaluate(() => document.querySelector('moss-editor-demo').getBoundingClientRect());
       assert(rect.right <= 1440 + 1, `[${engine}] demo frame overflowed the viewport at ${frac}: ${JSON.stringify(rect)}`);
       assert(rect.top >= -1 && rect.bottom <= 900 + 1, `[${engine}] demo frame left the viewport vertically at ${frac} (sticky not holding): ${JSON.stringify(rect)}`);
-      tops.push(rect.top);
+      // Where a sticky frame belongs: at its own place, then at the inset, then at the article's end.
+      const y = await page.evaluate(() => window.scrollY);
+      const want = Math.min(Math.max(start - y, inset), scrollHeight - y - room);
+      assert(Math.abs(rect.top - want) < 1, `[${engine}] demo frame is at ${rect.top}, not ${want}, at scroll fraction ${frac} (not actually sticky)`);
+      if (want === inset) pinned += 1;
       const overlap = await page.evaluate((demoRect) => [...document.querySelectorAll('article > :not(moss-editor-demo)')].some((el) => {
         const r = el.getBoundingClientRect();
         return r.left < demoRect.right && r.right > demoRect.left && r.top < demoRect.bottom && r.bottom > demoRect.top;
       }), rect);
       assert(!overlap, `[${engine}] prose overlaps the demo frame at scroll fraction ${frac}`);
     }
-    // Sticky, not merely present: once past the initial offset, top should clamp to the same
-    // value across multiple scroll positions rather than tracking the scroll linearly.
-    const stuckTops = tops.slice(2, 6);
-    const spread = Math.max(...stuckTops) - Math.min(...stuckTops);
-    assert(spread < 1, `[${engine}] demo frame top did not stay clamped while scrolling (not actually sticky): ${JSON.stringify(stuckTops)}`);
+    assert(pinned >= 4, `[${engine}] the demo frame is pinned at only ${pinned} of 6 scroll positions`);
   });
 
   // A shorter viewport (1440×800): the pinned demo frame must still fit, top offset present and
@@ -513,8 +497,7 @@ async function checkThemeFollowsPage(browser, engine) {
   });
 }
 
-// Real behavior, not a sizing bug — the harvest's own insert-bar shows only once the editor view
-// has focus (editor.html's InsertBar#sync reads view.hasFocus). Once shown, it must not be
+// The editor's toolbar shows only once the editor has focus. Once shown, it must not be
 // clipped by the demo frame's box.
 async function checkToolbarShowsOnFocusAndFits(browser, engine) {
   await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
@@ -539,7 +522,7 @@ async function checkToolbarShowsOnFocusAndFits(browser, engine) {
 }
 
 async function checkNarrow(browser, engine) {
-  await withPage(browser, '/docs/write/editor/', { width: 390, height: 844 }, async (page) => {
+  for (const width of [390, 1099]) await withPage(browser, '/docs/write/editor/', { width, height: 844 }, async (page) => {
     const result = await page.evaluate(() => {
       const demo = document.querySelector('moss-editor-demo');
       const firstParagraph = document.querySelector('article p');
@@ -553,66 +536,38 @@ async function checkNarrow(browser, engine) {
         viewportHeight: window.innerHeight,
       };
     });
-    assert(result.overflow <= 0, `[${engine}] page overflows horizontally at 390px: ${result.overflow}px`);
-    assert(result.position !== 'sticky', `[${engine}] demo frame is sticky at 390px, expected inline: ${result.position}`);
-    assert(result.pTop !== null && result.pTop < result.demoTop, `[${engine}] the opening paragraph does not precede the demo frame at 390px: ${JSON.stringify(result)}`);
+    assert(result.overflow <= 0, `[${engine}] page overflows horizontally at ${width}px: ${result.overflow}px`);
+    assert(result.position !== 'sticky', `[${engine}] demo frame is sticky at ${width}px, expected inline: ${result.position}`);
+    assert(result.pTop !== null && result.pTop < result.demoTop, `[${engine}] the opening paragraph does not precede the demo frame at ${width}px: ${JSON.stringify(result)}`);
     assert(result.pText.length > 0 && result.pBottom > 0 && result.pTop < result.viewportHeight,
-      `[${engine}] the first viewport at 390px shows no prose before the demo frame: ${JSON.stringify(result)}`);
+      `[${engine}] the first viewport at ${width}px shows no prose before the demo frame: ${JSON.stringify(result)}`);
   });
 }
 
-// h. At 1440px, the header divider's, the footer divider's, and the series-nav divider's
-// left/right edges match the article's outer edges within 1px, on "Meet the editor" (a demo
-// page) and on a docs page with no demo frame alike. moss's `.container` reads --moss-site-max-width,
-// but the nav, the article, the footer, and the series-nav each carry a MORE specific site.css
-// rule of their own that reads --moss-content-width instead (see site/.moss/theme/style.css) —
-// this exercises all four, not just the variable.
-async function checkDividerWidthsMatchArticle(browser, engine) {
-  const widths = (page) => page.evaluate(() => {
-    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
-    // Custom properties come back as authored text (e.g. "72ch"), not a resolved pixel number —
-    // laying out a real probe element is what forces the browser to resolve var()/calc() to px.
-    const pxOf = (cssWidth) => {
-      const probe = document.createElement('div');
-      probe.style.cssText = `position:absolute; visibility:hidden; inline-size:${cssWidth};`;
-      document.body.appendChild(probe);
-      const px = probe.getBoundingClientRect().width;
-      probe.remove();
-      return px;
-    };
-    // The same formula site/.moss/theme/style.css sets --moss-site-max-width to, recomputed here
-    // from the page's own resolved custom properties — not a copied constant — so this catches
-    // the rule being missing even though moss's own --moss-site-max-width default (1200px) is
-    // ALSO wider than a plain page's content width, which a mere "wider than X" bound would miss.
-    const expectedWideWidth = Math.min(
-      pxOf('calc(var(--moss-content-width) + var(--moss-space-lg) + var(--moss-demo-width))'),
-      window.innerWidth - 2 * pxOf('var(--moss-container-padding)'),
-    );
+// h. A page with a demo frame is as wide as any other docs page, and the header, the article
+// and the page turn share their left and right edges on both. The footer has no edges to share:
+// its mark and its line stand centred under the article.
+async function checkPageEdges(browser, engine) {
+  const edges = (page) => page.evaluate(() => {
+    const box = (el) => { const { left, right } = el.getBoundingClientRect(); return { left, right }; };
     return {
-      nav: rect(document.querySelector('nav.main-nav')),
-      article: rect(document.querySelector('article')),
-      footer: rect(document.querySelector('footer.container')),
-      seriesNav: rect(document.querySelector('nav.moss-series-nav')),
-      expectedWideWidth,
+      parts: Object.fromEntries(Object.entries({ article: 'article', header: 'nav.main-nav', pageTurn: 'nav.moss-series-nav' })
+        .map(([part, selector]) => [part, box(document.querySelector(selector))])),
+      footer: [...document.querySelectorAll('footer.container > *')].map(box).filter(({ left, right }) => right > left),
     };
   });
-  const assertMatch = (w, label) => {
-    assert(Math.abs(w.nav.left - w.article.left) <= 1 && Math.abs(w.nav.right - w.article.right) <= 1,
-      `[${engine}] header divider does not match the article's width ${label}: ${JSON.stringify(w)}`);
-    assert(Math.abs(w.footer.left - w.article.left) <= 1 && Math.abs(w.footer.right - w.article.right) <= 1,
-      `[${engine}] footer divider does not match the article's width ${label}: ${JSON.stringify(w)}`);
-    assert(Math.abs(w.seriesNav.left - w.article.left) <= 1 && Math.abs(w.seriesNav.right - w.article.right) <= 1,
-      `[${engine}] series-nav divider does not match the article's width ${label}: ${JSON.stringify(w)}`);
-  };
-  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => {
-    const w = await widths(page);
-    assertMatch(w, 'on a page with a demo frame');
-    assert(Math.abs(w.article.width - w.expectedWideWidth) <= 2,
-      `[${engine}] a page with a demo frame is not the wide formula's width (moss's own --moss-site-max-width default would ALSO be wider than a plain page, so this checks the exact value, not just "wider"): got=${w.article.width} expected=${w.expectedWideWidth}`);
-  });
-  await withPlainPage(browser, '/docs/your-folder/folders/', { width: 1440, height: 900 }, async (page) => {
-    assertMatch(await widths(page), 'on a page with no demo frame');
-  });
+  const read = {};
+  await withPage(browser, '/docs/write/editor/', { width: 1440, height: 900 }, async (page) => { read.demo = await edges(page); });
+  await withPlainPage(browser, '/docs/your-folder/how-moss-works/', { width: 1440, height: 900 }, async (page) => { read.plain = await edges(page); });
+  const want = read.plain.parts.article;
+  for (const { parts, footer } of Object.values(read)) {
+    for (const [part, { left, right }] of Object.entries(parts)) {
+      assert(Math.abs(left - want.left) <= 1 && Math.abs(right - want.right) <= 1,
+        `[${engine}] the ${part} does not have the docs page's edges: ${JSON.stringify(read)}`);
+    }
+    assert(footer.length > 0 && footer.every(({ left, right }) => Math.abs(left + right - want.left - want.right) <= 2),
+      `[${engine}] the footer is not centred under the article: ${JSON.stringify(read)}`);
+  }
 }
 
 // j. "Pressing Play moves nothing" (docs/reference/docs-demo.md) on the wide layout: scrollY, the opening
@@ -707,18 +662,31 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
 }
 
 // The consolidated playback check: every marker on every page in DEMO_PAGES plays to 'done' with
-// no load error (its own status line stays empty) and no page error (an uncaught exception on the
-// host page), within a pace-derived bound for its own scene. Replaces per-scene assertions about
+// no load error (its own status line stays empty) and nothing at warning level or above in the
+// console, within a pace-derived bound for its own scene. Replaces per-scene assertions about
 // what a scene's steps specifically leave behind — docs/reference/docs-demo.md's own module boundary already
 // keeps a scene's *effect* out of player.js/demo-frame.js's concern, so this checks only what the
 // demo frame contract promises for every scene: it plays, and it settles back to Play.
+// Fields moss declares without a label, in the app too. Delete this when they have one.
+const UNNAMED_FIELDS = /Missing chip label key: chip\.(color|members|syndicate)\.label/;
 async function checkEveryMarkerPlaysToDone(browser, engine) {
-  for (const { path, markers } of DEMO_PAGES) {
-    await withPage(browser, path, { width: 1440, height: 900 }, async (page) => {
-      const pageErrors = [];
-      page.on('pageerror', (e) => pageErrors.push(e.message));
+  const problems = [];
+  // A window scene plays in <moss-window-demo>, which the live-window rows below check.
+  const editorPages = [];
+  for (const { path, markers: all } of DEMO_PAGES) {
+    const markers = [];
+    for (const name of all) if ((await sceneData(name)).surface !== 'window') markers.push(name);
+    if (markers.length) editorPages.push({ path, markers });
+  }
+  for (const { path, markers } of editorPages) for (const width of [1440, 1100, 390]) {
+    await withPage(browser, path, { width, height: 900 }, async (page) => {
+      // The demo warns on a command it has no answer for, and the editor on a label it lacks.
+      const complaints = [];
+      page.on('pageerror', (e) => complaints.push(e.message));
+      page.on('console', (m) => { if ((m.type() === 'warning' || m.type() === 'error') && !UNNAMED_FIELDS.test(m.text())) complaints.push(`${m.text()} (${m.location().url})`); });
+      await page.reload({ waitUntil: 'load' });
       await waitEditorReady(page);
-      for (const name of markers) {
+      const playScene = async (name) => {
         await clickMarker(page, name);
         // The marker's own Play/Stop text is localized per page (strings.js) — zh-hant reads
         // "播放"/"停止", not "Play"/"Stop" — so this reads moss-editor-demo's own `phase` property
@@ -740,10 +708,364 @@ async function checkEveryMarkerPlaysToDone(browser, engine) {
         const status = await page.evaluate((n) => document.querySelector(`moss-demo-marker[name="${n}"] .moss-demo-marker__status`)?.textContent ?? '', name);
         assert(phase === 'done', `[${engine}] ${path}: marker "${name}" ended in phase "${phase}", not done`);
         assert(status === '', `[${engine}] ${path}: marker "${name}" reported a load error: "${status}"`);
+      };
+      for (const name of markers) {
+        await playScene(name).catch((e) => complaints.push(e.message));
+        if (complaints.length) problems.push(`${path} ${name} at ${width}px: ${[...new Set(complaints.splice(0))].join(' | ')}`);
       }
-      assert(pageErrors.length === 0, `[${engine}] ${path}: page error(s) during marker playback: ${JSON.stringify(pageErrors)}`);
     });
   }
+  assert(problems.length === 0, `[${engine}] ${problems.length} scenes went wrong\n  ${problems.join('\n  ')}`);
+}
+
+// ---- The live window (<moss-window-demo>): one test per row of docs/reference/docs-demo-interactions.md.
+
+const WINDOW_SCENE = 'write-and-preview';
+const WINDOW_WIDTH = Number(process.env.WINDOW_WIDTH ?? 1280); // `WINDOW_WIDTH=390` runs every row on a phone
+const EDITOR_FRAME = 'moss-window-demo .moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe';
+const PREVIEW_FRAME = 'moss-window-demo .moss-demo__preview-wrap iframe';
+const WINDOW_LOCALES = ['en', 'zh-hans', 'zh-hant'];
+
+const windowPath = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(WINDOW_SCENE)
+  && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+
+// The window's state as a reader sees it: what the editor holds, what the preview's page shows.
+const windowState = (page) => page.evaluate(() => {
+  const el = document.querySelector('moss-window-demo');
+  const editor = el.querySelector('.moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe');
+  const host = el.querySelector('.moss-demo__preview-wrap iframe');
+  const hostDoc = host.contentDocument;
+  const pane = hostDoc?.querySelector('iframe');
+  const note = hostDoc?.querySelector('.note');
+  return {
+    phase: el.phase,
+    live: 'live' in el.dataset,
+    editorSrc: editor.getAttribute('src'),
+    previewSrc: host.getAttribute('src'),
+    editor: editor.contentWindow?.__editor?.text ?? '',
+    paneText: pane?.contentDocument?.body?.innerText ?? '',
+    path: hostDoc?.documentElement?.dataset.path ?? null,
+    rendered: Number(hostDoc?.documentElement?.dataset.rendered ?? 0),
+    note: note && !note.hidden ? note.textContent : '',
+    theme: hostDoc?.documentElement?.dataset.theme ?? null,
+    paneTheme: pane?.contentDocument?.documentElement?.dataset.theme ?? null,
+    editorTheme: editor.contentDocument?.documentElement?.dataset.theme ?? null,
+  };
+});
+
+const waitWindow = (page, test, arg, timeout = 30000) => page.waitForFunction(
+  ({ src, arg }) => {
+    const el = document.querySelector('moss-window-demo');
+    const host = el?.querySelector('.moss-demo__preview-wrap iframe');
+    const hostDoc = host?.contentDocument;
+    const pane = hostDoc?.querySelector('iframe');
+    const editor = el?.querySelector('.moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe');
+    return new Function('s', `return (${src})(s)`)({
+      el, hostDoc, pane, editor, arg,
+      editorText: editor?.contentWindow?.__editor?.text ?? '',
+      paneText: pane?.contentDocument?.body?.innerText ?? '',
+    });
+  },
+  { src: test.toString(), arg },
+  { timeout },
+);
+const windowDone = (page) => waitWindow(page, ({ el }) => el.phase === 'done' && 'live' in el.dataset);
+
+// What the scene types, as far as the preview can show it.
+async function sceneText(locale) {
+  const { text } = (await sceneData(WINDOW_SCENE)).steps[0].write;
+  return text[locale].trim();
+}
+
+// `hold` keeps the theme's request for the scene back, so the window is built only when the test
+// lets go, after it has scrolled away from where the window will be.
+async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH, settle = true, hold = false, context, init } = {}) {
+  const path = windowPath(locale);
+  assert(path, `[${engine}] no built page carries the ${WINDOW_SCENE} scene in ${locale}`);
+  const page = await openPage(browser, { width, height: width < 600 ? 800 : 900 }, context);
+  if (init) await page.addInitScript(init);
+  let release = () => {};
+  if (hold) {
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(`**/scenes/${WINDOW_SCENE}.json`, async (route) => { await gate; await route.continue(); });
+  }
+  await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+  if (!hold) await page.waitForSelector('moss-window-demo');
+  if (settle) await windowDone(page);
+  return { page, path, release };
+}
+
+async function withWindow(browser, engine, options, fn) {
+  const opened = await openWindow(browser, engine, options);
+  try {
+    await fn(opened.page, opened);
+  } finally {
+    await opened.page.close();
+  }
+}
+
+const marker = (page) => markerState(page, WINDOW_SCENE);
+const editorBody = (page) => page.frameLocator(EDITOR_FRAME).locator('.cm-content');
+const paneFrame = (page) => page.frameLocator(PREVIEW_FRAME).frameLocator('iframe');
+// WebKit does not scroll a sandboxed pane to a link for a click, so the test brings it into the middle first.
+async function clickInPane(page, selector) {
+  await page.evaluate((sel) => {
+    const pane = document.querySelector('moss-window-demo .moss-demo__preview-wrap iframe').contentDocument.querySelector('iframe');
+    pane.contentDocument.querySelector(sel).scrollIntoView({ block: 'center' });
+  }, selector);
+  await paneFrame(page).locator(selector).first().click();
+}
+
+// Waits for a scene to be mid-typing, so a take-over has something to cut short.
+async function midScene(page) {
+  const typed = await sceneText('en');
+  await waitWindow(page, ({ el, editorText, arg }) => el.phase === 'playing' && editorText.includes(arg.slice(0, 12)) && !editorText.includes(arg),
+    typed, 30000);
+}
+
+async function typeAtEnd(page, text) {
+  await editorBody(page).click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type(text, { delay: 10 });
+}
+
+const WINDOW_TESTS = {
+  // Half on screen starts it, once.
+  async 'window-autoplay'(browser, engine) {
+    const { page, release } = await openWindow(browser, engine, { settle: false, hold: true });
+    try {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      release();
+      await page.waitForSelector('moss-window-demo');
+      await page.waitForTimeout(1500);
+      const ratio = await page.evaluate(() => {
+        const r = document.querySelector('moss-window-demo').getBoundingClientRect();
+        return Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0)) / r.height;
+      });
+      assert(ratio < 0.5, `[${engine}] the window was ${ratio.toFixed(2)} on screen at the foot of the page; the test needs it away`);
+      const before = await windowState(page);
+      assert(before.phase === 'loading' && !before.editorSrc, `[${engine}] the window loaded or played while off screen: ${JSON.stringify({ phase: before.phase, src: before.editorSrc })}`);
+      await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+      await windowDone(page);
+      assert((await windowState(page)).editor.includes((await sceneText('en')).slice(0, 12)), `[${engine}] the scene did not type once the window was on screen`);
+      const typed = (await windowState(page)).editor;
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(600);
+      await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(1500);
+      const after = await windowState(page);
+      assert(after.phase === 'done' && after.editor === typed, `[${engine}] scrolling back replayed the scene: ${after.phase}`);
+    } finally {
+      await page.close();
+    }
+  },
+
+  async 'window-typing'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      const want = (await sceneText('en')).slice(0, 12);
+      await waitWindow(page, ({ editorText, paneText, arg }) => editorText.includes(arg) && paneText.includes(arg), want, 15000)
+        .catch(() => { throw new Error(`[${engine}] the scene's text ("${want}") did not show in both the editor and the preview`); });
+    });
+  },
+
+  async 'window-replay'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await clickMarker(page, WINDOW_SCENE);
+      await page.waitForFunction((n) => document.querySelector(`moss-demo-marker[name="${n}"]`).textContent.includes('Stop'), WINDOW_SCENE, { timeout: 20000 });
+      await windowDone(page);
+      assert((await marker(page)).button === 'Play', `[${engine}] the marker did not return to Play after the replay`);
+      const want = (await sceneText('en')).slice(0, 12);
+      await waitWindow(page, ({ editorText, paneText, arg }) => editorText.includes(arg) && paneText.includes(arg), want, 15000)
+        .catch(() => { throw new Error(`[${engine}] the replay's text ("${want}") did not show in both the editor and the preview`); });
+    });
+  },
+
+  async 'window-stop'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await clickMarker(page, WINDOW_SCENE);
+      await midScene(page);
+      await page.evaluate((n) => document.querySelector(`moss-demo-marker[name="${n}"] button`).click(), WINDOW_SCENE);
+      await windowDone(page);
+      const stopped = await windowState(page);
+      await page.waitForTimeout(800);
+      assert((await marker(page)).button === 'Play', `[${engine}] the marker did not read Play after Stop`);
+      assert((await windowState(page)).editor === stopped.editor, `[${engine}] the editor kept typing after Stop`);
+    });
+  },
+
+  async 'window-takeover-editor'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await clickMarker(page, WINDOW_SCENE);
+      await midScene(page);
+      await editorBody(page).click({ force: true });
+      await waitWindow(page, ({ el }) => el.phase === 'done', null, 3000)
+        .catch(() => { throw new Error(`[${engine}] a click in the editor did not stop the scene`); });
+      const held = (await windowState(page)).editor;
+      await page.waitForTimeout(800);
+      assert((await windowState(page)).editor === held, `[${engine}] the scene typed on after the reader's click`);
+    });
+  },
+
+  async 'window-takeover-preview'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await clickMarker(page, WINDOW_SCENE);
+      await midScene(page);
+      const box = await page.locator(PREVIEW_FRAME).boundingBox();
+      await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
+      await waitWindow(page, ({ el }) => el.phase === 'done', null, 3000)
+        .catch(() => { throw new Error(`[${engine}] a click in the preview did not stop the scene`); });
+    });
+  },
+
+  // The save-to-preview wire: what the reader types reaches the page, once for a burst of keys.
+  async 'window-reader-typing'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      const word = 'Zqxkwv';
+      await page.waitForTimeout(600);
+      const { rendered } = await windowState(page);
+      await typeAtEnd(page, `\n\n${word}`);
+      await waitWindow(page, ({ paneText, arg }) => paneText.includes(arg), word, 5000)
+        .catch(() => { throw new Error(`[${engine}] text the reader typed ("${word}") never reached the preview`); });
+      const draws = (await windowState(page)).rendered - rendered;
+      assert(draws >= 1 && draws < word.length, `[${engine}] ${word.length + 2} keystrokes drew the preview ${draws} times; a burst should draw it once or twice`);
+    });
+  },
+
+  async 'window-link-inside'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      const url = page.url();
+      const first = await windowState(page);
+      await clickInPane(page, 'a.breadcrumb-segment');
+      await waitWindow(page, ({ hostDoc, arg }) => hostDoc.documentElement.dataset.path !== arg, first.path, 8000)
+        .catch(() => { throw new Error(`[${engine}] a link in the preview did not open its page in the pane (still ${first.path})`); });
+      assert(page.url() === url, `[${engine}] a link in the preview navigated the docs page to ${page.url()}`);
+    });
+  },
+
+  async 'window-link-outside'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      const url = page.url();
+      await typeAtEnd(page, '\n\n[Away](https://example.com/)');
+      await waitWindow(page, ({ pane }) => !!pane?.contentDocument?.querySelector('a[href^="https://example.com"]'), null, 5000);
+      await page.waitForTimeout(800); // the typing's last draw must not clear the note
+      const { path } = await windowState(page);
+      await clickInPane(page, 'a[href^="https://example.com"]');
+      await waitWindow(page, ({ hostDoc }) => !hostDoc.querySelector('.note').hidden, null, 3000)
+        .catch(() => { throw new Error(`[${engine}] a link out of the folder showed no note`); });
+      const after = await windowState(page);
+      assert(after.path === path && page.url() === url, `[${engine}] a link out of the folder moved the pane (${after.path}) or the page (${page.url()})`);
+    });
+  },
+
+  async 'window-pane-scripts'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await typeAtEnd(page, '\n\n<script>document.documentElement.dataset.ran = "script"</script><img src="x:" onerror="document.documentElement.dataset.ran = \'onerror\'">\n\nAfter the scripts.');
+      await waitWindow(page, ({ paneText }) => paneText.includes('After the scripts.'), null, 8000);
+      await page.waitForTimeout(500);
+      const ran = await page.evaluate(() => document.querySelector('moss-window-demo .moss-demo__preview-wrap iframe')
+        .contentDocument.querySelector('iframe').contentDocument.documentElement.dataset.ran ?? null);
+      assert(ran === null, `[${engine}] a script typed into the page ran in the preview (${ran})`);
+    });
+  },
+
+  async 'window-theme'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+        await waitWindow(page, ({ editor, hostDoc, pane, arg }) => editor.contentDocument.documentElement.dataset.theme === arg
+          && hostDoc.documentElement.dataset.theme === arg && pane.contentDocument.documentElement.dataset.theme === arg, theme, 5000)
+          .catch(async () => { throw new Error(`[${engine}] the window did not follow the page to ${theme}: ${JSON.stringify(await windowState(page))}`); });
+      }
+    });
+  },
+
+  async 'window-locale'(browser, engine) {
+    for (const locale of WINDOW_LOCALES) {
+      await withWindow(browser, engine, { locale }, async (page) => {
+        const want = (await sceneText(locale)).slice(0, 6);
+        await waitWindow(page, ({ editorText, paneText, arg }) => editorText.includes(arg) && paneText.includes(arg), want, 15000)
+          .catch(() => { throw new Error(`[${engine}] ${locale}: its scene text ("${want}") did not show in the editor and preview`); });
+        const state = await windowState(page);
+        assert(locale === 'en' || state.previewSrc.includes(`lang=${locale}`), `[${engine}] ${locale}: the preview loaded ${state.previewSrc}`);
+        const labels = await page.evaluate(() => [...document.querySelectorAll('moss-window-demo iframe')].map((f) => f.title));
+        assert(locale === 'en' || labels.every((t) => /[一-鿿]/.test(t)), `[${engine}] ${locale}: frame titles are not in that language: ${labels.join(' | ')}`);
+      });
+    }
+  },
+
+  async 'window-hold-load'(browser, engine) {
+    const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+      const { page } = await openWindow(browser, engine, { ...options, settle: false });
+      try {
+        await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+        await page.waitForTimeout(2000);
+        const held = await windowState(page);
+        assert(!held.editorSrc && !held.previewSrc && held.phase === 'loading', `[${engine}] ${name}: the window loaded before Play: ${JSON.stringify({ phase: held.phase, src: held.editorSrc })}`);
+        await clickMarker(page, WINDOW_SCENE);
+        await windowDone(page);
+        assert((await windowState(page)).editor.includes((await sceneText('en')).slice(0, 12)), `[${engine}] ${name}: Play did not write the scene`);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+
+  // A real press, as a reader makes it: the still must not cover the marker or take the click.
+  async 'window-hold-load-play'(browser, engine) {
+    const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+      const { page } = await openWindow(browser, engine, { ...options, settle: false });
+      try {
+        const requested = [];
+        page.on('request', (r) => { if (/moss_bindings|app-editor|app-preview/.test(r.url())) requested.push(r.url()); });
+        await page.waitForTimeout(1000);
+        assert(requested.length === 0 && !(await windowState(page)).live, `[${engine}] ${name}: the window loaded before Play: ${requested.join(' ')}`);
+        await page.locator(`moss-demo-marker[name="${WINDOW_SCENE}"] button`).click({ timeout: 5000 })
+          .catch((e) => { throw new Error(`[${engine}] ${name}: the Play marker could not be pressed (${e.message.split('\n')[0]})`); });
+        await windowDone(page);
+        assert(requested.some((u) => /app-editor/.test(u)) && requested.some((u) => /moss_bindings/.test(u)), `[${engine}] ${name}: the editor and engine were not requested after Play`);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+
+  async 'window-narrow'(browser, engine) {
+    const { page } = await openWindow(browser, engine, { width: 390, settle: false });
+    try {
+      await page.waitForSelector(PREVIEW_FRAME);
+      const layout = await page.evaluate(() => {
+        const wrap = document.querySelector('moss-window-demo .moss-demo__preview-wrap');
+        const editor = wrap.previousElementSibling;
+        return { stacked: wrap.offsetTop > editor.offsetTop, overflow: document.documentElement.scrollWidth - innerWidth };
+      });
+      assert(layout.stacked && layout.overflow <= 1, `[${engine}] at 390px the window is not stacked without sideways scroll: ${JSON.stringify(layout)}`);
+      await windowDone(page);
+      const seen = await page.evaluate(() => {
+        const r = document.querySelector('moss-window-demo .moss-demo__preview-wrap').getBoundingClientRect();
+        return r.top < innerHeight && r.bottom > 0;
+      });
+      assert(seen, `[${engine}] at 390px the preview did not come into view while the scene typed`);
+      await waitWindow(page, ({ paneText, arg }) => paneText.includes(arg), (await sceneText('en')).slice(0, 12), 8000)
+        .catch(() => { throw new Error(`[${engine}] at 390px the preview does not show the typed text`); });
+    } finally {
+      await page.close();
+    }
+  },
+};
+
+// The spec file is the list: a row without a test, or a test without a row, is red.
+const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
+function checkInteractionSpec() {
+  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `(window-[a-z-]+)` \|/gm)].map(([, id]) => id);
+  const tests = Object.keys(WINDOW_TESTS);
+  const problems = [
+    ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),
+    ...tests.filter((id) => !rows.includes(id)).map((id) => `the test "${id}" has no row in the spec`),
+    ...rows.filter((id, i) => rows.indexOf(id) !== i).map((id) => `the spec lists "${id}" twice`),
+  ];
+  assert(problems.length === 0, `docs-demo-interactions.md and the window tests disagree: ${problems.join('; ')}`);
 }
 
 async function withBrowser(launcher, fn) {
@@ -755,23 +1077,36 @@ async function withBrowser(launcher, fn) {
   }
 }
 
-const engines = [['chromium', playwright.chromium], ['webkit', playwright.webkit]];
-for (const [engine, launcher] of engines) {
-  await withBrowser(launcher, (browser) => checkRestState(browser, engine));
-  await withBrowser(launcher, (browser) => checkEveryMarkerPlaysToDone(browser, engine));
-  await withBrowser(launcher, (browser) => checkInterruptStopsPlayback(browser, engine));
-  await withBrowser(launcher, (browser) => checkContextMenuFollowsLocale(browser, engine));
-  await withBrowser(launcher, (browser) => checkFixturesFrameDifferentProjects(browser, engine));
-  await withBrowser(launcher, (browser) => checkVersionsDiffShowsOwnText(browser, engine));
-  await withBrowser(launcher, (browser) => checkRightClickHollowTiming(browser, engine));
-  await withBrowser(launcher, (browser) => checkCollapseTreePointerOnBorder(browser, engine));
-  await withBrowser(launcher, (browser) => checkSecondLoadDoesNotNavigate(browser, engine));
-  await withBrowser(launcher, (browser) => checkLoadFailureRetries(browser, engine));
-  await withBrowser(launcher, (browser) => checkStickyLayout(browser, engine));
-  await withBrowser(launcher, (browser) => checkThemeFollowsPage(browser, engine));
-  await withBrowser(launcher, (browser) => checkToolbarShowsOnFocusAndFits(browser, engine));
-  await withBrowser(launcher, (browser) => checkNarrow(browser, engine));
-  await withBrowser(launcher, (browser) => checkDividerWidthsMatchArticle(browser, engine));
-  await withBrowser(launcher, (browser) => checkPlayDoesNotShiftPage(browser, engine));
-  console.log(`[${engine}] all checks passed`);
+// Every check runs whatever the ones before it found, so one run names all that is wrong.
+const CHECKS = [
+  checkRestState,
+  checkEveryMarkerPlaysToDone,
+  checkInterruptStopsPlayback,
+  checkContextMenuFollowsLocale,
+  checkFixturesFrameDifferentProjects,
+  checkVersionsDiffShowsOwnText,
+  checkRightClickHollowTiming,
+  checkSecondLoadDoesNotNavigate,
+  checkLoadFailureRetries,
+  checkTakesTheRightHalf,
+  checkStickyLayout,
+  checkThemeFollowsPage,
+  checkToolbarShowsOnFocusAndFits,
+  checkNarrow,
+  checkPageEdges,
+  checkPlayDoesNotShiftPage,
+  checkInteractionSpec,
+  ...Object.entries(WINDOW_TESTS).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
+];
+const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
+const failures = [];
+for (const [engine, launcher] of [['chromium', playwright.chromium], ['webkit', playwright.webkit]]) {
+  for (const check of CHECKS.filter((c) => !only || c.name.includes(only))) {
+    await withBrowser(launcher, (browser) => check(browser, engine)).then(
+      () => console.log(`ok   [${engine}] ${check.name}`),
+      (error) => { failures.push(error); console.error(`FAIL [${engine}] ${check.name}: ${error.message}`); },
+    );
+  }
 }
+console.log(failures.length ? `${failures.length} checks failed` : 'all checks passed');
+process.exitCode = failures.length ? 1 : 0;

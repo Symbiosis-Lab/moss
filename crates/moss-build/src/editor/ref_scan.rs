@@ -82,11 +82,11 @@ pub fn scan_project_references_to(
         .map_err(|e| format!("Cannot canonicalize target '{}': {}", target_abs.display(), e))?;
 
     // Compute root-relative target path (forward slashes).
-    let target_root_rel = canonical_target
-        .strip_prefix(&canonical_root)
-        .map_err(|_| format!("Target '{}' is not inside project root", target_abs.display()))?
-        .to_string_lossy()
-        .replace('\\', "/");
+    let target_root_rel = moss_core::slug::slashed(
+        canonical_target
+            .strip_prefix(&canonical_root)
+            .map_err(|_| format!("Target '{}' is not inside project root", target_abs.display()))?,
+    );
 
     let target_is_dir = canonical_target.is_dir();
 
@@ -109,7 +109,7 @@ pub fn scan_project_references_to(
         // Root-relative from_source for the classifier.
         let from_source = file_path
             .strip_prefix(&canonical_root)
-            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_default();
 
         // (ref_text, byte offset) from BOTH passes: bracketed markdown tokens
@@ -194,11 +194,11 @@ fn clean_references_to(
     };
     // A target outside the project root is an error, not a silent "" (which
     // would coerce every ref to "match" the empty root-relative prefix).
-    let target_root_rel = canonical_target
-        .strip_prefix(canonical_root)
-        .map_err(|_| format!("Path '{}' is not inside project root", target_abs.display()))?
-        .to_string_lossy()
-        .replace('\\', "/");
+    let target_root_rel = moss_core::slug::slashed(
+        canonical_target
+            .strip_prefix(canonical_root)
+            .map_err(|_| format!("Path '{}' is not inside project root", target_abs.display()))?,
+    );
     let target_is_dir = canonical_target.is_dir();
 
     for entry in site_pages(canonical_root) {
@@ -209,14 +209,13 @@ fn clean_references_to(
         };
         let from_source = file_path
             .strip_prefix(canonical_root)
-            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_default();
 
         let rewritten =
             rewrite_for_removal(&source, &from_source, &target_root_rel, ctx, target_is_dir);
         if rewritten != source {
-            // allow:raw_write the vault's own .md source, rewritten in place after a rename -- not build output
-            std::fs::write(file_path, &rewritten)
+            crate::infra::atomic_write::replace_page(file_path, rewritten.as_bytes())
                 .map_err(|e| format!("Failed to write '{}': {}", file_path.display(), e))?;
         }
     }
@@ -272,7 +271,7 @@ pub fn plan_loose(project_root: &Path, moves: &[(String, String)]) -> Result<Loo
         planned.push((old_c, new.clone()));
     }
     // Spelled relative to the folder as given; a path outside it is not announced.
-    let rel = |p: &Path| p.strip_prefix(project_root).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
+    let rel = |p: &Path| p.strip_prefix(project_root).ok().map(moss_core::slug::slashed);
     let mut pairs = Vec::new();
     for (old, new) in moves {
         let (old, new) = (Path::new(old), Path::new(new));

@@ -54,7 +54,7 @@ async fn record_what_is_live(
     let live = super::read_live_article_map(mp).await;
     let published = live_baseline::from_sealed(sealed);
     let live = live.map(|map| super::pinned_to(map, &published));
-    super::record_what_is_live(mp, sealed, target, history, live.as_ref(), published, &std::collections::HashMap::new()).await
+    super::record_what_is_live(mp, sealed, target, history, live.as_ref(), published, &std::collections::HashMap::new(), &Default::default()).await
 }
 
 // ── The record of what is live ──────────────────────────────────────────
@@ -331,7 +331,7 @@ async fn a_landed_publish_snapshots_into_publish_history() {
     let manifest = sealed(&[("hello.md", "hello/index.html", "h-hello", b"H")]);
     let ports = crate::deploy::one_shot::HeadlessDeployPorts;
     let history = crate::deploy::history::HistoryStore::at(history_root.path().to_path_buf());
-    super::record_landed(vault.path(), &manifest, TARGET, &ports, &history).await;
+    super::record_landed(vault.path(), &manifest, &Default::default(), TARGET, &ports, &history).await;
 
     // `HistoryStore::at` is the explicit-directory test seam, so this vault's
     // data lands directly under `history_root` rather than the real
@@ -400,7 +400,7 @@ fn seal(vault: &std::path::Path, articles: &[(&str, &str)], folders: &[(&str, &s
 pub(crate) async fn land(vault: &std::path::Path, sealed: &SealedManifest) -> PublishedSnapshot {
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    super::record_landed(vault, sealed, TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(vault, sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
     published_record::load_for(&MossPaths::new(vault), Some(TARGET)).expect("a record")
 }
 
@@ -410,7 +410,7 @@ pub(crate) async fn land(vault: &std::path::Path, sealed: &SealedManifest) -> Pu
 async fn a_publish_keeps_each_new_pages_stamped_bytes() {
     let (vault, sealed) = stamped_vault(&[("posts/a.md", "---\ntitle: A\n---\nBody\n")], &[("posts/a.md", "aabbccdd")], &[], &["posts/a.md"]);
     let history = crate::deploy::history::HistoryStore::in_vault(vault.path());
-    super::record_landed(vault.path(), &sealed, TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(vault.path(), &sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
     let (id, _) = history.list_records().pop().expect("a version");
     let kept = history.read_version(&id, "posts/a.md").expect("the page is kept");
     assert_eq!(String::from_utf8(kept).unwrap(), read(vault.path(), "posts/a.md"));
@@ -429,7 +429,7 @@ async fn a_page_stamped_again_after_its_publish_redeploys() {
     let land = |sealed: SealedManifest| {
         let history = history.clone();
         let vault = vault.path().to_path_buf();
-        async move { super::record_landed(&vault, &sealed, TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await }
+        async move { super::record_landed(&vault, &sealed, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await }
     };
     land(sealed).await;
     std::fs::write(vault.path().join("posts/a.md"), unstamped).unwrap();
@@ -443,13 +443,13 @@ fn read(vault: &std::path::Path, path: &str) -> String {
     std::fs::read_to_string(vault.join(path)).unwrap()
 }
 
-/// A minted uid can read as a YAML number (`753659e7` is a float, `46160604` an
+/// A minted uid can read as a YAML number (`753659e7` is a float, `20304050` an
 /// integer); stamped unquoted, the next build would read another uid and the
 /// page would lose its comment thread.
 #[test]
 fn a_stamped_uid_reads_back_as_written_whatever_its_digits() {
     let dir = tempfile::tempdir().unwrap();
-    for (i, uid) in ["753659e7", "46160604", "12e45678", "abcd1234"].iter().enumerate() {
+    for (i, uid) in ["753659e7", "20304050", "12e45678", "abcd1234"].iter().enumerate() {
         let source = format!("p{i}.md");
         let text = "---\ntitle: T\n---\nBody\n";
         std::fs::write(dir.path().join(&source), text).unwrap();
@@ -576,7 +576,7 @@ async fn a_rebuild_during_the_upload_does_not_change_the_addresses_the_receipt_n
 
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    let summary = super::record_landed(vault.path(), &second, TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    let summary = super::record_landed(vault.path(), &second, &Default::default(), TARGET, &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
 
     let rows: Vec<(&str, crate::deploy::change_record::PageChangeKind)> = summary.records.iter().map(|r| (r.path.as_str(), r.kind)).collect();
     assert_eq!(rows, [("posts/b/", crate::deploy::change_record::PageChangeKind::Added)]);
@@ -641,7 +641,7 @@ async fn send_copies(root: &std::path::Path) -> Vec<String> {
 }
 
 /// The latest build's article map, holding post `a` edited after its landing.
-fn rebuild_with_an_edit(root: &std::path::Path) {
+pub(crate) fn rebuild_with_an_edit(root: &std::path::Path) {
     let mut rebuilt = crate::build::scan::article_map::ArticleMap::default();
     rebuilt.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "Edited", "Edited words."));
     let map = MossPaths::new(root).article_map();
@@ -677,16 +677,14 @@ pub(crate) fn seal_post_naming(root: &std::path::Path, own: Option<&[&str]>) -> 
     sealed
 }
 
-/// A copy whose channel waits on a panel the person closed ends when moss
-/// cancels it: the send goes on to the next channel instead of holding the
-/// folder's turn until the plugin gives up.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_cancelled_copy_lets_the_next_channel_send() {
+/// Both channels' outcomes when the panel `first`'s copy waits on is closed;
+/// `first` answers with `publish`, a hook body.
+async fn sent_with_the_first_panel_closed(publish: &str) -> (Option<crate::syndication::send::Outcome>, Option<crate::syndication::send::Outcome>) {
     use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
     let vault = tempfile::tempdir().unwrap();
     let root = vault.path();
     let posted = "async function (job) { return { success: true, copy: { id: job.post.url, url: 'https://example.social/1' } }; }";
-    crate::syndication::test_channel(root, "first", "{ publish_copy: async function () { await new Promise(r => setTimeout(r, 60000)); return { success: true }; } }");
+    crate::syndication::test_channel(root, "first", &format!("{{ publish_copy: async function () {{ {publish} }} }}"));
     crate::syndication::test_channel(root, "second", &format!("{{ publish_copy: {posted} }}"));
     land(root, &seal_post_naming(root, Some(&["first", "second"]))).await;
 
@@ -706,14 +704,30 @@ async fn a_cancelled_copy_lets_the_next_channel_send() {
     // The hook becomes cancellable a moment after the send reports it started.
     let sent = tokio::time::timeout(wait, async move {
         while !send.is_finished() {
-            manager.cancel_copy("first");
+            manager.cancel_copy("first", true);
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         send.await.unwrap()
     }).await.expect("the send ends once the waiting copy is cancelled");
     let outcome = |channel: &str| sent.iter().find(|s| s.channel == channel).map(|s| s.outcome.clone());
-    assert!(matches!(outcome("first"), Some(Outcome::Unconfirmed { .. })), "{sent:?}");
-    assert!(matches!(outcome("second"), Some(Outcome::Posted { .. })), "{sent:?}");
+    (outcome("first"), outcome("second"))
+}
+
+/// A copy whose channel waits on a panel the person closed ends when moss
+/// cancels it: the send goes on to the next channel instead of holding the
+/// folder's turn until the plugin gives up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_copy_lets_the_next_channel_send() {
+    use crate::syndication::send::Outcome;
+    let sent = sent_with_the_first_panel_closed("await new Promise(r => setTimeout(r, 60000)); return { success: true };").await;
+    assert!(matches!(sent, (Some(Outcome::Unconfirmed { .. }), Some(Outcome::Posted { .. }))), "{sent:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_copy_that_answers_as_its_panel_closes_keeps_its_answer() {
+    use crate::syndication::send::Outcome;
+    let sent = sent_with_the_first_panel_closed("await new Promise(r => setTimeout(r, 1000)); return { success: true, copy: { id: '1', url: 'https://example.social/1' } };").await;
+    assert!(matches!(sent, (Some(Outcome::Posted { .. }), Some(Outcome::Posted { .. }))), "{sent:?}");
 }
 
 /// Naming a channel on a live post changes no output, so the next publish
@@ -733,6 +747,108 @@ async fn a_live_post_that_newly_names_a_channel_gets_its_copy_though_no_page_cha
 
     assert!(records.exists("aaaa0001", "notes"), "the landing plans the copy the post now names");
     assert_eq!(send_copies(root).await.len(), 1);
+}
+
+/// The same send where the publish was made on another computer: its build is
+/// not on this computer, so the copy is planned from the folder's own map,
+/// kept to what the publish record says is live.
+#[tokio::test]
+async fn a_send_of_one_live_post_published_from_another_computer_starts_its_copy() {
+    use crate::syndication::send::{Outcome, Sent};
+    let vault = syndicating_vault();
+    let (planned, sent) = send_alone_published_elsewhere(vault.path(), true).await;
+    assert!(planned, "the send plans the copy though its publish's build is elsewhere");
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+}
+
+/// The folder's map belongs to its latest build: a post in it that the publish
+/// did not put live gets no copy.
+#[tokio::test]
+async fn a_send_of_one_post_published_elsewhere_plans_nothing_the_publish_did_not_put_live() {
+    let vault = syndicating_vault();
+    let (planned, _) = send_alone_published_elsewhere(vault.path(), false).await;
+    assert!(!planned, "a post the publish did not put live gets no copy");
+}
+
+async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool) -> (bool, Vec<crate::syndication::send::Sent>) {
+    use crate::syndication::send::{after_live, SendOptions, Sent};
+    let sealed = seal_post_naming(root, None);
+    land(root, &sealed).await;
+    // The publish record names a build this computer never had.
+    let mp = MossPaths::new(root);
+    let mut record = published_record::load_for(&mp, Some(TARGET)).expect("a record");
+    record.generation_id = "b68a3f47372d1268".into();
+    if !post_live {
+        record.triples = Some(Vec::new());
+    }
+    published_record::save(&mp, &record).unwrap();
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+    (crate::syndication::record::Records::in_vault(&mp).exists("aaaa0001", "notes"), sent)
+}
+
+/// The author turns a channel on in the rail for a post that is already live
+/// and sends that post alone, the website off. No publish plans its copy (none
+/// changes the page), so the send starts it.
+#[tokio::test]
+async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let sealed = seal_post_naming(root, None);
+    land(root, &sealed).await;
+    // What moss's own publish records: the site's id, and the build it shipped under that site.
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, sealed.generation_id()).unwrap();
+    // The rail reads the build's own map, which the build beside that publish wrote.
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    let records = crate::syndication::record::Records::in_vault(&MossPaths::new(root));
+    assert!(!records.exists("aaaa0001", "notes"), "nothing names the channel yet");
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    assert!(records.exists("aaaa0001", "notes"), "the send plans the copy the rail turned on");
+    assert!(matches!(sent.as_slice(), [Sent { outcome: Outcome::Posted { .. }, .. }]), "{sent:?}");
+}
+
+/// A build made after the publish, a draft not yet live, is what the folder's
+/// state names; the copy a send of one post starts carries the published page.
+#[tokio::test]
+async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
+    use crate::syndication::send::{after_live, Outcome, SendOptions, Sent};
+    let vault = syndicating_vault();
+    let root = vault.path();
+    let published = seal_post_naming(root, None);
+    land(root, &published).await;
+    crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
+    let draft = seal_posts(root, &[("a", "aaaa0001", "B", "Words.")]);
+    crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
+    let mut built = crate::build::scan::article_map::ArticleMap::default();
+    built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
+    built.save(&root.join(".moss")).unwrap();
+    crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
+
+    let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
+    let emit = |_: &Sent| {};
+    let opts = SendOptions { only_source: Some("posts/a.md"), ..SendOptions::test("https://example.org", &emit) };
+    let sent = after_live(root, &opts, || cache.get_or_create(&root.to_string_lossy())).await;
+
+    let urls: Vec<&str> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Posted { url } => Some(url.as_str()), _ => None }).collect();
+    assert!(matches!(urls.as_slice(), [url] if url.starts_with("https://example.social/A%20")), "{sent:?}");
 }
 
 /// A rebuild during the upload can edit a published article and delete
@@ -765,7 +881,7 @@ async fn a_later_landing_on_another_target_does_not_change_a_due_copys_text() {
     let edited = seal_posts(root, &[("a", "aaaa0001", "Edited", "Edited words.")]);
     let history = tempfile::tempdir().unwrap();
     let history = crate::deploy::history::HistoryStore::at(history.path().to_path_buf());
-    super::record_landed(root, &edited, "onionpress:other", &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
+    super::record_landed(root, &edited, &Default::default(), "onionpress:other", &crate::deploy::one_shot::HeadlessDeployPorts, &history).await;
 
     let posted = send_copies(root).await;
     assert_eq!(posted.len(), 1, "{posted:?}");
@@ -815,6 +931,7 @@ async fn a_page_reads_back_as_its_landing_published_it_after_an_edit() {
     land(root, &landed).await;
     crate::vault::deployment_state::record_publish(
         &root.to_string_lossy(),
+        "moss:site-1",
         crate::vault::deployment_state::PublishOutcome { url: "https://example.org".into(), generation_id: Some(landed.generation_id().to_string()), ..Default::default() },
     )
     .unwrap();
@@ -861,4 +978,87 @@ async fn an_update_carries_the_text_its_landing_published() {
     let updated: Vec<&String> = sent.iter().filter_map(|s| match &s.outcome { Outcome::Updated { url } => Some(url), _ => None }).collect();
     assert_eq!(updated.len(), 1, "{:?}", sent.iter().map(|s| &s.outcome).collect::<Vec<_>>());
     assert!(updated[0].contains("Revised") && !updated[0].contains("Edited"), "{updated:?}");
+}
+
+/// A folder signed in to moss and published to another host: moss's service is
+/// handed the settings that host is never sent, and what readers left there
+/// comes home with the publish.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_elsewhere_hands_moss_the_settings_and_brings_the_records_home() {
+    use crate::identity::verify_email::verify_email_tests::{Folder, Seta};
+    use mockito::Matcher;
+    let mut service = mockito::Server::new_async().await;
+    let letter = serde_json::json!({ "subject": "Welcome" });
+    let commerce = serde_json::json!({ "site_id": "my-site" });
+    let declared = service
+        .mock("POST", "/api/sites/my-site/addresses")
+        .match_body(Matcher::Json(serde_json::json!({
+            "address": "https://notes.example.org",
+            "files": { ".moss-email/welcome.default.json": letter, "_moss/commerce.json": commerce },
+        })))
+        .with_body("{}")
+        .expect(1)
+        .create_async()
+        .await;
+    let record = serde_json::json!({ "records": [{ "seq": 1, "type": "subscribed" }], "cursor": 1, "more": false });
+    service
+        .mock("GET", Matcher::Regex("^/api/sites/my-site/subscriber-events".into()))
+        .with_header("content-type", "application/json")
+        .with_body(record.to_string())
+        .create_async()
+        .await;
+    let mut seta = Seta::start(0, "verified").await;
+    seta.url = service.url();
+    let folder = Folder::new(&seta);
+    let root = folder.dir.path();
+    let folder_str = root.to_string_lossy();
+    let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
+    config.site_id = Some("my-site".to_string());
+    crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
+
+    let mut pending = PendingManifest::new(SiteHashes::default());
+    let files = [
+        (ServedPath::from_source("index.html").unwrap(), "home".to_string()),
+        (ServedPath::for_commerce_json(), commerce.to_string()),
+    ];
+    for (path, body) in &files {
+        pending.register(path, body.as_bytes(), crate::build::manifest::HashBucket::Files);
+    }
+    pending.record_service_files([(".moss-email/welcome.default.json".to_string(), letter.clone())].into());
+    let sealed = pending.seal();
+    std::fs::create_dir_all(MossPaths::new(root).generations_dir()).unwrap();
+    sealed.write_publish_view(&MossPaths::new(root).generations_dir()).unwrap();
+    let generation = MossPaths::new(root).generation_dir(sealed.generation_id());
+    for (path, body) in &files {
+        let at = generation.join(path.as_str());
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, body).unwrap();
+    }
+    let deployment = crate::plugins::types::DeploymentInfo {
+        method: crate::config::deployment::SERVER_TARGET_ID.into(),
+        url: "https://notes.example.org".into(),
+        deployed_at: "2026-12-03T00:00:00Z".into(),
+        metadata: Default::default(),
+        dns_target: None,
+        addresses: Vec::new(),
+    };
+
+    super::record_publish_landed(root, &sealed, &deployment.method, &deployment, None, &crate::deploy::one_shot::HeadlessDeployPorts).await;
+
+    declared.assert_async().await;
+    let held = std::fs::read_to_string(root.join(".moss/data/email/events.jsonl")).expect("the readers' records came home");
+    assert!(held.contains("subscribed"), "{held}");
+}
+
+/// A visitor may be typing in the file, and a curator copies it: a stamp would
+/// collide with the one and give the other a second page with its id.
+#[tokio::test]
+async fn a_page_in_a_guest_folder_is_never_written_and_keeps_its_uid_in_the_record() {
+    let pages = [("gifts/a.md", "aabbccdd"), ("posts/b.md", "bbccddee")];
+    let (vault, sealed) = stamped_vault(&[("gifts/a.md", "A gift\n"), ("posts/b.md", "A post\n"),
+        (".moss/config.toml", "schema_version = 7\n[build]\nguest = [\"gifts\"]\n")], &pages, &[], &["gifts/a.md", "posts/b.md"]);
+    let record = land(vault.path(), &sealed).await;
+    assert_eq!(read(vault.path(), "gifts/a.md"), "A gift\n");
+    assert!(read(vault.path(), "posts/b.md").contains("bbccddee"));
+    assert!(record.sources.contains_key("gifts/a.md"));
 }

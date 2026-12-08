@@ -16,7 +16,7 @@ pub struct FolderEmbedParams {
     pub lazy_cards: bool,
     pub limit: Option<usize>,
     pub sort: Option<SortAxis>,
-    pub style: Option<String>,   // "list" | "summary" | "lead" | "grid" | "stream"
+    pub style: Option<String>,   // "list" | "summary" | "lead" | "grid" | "poster" | "stream"
     pub depth: Option<String>,   // "direct" | "all"
     pub group: Option<String>,   // "year" | "none" | "upcoming"
     /// Listing filter: "only" keeps pages that have a cover. Applied after
@@ -27,6 +27,12 @@ pub struct FolderEmbedParams {
     /// has ended, or has not. A page with no start or date is past; one
     /// whose start is empty or unreadable is in neither.
     pub when: Option<String>,
+    /// Listing filter: each `where:<field>=<value>`; a page is kept when it matches all.
+    pub wheres: Vec<crate::page::listing::Where>,
+    /// `by:<field>`: split each row of `style:bars` by that field's values.
+    pub by: Option<String>,
+    /// `count:<kind>`: each row of `style:bars` counts the group's term in that kind.
+    pub count: Option<String>,
     /// How many of a page's own pictures a `style:summary` row draws as a
     /// strip, in place of its one cover: [`MIN_PICTURES`] to [`MAX_PICTURES`].
     pub pictures: Option<usize>,
@@ -35,6 +41,8 @@ pub struct FolderEmbedParams {
     /// `repeat:none`: leave out the pages a listing earlier on the same page
     /// already shows, before `limit` counts.
     pub skip_repeats: bool,
+    /// `dates:none`: the cards keep their order but show no date.
+    pub no_dates: bool,
     /// Raw sizing token (e.g. `"80%"`, `"800x600"`). Parsed to a `Sizing`
     /// at render time and applied ONLY to the static-index iframe branch
     /// (the card-grid listing branch ignores it). Stored raw so the
@@ -127,7 +135,7 @@ pub fn picture_count(raw: &str) -> Result<usize, String> {
 }
 
 /// Recognized keys for the keyed (`key:value` / `key=value`) grammar.
-pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "pictures", "motion", "more", "size", "repeat"];
+pub const KNOWN_KEYS: &[&str] = &["limit", "sort", "style", "depth", "group", "covers", "when", "where", "by", "count", "pictures", "motion", "more", "size", "repeat", "dates"];
 
 /// A segment is keyed when it has at least one known key.
 /// Unknown keys beside a known one are ignored and reported.
@@ -181,19 +189,19 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
             match k.trim() {
                 "limit" => out.limit = v.trim().parse().ok(),
                 "sort" => {
-                    out.sort = match v.trim() {
-                        "date" => Some(SortAxis::Date),
-                        "date-asc" => Some(SortAxis::DateAsc),
-                        "weight" => Some(SortAxis::Weight),
-                        "title" => Some(SortAxis::Title),
-                        _ => None,
-                    }
+                    out.sort = SortAxis::named(v.trim());
                 }
                 "style" => out.style = Some(v.trim().to_string()),
                 "depth" => out.depth = Some(v.trim().to_string()),
                 "group" => out.group = Some(v.trim().to_string()),
                 "covers" => out.covers = Some(v.trim().to_string()),
                 "when" => out.when = Some(v.trim().to_string()).filter(|w| matches!(w.as_str(), "past" | "upcoming")),
+                "where" => match crate::page::listing::Where::parse(v) {
+                    Some(filter) => out.wheres.push(filter),
+                    None => out.unknown_keys.push(format!("where:{}", v.trim())),
+                },
+                "by" => out.by = Some(v.trim().to_string()).filter(|f| !f.is_empty()),
+                "count" => out.count = Some(v.trim().to_string()).filter(|k| !k.is_empty()),
                 "pictures" => match picture_count(v) {
                     Ok(n) => out.pictures = Some(n),
                     // Reported with the unknown keys: the value, not the key, is what moss cannot use.
@@ -206,6 +214,10 @@ fn merge_keyed_params(out: &mut FolderEmbedParams, raw: &str) {
                 "repeat" => match v.trim() {
                     "none" => out.skip_repeats = true,
                     other => out.unknown_keys.push(format!("repeat:{other}")),
+                },
+                "dates" => match v.trim() {
+                    "none" => out.no_dates = true,
+                    other => out.unknown_keys.push(format!("dates:{other}")),
                 },
                 "more" => {
                     let v = v.trim();
@@ -347,7 +359,11 @@ pub fn listing_marker(inner: &str, source_path: &str) -> Option<String> {
         return None;
     }
     let options = inner.split_once('|').map_or("", |(_, options)| options);
-    Some(emit_marker(target, source_path, &classify_folder_segments(options)))
+    let params = classify_folder_segments(options);
+    let marker = emit_marker(target, source_path, &params);
+    // A line holding only a comment is a block of raw HTML; text around the
+    // marker keeps a lone number a paragraph, as it is inside a sentence.
+    Some(if crate::page::listing_style::draws_block(params.style.as_deref()) { marker } else { format!("<span class=\"moss-count\">{marker}</span>") })
 }
 
 /// The `key=value|…` body of a marker, without its delimiters.
@@ -372,6 +388,15 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
     if let Some(ref w) = params.when {
         parts.push(format!("when={}", w));
     }
+    for filter in &params.wheres {
+        parts.push(format!("where={}", marker_encode(&format!("{}={}", filter.field, filter.value))));
+    }
+    if let Some(ref by) = params.by {
+        parts.push(format!("by={}", marker_encode(by)));
+    }
+    if let Some(ref kind) = params.count {
+        parts.push(format!("count={}", marker_encode(kind)));
+    }
     if let Some(n) = params.pictures {
         parts.push(format!("pictures={}", n));
     }
@@ -380,6 +405,9 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
     }
     if params.skip_repeats {
         parts.push("repeat=none".to_string());
+    }
+    if params.no_dates {
+        parts.push("dates=none".to_string());
     }
     if let Some(ref m) = params.more {
         parts.push(format!("more={}", marker_encode(m)));
@@ -428,7 +456,7 @@ pub fn emit_marker(path: &str, from: &str, params: &FolderEmbedParams) -> String
             match s {
                 SortAxis::Date => "date",
                 SortAxis::DateAsc => "date-asc",
-                SortAxis::Weight => "weight",
+                SortAxis::Order => "order",
                 SortAxis::Title => "title",
             }
         ));

@@ -24,13 +24,22 @@ import { fileURLToPath } from "node:url";
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), "..", "site");
 const code = (s) => "`" + s + "`";
-const cell = (s) => String(s ?? "").replace(/\|/g, "\\|").replace(/\n+/g, " ").trim();
+// describe's text is prose, not markdown: a wikilink, link or tag it quotes is set as code so the
+// page shows it rather than resolving or swallowing it. Odd split parts are already code.
+const literal = (s) =>
+  s.split("`").map((part, i) => (i % 2 ? part : part.replace(/!?\[\[[^\]]+\]\]|\[[^\]]*\]\([^)]*\)|<\/?[a-z][^>]*>/g, code))).join("`");
+const cell = (s) => literal(String(s ?? "")).replace(/\|/g, "\\|").replace(/\n+/g, " ").trim();
 const table = (headers, rows) =>
   [
     "| " + headers.join(" | ") + " |",
     "|" + headers.map(() => "---").join("|") + "|",
     ...rows.map((r) => "| " + r.map(cell).join(" | ") + " |"),
   ].join("\n");
+
+// Names moss still reads but nobody should write: `moss describe` lists them, the pages don't.
+const forReaders = (list) => (list ?? []).filter((x) => !/^(Internal:|Deprecated\.|Legacy alias)/.test(x.description ?? ""));
+// describe names a moss class bare and any other owner as a selector.
+const selector = (owner) => (owner.startsWith("moss-") ? `.${owner}` : owner);
 
 const REF = "docs/reference/";
 
@@ -69,12 +78,12 @@ function regionsFor(d) {
     ),
   };
 
-  // Plugin hooks — [Hook, Arity, Context, Description]
+  // Plugin hooks — [Hook, Arity, Context, Turned on by, Description]
   out["hooks"] = {
     page: REF + "Plugin reference.md",
     md: table(
-      ["Hook", "Arity", "Context", "Description"],
-      (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.description || ""]),
+      ["Hook", "Arity", "Context", "Turned on by", "Description"],
+      (d.plugin_hooks ?? []).map((h) => [code(h.name), h.arity, code(h.context), h.capability ? code(h.capability) : "", h.description || ""]),
     ),
   };
 
@@ -83,7 +92,7 @@ function regionsFor(d) {
     page: REF + "Plugin reference.md",
     md: table(
       ["Field", "Type", "Required", "Description"],
-      (d.manifest_fields ?? []).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
+      forReaders(d.manifest_fields).map((f) => [code(f.name), code(f.type), f.required ? "yes" : "no", f.description || ""]),
     ),
   };
 
@@ -110,7 +119,16 @@ function regionsFor(d) {
     page: REF + "Theme reference.md",
     md: table(
       ["Property", "Set on", "Default", "Description"],
-      (d.custom_properties ?? []).map((c) => [code(c.name), c.owner ? code(`.${c.owner}`) : "", c.default == null ? "" : code(c.default), c.description || ""]),
+      (d.custom_properties ?? []).map((c) => [code(c.name), c.owner ? code(selector(c.owner)) : "", c.default == null ? "" : code(c.default), c.description || ""]),
+    ),
+  };
+
+  // Page settings — [Field, Type, Group, Description], in the editor's groups
+  out["page-fields"] = {
+    page: REF + "Page settings reference.md",
+    md: table(
+      ["Field", "Type", "Group", "Description"],
+      forReaders(d.frontmatter).map((f) => [code(f.name), f.type || "", f.group || "", f.description || ""]),
     ),
   };
 

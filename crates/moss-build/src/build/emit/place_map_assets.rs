@@ -61,8 +61,8 @@ use crate::vault::places::Gazetteer;
 /// condition that its source is acknowledged, so the text is the same file
 /// the pack's source manifest ships beside it.
 const NOTICE: &str = include_str!("../../../data/place-map/NOTICE");
-const COUNTRY_NOTICE: &str = include_str!("../../../data/place-map/country-NOTICE");
-const REGIONS_NOTICE: &str = include_str!("../../../data/place-map/regions-NOTICE");
+/// A country map draws the pack's land and none of its relief.
+const LAND_NOTICE: &str = "Natural Earth: the land under the map is in the public domain. Source and terms: https://www.naturalearthdata.com/about/terms-of-use/\n";
 
 /// `tiles.json`'s own shape: `k` and the grid's `columns`/`rows` alongside
 /// the emitted cells, so the runtime never has to hardcode or re-derive the
@@ -235,27 +235,27 @@ impl Asset {
     }
 }
 
-/// For each atlas a site's country maps draw (the world, or one country's
-/// regions): `NOTICE.txt` in a directory named after its shapes' source, and,
-/// when one of those maps has search on, its search index beside it. The
-/// shapes are drawn inline, so nothing else is emitted for them.
+/// For each set of shapes a site's country maps draw: `NOTICE.txt` with the
+/// files' and the land's credits in a directory named after their digest, and, when one of
+/// those maps has search on, its search index beside it. The shapes are drawn
+/// inline and the files themselves are never published.
 pub fn emit_country_assets(documents: &[crate::build::types::ParsedDocument], output_dir: &Path, pending: &mut PendingManifest) {
-    let mut atlases: Vec<(&'static place_map::country_map::matching::Atlas, bool)> = Vec::new();
+    let mut sets: Vec<(&place_map::shapes::Shapes, bool)> = Vec::new();
     for model in documents.iter().filter_map(|d| d.country_map.as_ref()) {
-        let atlas = model.atlas();
-        match atlases.iter_mut().find(|(a, _)| std::ptr::eq(*a, atlas)) {
+        let Some(joined) = model.joined.as_ref().filter(|j| !j.rows.is_empty()) else { continue };
+        match sets.iter_mut().find(|(s, _)| s.digest == joined.shapes.digest) {
             Some((_, search)) => *search |= model.spec.search,
-            None => atlases.push((atlas, model.spec.search)),
+            None => sets.push((&*joined.shapes, model.spec.search)),
         }
     }
-    for (atlas, search) in atlases {
-        let notice = if atlas.regions_of.is_some() { REGIONS_NOTICE } else { COUNTRY_NOTICE };
-        let mut files = vec![("NOTICE.txt".to_string(), notice.to_string())];
+    for (shapes, search) in sets {
+        let notice = [shapes.notice.as_str(), LAND_NOTICE].into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join("\n");
+        let mut files = vec![("NOTICE.txt".to_string(), notice)];
         if search {
-            files.push((place_map::country_map::search::file(atlas), place_map::country_map::search::index(atlas)));
+            files.push((place_map::country_map::search::FILE.to_string(), place_map::country_map::search::index(shapes)));
         }
         for (name, body) in files {
-            let result = ServedPath::for_place_map_asset(&atlas.shapes.digest, &name)
+            let result = ServedPath::for_place_map_asset(&shapes.digest, &name)
                 .map_err(|e| e.to_string())
                 .and_then(|sp| BuildContext::for_render(output_dir, pending).emit(&sp, body.as_bytes(), HashBucket::Files).map_err(|e| e.to_string()));
             if let Err(error) = result {
@@ -383,7 +383,7 @@ pub fn emit_with_layers(
                     record.transforms.insert(
                         name.clone(),
                         TransformEntry {
-                            kept_for: None, validation: None,
+                            validation: None,
                             oid,
                             size: bytes.len() as u64,
                             params: serde_json::json!({ "generator_version": GENERATOR_VERSION, "xxh3": xxh3 }),

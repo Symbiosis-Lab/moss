@@ -683,3 +683,32 @@ fn a_script_that_is_not_served_is_not_named() {
     assert_eq!(assert_named_are_published(&site, &site.notes), ["maps/detail.js"], "{:?}", site.notes);
     assert!(!site.output("script.js").exists());
 }
+
+/// A network's copy is made from the article map, so a members page goes out as its public part alone.
+#[test]
+fn a_copy_of_a_members_page_holds_nothing_from_below_the_line() {
+    use moss_build::syndication::{channel::ChannelSpec, shape::{shape_with, ShapeOptions}};
+    let page = format!("---\ntitle: Tide tables\ndate: 2026-01-01\nmembers: subscribers\nsyndicate: [bluesky]\n---\nVisible preview.\n<!--members-only-->\n{SECRET}\n\n![{SECRET}](/{SECRET}.jpg)\n");
+    let no_line = format!("---\ntitle: Moon tables\ndate: 2026-01-02\nmembers: subscribers\nsyndicate: [bluesky]\n---\n{SECRET}\n");
+    let site = site::Site::new(&[(".moss/config.toml", CONFIG), ("index.md", "# Journal\n"), ("tides.md", &page), ("moon.md", &no_line)]);
+    for gated in ["_gated/tides/index.html", "_gated/moon/index.html"] {
+        assert!(site.html(gated).contains(SECRET), "{gated} is the members' version");
+    }
+    let map = moss_build::build::scan::article_map::ArticleMap::load(&site.root.join(".moss")).unwrap();
+    let [tides, moon] = ["tides.md", "moon.md"].map(|source| map.articles.values().find(|a| a.source_path == source).expect(source));
+    assert_eq!(tides.syndicate.as_deref(), Some(&["bluesky".to_string()][..]));
+    assert!(tides.content.contains("Visible preview.") && tides.html_content.as_ref().unwrap().contains("Visible preview."));
+    for post in [tides, moon] {
+        let written = serde_json::to_string(post).unwrap();
+        assert!(!written.contains(SECRET), "{written}");
+        for (form, max) in [("short", 3000), ("thread", 3000), ("long", 3000), ("teaser", 300)] {
+            let spec: ChannelSpec = serde_json::from_value(serde_json::json!({ "forms": [form], "max_chars": max, "images": { "max": 4, "alt": true } })).unwrap();
+            let Ok(copy) = shape_with(post, &spec, "https://journal.example", &ShapeOptions::default()) else {
+                assert_eq!(form, "thread", "only a thread can be refused for a page of one part");
+                continue;
+            };
+            let sent = format!("{copy:?}");
+            assert!(!sent.contains(SECRET), "{form}: {sent}");
+        }
+    }
+}

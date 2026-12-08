@@ -153,7 +153,7 @@ pub(crate) async fn build_for_publish(
 }
 
 /// One headless build and what it sealed. The hosted deploy, the plugin
-/// deploy and `moss history` all build before they act; this is the build.
+/// deploy and `moss versions` all build before they act; this is the build.
 /// Each caller keeps its own session guard (the session must outlive the
 /// action, not just the build) and decides when to `require_sealed`.
 pub(crate) async fn build_and_seal(
@@ -345,6 +345,64 @@ mod tests {
             plugins, false).await.unwrap()).unwrap()
     }
 
+    /// A settings edit no build has seen leaves the generation behind it; a
+    /// rewrite of the same bytes does not.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_settings_edit_after_the_build_moves_the_inputs() {
+        let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = two_page_site("---\ntitle: About\n---\n\nAbout.\n");
+        let config = dir.path().join(".moss/config.toml");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "[site]\ntitle = \"One\"\n").unwrap();
+        let built = deploy_build(dir.path()).await;
+        assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
+        std::fs::write(&config, "[site]\ntitle = \"Two\"\n").unwrap();
+        assert!(built.inputs_moved(dir.path()), "a settings edit moved it");
+        let rebuilt = deploy_build(dir.path()).await;
+        assert!(!rebuilt.inputs_moved(dir.path()), "a rebuild catches up");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&config, "[site]\ntitle = \"Two\"\n").unwrap();
+        assert!(!rebuilt.inputs_moved(dir.path()), "the same bytes written again moved nothing");
+    }
+
+    /// A channel plugin writing its own state, as X's does when it asks the
+    /// network for the account's name while a publish waits, changes no page;
+    /// a processor's settings, or turning a plugin off, still do.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_channel_plugins_own_state_after_the_build_moves_nothing() {
+        let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = comment_site();
+        let channel = dir.path().join(".moss/plugins/xcom");
+        std::fs::create_dir_all(&channel).unwrap();
+        std::fs::write(channel.join("manifest.json"), r#"{"name":"xcom","version":"0.1.0","entry":"main.bundle.js","contributes":{"channel":{"display_name":"X"}}}"#).unwrap();
+        std::fs::write(channel.join("main.bundle.js"), "").unwrap();
+        let built = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;
+        assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
+        std::fs::write(channel.join("config.json"), r#"{"nameTriedAt":"2026-12-06T15:01:19Z"}"#).unwrap();
+        assert!(!built.inputs_moved(dir.path()), "the channel's own state moved the build");
+        std::fs::write(channel.join("config.json"), r#"{"enabled":false}"#).unwrap();
+        assert!(built.inputs_moved(dir.path()), "turning the channel off moved nothing");
+        let rebuilt = deploy_build_with(dir.path(), crate::build::PluginMode::Blocking).await;
+        std::fs::write(dir.path().join(".moss/plugins/comment-writer/config.json"), r#"{"label":"Say"}"#).unwrap();
+        assert!(rebuilt.inputs_moved(dir.path()), "a processor's settings moved nothing");
+    }
+
+    /// A seal taken while `state.toml` could not be read proves nothing about
+    /// the account a later sign-in writes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_sign_in_after_a_seal_with_an_unreadable_state_moves_the_inputs() {
+        let _builds = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = two_page_site("---\ntitle: About\n---\n\nAbout.\n");
+        let state = dir.path().join(".moss/state.toml");
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        std::fs::write(&state, "not = [toml").unwrap();
+        let built = deploy_build(dir.path()).await;
+        std::fs::remove_file(&state).unwrap();
+        let binding = crate::plugins::manager::accounts::AccountBinding { id: "acct:1".into(), name: None, host: None };
+        crate::plugins::manager::accounts::bind_account(&dir.path().to_string_lossy(), "social", &binding).unwrap();
+        assert!(built.inputs_moved(dir.path()), "a sign-in moved it");
+    }
+
     /// A sign-in or sign-out after the build leaves the generation behind the
     /// account an identity tag reads; the publish's own record does not.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -353,21 +411,21 @@ mod tests {
         let dir = two_page_site("---\ntitle: About\n---\n\nAbout.\n");
         let folder = dir.path().to_string_lossy().to_string();
         let built = deploy_build(dir.path()).await;
-        assert!(!built.state_moved(dir.path()), "a fresh build is current");
+        assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
         let binding = crate::plugins::manager::accounts::AccountBinding { id: "acct:1".into(), name: None, host: None };
         crate::plugins::manager::accounts::bind_account(&folder, "social", &binding).unwrap();
-        assert!(built.state_moved(dir.path()), "a sign-in moved it");
+        assert!(built.inputs_moved(dir.path()), "a sign-in moved it");
         let signed_in = deploy_build(dir.path()).await;
-        assert!(!signed_in.state_moved(dir.path()), "a rebuild catches up");
+        assert!(!signed_in.inputs_moved(dir.path()), "a rebuild catches up");
         crate::plugins::manager::accounts::unbind_account(&folder, "social").unwrap();
-        assert!(signed_in.state_moved(dir.path()), "a sign-out moved it");
+        assert!(signed_in.inputs_moved(dir.path()), "a sign-out moved it");
         let signed_out = deploy_build(dir.path()).await;
-        assert!(!signed_out.state_moved(dir.path()));
+        assert!(!signed_out.inputs_moved(dir.path()));
         let state = dir.path().join(".moss/state.toml");
         std::fs::remove_file(&state).unwrap();
-        assert!(signed_out.state_moved(dir.path()), "a removed state file moved it");
+        assert!(signed_out.inputs_moved(dir.path()), "a removed state file moved it");
         std::fs::create_dir(&state).unwrap();
-        assert!(signed_out.state_moved(dir.path()), "an unreadable one moved it");
+        assert!(signed_out.inputs_moved(dir.path()), "an unreadable one moved it");
     }
 
     /// A publish's own record (outcome, DNS verified, CDN status) leaves the
@@ -388,16 +446,16 @@ mod tests {
             generation_id: Some("g1".into()),
             ..Default::default()
         };
-        record::record_publish(&folder, outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
+        record::record_publish(&folder, "moss:site-1", outcome("2026-11-01T00:00:00Z", "a.example.net")).unwrap();
         let built = deploy_build(dir.path()).await;
-        assert!(!built.state_moved(dir.path()), "a fresh build is current");
-        record::record_publish(&folder, outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
+        assert!(!built.inputs_moved(dir.path()), "a fresh build is current");
+        record::record_publish(&folder, "moss:site-1", outcome("2026-11-02T00:00:00Z", "b.example.net")).unwrap();
         record::record_dns_verified(&folder).unwrap();
         record::record_cdn_status(&folder, "pending").unwrap();
-        assert!(!built.state_moved(dir.path()), "a publish's own record moved nothing a page reads");
+        assert!(!built.inputs_moved(dir.path()), "a publish's own record moved nothing a page reads");
         let binding = crate::plugins::manager::accounts::AccountBinding { id: "acct:1".into(), name: None, host: None };
         crate::plugins::manager::accounts::bind_account(&folder, "social", &binding).unwrap();
-        assert!(built.state_moved(dir.path()), "a sign-in moved it");
+        assert!(built.inputs_moved(dir.path()), "a sign-in moved it");
     }
 
     /// The build reads only whether the CDN is active, to pick www or the apex.
@@ -410,12 +468,12 @@ mod tests {
         crate::vault::deployment_state::record_dns_verified(&folder).unwrap();
         let built = deploy_build(dir.path()).await;
         record_cdn_status(&folder, "pending").unwrap();
-        assert!(!built.state_moved(dir.path()), "a non-active word moved nothing");
+        assert!(!built.inputs_moved(dir.path()), "a non-active word moved nothing");
         record_cdn_status(&folder, "active").unwrap();
-        assert!(built.state_moved(dir.path()), "going active moved it");
+        assert!(built.inputs_moved(dir.path()), "going active moved it");
         let active = deploy_build(dir.path()).await;
         record_cdn_status(&folder, "active").unwrap();
-        assert!(!active.state_moved(dir.path()), "a repeated active moved nothing");
+        assert!(!active.inputs_moved(dir.path()), "a repeated active moved nothing");
     }
 
     fn two_page_site(about: &str) -> tempfile::TempDir {

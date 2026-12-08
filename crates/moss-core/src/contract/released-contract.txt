@@ -89,6 +89,11 @@ class moss-article-colophon
 class moss-article-colophon-row
 class moss-article-end
 class moss-article-title
+class moss-bar
+class moss-bar-count
+class moss-bar-label
+class moss-bars
+class moss-bars-key
 class moss-breadcrumb-menu
 class moss-breadcrumb-more
 class moss-btn
@@ -103,6 +108,7 @@ class moss-calendar-link
 class moss-calendar-links
 class moss-callout
 class moss-card
+class moss-card-action
 class moss-card-body
 class moss-card-content
 class moss-card-count
@@ -154,6 +160,8 @@ class moss-child-section-divider
 class moss-cite
 class moss-cite-label
 class moss-cite-text
+class moss-code
+class moss-code-line
 class moss-col-center
 class moss-col-right
 class moss-collection-cover
@@ -171,10 +179,13 @@ class moss-contents-ruler-dash
 class moss-contents-ruler-label
 class moss-contents-ruler-pic
 class moss-contents-ruler-veil
+class moss-copy
+class moss-count
 class moss-country
 class moss-country-data
 class moss-country-disputed
 class moss-country-graticule
+class moss-country-ground
 class moss-country-group
 class moss-country-group-title
 class moss-country-key-hint
@@ -252,6 +263,7 @@ class moss-folder-title
 class moss-footnote-backref
 class moss-footnote-grab
 class moss-footnote-landed
+class moss-footnote-number
 class moss-footnote-ref
 class moss-footnote-scroller
 class moss-footnote-slot
@@ -278,6 +290,7 @@ class moss-grid
 class moss-grid-card
 class moss-gridxyz
 class moss-heading-anchor
+class moss-heading-end
 class moss-hero
 class moss-hero-actions
 class moss-hero-caption
@@ -507,6 +520,7 @@ config-key fields.*.pictures
 config-key fields.*.place
 config-key fields.*.text
 config-key fields.*.type
+config-key fields.*.until
 config-key map.layers.*.annotations
 config-key map.layers.*.bbox
 config-key map.layers.*.budget
@@ -520,6 +534,7 @@ config-key site.ai_training
 config-key site.archival
 config-key site.atproto_did
 config-key site.author
+config-key site.children_count
 config-key site.colophon
 config-key site.color_scheme
 config-key site.comments
@@ -544,6 +559,7 @@ config-key site.search_engines
 config-key site.selection_tools
 config-key site.series_position
 config-key site.share_cover
+config-key site.sharing_cards
 config-key site.typesetting
 config-key site.url
 data callout[data-type=abstract]
@@ -563,6 +579,20 @@ data comment-item[data-comment-source=artalk]
 data media-item[data-type=iframe]
 data media-item[data-type=image]
 data media-item[data-type=video]
+data moss-bar[data-segment=1]
+data moss-bar[data-segment=2]
+data moss-bar[data-segment=3]
+data moss-bar[data-segment=4]
+data moss-bar[data-segment=5]
+data moss-bar[data-segment=6]
+data moss-bar[data-segment=7]
+data moss-bars-key[data-segment=1]
+data moss-bars-key[data-segment=2]
+data moss-bars-key[data-segment=3]
+data moss-bars-key[data-segment=4]
+data moss-bars-key[data-segment=5]
+data moss-bars-key[data-segment=6]
+data moss-bars-key[data-segment=7]
 data moss-btn[data-role=default]
 data moss-btn[data-role=primary]
 data moss-btn[data-role=secondary]
@@ -656,6 +686,8 @@ data moss-grid[data-width=body]
 data moss-grid[data-width=page]
 data moss-grid[data-width=screen]
 data moss-grid[data-width=wide]
+data moss-heading-anchor[data-fits=no]
+data moss-heading-anchor[data-fits=yes]
 data moss-hero[data-align=center]
 data moss-hero[data-align=end]
 data moss-hero[data-align=top]
@@ -794,6 +826,7 @@ front-matter members
 front-matter nav
 front-matter nav_label
 front-matter online
+front-matter order
 front-matter origin
 front-matter partial
 front-matter place_page
@@ -823,6 +856,13 @@ front-matter typesetting
 front-matter uid
 front-matter url
 front-matter weight
+property --moss-bar-fill-1
+property --moss-bar-fill-2
+property --moss-bar-fill-3
+property --moss-bar-fill-4
+property --moss-bar-fill-5
+property --moss-bar-fill-6
+property --moss-bar-fill-7
 property --moss-bg
 property --moss-border-light
 property --moss-border-medium
@@ -927,6 +967,7 @@ property --moss-footer-ink
 property --moss-footer-rule
 property --moss-gallery-gap
 property --moss-gallery-row-height
+property --moss-grid-beside
 property --moss-grid-card-gap
 property --moss-grid-image-fit
 property --moss-grid-image-radius
@@ -944,6 +985,7 @@ property --moss-header-scroll-ease
 property --moss-hero-content-width
 property --moss-hero-credit-font
 property --moss-hero-credit-size
+property --moss-hero-image
 property --moss-hero-link-padding
 property --moss-hero-link-size
 property --moss-hero-max-height
@@ -998,6 +1040,8 @@ property --moss-nav-title-line
 property --moss-nav-toggle-size
 property --moss-nav-width
 property --moss-page-inline
+property --moss-path-columns
+property --moss-picture-ground
 property --moss-place-figure-top
 property --moss-place-focus
 property --moss-place-land
@@ -1008,6 +1052,8 @@ property --moss-place-river-scale
 property --moss-place-tile-opacity
 property --moss-place-water
 property --moss-place-world-detail
+property --moss-poster-ink
+property --moss-poster-scrim
 property --moss-radius-md
 property --moss-read-caption
 property --moss-read-h1

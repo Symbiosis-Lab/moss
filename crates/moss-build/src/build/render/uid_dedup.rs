@@ -106,7 +106,7 @@ use std::path::Path;
 pub(crate) fn assign_missing(
     documents: &mut [ParsedDocument],
     taken: &mut HashSet<String>,
-    published: impl FnOnce() -> HashMap<String, String>,
+    published: impl FnOnce() -> PublishedUids,
     source_hash: impl Fn(&str) -> Option<String>,
 ) {
     let needs = |doc: &ParsedDocument| doc.uid.is_none() && !doc.slot_only && doc.source_path.is_some();
@@ -114,9 +114,18 @@ pub(crate) fn assign_missing(
         return;
     }
     let published = published();
+    let present: HashSet<String> = documents.iter().filter_map(|doc| doc.source_path.clone()).collect();
     for doc in documents.iter_mut().filter(|doc| needs(doc)) {
         let Some(source) = doc.source_path.as_deref() else { continue };
-        let uid = match published.get(source).filter(|uid| !taken.contains(*uid)) {
+        // A page moved to a new path keeps the uid published at its address,
+        // when the path that held it is gone: a move that keeps the address
+        // (a page becoming its own folder) must not start a new comment thread.
+        let at_address = published
+            .by_url
+            .get(&crate::build::scan::article_map::to_pretty_url(&doc.url_path))
+            .filter(|(_, path)| !present.contains(path))
+            .map(|(uid, _)| uid);
+        let uid = match published.by_path.get(source).or(at_address).filter(|uid| !taken.contains(*uid)) {
             Some(uid) => uid.clone(),
             None => {
                 // Every page with a source path here came from Loop A, read or
@@ -153,12 +162,23 @@ pub(crate) fn assign_note_ids(
     resolve_duplicate_uids(documents, deployed, built_under, source_hash)
 }
 
-/// The publish record's `source path → uid`, empty when nothing is published
-/// or the record cannot be read.
-fn published_uids(baseline: &Baseline) -> HashMap<String, String> {
+/// What the publish record says each page was published as.
+#[derive(Default)]
+pub(crate) struct PublishedUids {
+    /// Source path to uid.
+    pub(crate) by_path: HashMap<String, String>,
+    /// Served address to the uid and source path published there.
+    pub(crate) by_url: HashMap<String, (String, String)>,
+}
+
+/// Empty when nothing is published or the record cannot be read.
+fn published_uids(baseline: &Baseline) -> PublishedUids {
     match baseline {
-        Baseline::Present(live) => live.uid_by_path(),
-        _ => HashMap::new(),
+        Baseline::Present(live) => PublishedUids {
+            by_path: live.uid_by_path(),
+            by_url: live.entries.iter().filter(|e| !e.source_path.is_empty()).map(|e| (e.url.clone(), (e.uid.clone(), e.source_path.clone()))).collect(),
+        },
+        _ => PublishedUids::default(),
     }
 }
 
@@ -207,8 +227,8 @@ pub struct UidReassignment {
     pub keeper_path: String,
     /// Source path of the file that was given a new uid.
     pub reassigned_path: String,
-    /// The fresh uid the reassigned file is built under, and stamped into its
-    /// frontmatter when it is published.
+    /// The fresh uid the reassigned file is built under. Its file keeps the
+    /// contested uid, so each build derives this one again.
     pub new_uid: String,
     /// True when the deployed snapshot records this uid as LIVE but the
     /// exact-path join did not identify the published file among the

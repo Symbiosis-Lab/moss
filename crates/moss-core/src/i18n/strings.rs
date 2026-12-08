@@ -140,6 +140,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "thread_label" => ["Thread", "Verlauf", "这一串", "這一串"],
         "thread_more" => ["{n} more", "{n} weitere", "还有 {n} 条", "還有 {n} 條"],
         "in_reply_to" => ["In reply to", "Antwort auf", "回复", "回覆"],
+        "bars_part_of" => ["{n} of {total}", "{n} von {total}", "{n}（共 {total}）", "{n}（共 {total}）"],
         "series_position" => ["{n} of {total}", "{n} von {total}", "第 {n} 篇，共 {total} 篇", "第 {n} 篇，共 {total} 篇"],
         // Floating nav island. All three name a control that has no
         // visible text of its own: the trail's landmark, the "…" that stands in
@@ -204,7 +205,7 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Request forms
         "form_send" => ["Send", "Senden", "发送", "送出"],
         "form_optional" => ["Optional", "freiwillig", "选填", "選填"],
-        "form_required" => ["This field is required.", "Dieses Feld ist erforderlich.", "此项必填。", "此項必填。"],
+        "form_required" => ["Fill this in.", "Bitte ausfüllen.", "请填写。", "請填寫。"],
         "form_pick_several" => ["Select all that apply.", "Mehrere Antworten möglich.", "可多选。", "可複選。"],
         "form_pick_one" => ["Select at least one.", "Wählen Sie mindestens eine Antwort.", "请至少选一项。", "請至少選一項。"],
         "form_email" => ["Enter an email address like name@example.com.", "Geben Sie eine E-Mail-Adresse wie name@example.com ein.", "请输入邮箱地址，例如 name@example.com。", "請輸入電子郵件地址，例如 name@example.com。"],
@@ -239,12 +240,12 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Country map
         "country_map_as_of" => ["As of {date}", "Stand: {date}", "截至 {date}", "截至 {date}"],
         "country_map_not_rated" => ["Not rated", "Nicht bewertet", "未评级", "未評級"],
-        "country_map_search" => ["Search a country or city", "Land oder Stadt suchen", "搜索国家或城市", "搜尋國家或城市"],
+        "country_map_search" => ["Search a country", "Land suchen", "搜索国家", "搜尋國家"],
         "country_map_search_region" => ["Search a region", "Region suchen", "搜索地区", "搜尋地區"],
         "country_map_no_match_region" => ["No region matches \u{201c}{q}\u{201d}.", "Keine Region passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的地区。", "沒有與「{q}」相符的地區。"],
         "country_map_result_one" => ["{n} result", "{n} Treffer", "{n} 个结果", "{n} 個結果"],
         "country_map_result_other" => ["{n} results", "{n} Treffer", "{n} 个结果", "{n} 個結果"],
-        "country_map_no_match" => ["No country or city matches \u{201c}{q}\u{201d}.", "Kein Land und keine Stadt passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的国家或城市。", "沒有與「{q}」相符的國家或城市。"],
+        "country_map_no_match" => ["No country matches \u{201c}{q}\u{201d}.", "Kein Land passt zu \u{201e}{q}\u{201c}.", "没有与“{q}”匹配的国家。", "沒有與「{q}」相符的國家。"],
         "country_map_see_list" => ["See the full list below.", "Siehe die ganze Liste unten.", "请查看下方的完整列表。", "請查看下方的完整列表。"],
         "country_map_controls" => ["Map controls", "Kartensteuerung", "地图控制", "地圖控制"],
         "country_map_zoom_in" => ["Zoom in", "Vergrößern", "放大地图", "放大地圖"],

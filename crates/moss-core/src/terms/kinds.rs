@@ -44,27 +44,48 @@ pub struct TermKind {
     /// [`Self::count_in`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub counts: Vec<(String, String)>,
+    /// `[terms.<key>] sort`: the kind's term names in the order its root
+    /// and bars draw them; names left out follow by title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sort: Vec<String>,
+    /// Field → its `[fields.<field>] label` as language pairs, for the
+    /// fields this kind lists that declare one.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub roles: crate::fields::FieldLabels,
+}
+
+/// The three on/off switches of a `[terms.<kind>]` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KindFlags {
+    pub explorer: bool,
+    pub line: bool,
+    pub cards: bool,
 }
 
 impl TermKind {
     /// The card count wording for a page in `lang`, `None` when the kind sets
     /// none. `false` comes back as empty text, which hides the count.
     pub fn count_in(&self, lang: &str) -> Option<crate::frontmatter_union::ChildrenCount> {
-        crate::fields::label_in(&self.counts, lang)
-            .map(|text| crate::frontmatter_union::ChildrenCount(text.to_string()))
+        crate::frontmatter_union::ChildrenCount::in_lang(&self.counts, lang)
     }
 
     /// Whether the places explorer activates: a place kind only, on unless
     /// `explorer = false`. Both the injection predicate and the markup read
     /// this, so they cannot resolve the default differently.
     pub fn explorer_enabled(&self) -> bool {
-        self.is_place && self.explorer.unwrap_or(true)
+        self.is_place && self.explorer.unwrap_or(Self::default_flags(true).explorer)
     }
 
     /// Whether pages draw this kind's names as a line of links: only a
     /// place-typed kind does unless `line` says otherwise.
     pub fn draws_line(&self) -> bool {
-        self.line.unwrap_or(self.is_place)
+        self.line.unwrap_or(Self::default_flags(self.is_place).line)
+    }
+
+    /// What a kind does when its table leaves a flag out. The one place these
+    /// defaults live, so a check for a flag that restates one reads them here.
+    pub fn default_flags(is_place: bool) -> KindFlags {
+        KindFlags { explorer: is_place, line: is_place, cards: false }
     }
 
     /// The fields a line is drawn for. A place-typed kind's fields all feed
@@ -92,10 +113,18 @@ impl TermKind {
         scope(if self.is_place { "" } else { edition }, &slugged_key(&self.slugs, &self.key, name))
     }
 
+    /// The `sort` list as the order of the kind's root, matched the way a
+    /// folder's own `sort:` list is: by each term page's address leaf.
+    pub fn root_order(&self, edition: &str) -> Option<crate::sort::ResolvedSort> {
+        let leaf = |name: &String| self.key_in(edition, name).rsplit('/').next().unwrap_or_default().to_string();
+        (!self.sort.is_empty())
+            .then(|| crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: Some(self.sort.iter().map(leaf).collect()) })
+    }
+
     /// A built-in kind as config would make it, for a map written before
     /// kinds were recorded.
     pub fn builtin(key: &str, field: &str, site_lang: &str) -> TermKind {
-        TermKind {
+        TermKind { sort: Vec::new(),
             key: key.to_string(),
             fields: vec![field.to_string()],
             title: kind_title(key, &[], site_lang),
@@ -107,6 +136,7 @@ impl TermKind {
             line: None,
             slugs: Default::default(),
             cards: false,
+            roles: Default::default(),
         }
     }
 }
@@ -146,7 +176,11 @@ fn kind_title(key: &str, titles: &[(String, String)], lang: &str) -> String {
 /// `author` in `[terms.people]` takes it out of `authors/`. `title` is
 /// resolved here, in `site_lang`. `parents` and `slugs` start empty; the
 /// gazetteer fills them.
-pub fn resolve_kinds(raw_kinds: &[RawKind], site_lang: &str) -> (Vec<TermKind>, Vec<String>) {
+pub fn resolve_kinds(
+    raw_kinds: &[RawKind],
+    site_lang: &str,
+    field_labels: &crate::fields::FieldLabels,
+) -> (Vec<TermKind>, Vec<String>) {
     let (filtered, mut warnings) = filter_fields(raw_kinds);
     let is_builtin = |key: &str| key == AUTHOR_NS || key == TAGS_NS;
     let claimed_by_a_declared_kind: std::collections::HashSet<String> = filtered
@@ -179,7 +213,8 @@ pub fn resolve_kinds(raw_kinds: &[RawKind], site_lang: &str) -> (Vec<TermKind>, 
             };
             // Ignored, not an error, on a kind with nothing for it to turn off.
             let explorer = is_place.then_some(kind.explorer).flatten();
-            TermKind { key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(false) }
+            let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
+            TermKind { sort: kind.sort, roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
         })
         .collect();
     (kinds, warnings)
@@ -190,6 +225,6 @@ mod tests {
     #[test]
     fn a_kind_and_a_role_with_no_title_read_their_name_with_spaces() {
         assert_eq!(super::kind_title("angabe_ort", &[], "de"), "Angabe ort");
-        assert_eq!(super::super::lines::term_role_label(crate::i18n::Language::De, "angabe_ort"), "Angabe ort");
+        assert_eq!(super::super::lines::term_role_label(&super::TermKind::builtin("angaben", "angabe_ort", "de"), crate::i18n::Language::De, "angabe_ort"), "Angabe ort");
     }
 }

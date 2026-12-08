@@ -1,0 +1,4 @@
+/* Simplified Chinese display name for the app (Dock, Finder, About dialog).
+   The English brand is "moss"; Chinese surfaces use its calque 青苔. */
+"CFBundleDisplayName" = "青苔";
+"CFBundleName" = "青苔";

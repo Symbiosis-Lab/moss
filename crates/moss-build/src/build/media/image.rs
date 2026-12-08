@@ -360,7 +360,8 @@ fn image_magic(path: &Path) -> MagicVerdict {
 }
 
 /// Transform name under which `should_skip`'s cached verdict is stored in
-/// [`crate::build::cache::TransformCache`]. Not a real converted-image
+/// this computer's records
+/// ([`crate::build::cache::TransformCache::machine_local`]). Not a real converted-image
 /// output — the "output blob" is a tiny JSON encoding of the `Option<SkipReason>`
 /// verdict itself, stored via `ObjectStore::store_bytes` so it can reuse the
 /// exact same content-addressed, params-aware, existence-verified cache
@@ -374,7 +375,7 @@ const FORMAT_PROBE_TRANSFORM: &str = "format-probe";
 /// `image/sized-raster` caches — whose entire behavior is parameterized by
 /// `ImageCompressionConfig`, so a config change is already a cache miss —
 /// this cache's verdict also depends on Rust code that isn't expressed as a
-/// config value. `.moss/cache/transforms/` persists across moss
+/// config value. The records persist across moss
 /// upgrades, so without a version in the key, a future logic change would
 /// silently keep serving the OLD verdict for every unchanged file, forever.
 /// Folded into `params` below so a version bump is an ordinary cache miss,
@@ -549,13 +550,20 @@ pub(crate) fn should_skip(
     // unrelated file's result if two different unresolved-OID images are
     // probed in the same build. Falling through just means this file
     // recomputes fresh, same as before this cache existed.
-    let probe_key = (transforms.root().to_path_buf(), source_oid.to_string(), params.to_string());
+    //
+    // Verdicts live in this computer's records, never the synced ones: cheap
+    // to recompute (header reads), costly to sync (a rule change would rewrite
+    // one synced record per picture). Older entries in the synced records are
+    // left unread.
+    let local = transforms.machine_local();
+    let verdicts = local.as_ref().unwrap_or(transforms);
+    let probe_key = (verdicts.root().to_path_buf(), source_oid.to_string(), params.to_string());
     if !source_oid.is_empty() {
         // A record whose blob vanished or is corrupt falls through to a fresh
         // probe below, whose write-back repairs the entry.
         let known = PROBED.get(&probe_key).or_else(|| {
-            let cached_oid = transforms.find_cached_output(source_oid, FORMAT_PROBE_TRANSFORM, &params, crate::build::cache::RecordMode::Request)?;
-            serde_json::from_slice::<Option<SkipReason>>(&fs::read(transforms.objects().get_path(&cached_oid)?).ok()?).ok()
+            let cached_oid = verdicts.find_cached_output(source_oid, FORMAT_PROBE_TRANSFORM, &params, crate::build::cache::RecordMode::Request)?;
+            serde_json::from_slice::<Option<SkipReason>>(&fs::read(verdicts.objects().get_path(&cached_oid)?).ok()?).ok()
         });
         if let Some(verdict) = known {
             PROBED.put(probe_key, verdict.clone());
@@ -576,20 +584,16 @@ pub(crate) fn should_skip(
         return verdict;
     }
 
-    // Whole-record read-modify-write, same non-atomic pattern as the
-    // `image/webp`/`image/sized-raster` writers below (mirrors the WebP
-    // pass) — a benign race with a concurrent writer for the same
-    // `source_oid` can at worst drop one entry, forcing a re-probe/re-encode
-    // next build. Self-healing, never wrong: this call's own verdict is
-    // still returned immediately regardless of whether the write-back lands.
+    // A lost write-back costs one re-probe next build; this call's verdict
+    // is returned either way.
     if !source_oid.is_empty() {
         if let Ok(json_bytes) = serde_json::to_vec(&verdict) {
-            if let Ok(blob_oid) = transforms.objects().store_bytes(&json_bytes) {
-                let merged = transforms.merge(source_oid, file_size, crate::build::cache::RecordMode::Recomputable, |record| {
+            if let Ok(blob_oid) = verdicts.objects().store_bytes(&json_bytes) {
+                let merged = verdicts.merge(source_oid, file_size, crate::build::cache::RecordMode::Recomputable, |record| {
                     record.transforms.insert(
                         FORMAT_PROBE_TRANSFORM.to_string(),
                         crate::build::cache::TransformEntry {
-                            kept_for: None, validation: None,
+                            validation: None,
                             oid: blob_oid,
                             size: json_bytes.len() as u64,
                             params,
@@ -841,11 +845,12 @@ pub(crate) fn apply_exif_orientation(img: image::DynamicImage, orientation: u32)
 ///
 /// Returns 1 (identity) if absent, unreadable, or not applicable.
 pub(crate) fn read_exif_orientation(path: &Path) -> u32 {
-    let Ok(file) = fs::File::open(path) else {
-        return 1;
-    };
-    let mut bufreader = std::io::BufReader::new(&file);
-    let Ok(exif) = exif::Reader::new().read_from_container(&mut bufreader) else {
+    fs::File::open(path).map_or(1, |file| exif_orientation(std::io::BufReader::new(file)))
+}
+
+/// [`read_exif_orientation`] of a picture already open.
+pub(crate) fn exif_orientation(mut picture: impl std::io::BufRead + std::io::Seek) -> u32 {
+    let Ok(exif) = exif::Reader::new().read_from_container(&mut picture) else {
         return 1;
     };
     if let Some(field) = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY) {
@@ -1108,11 +1113,10 @@ pub(crate) fn convert_single_image(
             };
         } else {
             log::info!(
-                "Cached WebP for {} failed size check (recorded={}, actual={}) — evicting",
+                "Cached WebP for {} failed size check (recorded={}, actual={}) — encoding again",
                 filename, recorded_size, actual_size
             );
-            transforms.remove(source_oid).ok();
-            // Fall through to re-encode.
+            // The record stays: the re-encode replaces this entry, and the others may be another computer's.
         }
     }
 
@@ -1309,7 +1313,7 @@ pub(crate) fn convert_single_image(
         record.transforms.insert(
             "image/webp".to_string(),
             TransformEntry {
-                kept_for: None, validation: None,
+                validation: None,
                 oid: oid.clone(),
                 size: encoded_len,
                 params: params.clone(),
@@ -2640,9 +2644,9 @@ fn heal_and_verify_variant(
     if suppressed {
         return (crate::build::io_utils::output_present(staging_path), None);
     }
-    // Today's recipe, or a variant the worker already found to fit it; one
-    // not yet measured is sent to the worker, which checks its pixel size.
-    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Kept(&|| None), staged, staging_path, transform) {
+    // Today's recipe only; a kept variant goes to the worker, which measures
+    // it each build and writes nothing.
+    match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Exact, staged, staging_path, transform) {
         HealOutcome::Healed { oid } => {
             *healed_count += 1;
             (true, Some(oid))

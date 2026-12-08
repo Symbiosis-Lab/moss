@@ -1,9 +1,8 @@
 // The INDEX state: `.moss-cards[data-layout="grid"]` with no cover on any card.
 //
 // A generated term root (`/authors/`, `/tags/`) is a listing of bare labels.
-// Before 2026-09-06 it rendered as `data-layout="list"` — one name per row,
-// 56 names and ~2,400px of scroll on the reference vault. It now selects the
-// existing grid, whose coverless state site.css styles as a roster.
+// It selects the existing grid, whose coverless state site.css styles as a
+// roster.
 //
 // Only a browser can see any of this. A Rust test proves which style string
 // was selected; it cannot see a track count, a name broken across two lines,
@@ -45,7 +44,7 @@ const TOKENS = `:root{
   --moss-reading-size: 18px;
 }`;
 
-// The real mixed-script shape of the reference vault: 2-4 character Han names,
+// A mixed-script roster: 2-4 character Han names,
 // a Han name containing a full-width enumeration comma, a mixed Han/Latin
 // name, a Latin name carrying a full-width parenthetical, and the longest
 // Latin name in the set. The last is the one the track floor is sized around.
@@ -68,11 +67,11 @@ const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAI
 
 function indexPage(width, { covers = false, descriptions = false, theme = null, labels = NAMES } = {}) {
   const cards = labels.map((n, i) =>
-    `<a href="#" class="moss-card">`
+    `<a href="#" class="moss-card" data-shape="grid">`
     + (covers && i === 0
         ? `<div class="moss-card-cover"><img src="${PIXEL}" alt=""></div>`
         : `<div class="moss-card-cover moss-card-no-cover"></div>`)
-    + `<div class="moss-card-content">`
+    + `<div class="moss-card-body moss-card-content">`
     + `<span class="moss-card-meta"></span>`
     + `<span class="moss-card-title">${n}</span>`
     + (descriptions ? `<p class="moss-card-description">一段說明文字。</p>` : '')
@@ -161,7 +160,7 @@ test('the index state drops the cover-bearing chrome', async ({ page }) => {
   const card = page.locator('.moss-cards[data-layout="grid"] .moss-card').first();
   const style = await card.evaluate(el => {
     const s = getComputedStyle(el);
-    const content = getComputedStyle(el.querySelector('.moss-card-content'));
+    const content = getComputedStyle(el.querySelector('.moss-card-body'));
     return { bg: s.backgroundColor, radius: s.borderRadius, pad: content.padding };
   });
   expect(style.bg).toBe('rgba(0, 0, 0, 0)');
@@ -183,7 +182,7 @@ test('a cover anywhere restores the cover-bearing chrome (the flag is the switch
     .first().evaluate(el => ({
       bg: getComputedStyle(el).backgroundColor,
       radius: getComputedStyle(el).borderRadius,
-      pad: getComputedStyle(el.querySelector('.moss-card-content')).padding,
+      pad: getComputedStyle(el.querySelector('.moss-card-body')).padding,
     }));
   expect(style.bg, 'index chrome survived a real cover').not.toBe('rgba(0, 0, 0, 0)');
   expect(style.radius).not.toBe('0px');
@@ -196,7 +195,7 @@ test('a cover anywhere restores the cover-bearing chrome (the flag is the switch
 // at all, so without `overflow-wrap: anywhere` the card's `overflow: hidden`
 // cuts these mid-glyph, with no ellipsis and no indication.
 const LONG_TAGS = [
-  '原住民族轉型正義委員會', '長期照顧與社會安全網', '氣候變遷因應法',
+  '河口濕地復育觀察委員會', '港灣照明與航道安全網', '沿岸燈塔管理法',
   '移工', '看護',
 ];
 
@@ -261,7 +260,7 @@ test('a coverless grid that carries descriptions is NOT rostered', async ({ page
   const style = await page.locator('.moss-cards[data-layout="grid"] .moss-card')
     .first().evaluate(el => ({
       bg: getComputedStyle(el).backgroundColor,
-      pad: getComputedStyle(el.querySelector('.moss-card-content')).padding,
+      pad: getComputedStyle(el.querySelector('.moss-card-body')).padding,
     }));
   expect(style.bg, 'index chrome leaked onto a described grid').not.toBe('rgba(0, 0, 0, 0)');
   expect(style.pad).not.toBe('0px');

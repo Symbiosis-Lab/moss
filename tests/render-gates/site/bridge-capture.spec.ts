@@ -132,3 +132,36 @@ test('a body sized by its margins is captured at its live height, not the viewpo
   // the wrong colour, a mean far above the threshold.
   expect(c.mean).toBeLessThan(MEAN_DIFF_MAX);
 });
+
+// Pointing marks <html> with two classes while it is on. A shell that says
+// pointing is unavailable must keep a held Alt from turning it on.
+test('a held Alt does not point while the shell says pointing is unavailable', async ({ page }) => {
+  const frame = await load(page);
+  await expect.poll(() => page.evaluate(() => (window as any).__messages.some((m: any) => m?.type === 'moss-point-request'))).toBe(true);
+  const marks = () => frame.evaluate(() => ['moss-pointing', 'moss-point-inert'].filter((c) => document.documentElement.classList.contains(c)));
+  const tellShell = async (available: boolean) => {
+    // This listener is registered after the bridge's, so once it hears the message the bridge has applied it.
+    await frame.evaluate(() => {
+      (window as any).__heard = new Promise<void>((ok) => window.addEventListener('message', function on(e) {
+        if (e.data?.type !== 'moss-point-available') return;
+        window.removeEventListener('message', on);
+        ok();
+      }));
+    });
+    await page.evaluate((available) => document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'moss-point-available', on: available }, '*'), available);
+    await frame.evaluate(() => (window as any).__heard);
+  };
+  const sweep = async (y: number) => {
+    for (const x of [100, 300, 500]) await page.mouse.move(x, y);
+  };
+
+  await tellShell(false);
+  await page.keyboard.down('Alt');
+  await sweep(450);
+  expect(await marks()).toEqual([]);
+
+  await tellShell(true);
+  await sweep(500);
+  await expect.poll(marks).toContain('moss-pointing');
+  await page.keyboard.up('Alt');
+});

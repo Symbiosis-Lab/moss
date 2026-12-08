@@ -95,13 +95,13 @@ fn a_folder_ordered_by_weight_keeps_its_previous_and_next_links() {
     let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
     std::fs::create_dir_all(&home).unwrap();
     write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
-    write(&root, "Journal/Journal.md", "---\ntitle: Journal\nsort: weight\n---\n\nEntries.\n");
+    write(&root, "Journal/Journal.md", "---\ntitle: Journal\nsort: order\n---\n\nEntries.\n");
     write(&root, "Journal/one.md", "---\ntitle: One\nweight: 1\n---\n\nFirst.\n");
     write(&root, "Journal/two.md", "---\ntitle: Two\nweight: 2\n---\n\nSecond.\n");
     let o = migrate(&root, &home, &["--apply"]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let journal = std::fs::read_to_string(root.join("Journal/Journal.md")).unwrap();
-    assert_eq!(journal, "---\ntitle: Journal\nsort: weight\nseries: true\n---\n\nEntries.\n");
+    assert_eq!(journal, "---\ntitle: Journal\nsort: order\nseries: true\n---\n\nEntries.\n");
     let again = migrate(&root, &home, &["--json"]);
     let report: serde_json::Value = serde_json::from_str(&stdout(&again)).expect("stdout is one JSON value");
     assert_eq!(report["changes"].as_array().unwrap().len(), 0, "{report}");
@@ -130,7 +130,7 @@ fn the_first_build_after_an_older_moss_names_the_folder_migrate_then_links() {
     let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
     std::fs::create_dir_all(&home).unwrap();
     write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
-    write(&root, "Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: weight\n---\n\nShelf.\n");
+    write(&root, "Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: order\n---\n\nShelf.\n");
     write(&root, "Shelf/Books/Books.md", "---\ntitle: Books\n---\n\nBooks.\n");
     write(&root, "Shelf/Books/a.md", "---\ntitle: A\n---\n\nA.\n");
     write(&root, "Shelf/Books/b.md", "---\ntitle: B\n---\n\nB.\n");

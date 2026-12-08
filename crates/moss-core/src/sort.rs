@@ -15,21 +15,28 @@ pub enum SortAxis {
     Date,
     /// Oldest first. A second, sibling axis rather than a flag on `Date`: a
     /// reader picks `sort:` from one flat list of tokens, and `date-asc`
-    /// reads the same way `date`/`weight`/`title` already do. Presents
+    /// reads the same way `date`/`order`/`title` already do. Presents
     /// identically to `Date` everywhere but the comparator's direction — see
     /// [`SortAxis::shows_date`].
     #[serde(rename = "date-asc")]
     DateAsc,
-    Weight,
+    /// Authored order, by each page's `order:`. `weight` is its older name.
+    #[serde(alias = "weight")]
+    Order,
     Title,
 }
 
 impl SortAxis {
+    /// The axis a `sort:` token names, older spellings included.
+    pub fn named(token: &str) -> Option<SortAxis> {
+        serde_yaml::from_value(serde_yaml::Value::String(token.to_string())).ok()
+    }
+
     /// True for either date axis — `Date` and `DateAsc` present identically
     /// (a compact date in the card meta slot, auto-year-grouping), and only
     /// [`cmp_date_axis`]'s direction tells them apart. Callers deciding
     /// "does this listing show a date" call this instead of comparing to
-    /// `Date` alone, so `DateAsc` is never silently treated like `Weight`/`Title`.
+    /// `Date` alone, so `DateAsc` is never silently treated like `Order`/`Title`.
     pub fn shows_date(&self) -> bool {
         matches!(self, Self::Date | Self::DateAsc)
     }
@@ -53,17 +60,17 @@ pub struct ResolvedSort {
 impl ResolvedSort {
     /// Axis driving card *presentation* (the meta slot), as opposed to
     /// ordering. An explicit-order listing is a curated sequence, not a
-    /// chronological feed, so its cards present like a Weight listing —
+    /// chronological feed, so its cards present like an order listing —
     /// no per-card date — even when the ordering axis is Date.
     pub fn presentation_axis(&self) -> SortAxis {
         if self.explicit_order.is_some() {
-            SortAxis::Weight
+            SortAxis::Order
         } else {
             self.axis
         }
     }
 
-    /// A chronology, not a sequence: a title, weight or typed order is not one.
+    /// A chronology, not a sequence: a title, a hand order or a typed order is not one.
     pub fn is_date_order(&self) -> bool {
         self.presentation_axis().shows_date()
     }
@@ -74,7 +81,7 @@ impl ResolvedSort {
 pub trait SortableDoc {
     fn url_path(&self) -> &str;
     fn date(&self) -> Option<&str>;
-    fn weight(&self) -> Option<i32>;
+    fn order(&self) -> Option<i32>;
     fn declared_sort(&self) -> Option<&SortField>;
     fn clean_stem(&self) -> &str;
     /// Whether this doc is a folder-index page. moss uses pretty URLs
@@ -167,7 +174,7 @@ pub fn direct_children_sorts<D: SortableDoc>(docs: &[D]) -> Vec<(usize, Resolved
 
 /// [`resolve_folder_sort`] plus the children whose missing date made an
 /// undeclared sort fall back to title order: empty unless no `sort:` is
-/// declared, no child has a weight, at least one child is dated (a folder of
+/// declared, no child has an order, at least one child is dated (a folder of
 /// undated pages is title-ordered by nature) and too few are for the date axis.
 /// Derived from the same inference that picks the axis, so the two cannot drift.
 pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
@@ -197,10 +204,10 @@ pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
                 .iter()
                 .map(|s| crate::frontmatter_typed::frontmatter_ref_to_stem(s))
                 .collect();
-            (infer_axis(&article_children).0, Some(stems), false)
+            (infer_axis(children).0, Some(stems), false)
         }
         None => {
-            let (axis, partly_dated) = infer_axis(&article_children);
+            let (axis, partly_dated) = infer_axis(children);
             (axis, None, partly_dated)
         }
     };
@@ -214,19 +221,27 @@ pub fn resolve_folder_sort_with_undated<'a, D: SortableDoc>(
     (ResolvedSort { axis, explicit_order }, undated)
 }
 
+/// The sort a folder with no home page of its own resolves to: the axis
+/// inferred from its direct children.
+pub fn inferred_sort<D: SortableDoc>(children: &[&D]) -> ResolvedSort {
+    ResolvedSort { axis: infer_axis(children).0, explicit_order: None }
+}
+
 /// The inferred axis, and whether it is title only because some but too few
-/// children are dated.
-fn infer_axis<D: SortableDoc>(article_children: &[&&D]) -> (SortAxis, bool) {
-    if article_children.is_empty() {
-        return (SortAxis::Title, false);
+/// children are dated. Pages decide first: an `order` on one, then the date
+/// fraction. A subfolder's `order` counts only where title would be left, so
+/// numbering a subfolder never takes a folder of dated posts off its dates.
+fn infer_axis<D: SortableDoc>(children: &[&D]) -> (SortAxis, bool) {
+    let pages: Vec<&&D> = children.iter().filter(|c| !c.is_folder_index()).collect();
+    if pages.iter().any(|c| c.order().is_some()) {
+        return (SortAxis::Order, false);
     }
-    if article_children.iter().any(|c| c.weight().is_some()) {
-        return (SortAxis::Weight, false);
-    }
-    let total = article_children.len() as f32;
-    let dated = article_children.iter().filter(|c| c.date().is_some()).count();
-    if dated as f32 / total >= DATE_FRACTION_THRESHOLD {
+    let dated = pages.iter().filter(|c| c.date().is_some()).count();
+    if dated > 0 && dated as f32 / pages.len() as f32 >= DATE_FRACTION_THRESHOLD {
         return (SortAxis::Date, false);
+    }
+    if children.iter().any(|c| c.order().is_some()) {
+        return (SortAxis::Order, false);
     }
     (SortAxis::Title, dated > 0)
 }
@@ -239,7 +254,7 @@ mod tests {
     fn sort_field_parses_axis_strings() {
         assert!(matches!(serde_yaml::from_str::<SortField>("date").unwrap(), SortField::Axis(SortAxis::Date)));
         assert!(matches!(serde_yaml::from_str::<SortField>("date-asc").unwrap(), SortField::Axis(SortAxis::DateAsc)));
-        assert!(matches!(serde_yaml::from_str::<SortField>("weight").unwrap(), SortField::Axis(SortAxis::Weight)));
+        assert!(matches!(serde_yaml::from_str::<SortField>("order").unwrap(), SortField::Axis(SortAxis::Order)));
         assert!(matches!(serde_yaml::from_str::<SortField>("title").unwrap(), SortField::Axis(SortAxis::Title)));
     }
 
@@ -247,7 +262,7 @@ mod tests {
     fn shows_date_is_true_for_both_date_axes_only() {
         assert!(SortAxis::Date.shows_date());
         assert!(SortAxis::DateAsc.shows_date());
-        assert!(!SortAxis::Weight.shows_date());
+        assert!(!SortAxis::Order.shows_date());
         assert!(!SortAxis::Title.shows_date());
     }
 
@@ -275,27 +290,30 @@ mod inference_tests {
         url: String,
         stem: String,
         date_v: Option<String>,
-        weight_v: Option<i32>,
+        order_v: Option<i32>,
         sort_v: Option<SortField>,
+        folder_v: bool,
     }
     impl SortableDoc for TestDoc {
         fn url_path(&self) -> &str { &self.url }
         fn date(&self) -> Option<&str> { self.date_v.as_deref() }
-        fn weight(&self) -> Option<i32> { self.weight_v }
+        fn order(&self) -> Option<i32> { self.order_v }
         fn declared_sort(&self) -> Option<&SortField> { self.sort_v.as_ref() }
         fn clean_stem(&self) -> &str { &self.stem }
+        fn is_folder_index(&self) -> bool { self.folder_v }
     }
     pub(super) fn art(stem: &str, date: Option<&str>, w: Option<i32>) -> TestDoc {
         TestDoc {
             url: format!("{}.html", stem),
             stem: stem.into(),
             date_v: date.map(|s| s.into()),
-            weight_v: w,
+            order_v: w,
             sort_v: None,
+            folder_v: false,
         }
     }
     pub(super) fn folder(url: &str, sort: Option<SortField>) -> TestDoc {
-        TestDoc { url: url.into(), sort_v: sort, ..Default::default() }
+        TestDoc { url: url.into(), sort_v: sort, folder_v: true, ..Default::default() }
     }
 
     #[test]
@@ -359,7 +377,7 @@ mod inference_tests {
         let a = art("intro", None, Some(10));
         let b = art("advanced", None, Some(20));
         let r = resolve_folder_sort(&f, &[&a, &b]);
-        assert_eq!(r.axis, SortAxis::Weight);
+        assert_eq!(r.axis, SortAxis::Order);
     }
 
     #[test]
@@ -403,7 +421,7 @@ mod inference_tests {
         let a = art("a", Some("2025-01-01"), Some(1));
         let b = art("b", Some("2025-02-01"), None);
         let r = resolve_folder_sort(&f, &[&a, &b]);
-        assert_eq!(r.axis, SortAxis::Weight);
+        assert_eq!(r.axis, SortAxis::Order);
     }
 
     #[test]
@@ -414,6 +432,43 @@ mod inference_tests {
         let sub_b = folder("root/projects/index.html", None);
         let r = resolve_folder_sort(&f, &[&article, &sub_a, &sub_b]);
         assert_eq!(r.axis, SortAxis::Title);
+    }
+
+    #[test]
+    fn an_ordered_subfolder_makes_the_folder_hand_ordered_though_no_page_is() {
+        let f = folder("root/index.html", None);
+        let article = art("welcome", None, None);
+        let mut ordered = folder("root/news/index.html", None);
+        ordered.order_v = Some(1);
+        let plain = folder("root/projects/index.html", None);
+        assert_eq!(resolve_folder_sort(&f, &[&article, &plain, &ordered]).axis, SortAxis::Order);
+        assert_eq!(resolve_folder_sort(&f, &[&plain, &ordered]).axis, SortAxis::Order);
+        assert_eq!(inferred_sort(&[&plain, &ordered]).axis, SortAxis::Order);
+    }
+
+    #[test]
+    fn an_ordered_subfolder_leaves_dated_posts_on_their_dates() {
+        let f = folder("root/index.html", None);
+        let posts = [art("a", Some("2024-01-01"), None), art("b", Some("2024-02-01"), None)];
+        let mut ordered = folder("root/news/index.html", None);
+        ordered.order_v = Some(1);
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &[&posts[0], &posts[1], &ordered]);
+        assert_eq!(r.axis, SortAxis::Date);
+        assert!(undated.is_empty());
+    }
+
+    #[test]
+    fn an_ordered_subfolder_settles_a_partly_dated_folder_without_the_warning() {
+        let f = folder("root/index.html", None);
+        let pages = [art("a", Some("2024-01-01"), None), art("b", None, None), art("c", None, None)];
+        let mut ordered = folder("root/news/index.html", None);
+        let mut children = vec![&pages[0], &pages[1], &pages[2]];
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &children);
+        assert_eq!((r.axis, undated.len()), (SortAxis::Title, 2));
+        ordered.order_v = Some(1);
+        children.push(&ordered);
+        let (r, undated) = resolve_folder_sort_with_undated(&f, &children);
+        assert_eq!((r.axis, undated.len()), (SortAxis::Order, 0));
     }
 
     #[test]
@@ -445,13 +500,13 @@ pub trait SortableLabel {
 /// All three alphabetical orderings of user-visible labels route here: the
 /// `SortAxis::Title` arm below, the undated tiebreak in [`cmp_date_axis`]
 /// (which folder listings share), and the tiebreak between undated rows in
-/// `year_group`. (The `SortAxis::Weight` arm below does not — it breaks ties
+/// `year_group`. (The `SortAxis::Order` arm below does not — it breaks ties
 /// on `clean_stem`, a filename, which is not a label.)
 ///
-/// Case is a tiebreak, not a primary key. Comparing codepoints put `mao`
-/// after every capitalised name on the reference vault's roster, which is a
-/// machine's order, not a reader's; folding first sorts it between `Kayla`
-/// and `Scarly`. The unfolded comparison still runs second, so the order
+/// Case is a tiebreak, not a primary key. Comparing codepoints put `mio`
+/// after every capitalised name, which is a
+/// machine's order, not a reader's; folding first sorts it between `Karin`
+/// and `Sorrel`. The unfolded comparison still runs second, so the order
 /// stays total and stable for labels differing only in case.
 ///
 /// Two things a reader of Chinese expects are still missing, and both need
@@ -476,12 +531,12 @@ pub struct DateSortKey<'a> {
     pub is_folder: bool,
     pub label: &'a str,
     pub url_path: &'a str,
-    /// The page's `weight:`; it orders entries that share a date.
-    pub weight: Option<i32>,
+    /// The page's `order:`; it orders entries that share a date.
+    pub order: Option<i32>,
 }
 
-/// `weight:` order: lower first, weighted before unweighted, two unweighted equal.
-fn cmp_weight(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
+/// `order:` order: lower first, ordered before unordered, two unordered equal.
+fn cmp_order(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
     match (a, b) {
         (Some(aw), Some(bw)) => aw.cmp(&bw),
         (Some(_), None) => std::cmp::Ordering::Less,
@@ -494,7 +549,7 @@ fn cmp_weight(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
 /// sort through here: the chain reads a newest-first folder oldest first, and
 /// pages that share a date keep one order either way.
 ///
-/// Entries with one date go by [`cmp_weight`]; without weights the url path
+/// Entries with one date go by [`cmp_order`]; without an order the url path
 /// below settles them.
 ///
 /// Newest first when `ascending` is false (the `Date` axis), oldest first
@@ -508,7 +563,7 @@ fn cmp_weight(a: Option<i32>, b: Option<i32>) -> std::cmp::Ordering {
 pub fn cmp_date_axis(a: &DateSortKey<'_>, b: &DateSortKey<'_>, ascending: bool) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     match (a.date, b.date) {
-        (Some(ad), Some(bd)) => (if ascending { ad.cmp(bd) } else { bd.cmp(ad) }).then_with(|| cmp_weight(a.weight, b.weight)),
+        (Some(ad), Some(bd)) => (if ascending { ad.cmp(bd) } else { bd.cmp(ad) }).then_with(|| cmp_order(a.order, b.order)),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => b.is_folder.cmp(&a.is_folder).then_with(|| cmp_labels(a.label, b.label)),
@@ -528,17 +583,17 @@ where
         is_folder: d.is_folder_index(),
         label: d.label(),
         url_path: d.url_path(),
-        weight: d.weight(),
+        order: d.order(),
     };
     let axis_cmp = |a: &&'a D, b: &&'a D| -> std::cmp::Ordering {
         match resolved.axis {
             SortAxis::Date => cmp_date_axis(&date_key(a), &date_key(b), false),
             SortAxis::DateAsc => cmp_date_axis(&date_key(a), &date_key(b), true),
-            SortAxis::Weight => cmp_weight(a.weight(), b.weight())
-                .then_with(|| if a.weight().is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
+            SortAxis::Order => cmp_order(a.order(), b.order())
+                .then_with(|| if a.order().is_none() { a.clean_stem().cmp(b.clean_stem()) } else { std::cmp::Ordering::Equal }),
             SortAxis::Title => cmp_labels(a.label(), b.label()),
         }
-        // Same settlement on every axis: two pages with one weight or one
+        // Same settlement on every axis: two pages with one order or one
         // title fall back to their url path, as tied dates do above.
         .then_with(|| a.url_path().cmp(b.url_path()))
     };
@@ -591,7 +646,7 @@ mod sort_dispatch_tests {
     impl SortableDoc for TestDocWithLabel {
         fn url_path(&self) -> &str { self.base.url_path() }
         fn date(&self) -> Option<&str> { self.base.date() }
-        fn weight(&self) -> Option<i32> { self.base.weight() }
+        fn order(&self) -> Option<i32> { self.base.order() }
         fn declared_sort(&self) -> Option<&SortField> { self.base.declared_sort() }
         fn clean_stem(&self) -> &str { self.base.clean_stem() }
     }
@@ -658,13 +713,13 @@ mod sort_dispatch_tests {
         assert_eq!(order(&[&c4, &c3, &c2, &later, &c1]), expected);
     }
 
-    /// The same holds for two chapters given the same weight, or two pages
+    /// The same holds for two chapters given the same order, or two pages
     /// with the same title in a title-sorted folder.
     #[test]
     fn weight_and_title_ties_order_by_url_path_whatever_the_input_order() {
         let a = doc_with_label("a", None, Some(1), "Same");
         let b = doc_with_label("b", None, Some(1), "Same");
-        for axis in [SortAxis::Weight, SortAxis::Title] {
+        for axis in [SortAxis::Order, SortAxis::Title] {
             let r = ResolvedSort { axis, explicit_order: None };
             let order = |docs: &[&TestDocWithLabel]| -> Vec<String> {
                 sort_by_resolved(docs, &r).iter().map(|d| d.clean_stem().to_string()).collect()
@@ -679,7 +734,7 @@ mod sort_dispatch_tests {
         let a = doc_with_label("a", None, Some(2), "A");
         let b = doc_with_label("b", None, None, "B");
         let c = doc_with_label("c", None, Some(1), "C");
-        let r = ResolvedSort { axis: SortAxis::Weight, explicit_order: None };
+        let r = ResolvedSort { axis: SortAxis::Order, explicit_order: None };
         let sorted = sort_by_resolved(&[&a, &b, &c], &r);
         assert_eq!(sorted[0].clean_stem(), "c");
         assert_eq!(sorted[1].clean_stem(), "a");
@@ -759,7 +814,7 @@ mod sort_dispatch_tests {
     impl SortableDoc for NamedDoc {
         fn url_path(&self) -> &str { self.base.url_path() }
         fn date(&self) -> Option<&str> { self.base.date() }
-        fn weight(&self) -> Option<i32> { self.base.weight() }
+        fn order(&self) -> Option<i32> { self.base.order() }
         fn declared_sort(&self) -> Option<&SortField> { self.base.declared_sort() }
         fn clean_stem(&self) -> &str { self.base.clean_stem() }
         fn order_match_name(&self) -> &str { self.order_name }
@@ -795,13 +850,13 @@ mod cmp_labels_tests {
     use super::cmp_labels;
     use std::cmp::Ordering;
 
-    /// The reference vault's roster: codepoint order exiled the one lowercase
+    /// Codepoint order exiled the one lowercase
     /// name past every capitalised one.
     #[test]
     fn a_lowercase_name_sorts_among_its_peers() {
-        let mut names = vec!["Scarly", "mao", "Kayla"];
+        let mut names = vec!["Sorrel", "mio", "Karin"];
         names.sort_by(|a, b| cmp_labels(a, b));
-        assert_eq!(names, vec!["Kayla", "mao", "Scarly"]);
+        assert_eq!(names, vec!["Karin", "mio", "Sorrel"]);
     }
 
     /// Case is a tiebreak, not a primary key — so the order stays total and

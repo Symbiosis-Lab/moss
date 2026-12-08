@@ -195,7 +195,8 @@ const { mockListen, mockEmit, mockCommands, listenCallbacks, listenCallbacksArra
   // override with their own spy.
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
+    docRange: (r: { from: number; to: number }) => r,
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
   }));
@@ -404,7 +405,8 @@ function resetMocks(): void {
     let text = json.doc;
     return {
       destroy: vi.fn(),
-      getContent: vi.fn(() => text),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn(() => text),
+      docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn((t: string) => { text = t; }),
       // Default focus() stub — see the hoisted MockCmEditor comment.
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
@@ -900,7 +902,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     expect(mockCommands.parseFrontmatter).not.toHaveBeenCalled();
   });
 
-  test('root home (no source, isRoot) mounts a "Create home file" CTA that creates the self-named <root>.md', async () => {
+  test('root home (no source, isRoot) mounts a "Create home page" CTA that creates the self-named <root>.md', async () => {
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
       data: { frontmatter: {}, body: '' },
@@ -923,7 +925,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const cm2 = document.getElementById('moss-editor-cm')!;
     expect(cm2.getAttribute('data-editor-surface')).toBe('takeover');
     const cta = cm2.querySelector('.moss-pane-state__cta') as HTMLButtonElement | null;
-    expect(cta?.textContent).toContain('Create home file');
+    expect(cta?.textContent).toContain('Create home page');
 
     // Clicking the CTA creates the self-named <rootName>.md at the project root
     // (root folder 'blog' → 'blog.md') with home:true already in it, then loads it.
@@ -945,7 +947,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     mockCommands.resolveExpectedUrlForFile.mockResolvedValue({ status: 'ok', data: '/' });
     const focus = vi.fn();
     MockCmEditor.mockImplementation(() => ({
-      destroy: vi.fn(), getContent: vi.fn().mockReturnValue(''), setContent: vi.fn(),
+      destroy: vi.fn(), cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''), setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus }),
     }));
     await bootEditorMain();
@@ -1010,9 +1012,9 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const cm = document.getElementById('moss-editor-cm')!;
     expect(cm.getAttribute('data-editor-surface')).toBe('takeover');
 
-    // Click the "Create folder page" CTA.
+    // Click the "Create home page" CTA.
     const cta = cm.querySelector('.moss-pane-state__cta') as HTMLButtonElement | null;
-    expect(cta?.textContent).toContain('Create folder page');
+    expect(cta?.textContent).toContain('Create home page');
     cta!.click();
 
     // One call writes the file with its frontmatter; no second save pass.
@@ -1040,14 +1042,14 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     await listenCallbacks.get('editor:load-source')!({
       sourcePath: null, isDir: false, isRoot: false,
       takeover: {
-        kind: 'term-page', display: '馬欣宜', field,
-        files: [{ dir: '/Users/test/blog/people', name: '馬欣宜.md', frontmatter: { [`${field}_page`]: '馬欣宜' } }],
+        kind: 'term-page', display: '江若汀', field,
+        files: [{ dir: '/Users/test/blog/people', name: '江若汀.md', frontmatter: { [`${field}_page`]: '江若汀' } }],
       },
     });
     const cm = document.getElementById('moss-editor-cm')!;
-    expect(cm.querySelector('.moss-pane-state__title')?.textContent).toBe('馬欣宜');
+    expect(cm.querySelector('.moss-pane-state__title')?.textContent).toBe('江若汀');
     expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain(`${label} page`);
-    expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain('馬欣宜');
+    expect(cm.querySelector('.moss-pane-state__desc')?.textContent).toContain('江若汀');
     expect(cm.querySelector('.moss-pane-state__cta')?.textContent).toBe(`Create the ${label} page`);
   });
 
@@ -1071,7 +1073,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1108,7 +1110,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
 
   test('creating a home via the editor:create-home context-menu event ends with CM6 FOCUSED', async () => {
     // Same consolidation, third entry point: the file-tree folder context-menu
-    // "Create home file" item dispatches editor:create-home → takeOver, which
+    // "Create home page" item dispatches editor:create-home → takeOver, which
     // must land focused like the CTA flows.
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
@@ -1119,7 +1121,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1152,7 +1154,7 @@ describe('editor-main same-file guard (editor:load-source)', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('existing body'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('existing body'),
       setContent: vi.fn(),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: focusSpy }),
     }));
@@ -1354,7 +1356,7 @@ describe('editor-main Editor → Preview sync', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         focus: focusSpy,
@@ -1400,7 +1402,7 @@ describe('editor-main Editor → Preview sync', () => {
     // a focus() (the default mock omits it).
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
       setContent: vi.fn(),
     }));
@@ -1475,7 +1477,7 @@ describe('editor-main Editor → Preview sync', () => {
     const focusSpy = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('# Hello'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello'),
       getView: vi.fn().mockReturnValue({
         scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() },
         focus: focusSpy,
@@ -1601,7 +1603,7 @@ describe('editor-main Editor → Preview sync', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -2046,7 +2048,7 @@ describe('scroll sync always-on', () => {
       onHistoryKey = opts.onHistoryKey ?? null;
       return {
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nSome content.'),
         getView: vi.fn().mockReturnValue({
           scrollDOM: scroller,
           contentDOM: { offsetTop: 0 },
@@ -2390,7 +2392,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(() => { cmDestroyed++; }),
-        getContent: vi.fn().mockReturnValue('# Hello\n\nbody'),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('# Hello\n\nbody'),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn((body: string) => { setContentCalledWith = body; }),
       }),
@@ -2437,7 +2439,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(() => { setContentCalled = true; }),
       }),
@@ -2465,7 +2467,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(() => { setContentCalled = true; }),
       }),
@@ -2493,7 +2495,7 @@ describe('editor-main file-changed listener', () => {
     await loadInitial(
       () => ({
         destroy: vi.fn(),
-        getContent: vi.fn().mockReturnValue(''),
+        cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent: vi.fn(),
       }),
@@ -2722,7 +2724,7 @@ describe('editor-main FileChangeEvent registry routing', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -2878,7 +2880,7 @@ describe('editor-main tree rename listeners', () => {
     }));
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
       setContent: vi.fn(),
     }));
@@ -3131,7 +3133,7 @@ describe('editor-main when another writer changes the open file', () => {
           inst.text = changes.apply(Text.of(inst.text.split('\n'))).toString();
           options.onChange();
         },
-        getContent: () => inst.text,
+        cancelPendingInsert: vi.fn(), getContent: () => inst.text,
         toJSON: () => ({ doc: inst.text }),
         getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
         setContent,
@@ -4021,7 +4023,7 @@ describe('editor-main file-tree lock via editor:seal', () => {
     const setHeld = vi.fn();
     MockCmEditor.mockImplementation(() => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue(''),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
       setContent: vi.fn(),
       setHeld,
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
@@ -4408,7 +4410,7 @@ describe('a failed file open is visible and never leaves the tree lying', () => 
     await initEditor();
 
     await listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/blog/open.md', isDir: false });
-    await vi.waitFor(() => expect(navigations()).toContain('/open/'));
+    await vi.waitFor(() => expect(tree().highlight).toHaveBeenCalledWith('open.md', expect.anything()));
     mockEmit.mockClear();
 
     // broken.md HAS a resolvable URL — the preview would happily go there. The
@@ -4487,7 +4489,7 @@ describe('a failed file open is visible and never leaves the tree lying', () => 
     // file-selected: that channel is delivered to THIS editor-main instance
     // only, so the supersede under test is unambiguous.
     await listenCallbacks.get('editor:load-source')!({ sourcePath: '/Users/test/blog/good.md', isDir: false });
-    await vi.waitFor(() => expect(navigations()).toContain('/good/'));
+    await vi.waitFor(() => expect(tree().highlight).toHaveBeenCalledWith('good.md', expect.anything()));
 
     // A's read now fails, long after B took over.
     releaseSlow({ status: 'error', error: 'unreadable' });
@@ -5032,7 +5034,8 @@ describe('editor-main publish-preflight evidence lifecycle', () => {
   async function openPage(view: any | (() => any)): Promise<any> {
     MockCmEditor.mockImplementation((options: any) => ({
       destroy: vi.fn(),
-      getContent: vi.fn().mockReturnValue('body'),
+      cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue('body'),
+      docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn(),
       getView: vi.fn().mockImplementation(() => typeof view === 'function' ? view() : view),
     }));
@@ -5382,7 +5385,7 @@ describe('the chip bar learns where the build placed the open file', () => {
   test('a failed read offers every field', async () => {
     mockCommands.pageFacts.mockRejectedValue(new Error('no arm'));
     expect(await positionFor('works/poem.md')).toBeNull();
-    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {} });
+    expect(lastBar().setPageFacts).toHaveBeenLastCalledWith({ position: null, auto: {}, unread: [], folders: [] });
   });
 });
 

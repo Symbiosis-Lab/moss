@@ -2,8 +2,8 @@
 title: Subscribers
 url: subscribers
 uid: "4e2bbe15"
-weight: 15
-description: "A newsletter from the same folder."
+order: 15
+description: "Your email list, and a newsletter from the same folder."
 translationKey: docs-start-newsletter
 builds_on:
   - "[[Hosting]]"
@@ -14,42 +14,44 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Readers sign up on your site, and any post you publish can go to their inbox as an email. The list and the letters come from the same folder as the site.
+Your subscribers are the people who asked to hear from you by email. They sign up on your site, and you can send them any post as a newsletter.
 
 ![[email sub.mp4|loop]]
 
-## With moss
+## Start a list
 
-In settings, open **Channels** and click the **+** on the **Email Newsletter** tile. A subscribe box appears on your site, and each person who signs up gets an email to confirm it. To put the box somewhere in particular, use the subscribe block (see [[Page blocks]]).
+In moss
+: Settings (the gear) › Subscribers › Turn on
 
-The newsletter sends from sites published with moss; a site on another host can't send from moss yet.
+A subscribe box appears on your site.[^host] Each person who signs up gets an email with a link to confirm. To put a box in a particular place, press **+** on an empty line and choose **Subscribe** ([[Page blocks]]).
 
-## Add readers
+To bring readers you already have, press **+ Add** and paste their addresses, one per line.[^week] On a site in several languages, pick the **Language** first. They get no confirmation email, so add only people who asked to hear from you.
 
-Already have readers? Open **Subscribers** in settings, press **+ Add** and paste their addresses, one per line. On a site in several languages, pick the language first, so each reader hears from you in theirs. People added this way get no confirmation email, so add only people who asked to hear from you.
-
-Each reader shows a status you can hover for its name: **Confirmed**, **Unverified**, **Pending**, **Bounced**, **Complained** or **Unsubscribed**. The **×** at the end of a row removes someone.
+**Reply-to** sets where replies to your letters go, from your next publish. Left empty, they go to the email you sign in with.
 
 ## Send a post
 
-1. Open the post, and in the publish panel switch on the newsletter for it. Nothing is sent yet.
-2. Press **Publish**. Your site goes online first, then the email composer opens beside it.
-3. Write a subject, and a preview line if you like. The letter starts from your post, and you can change it freely.
-4. Press **Send test** to see it in your own inbox. (Set your email in settings first.)
-5. Press **Send →**, check who it's going to, and press **Send now**.
+In moss
+: The post, in the preview › the Email icon, below the gear › Publish
 
-Your letter goes out under your site's name, and replies come to the email in your settings.
+Your site goes online first. Then press **Review email**, write a **Subject** and press **Send test** to get the letter yourself. **Send →** shows who it goes to, and **Send now →** sends it.
 
-## Other providers
+## Take your list with you
 
-| Provider | Status | What it takes |
-|---|---|---|
-| moss | Built in | Nothing to set |
-| A list from Substack, Kit or Ghost | Coming soon | The export file from that service |
-| Another newsletter service | Any service | A link to its own sign-up page |
+In moss
+: Settings (the gear) › Subscribers › Export CSV
 
-To send readers to a sign-up page somewhere else, put a link to it on your site, in a button block if you like. That service keeps the list, and nothing of it comes back to your folder.
+The file opens as a spreadsheet, with everyone's address and status. moss also copies the list into your folder ([[Your records|your data]]).
 
-## Switching
+## Readers without email
 
-Your list is copied into your folder, with every sign-up and unsubscribe (see [[Your records]]), and **Export CSV**, under the list in **Subscribers**, saves everyone with their status. moss is the only service that sends your letters today, so to move your readers to another one, take that file with you.
+In moss
+: Settings (the gear) › Site › RSS feed
+
+People can follow your site in a feed reader without signing up. **RSS feed** puts the link at the foot of your pages.
+
+[^host]: The list and the letters need a site published with moss ([[Hosting]]). On another host, link to a sign-up page at another newsletter service.
+
+[^week]: moss takes up to 500 a week this way. From a longer list it adds the first ones and says how many it left out: paste the list again a week later.
+
+Details: [[Data files]], [[Configuration]]

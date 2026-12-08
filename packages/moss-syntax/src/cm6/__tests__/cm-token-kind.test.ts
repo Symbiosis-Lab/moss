@@ -4,7 +4,7 @@ import { EditorState } from '@codemirror/state';
 import { ensureSyntaxTree } from '@codemirror/language';
 import { css } from '@codemirror/lang-css';
 import { definitions, tokenLineAt } from '../cm-token-widget.js';
-import { tokenKinds, type TokenKind } from '../../style-tokens.js';
+import { colourPalette, tokenKinds, type TokenKind } from '../../style-tokens.js';
 
 function theme(doc: string) {
   const start = EditorState.create({ doc, extensions: [css()] });
@@ -139,4 +139,33 @@ test('`!important` is not part of the value a token is matched or edited by', ()
   expect(shape(kind('--space-inset'))).toEqual({ kind: 'steps', byVar: false, choices: ['--space-1', '--space-2'] });
   const line = tokenLineAt(state, doc.indexOf('--space-inset'))!;
   expect(state.sliceDoc(line.from, line.to)).toBe('1rem');
+});
+
+describe('the palette view of the token table', () => {
+  const TABLE = { color: [{ name: 'moss-color-accent', value: '#2d5a2d' }, { name: 'moss-color-bg', value: '#faf8f5' }, { name: 'moss-color-hover', value: 'color-mix(in oklch, red 85%, black)' }, { name: 'moss-border-light', value: '#e6e2db' }], spacing: [{ name: 'moss-space-sm', value: '1rem' }] };
+  const palette = (doc: string) => colourPalette(theme(doc).defs, TABLE).map((c) => [c.name, c.value, c.css]);
+
+  test('a value is the file\'s own definition, else the table default; only --moss-color tokens that are colours are offered', () => {
+    expect(palette(':root { --moss-color-accent: #ff0000; }')).toEqual([
+      ['--moss-color-accent', '#ff0000', '#ff0000'],
+      ['--moss-color-bg', '#faf8f5', '#faf8f5'],
+    ]);
+  });
+
+  test('the names also include the file\'s own colour tokens, and a file token that is not a colour is left out', () => {
+    expect(palette(':root { --ink: #1d2b24; --link: var(--ink); --gap: 1rem; }')).toEqual([
+      ['--moss-color-accent', '#2d5a2d', '#2d5a2d'],
+      ['--moss-color-bg', '#faf8f5', '#faf8f5'],
+      ['--ink', '#1d2b24', '#1d2b24'],
+      ['--link', 'var(--ink)', '#1d2b24'],
+    ]);
+  });
+
+  test('a table token the file defines as a var() keeps that definition and resolves through the file', () => {
+    expect(palette(':root { --moss-color-bg: var(--paper); --paper: #fff; }').find(([n]) => n === '--moss-color-bg')).toEqual(['--moss-color-bg', 'var(--paper)', '#fff']);
+  });
+
+  test('without a table the palette is the file\'s colours alone', () => {
+    expect(colourPalette(theme(':root { --ink: #1d2b24; }').defs).map((c) => c.name)).toEqual(['--ink']);
+  });
 });

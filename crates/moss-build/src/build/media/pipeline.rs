@@ -117,8 +117,7 @@ fn count_noun(n: u32, singular: &str, plural: &str) -> String {
 /// Trade-off accepted: an out-of-band copy that preserves mtime+size
 /// (e.g. `cp -p` replacing a file with same-sized different content while
 /// also setting mtime older than the cache record) ships a stale hash.
-/// The next real edit corrects it. See the design discussion in the commit
-/// that introduced this cache (perf/asset-cache).
+/// The next real edit corrects it.
 const RACY_MTIME_EPSILON_SECS: u64 = 1;
 
 /// Source-metadata cache hit rule. Returns `Some(cached_oid)` if the cache
@@ -575,7 +574,7 @@ pub(crate) fn remove_stale_files(
         if let Ok(rel) = entry.path().strip_prefix(dir) {
             // Normalize `\`→`/`: key is compared against the `/`-form
             // `site_hashes` maps/sets (video/image/notebook outputs + files).
-            let key = moss_core::slug::normalize_separators(&rel.to_string_lossy());
+            let key = moss_core::slug::slashed(rel);
             remove_if_stale(entry.path(), &key, entry.path_is_symlink(), site_hashes, label, permit, &mut report);
         }
     }
@@ -663,7 +662,7 @@ pub(crate) fn remove_emptied_dirs(
     }
     let mut removed = 0;
     for rel in parents.into_iter().rev() {
-        let append_only = crate::build::served_path::is_append_only(&format!("{}/", moss_core::slug::normalize_separators(&rel.to_string_lossy())));
+        let append_only = crate::build::served_path::is_append_only(&format!("{}/", moss_core::slug::slashed(rel)));
         if !append_only && !permit.keeps_dir(rel) && fs::remove_dir(dir.join(rel)).is_ok() {
             removed += 1;
         }
@@ -702,7 +701,7 @@ pub(crate) fn remove_stale_dirs(
         // A hosted-picture family is append-only: a build whose pages no
         // longer carry math or diagrams computes no expected entry for its
         // dir, but the PNGs inside are referenced by already-sent emails.
-        let rel = moss_core::slug::normalize_separators(&d.to_string_lossy());
+        let rel = moss_core::slug::slashed(d);
         if crate::build::served_path::is_append_only(&format!("{rel}/")) {
             continue;
         }
@@ -858,11 +857,11 @@ fn preserve_link(
     let SymlinkOutcome::Preserved { rel_path, target } = outcome else {
         return None;
     };
-    live_symlinks.insert(rel_path.clone());
     // Register in the manifest so deploy uploads the symlink.
     let target_str = target.to_string_lossy();
     match crate::build::served_path::ServedPath::from_source(rel_path) {
         Ok(out_path) => {
+            live_symlinks.insert(out_path.as_str().to_string());
             site_hashes.insert_file_hash(&out_path, crate::types::content::symlink_entry(&target_str));
             Some(out_path)
         }
@@ -1183,7 +1182,9 @@ pub(crate) fn stage_source_html(
             continue;
         }
         if let Some(entry) = ctx.previous_hashes.files.get(&address) {
-            site_hashes.files.insert(address, entry.clone());
+            if let Ok(address) = crate::build::served_path::ServedPath::from_cached(&address) {
+                site_hashes.insert_file_hash(&address, entry.clone());
+            }
         }
         if let Some(entry) = ctx.previous_hashes.sources.get(&file.path) {
             site_hashes.sources.insert(file.path.clone(), entry.clone());
@@ -1218,12 +1219,11 @@ fn copy_asset_entry(
     let source_root = Path::new(&ctx.source_path);
     let output_dir = &ctx.staging_dir;
     let prev_sources = &ctx.previous_hashes.sources;
-    let markdown_exts = moss_core::page_kind::PAGE_EXTENSIONS;
     let video_exts = ["mov", "mp4", "webm", "avi", "mkv", "m4v"];
     // A file beneath a members cascade is published only as its gated copy.
     // A link there is not published: its target would be served to everyone.
     let access = file_path.strip_prefix(source_root).ok()
-        .and_then(|rel| crate::build::scan::members::file_access(&ctx.members_policy, &logical_path(rel)).gated());
+        .and_then(|rel| crate::build::scan::members::file_access(&ctx.source_policy, &logical_path(rel)).gated());
     if access.is_some() && file_type.is_symlink() {
         run.stats.skipped_symlinks += 1;
         return;
@@ -1322,16 +1322,17 @@ fn copy_asset_entry(
 
     // Skip files handled by other phases.
     // Notebooks (.ipynb) are handled by run_notebook_processing in build.rs.
-    if markdown_exts.contains(&ext.as_str()) || matches!(ext.as_str(), "pages" | "docx" | "doc" | "ipynb") {
+    let page = crate::build::scan::classify::is_site_page(&relative_path, &ctx.passthrough_roots);
+    if page || matches!(ext.as_str(), "pages" | "docx" | "doc" | "ipynb") {
         return;
     }
 
-    // The video worker owns videos outside configured passthrough roots.
-    let configured_passthrough = crate::build::scan::classify::is_in_passthrough(
+    // The video worker owns videos outside passthrough roots.
+    let in_passthrough = crate::build::scan::classify::is_in_passthrough(
         &relative_path,
         &ctx.passthrough_roots,
     );
-    if video_exts.contains(&ext.as_str()) && !configured_passthrough {
+    if video_exts.contains(&ext.as_str()) && !in_passthrough {
         register_lane_source(lane_index, prev_sources.get(&relative_path), prev_hashes_mtime_secs,
             (file_path, &relative_path, true), None, site_hashes, run);
         return;
@@ -1390,9 +1391,9 @@ fn copy_asset_entry(
         Ok(None) => return,
         Ok(Some((oid, src_stat))) => {
             // Raster originals retain their format at the optimized size.
-            // Unsupported or unavailable inputs use the verbatim CAS blob;
-            // warm transform records can be reused without reading the source.
-            let raster = crate::build::media::fallback_raster::is_resized_raster(&ext);
+            // Passthrough, unsupported or unavailable inputs use the verbatim
+            // CAS blob; warm transform records can be reused without reading the source.
+            let raster = !in_passthrough && crate::build::media::fallback_raster::is_resized_raster(&ext);
             if raster && run.defer_cloud_held_raster(transforms, file_path, &oid) {
                 return;
             }
@@ -1434,7 +1435,7 @@ fn copy_asset_entry(
             // Inject defaults only into bundled SPA indexes outside passthrough
             // roots, preserving author metadata. Track the post-injection CAS
             // object so deployment reads the same bytes as staging.
-            let wants_spa = !configured_passthrough && matches!(ext.as_str(), "html" | "htm") && is_bundled_spa_index_path(&address);
+            let wants_spa = !in_passthrough && matches!(ext.as_str(), "html" | "htm") && is_bundled_spa_index_path(&address);
             let spa_post_oid = ctx.spa_defaults.as_ref().filter(|_| wants_spa).and_then(|defaults| {
                 let canonical_url_for_folder = derive_canonical_url(defaults, &address);
                 let borrowed = defaults.as_borrowed(canonical_url_for_folder.as_deref());
@@ -1525,11 +1526,11 @@ pub(crate) fn copy_deferred_assets(
     let mut copy = html.copy;
     let mut run = AssetWalkTally { stats: html.stats, cloud_held_rasters: Some(Vec::new()), ..Default::default() };
     let encodes_before = crate::build::media::encodes_on_this_thread();
-    let layer_sources = crate::config::map_layers::declared_sources(source_root);
+    let walk = crate::build::scan::classify::SiteWalk::new(source_root, ctx.source_policy.plain());
     for entry in WalkDir::new(source_root)
         .sort_by(crate::build::scan::path_collision::nfc_name_order)
         .into_iter()
-        .filter_entry(|e| crate::build::scan::classify::left_out_with_layer_sources(e, source_root, &layer_sources).is_none())
+        .filter_entry(|e| walk.left_out(e).is_none())
     {
         if stop() {
             return walk_superseded(&tx, run.stats, encodes_before);

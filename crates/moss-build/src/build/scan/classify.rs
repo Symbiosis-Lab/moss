@@ -8,11 +8,12 @@ use std::path::Path;
 
 use crate::build::scan::path_collision::logical_path;
 use crate::types::content::FileInfo;
+use moss_core::frontmatter::plain_folders::PlainFolders;
 pub use moss_core::source_edit::policy::{
     HIDDEN_ENTRIES, MOSS_INTERNAL_ALLOWLIST, HiddenReason, is_hidden, is_hidden_reason,
     SpecialFileKind, special_file_kind, is_page_source, is_page_path,
     ROOT_AGENT_CONFIG_FILES, is_agent_config_name, FINDER_ICON_MARKER, is_os_junk_file,
-    EXCLUDED_DIR_NAMES, is_excluded_dir_name, LeftOut, compute_passthrough_roots, is_in_passthrough,
+    EXCLUDED_DIR_NAMES, is_excluded_dir_name, LeftOut, compute_passthrough_roots, is_in_passthrough, is_site_page,
 };
 
 /// The one rule for which files belong to the site: `Some` for an entry a walk
@@ -23,14 +24,104 @@ pub fn left_out_of_site(entry: &walkdir::DirEntry) -> Option<LeftOut> {
     left_out(entry.path(), entry.file_type().is_dir(), entry.depth())
 }
 
-/// [`left_out_of_site`] that also leaves out the `layer_sources`, logical
-/// paths under `root`.
-pub fn left_out_with_layer_sources(entry: &walkdir::DirEntry, root: &Path, layer_sources: &[String]) -> Option<LeftOut> {
-    let is_source = |rel: &Path| layer_sources.contains(&logical_path(rel));
-    if entry.file_type().is_dir() && !layer_sources.is_empty() && entry.path().strip_prefix(root).is_ok_and(is_source) {
-        return Some(LeftOut::LayerSource);
+/// The build's own walk of the site folder: [`left_out_of_site`] and what the
+/// site's settings leave out besides.
+pub struct SiteWalk<'a> {
+    root: &'a Path,
+    layer_sources: Vec<String>,
+    plain: &'a PlainFolders,
+}
+
+impl<'a> SiteWalk<'a> {
+    pub fn new(root: &'a Path, plain: &'a PlainFolders) -> Self {
+        Self { root, layer_sources: crate::config::map_layers::declared_sources(root), plain }
     }
-    left_out_of_site(entry)
+
+    pub fn left_out(&self, entry: &walkdir::DirEntry) -> Option<LeftOut> {
+        let is_dir = entry.file_type().is_dir();
+        if (is_dir && !self.layer_sources.is_empty()) || !self.plain.is_empty() {
+            let rel = logical_path(entry.path().strip_prefix(self.root).unwrap_or(entry.path()));
+            if is_dir && self.layer_sources.contains(&rel) { return Some(LeftOut::LayerSource); }
+            if self.plain.in_guest_tree(&rel) || self.plain.is_plain(&rel) { return self.left_out_of_plain_folder(entry, &rel); }
+        }
+        left_out_of_site(entry)
+    }
+
+    /// Strangers write here, so this names what comes in instead of what stays out.
+    fn left_out_of_plain_folder(&self, entry: &walkdir::DirEntry, rel: &str) -> Option<LeftOut> {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy();
+        if entry.file_type().is_dir() {
+            // A `.moss` in here makes no site of its own: one visitor's would hide everybody's pages.
+            // A folder in a guest folder is read only once the settings name it.
+            let unnamed = self.plain.in_guest_tree(rel) && !self.plain.is_guest_folder(rel);
+            return (is_excluded_dir_name(&name) || unnamed).then_some(LeftOut::ExcludedDir);
+        }
+        if !entry.file_type().is_file() { return Some(LeftOut::NotPlain("it is a link to another file")); }
+        let placeholder = crate::build::icloud::icloud_stub_target(path);
+        let kind = placeholder.as_deref().unwrap_or(path);
+        if placeholder.is_none() && name.starts_with('.') { return Some(LeftOut::HiddenFile); }
+        if is_os_junk_file(&name) { return Some(LeftOut::HiddenFile); }
+        let size = entry.metadata().map_or(0, |m| m.len());
+        let not = |why| Some(LeftOut::NotPlain(why));
+        if self.plain.in_guest_tree(rel) {
+            if !self.plain.is_guest(rel) { return not("its folder is not named under [build] guest"); }
+            if !kind.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) { return not("a guest folder takes Markdown pages only"); }
+        }
+        if is_page_path(kind) {
+            return if self.plain.is_reserved_name(rel) {
+                not("its name is the one of a folder's own page, the footer or a mail")
+            } else if size > MAX_PLAIN_PAGE {
+                not("it is over 64 KB")
+            } else { None };
+        }
+        let extension = kind.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+        if !crate::build::scan::scan::is_raster_image(&extension) { return not("it is neither a page nor a picture"); }
+        if size > MAX_PLAIN_PICTURE { return not("it is over 10 MB"); }
+        // Reading one that is still in the cloud would wait for it.
+        if placeholder.is_some() || crate::build::icloud::is_evicted(path) { return None; }
+        // `imagesize` also reads the header of an AVIF, which moss copies without decoding.
+        let size = crate::build::scan::scan::extract_image_dimensions(path)
+            .or_else(|| imagesize::size(path).ok().and_then(|s| Some((u32::try_from(s.width).ok()?, u32::try_from(s.height).ok()?))));
+        match size {
+            None => not("moss cannot read it as a picture"),
+            Some((width, height)) if u64::from(width) * u64::from(height) > MAX_PLAIN_PIXELS => not("it has over 64 million pixels"),
+            Some(_) => None,
+        }
+    }
+}
+
+const MAX_PLAIN_PAGE: u64 = 64 * 1024;
+const MAX_PLAIN_PICTURE: u64 = 10 * 1024 * 1024;
+/// 10 MB of a single colour can be a picture that takes gigabytes to open.
+const MAX_PLAIN_PIXELS: u64 = 64_000_000;
+/// More files than this in the plain folders is a flood, not a guest list. The
+/// publish is refused whole: leaving some out would let new files push out older ones.
+const MAX_PLAIN_FILES: usize = 1000;
+
+/// Why the site may not be published with these `[build] plain` and `guest`
+/// folders. One that was renamed puts what strangers wrote on the site whole.
+/// Asked of the walk the build reads from, so a folder that is renamed and back
+/// before the publish is not missed, and one that is empty is there.
+pub(super) fn plain_folder_problems<'a>(plain: &PlainFolders, root: &Path, entries: impl Iterator<Item = &'a walkdir::DirEntry>) -> Vec<String> {
+    if plain.is_empty() { return Vec::new(); }
+    let (mut folders, mut files) = (Vec::new(), 0);
+    for entry in entries {
+        let rel = logical_path(entry.path().strip_prefix(root).unwrap_or(entry.path()));
+        if entry.file_type().is_dir() { folders.push(rel) } else if plain.is_plain(&rel) { files += 1 }
+    }
+    let mut problems = Vec::new();
+    let missing = plain.missing_from(folders.iter().map(String::as_str));
+    if !missing.is_empty() {
+        problems.push(format!(
+            ".moss/config.toml names a folder under [build] that is not in the site: {}. If it was renamed, write its new name there.",
+            missing.join(", ")
+        ));
+    }
+    if files > MAX_PLAIN_FILES {
+        problems.push(format!("The folders .moss/config.toml names under [build] plain and guest hold {files} files; the most is {MAX_PLAIN_FILES}."));
+    }
+    problems
 }
 
 /// [`left_out_of_site`] for an entry at `path`, `depth` levels below the site
@@ -248,25 +339,6 @@ pub fn is_moss_internal(relative: &Path) -> bool {
     })
 }
 
-/// Folders (project-relative, `""` for the root) whose `index.md` is the
-/// settings of a copied-as-is `index.html` that `[build].passthrough` names
-/// exactly. Read once per tree build.
-///
-/// Decided by the build's own passthrough functions over the config-named
-/// files that exist, so it cannot disagree with the build: the root and a
-/// language tree's root qualify (their `index.md` stays the home), a deeper
-/// folder does not (its `index.md` is evicted from the home election and is
-/// an ordinary page at its own address).
-pub fn page_settings_dirs(project_path: &str) -> HashSet<String> {
-    let config = crate::build::site_config::get_build_passthrough(project_path).unwrap_or_default();
-    let existing: Vec<&str> = config.iter()
-        .filter(|e| !e.starts_with('!'))
-        .map(|e| e.trim_matches('/'))
-        .filter(|p| Path::new(project_path).join(p).is_file())
-        .collect();
-    moss_core::source_edit::policy::page_settings_dirs(&config, &existing)
-}
-
 /// Which bucket of `ProjectStructure` a file extension belongs to — the pure,
 /// I/O-free half of `scan_folder`'s per-file classification (`scan.rs`).
 /// Frontmatter parsing, ffprobe dimensions, and cache lookups all happen
@@ -407,41 +479,5 @@ mod tests {
         for ext in ["css", "js", "woff2", "pdf", "mp3", "unknownext", ""] {
             assert_eq!(classify_extension(ext), ScanBucket::Other, "{ext}");
         }
-    }
-
-    fn site_with_passthrough(files: &[&str], passthrough: &str) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        for f in files {
-            let path = dir.path().join(f);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x").unwrap();
-        }
-        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
-        std::fs::write(dir.path().join(".moss/config.toml"), format!("[build]\npassthrough = {passthrough}\n")).unwrap();
-        dir
-    }
-
-    #[test]
-    fn page_settings_dirs_pair_exactly_named_index_html_with_the_root_and_language_roots() {
-        let site = site_with_passthrough(
-            &["index.html", "fr/index.html", "docs/index.html", "lab/index.html"],
-            r#"["index.html", "fr/index.html", "docs/index.html"]"#,
-        );
-        let dirs = page_settings_dirs(site.path().to_str().unwrap());
-        // `docs/index.md` is evicted from the home election by the build, so it
-        // is an ordinary page; `lab/` is auto-detected but never named.
-        assert_eq!(dirs, HashSet::from([String::new(), "fr".to_string()]));
-    }
-
-    #[test]
-    fn an_undeclared_index_html_pairs_nothing() {
-        let site = site_with_passthrough(&["index.html", "fr/index.html"], r#"["other"]"#);
-        assert!(page_settings_dirs(site.path().to_str().unwrap()).is_empty());
-    }
-
-    #[test]
-    fn a_negated_or_missing_entry_pairs_nothing() {
-        let site = site_with_passthrough(&["fr/index.html"], r#"["!fr/index.html", "index.html"]"#);
-        assert!(page_settings_dirs(site.path().to_str().unwrap()).is_empty());
     }
 }

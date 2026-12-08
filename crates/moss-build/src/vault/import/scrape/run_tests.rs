@@ -2847,8 +2847,8 @@ async fn crawl_media_is_fetched_from_the_own_site_and_not_from_another_private_a
 
 fn readymag_viewer(snapshot: &str) -> String {
     format!(
-        "<html><head><script>window.ServerData = {{\"mags\":{{\"m1\":{{\"uri\":\"4612303\",\"pages\":[\
-         {{\"uri\":\"home\",\"num\":1,\"htmlUrl\":\"{snapshot}/acc/4612303/Snip-home.html\"}}]}}}}}};\
+        "<html><head><script>window.ServerData = {{\"mags\":{{\"m1\":{{\"uri\":\"2000002\",\"pages\":[\
+         {{\"uri\":\"home\",\"num\":1,\"htmlUrl\":\"{snapshot}/acc/2000002/Snip-home.html\"}}]}}}}}};\
          </script><!-- rmcdn.net --></head><body></body></html>"
     )
 }
@@ -2858,19 +2858,19 @@ async fn a_snapshot_is_fetched_from_the_own_site_and_not_from_another_private_ad
     for snapshot_on_own in [true, false] {
         let mut p = private_pair().await;
         let snapshot_base = if snapshot_on_own { p.own.url() } else { p.other.url() };
-        let _viewer = p.own.mock("GET", "/4612303/").with_header("content-type", "text/html").with_body(readymag_viewer(&snapshot_base)).create_async().await;
+        let _viewer = p.own.mock("GET", "/2000002/").with_header("content-type", "text/html").with_body(readymag_viewer(&snapshot_base)).create_async().await;
         let snapshot = if snapshot_on_own { &mut p.own } else { &mut p.other }
-            .mock("GET", "/acc/4612303/Snip-home.html").with_header("content-type", "text/html")
+            .mock("GET", "/acc/2000002/Snip-home.html").with_header("content-type", "text/html")
             .with_body(page_with("")).expect(usize::from(snapshot_on_own)).create_async().await;
 
-        crawl_as(&p, format!("{}/4612303/", p.own.url()), false).await;
+        crawl_as(&p, format!("{}/2000002/", p.own.url()), false).await;
 
         snapshot.assert_async().await;
         let refused = p.client.refused_report();
         if snapshot_on_own {
             assert!(refused.is_empty(), "{refused:?}");
         } else {
-            assert_eq!(refused, [format!("Not fetched: {snapshot_base}/acc/4612303/Snip-home.html")]);
+            assert_eq!(refused, [format!("Not fetched: {snapshot_base}/acc/2000002/Snip-home.html")]);
         }
     }
 }

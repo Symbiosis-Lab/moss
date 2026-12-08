@@ -4,7 +4,7 @@ import { BlockSuggest } from "./syntax/block-suggest";
 import { blockExtension } from "./syntax/cm-blocks";
 import { renderBlock } from "./syntax/block-render";
 import { registerEditorActions } from "./editor-actions";
-import { showMossFields } from "./property-types";
+import { registerMossPropertyTypes } from "./property-types";
 import { frontmatterExtension } from "./cm-frontmatter";
 import { initializeCore, MossSite } from "./core";
 import { MossFieldSuggest } from "./field-suggest";
@@ -35,6 +35,7 @@ export default class MossPlugin extends Plugin {
   /** The registered editor extensions: the aids in a moss folder, none elsewhere. */
   private editorAids: Extension[] = [];
   private marked: ReadonlySet<string> = new Set();
+  private registeredPropertyTypes = new Set<string>();
   /** The file tree draws rows as they scroll into view and reuses them; each row is marked as it arrives or changes path. */
   private readonly tree = new MutationObserver(() => markRows(document, this.marked));
 
@@ -63,8 +64,14 @@ export default class MossPlugin extends Plugin {
         const file = this.app.workspace.getActiveFile();
         const schema = file && this.siteOf(file.path)?.schema;
         if (!schema) return void new Notice("No moss folder in this vault.");
-        const added = await showMossFields(this.app, schema);
-        if (added) new Notice(added.length ? `Typed ${added.length} fields.` : "Fields already typed.");
+        const result = await registerMossPropertyTypes(this, schema, this.registeredPropertyTypes);
+        if (result.status === "unsupported") {
+          new Notice("Showing moss fields in Properties requires Obsidian 1.16 or later.");
+        } else if (result.status === "unreadable") {
+          new Notice(`Cannot read ${result.path}; left it unchanged.`);
+        } else {
+          new Notice(result.added.length ? `Registered ${result.added.length} fields.` : "Fields already registered.");
+        }
       },
     });
     this.registerView(PAGE_PREVIEW_VIEW_TYPE, (leaf) => new PagePreviewView(leaf, this));
@@ -142,6 +149,10 @@ export default class MossPlugin extends Plugin {
         }
         if (leaf.view instanceof PagePreviewView) leaf.view.scheduleRender();
       });
+      for (const open of sites) {
+        await registerMossPropertyTypes(this, open.schema, this.registeredPropertyTypes);
+        if (this.disposed || generation !== this.generation) return;
+      }
     } catch (error) {
       console.warn("[moss] Cannot refresh site context", error);
       new Notice("moss: could not read the site configuration.");
@@ -200,5 +211,6 @@ export default class MossPlugin extends Plugin {
     this.desktop?.unload();
     for (const open of this.sites) open.site.free();
     this.plain?.site.free();
+    this.registeredPropertyTypes.clear();
   }
 }

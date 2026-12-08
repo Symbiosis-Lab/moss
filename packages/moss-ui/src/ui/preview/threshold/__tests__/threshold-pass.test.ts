@@ -86,25 +86,25 @@ describe('ThresholdPass', () => {
     overlay.querySelector<HTMLButtonElement>('[data-threshold-primary]')!.click();
   };
 
-  const fireChecking = (token: number, dirs: number) =>
+  const fireChecking = (token: number) =>
     handlers.get('ThresholdChecking')!({
       kind: 'ThresholdChecking',
-      payload: { token, dirs_visited: dirs },
+      payload: { token },
     });
 
   // The walk is a wait, so it is drawn by the one surface that owns waiting
   // (screen/surface.ts) — this pass owns only the question.
   test('the walk paints on the shared screen and narrates to the hairline', () => {
-    fireChecking(8, 47);
+    fireChecking(8);
 
-    expect(showChecking).toHaveBeenCalledWith(47);
-    expect(narrate).toHaveBeenLastCalledWith(expect.stringContaining('47'));
+    expect(showChecking).toHaveBeenCalledOnce();
+    expect(narrate).toHaveBeenLastCalledWith('Checking this folder…');
     // The question has not been asked yet, so nothing of this pass's own is up.
     expect(overlay.querySelector('[data-threshold-cards]')).toBeNull();
   });
 
   test('the question ends the narration and takes the slot back', () => {
-    fireChecking(8, 47);
+    fireChecking(8);
     firePrompt(prompt(8));
 
     expect(narrate).toHaveBeenLastCalledWith(null);
@@ -127,7 +127,7 @@ describe('ThresholdPass', () => {
 
   test("an older pass's events cannot displace the newer question", () => {
     firePrompt(prompt(8));
-    fireChecking(5, 3);
+    fireChecking(5);
     // Still the prompt: the older pass never reaches a screen at all.
     expect(overlay.querySelector('[data-threshold-cards]')).not.toBeNull();
     expect(showChecking).not.toHaveBeenCalled();

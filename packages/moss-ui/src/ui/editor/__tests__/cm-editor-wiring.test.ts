@@ -1,19 +1,55 @@
 import { describe, test, expect, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
+import { forceParsing } from '@codemirror/language';
 import type { DecorationSet } from '@codemirror/view';
 import { CmEditor } from '../cm-editor';
+import { EntryRegistry } from '../entry-registry';
+import { menuRows } from '../cm-slash-menu';
+import type { MediaHooks } from '../cm/media-insert';
 import { HERO_FRAME_REQUEST, HERO_WORDS } from '../session/instrument-events';
 import { EDITOR_PICTURE_ACT } from '../session/editor-position';
 import { engine } from '../../engine';
+import { tokenReach } from '../cm/token-reach';
 
 import { host } from "../../host";
+
+vi.mock('../cm/token-reach', async (original) => {
+  const actual = await original<typeof import('../cm/token-reach')>();
+  return { ...actual, tokenReach: vi.fn(actual.tokenReach) };
+});
 
 const emit = vi.fn();
 host.bus = { emit, on: () => () => {} };
 
 // Wiring checks on the whole editor: the full extension stack, not one module.
 describe('cm-editor wiring', () => {
+  test("the folder's own listing leads the menu on the page the tree elects home, whatever its name", () => {
+    const registry = new EntryRegistry();
+    registry.reconcileSnapshot([
+      { path: 'Opera', isDir: true, fileId: null },
+      { path: 'Opera/Opera.md', isDir: false, fileId: null, isHome: true },
+      { path: 'Opera/notes.md', isDir: false, fileId: null },
+      { path: 'Stage', isDir: true, fileId: null },
+      { path: 'Stage/index.md', isDir: false, fileId: null },
+      { path: 'Stage/front.md', isDir: false, fileId: null, isHome: true },
+    ]);
+    const first = (path: string) => {
+      const editor = new CmEditor({
+        content: '', container: document.createElement('div'), onChange: () => {},
+        getFromFile: () => path, insertBar: {} as MediaHooks,
+        getIsHome: () => registry.recordAt(path)?.isHome === true,
+      });
+      const row = menuRows(editor.getView().state, '')[0];
+      editor.destroy();
+      return row.name;
+    };
+    expect(first('Opera/Opera.md'), 'a self-named page').toBe('ownpages');
+    expect(first('Stage/front.md'), 'a page marked home: true').toBe('ownpages');
+    expect(first('Opera/notes.md')).toBe('media');
+    expect(first('Stage/index.md'), 'an index the tree did not elect').toBe('media');
+  });
+
   test('a heading renders cm-lp-h1 and no writing-mode control exists', () => {
     const container = document.createElement('div');
     const editor = new CmEditor({ content: '# Title', container, onChange: () => {} });
@@ -90,7 +126,7 @@ describe('cm-editor wiring', () => {
     host.bus = { emit, on: <T,>(name: string, handler: (payload: T) => void) => (acts.set(name, handler as (payload: unknown) => void), () => {}) };
     vi.spyOn(engine, 'editorResolveReferences').mockImplementation(async (targets) => ({
       status: 'ok',
-      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [], folder: null })),
+      data: targets.map((t) => ({ target: t.text, is_embed: t.is_embed, kind: { kind: 'image' }, resolved: null, url: null, anchor: null, resolved_path: `/x/${t.text}`, message: null, candidates: [] })),
     }) as Awaited<ReturnType<typeof engine.editorResolveReferences>>);
     const revealFile = vi.fn();
     const container = document.createElement('div');
@@ -104,19 +140,34 @@ describe('cm-editor wiring', () => {
 });
 
 describe('colour aids', () => {
-  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}) => {
+  const mount = (content: string, file: string, onChange: (gestureEnd: boolean) => void = () => {}, tokenTable?: Record<string, { name: string; value: string }[]>) => {
     const container = document.createElement('div');
     document.body.append(container);
-    return new CmEditor({ content, container, onChange, getFromFile: () => file });
+    return new CmEditor({ content, container, onChange, getFromFile: () => file, tokenTable });
   };
 
   test('a theme stylesheet and a template get swatches; a page does not', () => {
     const css = mount('a { color: #f08; }', '.moss/theme/style.css');
     const html = mount('<style>a { color: #f08; }</style>', '.moss/theme/article.html');
     const md = mount('A page about #f08 and red.', 'a.md');
-    const swatches = (e: CmEditor) => e.getView().contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    const swatches = (e: CmEditor) => {
+      const view = e.getView();
+      // The swatches follow the syntax tree; under load the parse can still be running.
+      forceParsing(view, view.state.doc.length, 5000);
+      return view.contentDOM.querySelectorAll('.cm-moss-swatch').length;
+    };
     expect([swatches(css), swatches(html), swatches(md)]).toEqual([1, 1, 0]);
     [css, html, md].forEach((e) => e.destroy());
+  });
+
+  test('reach is built for a stylesheet only', () => {
+    const built = (file: string) => {
+      vi.mocked(tokenReach).mockClear();
+      const editor = mount('a { color: #f08; }', file);
+      editor.destroy();
+      return vi.mocked(tokenReach).mock.calls.length;
+    };
+    expect(['.moss/theme/style.css', 'a.md', '.moss/theme/article.html', 'app.js'].map(built)).toEqual([1, 0, 0, 0]);
   });
 
   test('a stylesheet keeps the bottom band\'s room as a scroll margin, as a page does', () => {
@@ -133,34 +184,50 @@ describe('colour aids', () => {
   });
 
   test('Mod-K at a colour opens the picker; elsewhere it does nothing here', () => {
-    const editor = mount('a { color: #f08; display: block; }', '.moss/theme/style.css');
+    const doc = ':root { --c: #f08; }\na { display: block; }';
+    const editor = mount(doc, '.moss/theme/style.css');
     const view = editor.getView();
     const press = () => view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }));
-    view.dispatch({ selection: { anchor: 13 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 2 } });
     press();
     expect(view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')?.value).toBe('#ff0088');
-    view.dispatch({ selection: { anchor: 28 } });
+    view.dispatch({ selection: { anchor: doc.indexOf('block') } });
     press();
-    expect(view.state.doc.toString()).toBe('a { color: #f08; display: block; }');
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 
   test('a pick is saved at once and is its own undo step', () => {
     const seen: boolean[] = [];
-    const editor = mount('a { color: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
+    const editor = mount(':root { --c: #f08; }\n', '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd));
     const view = editor.getView();
     view.contentDOM.querySelector('.cm-moss-swatch')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
     const input = view.dom.querySelector<HTMLInputElement>('input.cm-moss-colour-input')!;
     input.value = '#aabbcc';
     input.dispatchEvent(new Event('change'));
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     // Typing right after the value: without isolation, history would fold it into the pick.
-    view.dispatch({ changes: { from: 15, insert: ' ' }, userEvent: 'input.type' });
+    view.dispatch({ changes: { from: 17, insert: ' ' }, userEvent: 'input.type' });
     expect(seen).toEqual([true, false]);
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #abc; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #abc; }\n');
     undo(view);
-    expect(view.state.doc.toString()).toBe('a { color: #f08; }\n');
+    expect(view.state.doc.toString()).toBe(':root { --c: #f08; }\n');
+    editor.destroy();
+  });
+
+  test('a palette swatch chosen on a rule line is saved at once, named in the UI language, and undone in one step', () => {
+    const doc = 'a { color: #f08; }\n';
+    const seen: boolean[] = [];
+    const editor = mount(doc, '.moss/theme/style.css', (gestureEnd) => seen.push(gestureEnd), { color: [{ name: 'moss-color-accent', value: '#2d5a2d' }] });
+    const view = editor.getView();
+    view.dispatch({ selection: { anchor: doc.indexOf('#f08') + 1 } });
+    expect(view.contentDOM.querySelector('.cm-moss-token-choices')?.getAttribute('aria-label')).toBe('Palette');
+    view.contentDOM.querySelector<HTMLButtonElement>('.cm-moss-token-chip')!.click();
+    expect(view.state.doc.toString()).toBe('a { color: var(--moss-color-accent); }\n');
+    expect(seen).toEqual([true]);
+    undo(view);
+    expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
   });
 
@@ -179,5 +246,17 @@ describe('colour aids', () => {
     undo(view);
     expect(view.state.doc.toString()).toBe(doc);
     editor.destroy();
+  });
+
+  test('the bootstrap\'s token table reaches the token widget of a theme stylesheet and of a template', () => {
+    const steps = { spacing: [{ name: 'moss-space-sm', value: '1rem' }, { name: 'moss-space-md', value: '1.5rem' }] };
+    const css = ':root {\n  --room: var(--moss-space-sm);\n}\n';
+    for (const [doc, file] of [[css, '.moss/theme/style.css'], [`<style>${css}</style>`, '.moss/theme/article.html']]) {
+      const editor = mount(doc, file, () => {}, steps);
+      const view = editor.getView();
+      view.dispatch({ selection: { anchor: doc.indexOf('--room') } });
+      expect(view.contentDOM.querySelector<HTMLInputElement>('.cm-moss-token-steps')?.max, file).toBe('1');
+      editor.destroy();
+    }
   });
 });

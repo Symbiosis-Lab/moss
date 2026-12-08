@@ -1,18 +1,23 @@
-//! Title-only sharing cards settle after preview HTML is available.
+//! Sharing cards settle after preview HTML is available.
 
-use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::mpsc::Sender;
-use super::{CardInputs, CardOutput};
+use super::queue::{CardQueue, Claim};
+use super::CardInputs;
 use crate::build::background::BuildError;
 use crate::build::coordinator::EmitMessage;
 use crate::build::manifest::HashBucket;
+use crate::build::io_utils::output_present;
 use crate::build::served_path::ServedPath;
+use crate::system::folder_session::{DerivedWorkGate, Encoder};
 
-/// Owned inputs for a title-only card. Plated covers retain their synchronous
-/// decode and original-cover fallback in the page renderer.
+/// Owned inputs for a card the build draws after the page that names it.
 #[derive(Debug, Clone)]
 pub struct CardRequest {
+    /// The page that names the card; empty until [`on_page`](Self::on_page).
+    pub(super) page: String,
     pub(super) served_path: ServedPath,
     title: String,
     site_name: String,
@@ -21,12 +26,19 @@ pub struct CardRequest {
     accent_color: String,
     lang: crate::i18n::Language,
     vertical: bool,
+    plate: Option<super::CardPlate>,
     theme: Option<std::sync::Arc<super::theme::CardTheme>>,
 }
 
 impl CardRequest {
+    pub(super) fn on_page(mut self, page: &ServedPath) -> Self {
+        self.page = page.as_str().to_string();
+        self
+    }
+
     pub(super) fn new(inputs: &CardInputs, served_path: ServedPath) -> Self {
         Self {
+            page: String::new(),
             served_path,
             title: inputs.title.into(),
             site_name: inputs.site_name.into(),
@@ -35,6 +47,7 @@ impl CardRequest {
             accent_color: inputs.accent_color.into(),
             lang: inputs.lang,
             vertical: inputs.vertical,
+            plate: inputs.plate.cloned(),
             theme: inputs.theme.clone(),
         }
     }
@@ -44,60 +57,110 @@ impl CardRequest {
             title: &self.title, site_name: &self.site_name,
             bg_color: &self.bg_color, fg_color: &self.fg_color,
             accent_color: &self.accent_color, lang: self.lang,
-            vertical: self.vertical, plate: None, theme: self.theme.clone(),
+            vertical: self.vertical, plate: self.plate.as_ref(), theme: self.theme.clone(),
         }
     }
 }
 
-/// Cards render on their own pool of at most four workers. Each worker holds
-/// one card's pixels while it draws, so on a machine with many cores more
-/// workers would raise peak memory and CPU for little wall time.
-static CARD_POOL: std::sync::LazyLock<rayon::ThreadPool> = std::sync::LazyLock::new(|| {
-    rayon::ThreadPoolBuilder::new()
-        .thread_name(|i| format!("moss-card-{i}"))
-        .num_threads(rayon::current_num_threads().min(4))
-        .build()
-        .expect("moss-card pool")
-});
+/// At most this many cards are drawn at once: each holds its pixels meanwhile,
+/// so more would raise peak memory for little wall time.
+const WORKERS: usize = 4;
 
-/// Keeping the sender until every card is sent makes each promised sharing
-/// image part of the existing seal.
-pub(crate) fn render_requests(
-    requests: Vec<CardRequest>,
-    output_root: &Path,
-    tx: Sender<EmitMessage>,
-    cancelled: impl Fn() -> bool + Sync,
-) -> Result<(), BuildError> {
-    use rayon::prelude::*;
-    let _phase = crate::build::phase::PhaseTrace::start("render_sharing_cards");
-    let mut emitted = HashSet::new();
-    let requests: Vec<_> = requests.into_iter().filter(|r| emitted.insert(r.served_path.as_str().to_string())).collect();
-    let cancel = || BuildError::Worker("sharing card rendering cancelled".into());
-    CARD_POOL.install(|| requests.par_iter().try_for_each(|request| {
-        if cancelled() {
-            return Err(cancel());
-        }
-        let card = super::render_card(&request.inputs(), output_root, &HashMap::new())
-            .map_err(|error| BuildError::Worker(format!("sharing card failed: {error}")))?;
-        let hash = match &card {
-            CardOutput::Rendered { bytes, .. } => crate::build::assets::paths::compute_binary_hash(bytes),
-            CardOutput::Carried { entry, .. } => entry.clone(),
+/// Draws a build's cards behind its preview, on a worker of the build.
+pub(crate) struct CardJob {
+    pub(crate) requests: Vec<CardRequest>,
+    pub(crate) queue: Arc<CardQueue>,
+    pub(crate) gate: DerivedWorkGate,
+    pub(crate) output: PathBuf,
+}
+
+impl CardJob {
+    /// Keeping the sender until every card is sent makes each promised sharing
+    /// image part of the existing seal.
+    pub(crate) fn run(self, tx: Sender<EmitMessage>, cancelled: impl Fn() -> bool + Sync) -> Result<(), BuildError> {
+        let _phase = crate::build::phase::PhaseTrace::start("render_sharing_cards");
+        let workers = rayon::current_num_threads().min(WORKERS).min(self.requests.len());
+        let left = Mutex::new(self.requests.iter().collect::<VecDeque<_>>());
+        let left = || left.lock().unwrap_or_else(PoisonError::into_inner);
+        let next = || left().pop_front();
+        let drain = || {
+            while let Some(request) = next() {
+                match self.settle(request, &tx, &cancelled) {
+                    Ok(Settled::Sent) => {}
+                    Ok(Settled::Elsewhere) => {
+                        left().push_back(request);
+                        self.queue.wait_for_another_worker();
+                    }
+                    end => {
+                        left().clear();
+                        return end.map(drop);
+                    }
+                }
+            }
+            Ok(())
         };
-        tx.blocking_send(EmitMessage::File {
-            rel_path: card.served_path().as_str().into(),
-            hash, bucket: HashBucket::ImageOutputs, oid: None,
-        }).map_err(|_| BuildError::Worker("sharing card coordinator closed".into()))
-    }))?;
-    if cancelled() {
-        return Err(cancel());
+        std::thread::scope(|scope| {
+            let running: Vec<_> = (0..workers).map(|_| scope.spawn(drain)).collect();
+            running.into_iter().try_for_each(|thread| {
+                thread.join().unwrap_or_else(|_| Err(BuildError::Worker("a sharing card worker panicked".into())))
+            })
+        })?;
+        if cancelled() {
+            return Err(stopped());
+        }
+        Ok(())
     }
-    Ok(())
+
+    fn settle(&self, request: &CardRequest, tx: &Sender<EmitMessage>, cancelled: &dyn Fn() -> bool) -> Result<Settled, BuildError> {
+        let send = |message| tx.blocking_send(message).map_err(|_| BuildError::Worker("sharing card coordinator closed".into()));
+        self.queue.wait_for_paint(cancelled);
+        if cancelled() {
+            return Err(stopped());
+        }
+        let on_stage = output_present(&request.served_path.to_disk(&self.output));
+        let (hash, bucket) = match self.queue.claim(request, on_stage) {
+            Claim::Taken => return Ok(Settled::Elsewhere),
+            Claim::Dropped => {
+                send(EmitMessage::Superseded)?;
+                return Ok(Settled::Overtaken);
+            }
+            Claim::Drawn(hash) => (hash, HashBucket::ImageOutputs),
+            Claim::Mine(drawing) => {
+                // Not paced while the window is hidden: a publish waits for the cards
+                // under way, and one begun at a lower class keeps it to its end.
+                let _core = self.gate.take_cores(Encoder::Card, cancelled).ok_or_else(stopped)?;
+                let card = super::render_card(&request.inputs(), &self.output)
+                    .map_err(|error| BuildError::Worker(format!("sharing card failed: {error}")))?;
+                let hash = crate::build::assets::paths::compute_binary_hash(&card.bytes);
+                let bucket = card.bucket();
+                // Any other card stays free to draw: the next worker may find its files.
+                if bucket == HashBucket::ImageOutputs {
+                    drawing.finish(&hash);
+                }
+                (hash, bucket)
+            }
+        };
+        send(EmitMessage::File { rel_path: request.served_path.as_str().into(), hash, bucket, oid: None })?;
+        Ok(Settled::Sent)
+    }
+}
+
+enum Settled {
+    Sent,
+    Elsewhere,
+    Overtaken,
+}
+
+fn stopped() -> BuildError {
+    BuildError::Worker("sharing card rendering cancelled".into())
 }
 
 #[cfg(test)]
 mod tests {
     use crate::moss_paths::MossPaths;
     use super::*;
+    use std::collections::HashMap;
+    use std::path::Path;
     use crate::build::background::BackgroundHandle;
     use crate::build::manifest::PendingManifest;
     use crate::types::content::SiteHashes;
@@ -110,10 +173,16 @@ mod tests {
         }
     }
 
+    fn job(requests: Vec<CardRequest>, output: &Path) -> CardJob {
+        let queue = Arc::new(CardQueue::default());
+        let requests = queue.plan(None, &Default::default(), requests);
+        CardJob { requests, queue, gate: crate::system::derive::test_support::own_gate(), output: output.to_path_buf() }
+    }
+
     fn planned(root: &Path) -> (ServedPath, Vec<CardRequest>) {
         let previous = HashMap::new();
         let covers = crate::build::page::cover::FilenameCovers::default();
-        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Default::default());
+        let mut sink = super::super::OgSink::for_build(true, &previous, &covers, Some(Default::default()));
         let path = sink.render(&inputs(), root).unwrap().clone();
         let (cards, requests) = sink.into_parts();
         assert!(cards.is_empty(), "foreground must not render PNG bytes");
@@ -158,14 +227,14 @@ mod tests {
             PendingManifest::new(SiteHashes::default()),
             move |tx, workers| {
                 workers.spawn(async move {
-                    tokio::task::spawn_blocking(move || render_requests(requests, &output, tx, || false))
+                    tokio::task::spawn_blocking(move || job(requests, &output).run(tx, || false))
                         .await.map_err(BuildError::from)?
                 });
             },
         );
         let (sealed, _) = handle.await_completion().await.unwrap();
-        let expected = super::super::render_card(&inputs(), synchronous.path(), &HashMap::new()).unwrap();
-        assert_eq!(expected.served_path(), &path);
+        let expected = super::super::render_card(&inputs(), synchronous.path()).unwrap();
+        assert_eq!(expected.served_path, path);
         let actual = std::fs::read(path.to_disk(deferred.path())).unwrap();
         assert_eq!(actual, std::fs::read(path.to_disk(synchronous.path())).unwrap());
         assert!(sealed.image_outputs().contains(path.as_str()));
@@ -177,15 +246,13 @@ mod tests {
     async fn cancellation_during_last_card_withholds_seal() {
         let dir = tempfile::tempdir().unwrap();
         let (path, requests) = planned(dir.path());
+        let card = path.to_disk(dir.path());
         let output = dir.path().to_path_buf();
         let handle = BackgroundHandle::spawn_with_pending(
             PendingManifest::new(SiteHashes::default()), move |tx, workers| {
                 workers.spawn(async move {
-                    tokio::task::spawn_blocking(move || {
-                        let checks = std::sync::atomic::AtomicUsize::new(0);
-                        render_requests(requests, &output, tx, ||
-                            checks.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0)
-                    }).await.map_err(BuildError::from)?
+                    tokio::task::spawn_blocking(move || job(requests, &output).run(tx, || card.exists()))
+                        .await.map_err(BuildError::from)?
                 });
             },
         );
@@ -202,7 +269,7 @@ mod tests {
         let handle = BackgroundHandle::spawn_with_pending(
             PendingManifest::new(SiteHashes::default()), move |tx, workers| {
                 workers.spawn(async move {
-                    tokio::task::spawn_blocking(move || render_requests(requests, &output, tx, || cancelled))
+                    tokio::task::spawn_blocking(move || job(requests, &output).run(tx, || cancelled))
                         .await.map_err(BuildError::from)?
                 });
             },
@@ -217,4 +284,103 @@ mod tests {
 
     #[tokio::test]
     async fn cancellation_withholds_seal() { settle_failure(true).await; }
+
+    /// The build that carries the page draws the card its unsealed render drew without the picture.
+    #[test]
+    fn a_card_drawn_without_its_picture_is_drawn_again_for_the_build_that_carries_its_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("plate.png");
+        image::RgbImage::from_pixel(300, 600, image::Rgb([20, 90, 200])).save(&source).unwrap();
+        let digest = super::super::source_digest(&source).unwrap();
+        let plate = super::super::CardPlate { source: source.clone(), relative_path: "plate.png".into(), width: 300, height: 600, digest };
+        let inputs = CardInputs { plate: Some(&plate), ..inputs() };
+        let request = CardRequest::new(&inputs, super::super::card_identity(&inputs).unwrap().0);
+        let page = request.page.clone();
+
+        let queue = Arc::new(CardQueue::default());
+        let draw = |carried: &[String], own| {
+            let requests = queue.plan(None, &carried.iter().cloned().collect(), own);
+            let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+            CardJob { requests, queue: queue.clone(), gate: crate::system::derive::test_support::own_gate(), output: dir.path().join("site") }
+                .run(tx, || false)
+                .unwrap();
+            match rx.blocking_recv() {
+                Some(EmitMessage::File { hash, bucket, .. }) => (hash, bucket == HashBucket::ImageOutputs),
+                other => panic!("one card is sent: {other:?}"),
+            }
+        };
+        let away = dir.path().join("away.png");
+        std::fs::rename(&source, &away).unwrap();
+        let (words_only, settled) = draw(&[], vec![request]);
+        assert!(!settled);
+        std::fs::rename(&away, &source).unwrap();
+        let (whole, settled) = draw(&[page], Vec::new());
+        assert!(settled, "the picture is back");
+        assert_ne!(whole, words_only);
+    }
+
+    /// Whether a card is on the stage while a build still holds the queue. The
+    /// hold is dropped after five stop checks, so a worker that waits ends, and on
+    /// another thread, since the worker checks with the queue locked.
+    fn drawn_while_held(dir: &Path) -> (bool, bool) {
+        let (path, requests) = planned(dir);
+        let job = job(requests, dir);
+        let hold = Mutex::new((0, Some(job.queue.hold()), false));
+        let card = path.to_disk(dir);
+        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        job.run(tx, || {
+            let mut hold = hold.lock().unwrap();
+            hold.0 += 1;
+            hold.2 |= hold.1.is_some() && card.exists();
+            if hold.0 == 5 {
+                let painting = hold.1.take();
+                std::thread::spawn(move || drop(painting));
+            }
+            false
+        })
+        .unwrap();
+        let drawn_early = hold.lock().unwrap().2;
+        (drawn_early, card.exists())
+    }
+
+    #[test]
+    fn a_card_waits_for_the_build_on_its_way_to_the_preview_and_is_drawn_after_it() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(drawn_while_held(dir.path()), (false, true));
+    }
+
+    /// The worker asks whether to stop as it takes its core, so it is seen at the class it draws at.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_hidden_window_does_not_lower_the_class_a_card_is_drawn_at() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = tempfile::tempdir().unwrap();
+        let (path, requests) = planned(dir.path());
+        let (_hidden, cadence) = tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Background);
+        let gate = DerivedWorkGate::following(cadence).drawing_from(crate::system::folder_session::CorePool::own());
+        assert!(gate.is_closed(), "premise: nobody is looking");
+        let lowered = std::sync::atomic::AtomicBool::new(false);
+        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        CardJob { gate, ..job(requests, dir.path()) }
+            .run(tx, || {
+                let class = crate::infra::qos::current().0 as u32;
+                lowered.fetch_or(class == libc::qos_class_t::QOS_CLASS_BACKGROUND as u32, std::sync::atomic::Ordering::SeqCst);
+                false
+            })
+            .unwrap();
+        assert!(path.to_disk(dir.path()).exists());
+        assert!(!lowered.into_inner());
+    }
+
+    #[tokio::test]
+    async fn a_publish_does_not_wait_for_the_preview() {
+        let _lock = crate::deploy::freeze::single_flight_tests::TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = tempfile::tempdir().unwrap();
+        let progress = crate::deploy::progress::silent();
+        let drawn = crate::deploy::freeze::with_publish_guard(&progress, async {
+            Ok::<_, String>(drawn_while_held(dir.path()))
+        });
+        assert_eq!(drawn.await.unwrap(), (true, true));
+    }
 }

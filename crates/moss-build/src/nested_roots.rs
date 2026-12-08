@@ -205,11 +205,21 @@ pub fn classify_root(path: &Path, home: Option<&Path>) -> RootClass {
         {
             return RootClass::CloudProviderRoot { provider: "Google Drive".to_string() };
         }
+        // A mounted disk's own root is as whole-disk as `/`, and `/Volumes`
+        // holds every disk.
+        if comps.len() <= 2 && comps.first().is_some_and(|c| c == "Volumes") {
+            return RootClass::FilesystemRoot;
+        }
     }
 
     let Some(home) = home else { return RootClass::Normal };
     if path == home {
         return RootClass::HomeDir;
+    }
+    // `/Users`, `/home`: every account's home sits inside.
+    if home.starts_with(path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return RootClass::SystemSpecial(name);
     }
 
     if let Ok(rel) = path.strip_prefix(home) {
@@ -239,6 +249,11 @@ pub fn classify_root(path: &Path, home: Option<&Path>) -> RootClass {
             }
             [name] if name.starts_with("OneDrive") => {
                 return RootClass::CloudProviderRoot { provider: "OneDrive".to_string() };
+            }
+            // iCloud Drive has no wrapper level: its root and the folder
+            // holding every app's iCloud container.
+            ["Library", "Mobile Documents"] | ["Library", "Mobile Documents", "com~apple~CloudDocs"] => {
+                return RootClass::CloudProviderRoot { provider: "iCloud Drive".to_string() };
             }
             _ => {}
         }
@@ -398,28 +413,67 @@ pub fn is_moss_copy(name: &str) -> bool {
     is_sync_copy_of(name, ".moss") || is_set_aside_name(name)
 }
 
-/// A sync client's copy of the entry `base`: `base 2` (Google Drive, iCloud),
-/// `base (1)` or `base (conflicted copy …)` (Dropbox), `base.sync-conflict-…`
-/// (Syncthing). OneDrive's `base-<computer>` is left out: it cannot be told
-/// from a real name such as `.moss-cache`. A name with a path separator is
-/// never a copy.
-pub fn is_sync_copy_of(name: &str, base: &str) -> bool {
-    if name.contains(['/', '\\']) {
-        return false;
-    }
-    let Some(rest) = name.strip_prefix(base) else { return false };
-    if let Some(stamp) = rest.strip_prefix(".sync-conflict-") {
-        return !stamp.is_empty();
-    }
-    let Some(rest) = rest.strip_prefix(' ') else { return false };
-    (!rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
-        || (rest.len() > 2 && rest.starts_with('(') && rest.ends_with(')'))
+/// How a sync client marked a copy's name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyKind {
+    /// The name says conflict: `base.sync-conflict-…` (Syncthing),
+    /// `base (conflicted copy …)` (Dropbox, Nextcloud).
+    Marked,
+    /// `base 2` (iCloud), `base (1)` (Google Drive, Dropbox): also how a person
+    /// numbers honest titles, so a page with this name needs more evidence.
+    Numbered,
+    /// `base (…)` with any other note: a copy of a file moss names, never of a page.
+    Annotated,
 }
 
-/// A sync client's copy (see [`is_sync_copy_of`]) of an entry whose own name has
-/// no space, such as a content hash.
+/// The entry a sync client's copy was made from, read from the end of `name`:
+/// `base N`, `base (…)`, `base.sync-conflict-…`. OneDrive's `base-<computer>`
+/// is left out: it cannot be told from a real name such as `.moss-cache`. A
+/// name with a path separator is never a copy. For a file, see [`file_copy_of`].
+pub fn sync_copy_base(name: &str) -> Option<(&str, CopyKind)> {
+    if name.contains(['/', '\\']) {
+        return None;
+    }
+    if let Some((base, stamp)) = name.rsplit_once(".sync-conflict-") {
+        return (!base.is_empty() && !stamp.is_empty()).then_some((base, CopyKind::Marked));
+    }
+    if let Some(inner) = name.strip_suffix(')') {
+        let (base, note) = inner.rsplit_once(" (")?;
+        if base.is_empty() || note.is_empty() {
+            return None;
+        }
+        let kind = if note.bytes().all(|b| b.is_ascii_digit()) {
+            CopyKind::Numbered
+        } else if note.to_lowercase().contains("conflict") {
+            CopyKind::Marked
+        } else {
+            CopyKind::Annotated
+        };
+        return Some((base, kind));
+    }
+    let (base, digits) = name.rsplit_once(' ')?;
+    (!base.is_empty() && !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some((base, CopyKind::Numbered))
+}
+
+/// [`sync_copy_base`] for a file name: the mark sits before the extension, so
+/// `About 2.md` is a copy of `About.md`. A name whose last dot is followed by a
+/// space (`v1.5 2`) has no extension.
+pub fn file_copy_of(name: &str) -> Option<(String, CopyKind)> {
+    let split = name.rsplit_once('.').filter(|(stem, ext)| !stem.is_empty() && !ext.contains(' '));
+    if let Some((base, kind, ext)) = split.and_then(|(stem, ext)| sync_copy_base(stem).map(|(base, kind)| (base, kind, ext))) {
+        return Some((format!("{base}.{ext}"), kind));
+    }
+    sync_copy_base(name).map(|(base, kind)| (base.to_string(), kind))
+}
+
+/// A sync client's copy of the entry `base` (see [`sync_copy_base`]).
+pub fn is_sync_copy_of(name: &str, base: &str) -> bool {
+    sync_copy_base(name).is_some_and(|(b, _)| b == base)
+}
+
+/// A sync client's copy of some entry (see [`sync_copy_base`]).
 pub fn is_sync_copy(name: &str) -> bool {
-    [" ", ".sync-conflict-"].iter().any(|mark| name.split_once(mark).is_some_and(|(base, _)| is_sync_copy_of(name, base)))
+    sync_copy_base(name).is_some()
 }
 
 /// What a copy says about itself, read without downloading. A directory the
@@ -571,7 +625,7 @@ fn nested_root_info(dir: &Path, root: &Path, data_in: Option<&MossCopy>) -> Nest
         None => read_publish_state(dir),
     };
     NestedRootInfo {
-        rel_path: moss_core::slug::normalize_separators(&rel.to_string_lossy()),
+        rel_path: moss_core::slug::slashed(rel),
         abs_path: dir.to_string_lossy().into_owned(),
         name: dir
             .file_name()

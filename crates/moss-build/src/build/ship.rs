@@ -55,13 +55,6 @@ pub fn shipped_key(mount: &crate::build::site_meta::mount::Mount) -> String {
     if mount.is_root() { SHIP_TRANSFORM_REV.to_string() } else { format!("{SHIP_TRANSFORM_REV}{}", mount.as_str()) }
 }
 
-/// Strips preview-only `data-source-*` attributes from HTML.
-/// Matches: data-source-line="N", data-source-end="N", data-source-range="N-M",
-/// data-source-fm="field", data-source-file="path", data-source-none.
-static STRIP_SOURCE_LINE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r#"\s+data-source-(?:line="\d+"|end="\d+"|range="\d+-\d+"|fm="[^"]*"|file="[^"]*"|none)"#).unwrap()
-});
-
 /// Strips the preview-only `data-moss-preview` attribute from `<body>`.
 static STRIP_PREVIEW_ATTR: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r#"\s+data-moss-preview(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]*))?(\s|>)"#)
@@ -73,17 +66,27 @@ static STRIP_PREVIEW_ATTR: LazyLock<regex::Regex> = LazyLock::new(|| {
 // ---------------------------------------------------------------------------
 
 /// Strip preview-only `data-source-*` attributes from an HTML fragment.
-///
-/// Used for injected chrome (footer / slot HTML) that is rendered from a
-/// DIFFERENT source file than the page it lands in. Its `data-source-line`
-/// values reference the *slot* file's lines, but the editor's scroll-sync
-/// searches every `[data-source-line]` element in the page assuming they belong
-/// to the file being edited. A footer annotated `data-source-line="1"` renders
-/// at the page bottom, so syncing the editor to line 1 would jump the preview to
-/// the bottom. Stripping the slot HTML at collection keeps the host page's own
-/// annotations authoritative.
-pub fn strip_source_annotations(html: &str) -> std::borrow::Cow<'_, str> {
-    STRIP_SOURCE_LINE.replace_all(html, "")
+pub use moss_core::render::html_tags::strip_source_annotations;
+
+static START_TAG: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"<[A-Za-z][^<>]*>"#).unwrap());
+
+/// Names `path` as the file of every annotated element of a fragment drawn
+/// from another file (a footer, an end-of-article block), so the editor reads
+/// its lines in that file and not in the page's. An element that already names
+/// a file keeps it.
+pub fn attribute_source_file(html: &str, path: &str) -> String {
+    let attr = format!(r#" data-source-file="{}""#, path.replace('&', "&amp;").replace('"', "&quot;"));
+    START_TAG
+        .replace_all(html, |caps: &regex::Captures| {
+            let tag = &caps[0];
+            let located = [" data-source-line=", " data-source-range=", " data-source-fm="].iter().any(|a| tag.contains(a));
+            if !located || tag.contains(" data-source-file=") {
+                return tag.to_string();
+            }
+            let at = tag.trim_end_matches('>').trim_end_matches('/').len();
+            format!("{}{attr}{}", &tag[..at], &tag[at..])
+        })
+        .into_owned()
 }
 
 /// Apply the production transform to in-memory bytes: what a generation ships
@@ -121,7 +124,7 @@ pub fn apply_transform(transform: ShipTransform, mount: &crate::build::site_meta
         ShipTransform::CopyAsIs => bytes.to_vec(),
         ShipTransform::MountCss => mount.rewrite_css(s).into_owned().into_bytes(),
         ShipTransform::StripPreviewAttrs => {
-            let after_source = STRIP_SOURCE_LINE.replace_all(s, "");
+            let after_source = strip_source_annotations(s);
             let after_preview = STRIP_PREVIEW_ATTR.replace_all(&after_source, "$1");
             mount.rewrite_html(&after_preview).into_owned().into_bytes()
         }
@@ -1081,8 +1084,8 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn strip_regex_covers_all_known_source_annotation_variants() {
-        // Every known data-source-* variant must be matched by STRIP_SOURCE_LINE.
+    fn strip_covers_all_known_source_annotation_variants() {
+        // Every known data-source-* variant must be matched by strip_source_annotations.
         // When you add a new annotation variant, add a case here.
         let cases = [
             r#"<p data-source-line="1">text</p>"#,
@@ -1094,27 +1097,33 @@ mod tests {
             r#"<div data-source-fm="breadcrumb">trail</div>"#,
             r#"<img data-source-fm="logo" src="logo.svg">"#,
             r#"<nav data-source-none>nav content</nav>"#,
+            r#"<div data-source-host="4">embedded</div>"#,
             r#"<a href="/about/" data-source-file="posts/first.md" data-source-fm="nav">About</a>"#,
         ];
         for input in &cases {
-            let stripped = STRIP_SOURCE_LINE.replace_all(input, "");
+            let stripped = strip_source_annotations(input);
             assert!(
                 !stripped.contains("data-source-"),
-                "STRIP_SOURCE_LINE failed to strip: {input}\nGot: {stripped}"
+                "strip_source_annotations failed to strip: {input}\nGot: {stripped}"
             );
         }
     }
 
     #[test]
-    fn strip_regex_does_not_strip_non_source_data_attrs() {
+    fn strip_does_not_strip_non_source_data_attrs() {
         let input = r#"<div data-layout="grid" data-columns="2">ok</div>"#;
-        let stripped = STRIP_SOURCE_LINE.replace_all(input, "");
+        let stripped = strip_source_annotations(input);
         assert_eq!(stripped, input, "strip should not touch non-source data attrs");
-        // `data-moss-preview` is STRIP_PREVIEW_ATTR's job. The two regexes stay
+        // An author's own attribute may share the prefix.
+        let own = r#"<div data-source-url="x">ok</div>"#;
+        assert_eq!(strip_source_annotations(own), own);
+        let both = r#"<div data-source-line="3" data-source-url="x">ok</div>"#;
+        assert_eq!(strip_source_annotations(both), own);
+        // `data-moss-preview` is STRIP_PREVIEW_ATTR's job. The two strips stay
         // separate so each can be read on its own; folding them would make this
         // assertion the only thing standing between a marker and the site.
         let preview = r#"<body data-moss-preview>ok</body>"#;
-        assert_eq!(STRIP_SOURCE_LINE.replace_all(preview, ""), preview);
+        assert_eq!(strip_source_annotations(preview), preview);
     }
 
     #[test]
@@ -1806,7 +1815,7 @@ mod tests {
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
-                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                let rel = moss_core::slug::slashed(path.strip_prefix(root).unwrap());
                 if path.is_dir() {
                     dirs.push(path);
                     out.insert(rel, None);

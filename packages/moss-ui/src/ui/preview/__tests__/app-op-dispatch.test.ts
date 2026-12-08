@@ -49,9 +49,8 @@ describe("dispatchAppOp (Action::InApp op -> effect)", () => {
     );
   });
 
-  it("unwired ops (MoveFile/RecheckDns) are a no-op, not a throw", () => {
+  it("an unwired op (RecheckDns) is a no-op, not a throw", () => {
     const emit = vi.spyOn(eventBus, "emit");
-    expect(() => dispatchAppOp("MoveFile", null)).not.toThrow();
     expect(() => dispatchAppOp("RecheckDns", null)).not.toThrow();
     expect(emit).not.toHaveBeenCalled();
   });

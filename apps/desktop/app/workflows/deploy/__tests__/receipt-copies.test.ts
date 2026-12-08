@@ -1,0 +1,165 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { adoptCopyAt, setPostChannel } from '../../../platform/copies';
+
+vi.mock('../../../platform/copies', () => ({ sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
+
+const copies = (): ReceiptCopies => ({ kind: 'new', post: 'notes/a.md', copies: [{ channel: 'mastodon', name: 'Mastodon', state: 'failed', cause: 'network' }] });
+
+function context() {
+  const ctx: CopyFixContext & { current: ReceiptCopies } = {
+    current: copies(),
+    copies: copies(),
+    folder: '/site',
+    siteUrl: 'https://example.org',
+    openUrl: () => {},
+    stepAside: () => {},
+    note(update) {
+      this.current = update(this.current);
+    },
+  };
+  return ctx;
+}
+
+describe('a copy row fix', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('a channel left out of a site-less publish has nothing to send until the site is published', () => {
+    expect(copyFromSent('mastodon', 'Mastodon', [], 'notes/a.md', 'needs-site').state).toBe('needs-site');
+    expect(copyFromSent('mastodon', 'Mastodon', [], 'notes/a.md').state).toBe('skipped');
+  });
+
+  test('a channel whose copy already stands reads as done in a site-less publish, and counts as sent', () => {
+    const row = copyFromSent('mastodon', 'Mastodon', [], 'notes/a.md', 'posted');
+    expect(row.state).toBe('posted');
+    expect(copiesHeadline({ kind: 'new', post: 'notes/a.md', copies: [row] })).toBe(t('copies.sent_one'));
+  });
+
+  test('Skip writes the post, as the channel button does, and the row reads skipped', async () => {
+    vi.mocked(setPostChannel).mockResolvedValue({ status: 'ok', data: [] });
+    const ctx = context();
+    fixCopy('mastodon', 'skip', ctx);
+    await vi.waitFor(() => expect(ctx.current.copies[0].state).toBe('skipped'));
+    expect(setPostChannel).toHaveBeenCalledWith('/site', 'notes/a.md', 'mastodon', false);
+  });
+
+  test("Skip that could not be written leaves the row as it was", async () => {
+    vi.mocked(setPostChannel).mockResolvedValue({ status: 'error', error: 'it is still in the cloud' });
+    const ctx = context();
+    fixCopy('mastodon', 'skip', ctx);
+    await vi.waitFor(() => expect(setPostChannel).toHaveBeenCalled());
+    await Promise.resolve();
+    expect(ctx.current.copies[0].state).toBe('failed');
+  });
+
+  test("It's there records the copy on its row, and an address on another host names the right one", async () => {
+    vi.mocked(adoptCopyAt).mockResolvedValueOnce({ status: 'error', error: { 'off-host': { expected: 'example.social' } } });
+    const ctx = context();
+    expect(await adoptCopy('mastodon', 'https://bsky.app/x', ctx)).toContain('example.social');
+    expect(ctx.current.copies[0].state).toBe('failed');
+
+    vi.mocked(adoptCopyAt).mockResolvedValueOnce({ status: 'ok', data: {} });
+    expect(await adoptCopy('mastodon', 'https://example.social/@a/1', ctx)).toBeNull();
+    expect(ctx.current.copies[0]).toMatchObject({ state: 'posted', url: 'https://example.social/@a/1' });
+  });
+
+  test("It's there waits out a send in progress", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(adoptCopyAt).mockResolvedValueOnce({ status: 'error', error: 'busy' }).mockResolvedValueOnce({ status: 'ok', data: {} });
+      const ctx = context();
+      const answer = adoptCopy('mastodon', 'https://example.social/@a/1', ctx);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await answer).toBeNull();
+      expect(adoptCopyAt).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a held copy row', () => {
+  const actionsOf = (sent: Parameters<typeof copyFromSent>[2]) => {
+    const copy = copyFromSent('xcom', 'X', sent, 'notes/a.md');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
+    return [...row.querySelectorAll<HTMLElement>('[data-action]')].map((b) => b.dataset.action);
+  };
+  const held = (why: 'signed_out' | 'page_not_answering') => [{ channel: 'xcom', source_path: 'notes/a.md', outcome: 'held' as const, why }];
+
+  test('signed out offers the sign-in, not a send that cannot succeed', () => {
+    expect(actionsOf(held('signed_out'))).toEqual(['reconnect', 'skip']);
+  });
+
+  test('held for another reason can be sent again', () => {
+    expect(actionsOf(held('page_not_answering'))).toEqual(['retry', 'skip']);
+  });
+});
+
+test('a copy the network cannot edit links to the one already posted', () => {
+  const url = 'https://bsky.app/profile/a/post/1';
+  const copy = copyFromSent('bluesky', 'Bluesky', [{ channel: 'bluesky', source_path: 'notes/a.md', outcome: 'already_posted', url }], 'notes/a.md');
+  const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
+  expect(row.querySelector<HTMLElement>('.moss-link')?.dataset.tooltip).toBe(url);
+});
+
+describe('copyFromSent outcomes', () => {
+  const one = (o: Record<string, unknown>) => copyFromSent('bluesky', 'Bluesky', [{ channel: 'bluesky', source_path: 'notes/a.md', ...o } as never], 'notes/a.md');
+
+  test('a deleted copy says it was deleted, in the reader\'s language, not as a stored sentence', () => {
+    const copy = one({ outcome: 'deleted' });
+    expect(copy.state).toBe('deleted');
+    expect(copy.message).toBeUndefined();
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [copy] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('Deleted on Bluesky');
+  });
+
+  test('an unchanged copy reads as posted', () => {
+    expect(one({ outcome: 'unchanged' }).state).toBe('posted');
+  });
+
+  test('an updated copy reads updated, with its link', () => {
+    const c = one({ outcome: 'updated', url: 'https://bsky.app/p/1' });
+    expect(c.state).toBe('updated');
+    expect(c.url).toBe('https://bsky.app/p/1');
+  });
+
+  test('an auth refusal fails with the network\'s own reason', () => {
+    const c = one({ outcome: 'refused', cause: 'auth', reason: 'Token expired' });
+    expect(c.state).toBe('failed');
+    expect(c.cause).toBe('auth');
+    expect(c.message).toBe('Token expired');
+  });
+
+  test('a saved draft names what the editor did not take, by file name', () => {
+    const c = one({ outcome: 'handed_off', text: '', open_url: null, missing: ['https://example.org/a/b%20c.png?v=1', 'title'] });
+    expect(c.state).toBe('draft-saved');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('Draft saved in Bluesky · not placed: b c.png, title');
+  });
+
+  test('a draft moss left as it was says so, and offers the draft and Try again', () => {
+    const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
+    expect(c.state).toBe('left-as-it-was');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain('Draft in Bluesky left as it was');
+    expect(row.textContent).not.toContain('Draft saved');
+    expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
+    expect(row.querySelector('[data-action="retry"]')).not.toBeNull();
+  });
+
+  test('a signed-out hold is held, and its row offers Reconnect', () => {
+    const c = one({ outcome: 'held', why: 'signed_out' });
+    expect(c.state).toBe('held');
+    expect(c.why).toBe('signed_out');
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.querySelector('[data-action="reconnect"]')).not.toBeNull();
+  });
+
+  test('a channel the page does not name says it is off, with nothing to retry', () => {
+    const c = one({ outcome: 'held', why: 'not_named' });
+    const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
+    expect(row.textContent).toContain(t('copies.held.not_named'));
+    expect(row.querySelector('[data-action]')).toBeNull();
+  });
+});

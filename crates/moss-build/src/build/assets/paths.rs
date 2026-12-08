@@ -317,18 +317,20 @@ impl PathResolver {
         )
     }
 
-    /// Full `user_js_tag` HTML: the `window.mossTheme.base` global, then the
+    /// Full `user_js_tag` HTML: the `window.mossTheme` global (its tag carries
+    /// `api_attrs`, the URLs of the scripts its functions load), then the
     /// classic `script.js` tag when `classic`, then `module_tag` (the
     /// `script.mjs` tag, or empty). `None` when the theme has neither. Single
     /// source so the two emit sites (article/home render + folder-index
     /// render) can't drift.
-    pub fn user_js_tag(&self, classic: bool, module_tag: &str) -> Option<String> {
+    pub fn user_js_tag(&self, classic: bool, module_tag: &str, api_attrs: &str) -> Option<String> {
         if !classic && module_tag.is_empty() {
             return None;
         }
         let classic_tag = if classic { format!("\n    <script src=\"{}\"></script>", self.user_js_path()) } else { String::new() };
         Some(format!(
-            "\n    <script>window.mossTheme={{base:new URL(\"{}\",location.href).href}};</script>{}{}",
+            "\n    <script{}>window.mossTheme=(u=>({{base:new URL(\"{}\",location.href).href,botCheck:p=>import(u).then(m=>m.solveCaptcha(p))}}))(document.currentScript.dataset.botCheck);</script>{}{}",
+            api_attrs,
             ServedPath::theme_mount_url(),
             classic_tag,
             module_tag
@@ -628,8 +630,8 @@ mod tests {
     fn resolve_url_percent_encodes_non_ascii_segments() {
         let resolver = PathResolver::new();
         assert_eq!(
-            resolver.resolve_url("評選/封面.jpg"),
-            "/%E8%A9%95%E9%81%B8/%E5%B0%81%E9%9D%A2.jpg"
+            resolver.resolve_url("年鑑/封面.jpg"),
+            "/%E5%B9%B4%E9%91%91/%E5%B0%81%E9%9D%A2.jpg"
         );
     }
 
@@ -653,7 +655,7 @@ mod tests {
         overrides.insert("交互".to_string(), "interactive".to_string());
         let resolver = PathResolver::new().with_dir_overrides(overrides.clone());
         for input in [
-            "評選/封面.jpg",
+            "年鑑/封面.jpg",
             "News/Winter Song.mov",
             "交互/night-in-the-woods.html",
             "posts/article/index.html",
@@ -672,8 +674,8 @@ mod tests {
         // Encoding an absolute URL would mangle its `://` and query string.
         let resolver = PathResolver::new();
         assert_eq!(
-            resolver.resolve_url("https://example.com/評選/封面.jpg?w=800"),
-            "https://example.com/評選/封面.jpg?w=800"
+            resolver.resolve_url("https://example.com/年鑑/封面.jpg?w=800"),
+            "https://example.com/年鑑/封面.jpg?w=800"
         );
     }
 

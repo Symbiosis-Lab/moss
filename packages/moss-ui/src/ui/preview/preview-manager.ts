@@ -13,7 +13,7 @@
 // - Communication: Direct iframe.src manipulation for navigation
 
 import type { ProgressUpdate, BuildComplete, DeployProgress, EngineResult } from "@symbiosis-lab/moss-ui";
-import { host } from "../host";
+import { host, type Paint } from "../host";
 import { onMossEvent } from "../utils/moss-events";
 import { FullWindowScreen, type ScreenContent } from "./screen/surface";
 import { markStartup } from "../log";
@@ -42,8 +42,11 @@ import { bindPreviewInstruments, type PreviewInstruments } from './preview-instr
 import { bindPreviewPoint, linesAboveBody, type PreviewPoint } from './marks/preview-point';
 import { bindPreviewReach, type PreviewReach } from './marks/preview-reach';
 import { count as diagCount } from "../lib/diag";
-import { formatRefreshDecisionLine, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
+import { formatRefreshDecisionLine, paintOf, implicitRefreshContext, type RefreshTrigger, type RefreshOutcome, type RefreshDecisionContext } from './preview-refresh-decision';
 import { engine } from '../engine';
+
+/** How long a finished build waits for a paint before the bar and the line end without one. */
+const UNPAINTED_MS = 1500;
 
 /** What a guard command answers in a host with no nested-site guard; nothing asks one there. */
 const NO_GUARD: Promise<EngineResult<null>> = Promise.resolve({ status: 'error', error: 'this host has no nested-site guard' });
@@ -285,15 +288,9 @@ export class PreviewManager {
     getStage: () => this.state.getStage(),
     setStage: (stage) => this.state.setStage(stage),
     dropWaitingScreen: () => this.waitingScreen.drop(),
-    showChecking: (dirsVisited) => {
+    showChecking: () => {
       const overlay = this.raiseOverlay();
-      if (overlay) {
-        this.waitingScreen.show(overlay, {
-          kind: 'checking',
-          visited: dirsVisited,
-          ...this.vaultLocationFields(),
-        });
-      }
+      if (overlay) this.waitingScreen.show(overlay, { kind: 'checking' });
     },
     onError: (message) => error(`❌ [PreviewManager] ${message}`),
     // Only a host with a nested-site guard sends the events that ask these.
@@ -433,15 +430,6 @@ export class PreviewManager {
         warn(`[Preview] Could not prioritize requested page: ${err}`);
       });
     });
-
-    // Re-apply zoom whenever the device-toggle pill changes mode.
-    // adjustZoom reads isMobilePreview() fresh from the navigation manager so
-    // the correct transform branch (desktop: scale+origin:0 0; mobile: translate+scale)
-    // is always used. No step is applied (delta=0 would reset) — we call
-    // setMobileMode() on the zoom controller directly to re-apply current factor.
-    this.navigationManager.setDeviceModeChangeListener((isMobile) => {
-      this.zoom?.setMobileMode(isMobile);
-    });
   }
 
   /**
@@ -462,10 +450,8 @@ export class PreviewManager {
   //    live in threshold/threshold-pass.ts; these delegates keep the public
   //    surface where callers and tests already look. ──
 
-  /** Detection narration: live folder count on the overlay, mirrored to the
-   *  hairline advisory. Safe to call on every progress tick. */
-  showThresholdChecking(dirsVisited: number, opts: { guard?: boolean } = {}): void {
-    this.threshold.showChecking(dirsVisited, opts);
+  showThresholdChecking(opts: { guard?: boolean } = {}): void {
+    this.threshold.showChecking(opts);
   }
 
   /** The threshold question — cases (a)/(b)/(d). */
@@ -759,7 +745,10 @@ export class PreviewManager {
     this.onEmptyFolder = cb;
   }
 
-  /** The preview-features setting; turning it off clears what an instrument drew. */
+  /**
+   * The preview-features setting. Turning it off clears what an instrument
+   * drew. Pointing reads it through the shell, which sets `setPointAvailable`.
+   */
   setEditsOnPreview(on: boolean): void {
     if (this.editsOnPreview === on) return;
     this.editsOnPreview = on;
@@ -773,9 +762,6 @@ export class PreviewManager {
   navigateToPage(urlPath: string): void {
     this.navigationManager.navigateToPage(urlPath);
   }
-
-  /** A page load has started and no page has reported in yet. */
-  isNavigationPending(): boolean { return this.navigationManager.isNavigationPending(); }
 
   /**
    * Say that the navigation about to happen is to a page the author has only
@@ -945,8 +931,6 @@ export class PreviewManager {
    * Persisted to localStorage['moss-preview-zoom'] across sessions.
    */
   adjustZoom(delta: number): void {
-    // Sync mobile mode before stepping so applyZoomToIframe picks the right transform.
-    this.zoom?.setMobileMode(this.isMobilePreview());
     this.zoom?.step(delta);
     // Show the level even when clamped at a boundary — "still 150%" is the
     // feedback that explains why the keystroke changed nothing.
@@ -1532,9 +1516,9 @@ export class PreviewManager {
       // (0 → 90 → 100+flash → 27, within one publish). State/panel updates
       // below still run; only the hairline is off-limits.
     } else if (buildDone && update.reloads === false) {
-      this.onRefreshApplied();
+      this.onRefreshApplied('none');
     } else if (buildDone) {
-      this.hairline.dissolveAfter(1500, settleLine);
+      this.hairline.dissolveAfter(UNPAINTED_MS, settleLine);
     } else {
       // A build tick preempts any borrowed download pass (site work wins);
       // the download producer re-acquires after the build completes.
@@ -1847,7 +1831,7 @@ export class PreviewManager {
       diagCount('preview.morph');
       morph = await this.navigationManager.morph();
       if (morph === 'applied') outcome = 'morph-applied';
-      if (!isCurrent()) return;
+      if (!isCurrent()) return this.hairline.paintLeft(UNPAINTED_MS);
     }
 
     // Try in-place reload (preserves scroll position) if morph didn't land.
@@ -1857,7 +1841,7 @@ export class PreviewManager {
         ? 'skipped(navigation pending)'
         : morph === 'failed' ? 'morph-failed→reload' : 'reload';
     }
-    if (!isCurrent()) return;
+    if (!isCurrent()) return this.hairline.paintLeft(UNPAINTED_MS);
 
     // Fallback: cache-busting navigation (for non-HTML content without bridge)
     if (!outcome) {
@@ -1876,7 +1860,14 @@ export class PreviewManager {
       outcome = currentUrl ? 'iframe-nav-fallback' : 'skipped(no page)';
     }
     this.logRefreshDecision(source, ctx, outcome);
-    this.onRefreshApplied();
+    this.onRefreshApplied(paintOf(outcome));
+  }
+
+  /** The build changed nothing the page on screen shows, so no paint will say "Updated". */
+  private pageUnaffected(ctx: RefreshDecisionContext): void {
+    this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    void host.reportPaint?.('none');
+    this.progressPanel?.changedElsewhere();
   }
 
   /**
@@ -1885,7 +1876,8 @@ export class PreviewManager {
    * via the hairline's reached-full callback so it lands right AFTER the
    * progress bar finishes, not during the grow.
    */
-  private onRefreshApplied(): void {
+  private onRefreshApplied(paint: Paint | undefined): void {
+    if (paint) void host.reportPaint?.(paint);
     this.instruments?.refresh();
     this.reach?.refresh();
     // The paint is when the preview has updated, not BuildComplete, which
@@ -1966,7 +1958,7 @@ export class PreviewManager {
       void this.reloadIfLinked(nonPages, ctx, action.type === 'refresh');
       return;
     }
-    if (action.type === 'none') this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+    if (action.type === 'none') this.pageUnaffected(ctx);
 
     // Execute the action
     this.executeFileChangeAction(action, ctx);
@@ -1995,7 +1987,7 @@ export class PreviewManager {
     const linked = pageUrl ? linkedPaths(elements, pageUrl) : new Set<string>();
     if (!changed.some((path) => linked.has(path))) {
       if (pageChanged) void this.refresh('file-changed', ctx);
-      else this.logRefreshDecision('file-changed', ctx, 'none(page unaffected)');
+      else this.pageUnaffected(ctx);
       return;
     }
     void this.refresh('file-changed', { ...ctx, action: 'reload-linked' }, true);
@@ -2089,7 +2081,6 @@ export class PreviewManager {
     this.navigationManager.setNavigationResultListener(null);
     this.navigationManager.setPreviewRequirementListener(null);
     this.previewRequirementScope = {};
-    this.navigationManager.setDeviceModeChangeListener(null);
     this.navigationManager.destroy();
     this.zoom?.destroy();
     this.zoom = null;
@@ -2155,7 +2146,7 @@ export class PreviewManager {
         // fallback timer instead of filling, and the "site updated" pill
         // flash would be lost for the one build the author is watching for.
         // Arrival IS the moment the update landed on screen; say so.
-        if (served) this.onRefreshApplied();
+        if (served) this.onRefreshApplied('reload');
       }
     }
     const wait = this.newPageWait;

@@ -24,7 +24,6 @@ function envelope(
     resolved_path: null,
     message: null,
     candidates: [],
-    folder: null,
   };
 }
 

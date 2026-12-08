@@ -1,42 +1,31 @@
 ---
 title: AI and search engines
 url: ai
+translationKey: docs-ai
 uid: "e9941d1a"
-weight: 13
-description: "What crawlers are asked to do with your site."
+order: 13
+description: "Whether search engines and AI may read your site."
 builds_on:
   - "[[Hosting]]"
 goes_on_to:
   - "[[Search on your site]]"
 ---
 
-Three questions, one switch each, in your site's **Search & AI** settings:
+In moss
+: Settings › Search & AI
 
-- **Search engines**: may search tools list your pages and link to them?
-- **AI answers**: may an assistant read a page to answer someone's question?
-- **AI training**: may companies copy your pages to build new models?
+Programs read public websites for three different uses, and each has its own switch:
 
-A new site says yes to the first two and asks AI companies not to train on it. Change a switch and publish again. Each one is a request: a crawler that ignores it can still read the site, and only a sign-in keeps a page private (see [[Members-only pages]]).
+- **Search engines** list your pages and link to them.
+- **AI answers**: an assistant reads a page to answer someone's question, and links to it.
+- **AI training**: companies copy pages to build new models.
 
-The same switches, in `.moss/config.toml`:
+A new site allows the first two and asks AI companies not to train on it. A change goes out with your next [[Hosting|publish]].
 
-```toml
-[site]
-search_engines = true
-ai_answers = true
-ai_training = false
-```
+To keep one page out of search engines, turn off **Search engines** in that page's own settings ([[Page settings]]). That also takes it out of your own lists, feeds and search.
 
-## What each switch writes
+Each switch is a request, and not every company follows it ([[Who follows these requests]]). To keep a page private, make it [[Members-only pages|members-only]].
 
-**`ai_training = false`** asks eight training crawlers, among them GPTBot, ClaudeBot and Google-Extended, not to read the site in `robots.txt`, adds `noai, noimageai` to every page, and reserves text and data mining in `/.well-known/tdmrep.json`.
+Copies you [[Channels|post to other networks]] follow those networks' rules. The search box on your own site is separate: [[Search on your site]].
 
-**`search_engines = false`** adds `noindex` to every page, drops the sitemap line from `robots.txt`, and asks the AI search crawlers, such as OAI-SearchBot and PerplexityBot, to stay away. Google and Bing are never blocked, because they have to read a page to see its `noindex`.
-
-**`ai_answers = false`** asks assistants such as ChatGPT-User and Claude-User not to fetch pages, and stops publishing `llms.txt`.
-
-A site that sets none of the three gets only the `robots.txt` request against training. Setting any one of them turns on the full set: the page tags and `tdmrep.json` too.
-
-## All three at once
-
-`ai_policy` sets them together: `"standard"` (the default: search and AI answers allowed, training asked not to), `"unrestricted"` (everything allowed) or `"restricted"` (everything asked not to). A switch you set yourself wins over it.
+Details: [[Configuration]]

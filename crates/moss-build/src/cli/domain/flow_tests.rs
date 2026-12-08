@@ -2,6 +2,7 @@
 //! DNS never leaves the process: lookups come from a table.
 
 use super::*;
+use crate::config::deployment::DomainDeploymentConfig;
 use crate::deploy::MOSSPUB_VPS_IP as IP;
 use crate::identity::Identity;
 use std::collections::HashMap;
@@ -77,6 +78,8 @@ fn count(seen: &Seen, key: &str) -> usize {
 fn folder() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(d.path().join(".moss")).unwrap();
+    let published = DomainDeploymentConfig { site_id: Some("s1".into()), ..Default::default() };
+    crate::vault::deployment_state::save_domain_config(d.path().to_str().unwrap(), &published).unwrap();
     d
 }
 
@@ -129,8 +132,7 @@ fn all_in_place() -> Table {
 
 async fn link_with(client: &MossSetaClient, input: &str, json: bool) -> Outcome {
     let dir = folder();
-    let target = LinkTarget { client, config_folder: &dir.path().to_string_lossy(), shown_folder: "~/Sites/blog", site_id: "s1" };
-    link_flow(&target, input, json).await
+    link_flow(client, dir.path(), "~/Sites/blog", input, json).await
 }
 
 async fn link(routes: Routes, input: &str, json: bool) -> (Outcome, Seen) {
@@ -191,6 +193,23 @@ async fn a_disabled_or_failed_hostname_is_started_again() {
         let (o, seen) = link(routes, "example.com", false).await;
         assert_eq!(o.code, 0, "{}", o.err);
         assert_eq!(count(&seen, CDN_POST), 1, "{}", current);
+    }
+}
+
+#[tokio::test]
+async fn a_hostname_whose_records_cannot_be_read_is_never_replaced() {
+    for (current, status) in [(r#"{"cdn_status":"active","records":[]}"#, "active"), (r#"{"cdn_status":"pending_dcv","records":[]}"#, "pending_dcv")] {
+        let routes = vec![(LINK, 201, LINKED), (OWNED, 200, OWNED_EXTERNAL), (CDN_GET, 200, current), (CDN_POST, 200, PENDING)];
+        let (o, seen) = link(routes.clone(), "example.com", false).await;
+        assert_eq!(count(&seen, CDN_POST), 0, "{}", current);
+        assert_eq!(count(&seen, LINK), 2, "www is linked all the same");
+        assert_eq!(o.code, 0, "{}", o.err);
+        assert!(o.out.contains("Run `moss domain link ~/Sites/blog example.com` again"), "{}", o.out);
+        assert!(!o.out.contains(IP), "a partial table reads as all there is to add:\n{}", o.out);
+        let (o, _) = link(routes, "example.com", true).await;
+        let v: serde_json::Value = serde_json::from_str(&o.out).unwrap();
+        assert_eq!((v["cdn_status"].as_str(), v["records"].as_array().map(Vec::len)), (Some(status), Some(0)));
+        assert_eq!(v["next"], "moss domain link ~/Sites/blog example.com");
     }
 }
 
@@ -304,6 +323,50 @@ async fn rerunning_after_a_failed_www_link_finishes_the_job_without_a_second_sta
     assert_eq!(second.code, 0, "{}", second.err);
     assert!(second.out.contains("owner-token-123"), "{}", second.out);
     assert_eq!(count(&seen, CDN_POST), 1, "the second run reuses the first run's records");
+}
+
+#[tokio::test]
+async fn a_failed_start_leaves_the_domain_linked_and_recorded() {
+    let start_fails = vec![(LINK, 201, LINKED), (OWNED, 200, OWNED_EXTERNAL), (CDN_GET, 200, NO_CDN), (CDN_POST, 502, r#"{"error":"boom"}"#)];
+    let (client, seen) = mock(start_fails).await;
+    let dir = folder();
+    let connected = connect_domain(&client, dir.path(), "example.com").await.unwrap();
+    assert!(connected.edge.unwrap().is_err());
+    assert_eq!(count(&seen, LINK), 2, "www is linked all the same");
+    assert_eq!(address(&dir).as_deref(), Some("example.com"));
+    let o = link_flow(&client, dir.path(), "~/Sites/blog", "example.com", false).await;
+    assert_eq!(o.code, 2);
+    assert!(o.err.contains("Re-running the same command is safe"), "{}", o.err);
+}
+
+#[tokio::test]
+async fn the_folder_is_written_only_once_the_service_has_the_whole_link() {
+    for refused in [
+        vec![(LINK, 409, r#"{"error":"taken"}"#)],
+        vec![(LINK, 201, LINKED), (OWNED, 500, r#"{"error":"boom"}"#)],
+        vec![(LINK, 201, LINKED), (LINK, 500, r#"{"error":"boom"}"#), (OWNED, 200, OWNED_EXTERNAL)],
+    ] {
+        let dir = folder();
+        crate::vault::config::set_domain_in_config(dir.path().to_str().unwrap(), "old.example").unwrap();
+        let (client, _) = mock(refused).await;
+        assert!(connect_domain(&client, dir.path(), "example.com").await.is_err());
+        assert_eq!(address(&dir).as_deref(), Some("old.example"));
+    }
+}
+
+#[tokio::test]
+async fn connecting_replaces_another_address_and_keeps_the_folders_own_www() {
+    for (before, after) in [("old.example", "example.com"), ("www.example.com", "www.example.com")] {
+        let dir = folder();
+        crate::vault::config::set_domain_in_config(dir.path().to_str().unwrap(), before).unwrap();
+        let (client, _) = mock(external_routes()).await;
+        connect_domain(&client, dir.path(), "example.com").await.unwrap();
+        assert_eq!(address(&dir).as_deref(), Some(after));
+    }
+}
+
+fn address(dir: &tempfile::TempDir) -> Option<String> {
+    crate::build::site_config::get_domain_config(dir.path().to_str().unwrap()).unwrap().domain
 }
 
 async fn status_with(routes: Routes, t: Table, json: bool) -> (Outcome, Seen) {

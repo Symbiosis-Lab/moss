@@ -22,6 +22,7 @@ use crate::types::events::MossEvent;
 use rename_undo::RenameUndoStore;
 
 pub mod derivations;
+pub mod fields;
 pub mod files;
 pub mod reads;
 pub mod rename_undo;
@@ -83,12 +84,15 @@ pub trait CommandHost: Send + Sync {
     fn editor_schema(&self) -> moss_core::schema::ContentSchema {
         match self.scope() {
             EditorScope::Site => crate::editor::validation::schema_on_disk(self.root()),
-            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &[]),
+            EditorScope::Folder => crate::editor::validation::compose_schema(&[], &Default::default()),
         }
     }
 
     /// Where the preview is serving the folder's current build from.
     fn served_dir(&self) -> PathBuf;
+
+    /// The loopback origin of the preview server of that build (`http://localhost:8080`), read live; `None` while none runs.
+    fn preview_origin(&self) -> Option<String>;
 
     /// Tell the folder's listeners what a command did.
     fn publish(&self, event: &MossEvent);
@@ -390,6 +394,7 @@ tier! {
         page_facts => reads::page_facts,
         page_comments => reads::page_comments,
         resolve_url_for_file => reads::resolve_url_for_file,
+        built_page => reads::built_page,
         validate_content => reads::validate_content,
         get_publish_preflight => reads::get_publish_preflight,
         list_vault_terms => reads::list_vault_terms,
@@ -404,6 +409,7 @@ tier! {
         asset_ref_for_path => reads::asset_ref_for_path,
         list_section_folders => reads::list_section_folders,
         resolve_url_for_folder => reads::resolve_url_for_folder,
+        page_destination => files::page_destination,
         resolve_expected_url_for_file => reads::resolve_expected_url_for_file,
         resolve_asset_url_for_file => reads::resolve_asset_url_for_file,
         get_all_pages => reads::get_all_pages,
@@ -425,6 +431,7 @@ tier! {
         delete_entries => files::delete_entries,
         duplicate_entry => files::duplicate_entry,
         rename_entry_with_refs => files::rename_entry_with_refs,
+        create_for_page => files::create_for_page,
         move_entries => files::move_entries,
         scan_references_for_delete => files::scan_references_for_delete,
         clean_references_and_delete => files::clean_references_and_delete,
@@ -435,6 +442,8 @@ tier! {
         write_editor_file_binary => files::write_editor_file_binary,
         expand_derived => reads::expand_derived,
         set_folder_derivation => derivations::set_folder_derivation,
+        declare_field => fields::declare_field,
+        publish_copy_as_page => fields::publish_copy_as_page,
         create_template => templates::create_template,
         rename_template => templates::rename_template,
         delete_template => templates::delete_template,

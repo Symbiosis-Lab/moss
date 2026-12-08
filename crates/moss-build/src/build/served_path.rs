@@ -24,8 +24,8 @@
 //! register APIs. Constructing one runs `slugify_path_segments` on the input,
 //! making it impossible to write or register an un-normalized path.
 //!
-//! Why this exists: a source `Resources/orbit-model.ipynb` used to produce
-//! a notebook viewer at `Resources/orbit-model.html` (capital R preserved).
+//! Why this exists: a source `Resources/tide-tables.ipynb` used to produce
+//! a notebook viewer at `Resources/tide-tables.html` (capital R preserved).
 //! On case-insensitive APFS this worked; on Dropbox CloudStorage (case-sensitive
 //! FUSE) and Linux servers, the on-disk file landed at lowercase while the
 //! manifest registered the capital path, causing deploy ENOENT on canonicalize.
@@ -63,15 +63,12 @@ pub fn is_public_address(path: &str) -> bool {
     !path.starts_with("_moss/") && !path.starts_with(GATED_PREFIX) && !name.starts_with(".moss-")
 }
 
-/// The URL an output path is served at. Only an `index.html` is served at its
-/// directory (`a/index.html` is `/a/`); every other output, a hand-made
-/// `x.html` included, is served at its full path, which is also the form the
-/// `[redirects]` table matches.
-pub fn served_address(output: &str) -> String {
-    match output.strip_suffix("index.html") {
-        Some(dir) if dir.is_empty() || dir.ends_with('/') => format!("/{dir}"),
-        _ => format!("/{output}"),
-    }
+pub use moss_core::resolve::output_url::served_address;
+
+/// A page's address as the files the page scripts fetch key it: the form
+/// `linkPath` in `mount.ts` reads off a link.
+pub fn script_address(url_path: &str) -> String {
+    format!("/{}", moss_core::resolve::output_url::to_pretty_url(url_path.trim_start_matches('/')))
 }
 
 /// Reserved prefix for the email-fallback math PNGs. Append-only by design:
@@ -458,25 +455,6 @@ impl ServedPath {
         ServedPath(crate::build::emit::members::MEMBERS_PATH.to_string())
     }
 
-    /// The welcome email of one language tree, read by the hosting server
-    /// when a subscriber is confirmed. `edition` is the language-tree folder
-    /// name, or `default` for the root tree.
-    pub fn for_welcome_email(edition: &str) -> Result<Self, ServedPathError> {
-        if edition.is_empty() {
-            return Err(ServedPathError::Empty);
-        }
-        if !edition.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            return Err(ServedPathError::InvalidInput("welcome-email edition must be a bare language-tree name"));
-        }
-        Ok(ServedPath(format!(".moss-email/welcome.{edition}.json")))
-    }
-
-    /// The site's own sender settings (its Reply-to), read by the hosting
-    /// server for every mail to the site's readers.
-    pub fn for_email_sender() -> Self {
-        ServedPath(".moss-email/sender.json".to_string())
-    }
-
     /// One file of the published source copy, `_moss/source/<rel>`, at the
     /// author's own relative path: not slugged, because the copy is read by
     /// path and its README names files as the author wrote them.
@@ -699,6 +677,11 @@ impl ServedPath {
         ServedPath("_moss/previews.json".to_string())
     }
 
+    /// The rows a word in the path opens, for the whole site (`folder_embed::path_menu`).
+    pub fn for_folder_index() -> Self {
+        ServedPath("_moss/folders.json".to_string())
+    }
+
     /// Designer assets dropped into `.moss/theme/` (textures, fonts, video
     /// overlays referenced from the user's CSS / JS). `rel` is the path of the
     /// asset relative to `.moss/theme/`. Lands under `_moss/theme/<rel>`, a
@@ -889,8 +872,8 @@ mod tests {
     #[test]
     fn lowercases_directory_segments() {
         assert_eq!(
-            ServedPath::from_source("Resources/orbit-model.html").unwrap().as_str(),
-            "resources/orbit-model.html"
+            ServedPath::from_source("Resources/tide-tables.html").unwrap().as_str(),
+            "resources/tide-tables.html"
         );
     }
 

@@ -92,7 +92,7 @@ pub struct SettledAsset {
 /// srcset cache-bust (the same swap `AssetReady` drives), turning an LQIP
 /// placeholder into the real variant WITHOUT a full page reload.
 ///
-/// Why this exists (2026-07-02): the watch refresh-diff runs on a pre-
+/// Why this exists: the watch refresh-diff runs on a pre-
 /// background snapshot that can never contain the freshly-encoded `.webp`, so
 /// dragging an image into the editor left the preview showing the placeholder
 /// until a manual reload. This event fires from the one place that holds the
@@ -226,7 +226,7 @@ pub enum PipelineEvent {
     },
     /// File changed during watch mode (triggers smart refresh)
     FileChanged(crate::types::events::FileChangeEvent),
-    /// Structured error from any pipeline phase (Gemini review gap #1)
+    /// Structured error from any pipeline phase
     Error {
         phase: String,
         message: String,
@@ -242,13 +242,9 @@ pub enum PipelineEvent {
     /// plugin manager reports it like any other pipeline event — the shell
     /// paints it on the plugin's task, the CLI prints it.
     PluginProgress(crate::plugins::types::PluginProgressEvent),
-    /// A login-capable plugin has no account bound for this folder and the
-    /// user has not dismissed the prompt. The shell auto-opens login ONCE; a
-    /// headless build says the plugin's content will be skipped.
-    PluginNeedsConnection {
-        plugin: String,
-        project_path: String,
-    },
+    /// A run the person asked for (`moss sync`) has a plugin whose process hook
+    /// needs an account this folder has none of. Only the terminal says it.
+    PluginNeedsConnection { plugin: String },
 }
 
 impl PipelineEvent {
@@ -263,10 +259,10 @@ impl PipelineEvent {
     }
 }
 
-/// The ACL's routing decision (§5): a raw pipeline fact is either a Sync
+/// The ACL's routing decision: a raw pipeline fact is either a Sync
 /// transition (the preview's heartbeat — no Job) or a media child Job (real
 /// outcome + advisories). This is the seam that stops every keystroke from
-/// minting a phantom Job (invariant #6 / R4).
+/// minting a phantom Job.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RouteOutcome {
     /// Content recompiled, preview reloadable — drive Sync (hairline + flash).
@@ -284,11 +280,11 @@ pub enum RouteOutcome {
 /// Everything else (markdown, html_pages, rss, notebooks, scan) is Sync detail.
 const MEDIA_TASKS: &[&str] = &["images", "videos"];
 
-/// Route a raw pipeline fact (§5 ACL) into a Sync transition, a media child
+/// Route a raw pipeline fact into a Sync transition, a media child
 /// Job, or nothing. The split is **by task identity**: only `images`/`videos`
 /// (which carry real outcomes + advisories) become child Jobs; every other
 /// completed task is the preview's heartbeat (Sync). In-progress ticks and
-/// signals (`AssetReady`/`FileChanged`, D7) route to `Ignore`.
+/// signals (`AssetReady`/`FileChanged`) route to `Ignore`.
 pub fn route(event: &PipelineEvent) -> RouteOutcome {
     match event {
         PipelineEvent::BackgroundProgress {
@@ -307,14 +303,14 @@ pub fn route(event: &PipelineEvent) -> RouteOutcome {
             }
         }
         // In-progress ticks, AssetReady, FileChanged, VideoProgress detail: no
-        // transition here (AssetReady/FileChanged stay signals — D7).
+        // transition here (AssetReady/FileChanged stay signals).
         _ => RouteOutcome::Ignore,
     }
 }
 
 /// Map a completed media `BackgroundProgress`'s advisories to a child Job's
-/// terminal state. Advisories flow into `Done.advisories` (invariant #2); a
-/// Blocking one flips to `Failed` via the smart constructor (#1) — the ACL does
+/// terminal state. Advisories flow into `Done.advisories`; a
+/// Blocking one flips to `Failed` via the smart constructor — the ACL does
 /// not re-decide this, it delegates to `TaskState::done`.
 pub fn media_child_job_state(advisories: Vec<Advisory>) -> crate::tasks::TaskState {
     crate::tasks::TaskState::done(None, advisories)
@@ -1101,7 +1097,7 @@ mod tests {
             .iter()
             .find(|t| t.parent == Some(parent.id))
             .expect("a media completion with real work must mint a child Job under the parent");
-        // The child terminal carries the advisory (invariant #2).
+        // The child terminal carries the advisory.
         match &child.state {
             TaskState::Succeeded { advisories, .. } => assert_eq!(advisories.len(), 1),
             other => panic!("expected Succeeded child carrying the advisory, got {other:?}"),
@@ -1237,7 +1233,7 @@ fn clear_tick(task: &str) -> PipelineEvent {
 /// unconditionally every build (the background asset-copy worker is never
 /// gated).
 ///
-/// When `count > 0` a NeedsAction advisory is returned so the L1 hairline dot
+/// When `count > 0` a NeedsAction advisory is returned so the hairline dot
 /// shows it without a toast. `count == 0` returns the [`clear_tick`] instead
 /// of the old `None` — a build that skipped zero symlinks still ran the
 /// check, so it still speaks for the "assets" task.
@@ -1383,11 +1379,8 @@ pub fn make_removed_addresses_advisory(
     .unwrap_or_else(|| clear_tick("addresses"))
 }
 
-// `make_live_record_advisory` stood here and was deleted on 2026-08-29 — see
-// the tombstone in `infra::app_advisory` for why. It is a log fact now.
-
-// `make_uid_deferred_advisory` stood here and was deleted on 2026-08-30. A
-// deferral is now rare — `resolve_duplicate_uids` gives a new uid to any
+// A deferred uid has no advisory: a
+// deferral is rare — `resolve_duplicate_uids` gives a new uid to any
 // contender no build served under the contested one, which is the shape a
 // duplicated note makes — and
 // what is left is not the author's to diagnose or fix. A note ID is moss's to
@@ -1400,7 +1393,7 @@ pub fn make_removed_addresses_advisory(
 /// moss's choice of keeper may have sent existing comments to the wrong page.
 /// That is the one case the author can check and moss cannot.
 ///
-/// The other reassignments are not shown (2026-08-30). Either nothing under
+/// The other reassignments are not shown. Either nothing under
 /// that ID was ever published, or the record named the keeper by exact path: a
 /// copy quietly getting its own identity is bookkeeping, not news. Every
 /// reassignment is still logged at the call site, at-risk or not.
@@ -1426,6 +1419,34 @@ pub fn make_duplicate_uid_advisory(
                 // raised it. See `Action::Acknowledge`.
                 Action::Acknowledge {
                     label: crate::infra::app_advisory::fmt("acknowledged_label", &[]),
+                },
+            )
+        })
+        .collect();
+    advisory_event("markdown", advisories)
+}
+
+/// One question per page held back as a drive's copy: the item opens the copy,
+/// and the one action publishes it as a page of its own.
+pub fn make_held_copy_advisory(held: &[crate::build::render::drive_copies::HeldCopy]) -> Option<PipelineEvent> {
+    let stem = |path: &str| moss_core::heading::filename_text(path);
+    let advisories: Vec<Advisory> = held
+        .iter()
+        .map(|h| {
+            let key = match (h.comments_left_behind, h.certain) {
+                (true, _) => "held_copy_comments",
+                (false, true) => "held_copy",
+                (false, false) => "held_copy_maybe",
+            };
+            Advisory::for_source(
+                Scope::File,
+                Severity::NeedsAction,
+                &h.copy,
+                crate::infra::app_advisory::fmt(key, &[("copy", &stem(&h.copy)), ("original", &stem(&h.original))]),
+                Action::InApp {
+                    op: crate::advisory::AppOp::PublishCopyAsPage,
+                    args: serde_json::json!({ "copy": h.copy, "original": h.original }),
+                    label: crate::infra::app_advisory::fmt("publish_copy_label", &[]),
                 },
             )
         })
@@ -1533,7 +1554,7 @@ mod route_tests {
 
     #[test]
     fn asset_ready_is_ignored_stays_a_signal() {
-        // D7: AssetReady is a signal, never a Job — the `_ => Ignore` arm covers it.
+        // AssetReady is a signal, never a Job — the `_ => Ignore` arm covers it.
         let outcome = route(&PipelineEvent::AssetReady {
             path: "img/a.png".into(),
             asset_type: "image".into(),
@@ -1554,7 +1575,7 @@ mod route_tests {
 
     #[test]
     fn media_child_job_state_carries_advisories_into_done() {
-        // Invariant #2: a degraded advisory flows into Done.advisories.
+        // A degraded advisory flows into Done.advisories.
         let advisory = Advisory {
             scope: Scope::File,
             severity: Severity::ShippedDegraded,
@@ -1573,7 +1594,7 @@ mod route_tests {
 
     #[test]
     fn media_child_job_state_blocking_flips_to_failed() {
-        // Invariant #1: a Blocking advisory makes the media child Job Failed,
+        // A Blocking advisory makes the media child Job Failed,
         // via the TaskState::done smart constructor (no re-decision in the ACL).
         let blocking = Advisory {
             scope: Scope::Account,
@@ -1587,7 +1608,7 @@ mod route_tests {
     }
 
     // =========================================================================
-    // Task 2.2: symlink-skip → L1 advisory (TDD)
+    // symlink-skip → advisory
     // =========================================================================
 
     #[test]
@@ -1612,7 +1633,7 @@ mod route_tests {
     #[test]
     fn symlink_skip_advisory_one_produces_needs_action() {
         // A single skipped symlink should produce a NeedsAction advisory so the
-        // L1 hairline dot surfaces it without a toast.
+        // hairline dot surfaces it without a toast.
         let event = make_symlink_skip_advisory(1).expect("expected Some for count=1");
         match event {
             PipelineEvent::BackgroundProgress {
@@ -1649,7 +1670,7 @@ mod route_tests {
     }
 
     // =========================================================================
-    // config schema_version ahead → L1 advisory (preview's twin of the
+    // config schema_version ahead → advisory (preview's twin of the
     // publish-time refusal in deploy/push.rs)
     // =========================================================================
 
@@ -1738,10 +1759,10 @@ mod route_tests {
         assert!(ticks(true).is_empty(), "the service on: a clear tick");
     }
 
-    // I4 pluralization fix: "1 symlink(s)" → "1 symlink", "3 symlinks(s)" → "3 symlinks"
+    // Pluralization: "1 symlink(s)" → "1 symlink", "3 symlinks(s)" → "3 symlinks"
     #[test]
     fn symlink_skip_advisory_one_uses_singular_noun_no_parens() {
-        // I4: the message must NOT contain "(s)" — that produces "1 symlink(s)".
+        // The message must NOT contain "(s)" — that produces "1 symlink(s)".
         let event = make_symlink_skip_advisory(1).expect("expected Some for count=1");
         match event {
             PipelineEvent::BackgroundProgress { advisories, .. } => {
@@ -1761,7 +1782,7 @@ mod route_tests {
 
     #[test]
     fn symlink_skip_advisory_many_uses_plural_noun_no_parens() {
-        // I4: count=3 → "3 symlinks skipped — …" (no "(s)" suffix).
+        // count=3 → "3 symlinks skipped — …" (no "(s)" suffix).
         let event = make_symlink_skip_advisory(3).expect("expected Some for count=3");
         match event {
             PipelineEvent::BackgroundProgress { advisories, .. } => {
@@ -1808,7 +1829,7 @@ mod removed_addresses_advisory_tests {
         assert_eq!(found.len(), 1);
         assert!(found[0].what.contains("/feed.xml"), "{}", found[0].what);
         assert!(!found[0].what.contains("/gone/"), "an address the author removed is not news: {}", found[0].what);
-        assert!(found[0].what.contains("moss deploy --dry-run"), "{}", found[0].what);
+        assert!(found[0].what.contains("moss publish --dry-run"), "{}", found[0].what);
     }
 
     /// Nothing to say still says so, so a fixed condition clears.

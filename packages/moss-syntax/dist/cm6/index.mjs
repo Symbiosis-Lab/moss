@@ -1,4 +1,4 @@
-import { a as isNamedColour, d as SHORTCODE_OPEN_RE, h as shortcodeAssetRef, m as parseAttrKvSpans, n as contrastRatio, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "../colour-D-Z3SeSI.mjs";
+import { a as isNamedColour, d as SHORTCODE_OPEN_RE, h as shortcodeAssetRef, m as parseAttrKvSpans, n as contrastRatio, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "../colour-8Qv1g3vy.mjs";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, WidgetType, runScopeHandlers } from "@codemirror/view";
 import { EditorSelection, EditorState, Facet, RangeSetBuilder, StateField } from "@codemirror/state";
@@ -193,11 +193,12 @@ function embedParts(node, doc) {
 	};
 }
 /** `sort:` values the build recognises; anything else clears the axis. */
-const SORT_AXES = new Set([
-	"date",
-	"date-asc",
-	"weight",
-	"title"
+const SORT_AXES = new Map([
+	["date", "date"],
+	["date-asc", "date-asc"],
+	["order", "order"],
+	["weight", "order"],
+	["title", "title"]
 ]);
 /**
 * Parse the `key:value,key:value` pothole of a folder embed.
@@ -226,7 +227,7 @@ function parseFolderParams(raw) {
 				out.limit = parseUsize(v);
 				break;
 			case "sort":
-				out.sort = SORT_AXES.has(v) ? v : void 0;
+				out.sort = SORT_AXES.get(v);
 				break;
 			case "style":
 				out.style = v;
@@ -272,40 +273,13 @@ function parseUsize(v) {
 * The parsed folder pothole of an embed, or **null** when this is not a
 * wikilink embed.
 *
-* Null for a markdown image `![](/awards/)` on purpose: the build dispatches a
+* Null for a markdown image `![](/annals/)` on purpose: the build dispatches a
 * folder-listing marker only from the `![[…]]` form, so that form lists
 * nothing and a card must not claim otherwise.
 */
 function folderParamsFromEmbed(parts) {
 	if (parts.syntax !== "wikilink-embed") return null;
 	return parseFolderParams(parts.pothole ?? "");
-}
-/** Chip order is fixed so two embeds with identical semantics render
-*  identically regardless of typing order. */
-const CHIP_ORDER = [
-	"style",
-	"sort",
-	"depth",
-	"group",
-	"limit"
-];
-/**
-* Canonical `key:value` chips for a parsed pothole.
-*
-* Derived from the PARSED params, never from the raw text: a token the build
-* silently drops produces no chip, and that absence is the diagnostic.
-* `limit:0` is omitted because the build's truncation guard is `n > 0` — a
-* zero limit does nothing.
-*/
-function folderChips(p) {
-	const out = [];
-	for (const key of CHIP_ORDER) {
-		const v = p[key];
-		if (v === void 0) continue;
-		if (key === "limit" && v === 0) continue;
-		out.push(`${key}:${v}`);
-	}
-	return out;
 }
 /**
 * Recognise `[![[x.png]]](/url)` / `[![alt](x.png)](/url)` — a link whose text
@@ -790,7 +764,8 @@ function mossHighlightExtension() {
 */
 const DEFAULT_STRINGS$1 = {
 	legacyDividerLabel: () => "old divider — use +++",
-	legacyDividerTooltip: () => "The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++."
+	legacyDividerTooltip: () => "The grid still splits here, but --- is the old way to write a cell divider. Replace it with +++.",
+	cellLabel: (n) => `Cell ${n}`
 };
 /**
 * Pair Open↔Close fence markers with a plain stack: a close pops the innermost
@@ -853,8 +828,23 @@ function pairShortcodes(state, tree) {
 	if (tree.length < state.doc.length) for (const open of stack) fences.push(open.fence);
 	return {
 		blocks,
-		fences: fences.sort((a, b) => a.from - b.from)
+		fences: fences.sort((a, b) => a.from - b.from),
+		dividers: dividersOf(state, blocks)
 	};
+}
+/** The `+++` lines of every block's own cells, once per pairing. The cell number counts the retired `---` too, as the build does. */
+function dividersOf(state, blocks) {
+	const out = [];
+	for (const block of flattenBlocks(blocks)) ownDividerLines(state, block).forEach((l, i) => {
+		const text = state.doc.sliceString(l.from, l.to);
+		if (isCellDividerLine(text)) out.push({
+			from: l.from + text.length - text.trimStart().length,
+			to: l.from + text.trimEnd().length,
+			cell: i + 2,
+			block: block.name
+		});
+	});
+	return out.sort((a, b) => a.from - b.from);
 }
 /**
 * True when the incremental parse extended the tree without a doc change —
@@ -871,7 +861,7 @@ const buildState = (state) => {
 	const pairs = pairShortcodes(state, syntaxTree(state));
 	return {
 		...pairs,
-		decorations: buildBlockDecorations(state, pairs.blocks, state.facet(shortcodeStringsFacet))
+		decorations: buildBlockDecorations(state, pairs.blocks, pairs.dividers, state.facet(shortcodeStringsFacet))
 	};
 };
 /** The pairing every reader of the blocks needs, rebuilt with the decorations when the document changes or the parse advances. An extension that reads it lists it; the editor's `shortcodeBlockExtension` shares it. */
@@ -890,6 +880,8 @@ const collectShortcodeBlocks = (state) => pairsOf(state).blocks;
 const shortcodeBlocksIn = (state, tree) => pairShortcodes(state, tree).blocks;
 /** The margin runs of every paired fence, in document order. */
 const shortcodeFences = (state) => pairsOf(state).fences;
+/** The `+++` cell dividers inside paired blocks, in document order (needs `shortcodeBlockField` installed). */
+const shortcodeDividers = (state) => pairsOf(state).dividers;
 /** Flatten a block tree to a document-ordered list (parent before children). */
 function flattenBlocks(blocks) {
 	const out = [];
@@ -1087,11 +1079,13 @@ function addFenceLineMark(builder, ln) {
 	const len = ln.text.trim().length;
 	if (len > 0) builder.add(ln.from + indent, ln.from + indent + len, MARK_SC_FENCE);
 }
-function buildBlockDecorations(state, blocks, strings) {
+function buildBlockDecorations(state, blocks, dividers, strings) {
 	const builder = new RangeSetBuilder();
+	const dividerAt = new Map(dividers.map((d) => [state.doc.lineAt(d.from).from, d]));
+	const marksOwnBlock = (kind) => kind === "fence" || kind === "divider";
 	const line = (kind, depth) => Decoration.line({
 		class: `cm-sc-line cm-sc-line-${kind} cm-sc-rail`,
-		attributes: { style: `--sc-depth:${depth}` }
+		attributes: { style: `--sc-depth:${depth};--sc-ind:${marksOwnBlock(kind) ? depth - 1 : depth}` }
 	});
 	for (const top of blocks) {
 		const subtree = flattenBlocks([top]);
@@ -1112,7 +1106,14 @@ function buildBlockDecorations(state, blocks, strings) {
 				builder.add(ln.from, ln.from, line("fence", depth--));
 				addFenceLineMark(builder, ln);
 			} else if (isCellDividerLine(ln.text) && dividesCellsAt(ln.from, subtree)) {
-				builder.add(ln.from, ln.from, line("divider", depth));
+				const d = dividerAt.get(ln.from);
+				builder.add(ln.from, ln.from, Decoration.line({
+					class: `cm-sc-line cm-sc-line-divider cm-sc-rail`,
+					attributes: {
+						style: `--sc-depth:${depth};--sc-ind:${depth - 1}`,
+						...d?.block === "grid" && { "data-label": strings.cellLabel(d.cell) }
+					}
+				}));
 				addFenceLineMark(builder, ln);
 			} else if (isLegacyDividerLine(ln.text) && legacyDividesCellsAt(ln.from, subtree)) {
 				builder.add(ln.from, ln.from, line("legacy-divider", depth));
@@ -1458,10 +1459,56 @@ function scales(defs) {
 	for (const [prefix, steps] of out) if (steps.length < 2) out.delete(prefix);
 	return out;
 }
-/** The kind of each token, and its choices, read from every declaration in its file; the file's scales are read once. */
-function tokenKinds(defs) {
-	const scaleMap = scales(defs);
-	return (name) => tokenKind(name, defs, scaleMap);
+/** The table's spacing group as custom properties, smallest first: the group is listed alphabetically, which is not a scale. */
+function spacingSteps(table) {
+	return (table.spacing ?? []).map((t) => ({
+		name: `--${t.name}`,
+		value: t.value
+	})).sort((a, b) => parseFloat(a.value) - parseFloat(b.value));
+}
+/** The table's tokens, then the file's: a token's value is the file's own definition, else the table's default; the table's order is kept. */
+function seeded(defs, entries) {
+	const all = new Map(entries.map((b) => [b.name, { value: b.value }]));
+	for (const [name, def] of defs) all.set(name, def);
+	return all;
+}
+/** The table's colour tokens as custom properties: the `--moss-color-*` ones. */
+function tableColours(table) {
+	return (table.color ?? []).filter((t) => t.name.startsWith("moss-color-")).map((t) => ({
+		name: `--${t.name}`,
+		value: t.value
+	}));
+}
+/**
+* The site's colour tokens the file can point a colour at: the table's `--moss-color-*` and every colour the file
+* defines itself, each with the colour it resolves to. A token that is not a colour is not offered.
+*/
+function colourPalette(defs, table = {}) {
+	const own = tableColours(table);
+	const all = seeded(defs, own);
+	const choices = [];
+	for (const name of new Set([...own.map((t) => t.name), ...defs.keys()])) {
+		const value = all.get(name).value.trim();
+		const css = followVar(value, all);
+		if (css !== null && parseColour(css)) choices.push({
+			name,
+			label: name.replace(/^--(?:moss-color-)?/, ""),
+			value,
+			css
+		});
+	}
+	return choices;
+}
+/**
+* The kind of each token, and its choices, read from every declaration in its
+* file; the file's scales are read once. The host's `table` supplies the steps
+* of its spacing scale the file does not declare: the file's own value for a
+* step wins. A step's own line is a free value, as in a scale the file declares.
+*/
+function tokenKinds(defs, table = {}) {
+	const all = seeded(defs, spacingSteps(table));
+	const scaleMap = scales(all);
+	return (name) => tokenKind(name, all, scaleMap);
 }
 function tokenKind(name, defs, scaleMap) {
 	const value = defs.get(name)?.value.trim() ?? "";
@@ -1522,8 +1569,36 @@ function chosenIndex(choices, byVar, value) {
 *
 * A colour's widget is the aid's own swatch and picker. Faces and steps write
 * the theme's own choice in the form the line already uses; a scrub over the
-* steps is reported, and only its release is written.
+* steps is reported, and only its release is written. Under a colour value on
+* a rule line the widget is instead the site's palette, which writes `var()`.
 */
+/** The steps row (the slider and its ticks, with padding), in px; a choices row that wraps is taller, and falls short by its extra lines. */
+const WIDGET_HEIGHT = 72;
+/**
+* The gesture state of one control, and the document-wide Escape it listens for while `moving` (a native picker or a dragged slider
+* may not hold focus). `stale` says the control is gone: the listener then removes itself.
+*/
+function escapable(doc, onEscape, stale = () => false) {
+	let state = "idle";
+	const heard = (e) => {
+		if (stale()) to("idle");
+		else if (e.key === "Escape") {
+			e.preventDefault();
+			onEscape();
+		}
+	};
+	const to = (next) => {
+		if (next === "moving") doc.addEventListener("keydown", heard, true);
+		else doc.removeEventListener("keydown", heard, true);
+		state = next;
+	};
+	return {
+		get state() {
+			return state;
+		},
+		to
+	};
+}
 /** The custom property a `Declaration` node declares, or null for any other declaration. */
 function tokenDeclaration(state, node) {
 	const prop = node.firstChild;
@@ -1593,12 +1668,13 @@ var TokenWidget = class extends WidgetType {
 	/** Write `insert` over the value of this token's line as it is now; false when there was nothing to write. */
 	write(view, insert) {
 		const line = view.state.field(this.field).open?.line;
-		if (line?.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
+		if (!line || line.name !== this.open.line.name || view.state.sliceDoc(line.from, line.to) === insert) return false;
 		this.host.write(view, line.from, line.to, insert);
 		return true;
 	}
 	toDOM(view) {
 		const { line, kind } = this.open;
+		const name = line.name ?? "";
 		const { strings } = this.host;
 		const row = document.createElement("div");
 		row.className = "cm-moss-token-row";
@@ -1624,10 +1700,24 @@ var TokenWidget = class extends WidgetType {
 				if (open) this.host.pickColour(view, open.line.from, open.line.to);
 			});
 			box.append(button);
+		} else if (kind.kind === "palette") {
+			const group = control("div", "cm-moss-token-choices");
+			group.setAttribute("role", "group");
+			group.setAttribute("aria-label", strings.palette());
+			for (const choice of kind.choices) {
+				const chip = control("button", "cm-moss-token-chip");
+				chip.title = choice.name;
+				chip.setAttribute("aria-label", choice.name);
+				chip.append(Object.assign(document.createElement("span"), { className: "cm-moss-swatch-fill" }));
+				chip.querySelector(".cm-moss-swatch-fill").style.backgroundColor = choice.css;
+				chip.addEventListener("click", () => this.write(view, choiceText(choice, true)));
+				group.append(chip);
+			}
+			box.append(group);
 		} else if (kind.kind === "font") {
 			const group = control("div", "cm-moss-token-choices");
 			group.setAttribute("role", "group");
-			group.setAttribute("aria-label", strings.faces(line.name));
+			group.setAttribute("aria-label", strings.faces(name));
 			for (const choice of kind.choices) {
 				const button = control("button", "cm-moss-token-face");
 				button.textContent = choice.label;
@@ -1645,49 +1735,37 @@ var TokenWidget = class extends WidgetType {
 				max: String(kind.choices.length - 1),
 				step: "1"
 			});
-			range.setAttribute("aria-label", strings.steps(line.name));
+			range.setAttribute("aria-label", strings.steps(name));
 			const text = () => choiceText(kind.choices[Number(range.value)], kind.byVar);
-			let gesture = "idle";
-			const escape = (e) => {
-				if (!range.isConnected) to("idle");
-				else if (e.key === "Escape") {
-					e.preventDefault();
-					putBack("dropped");
-				}
-			};
-			const to = (next) => {
-				if (next === "moving") range.ownerDocument.addEventListener("keydown", escape, true);
-				else range.ownerDocument.removeEventListener("keydown", escape, true);
-				gesture = next;
-			};
+			const gesture = escapable(range.ownerDocument, () => putBack("dropped"), () => !range.isConnected);
 			const putBack = (then) => {
 				const open = live();
 				if (open) showStep(range, kind, open.value);
-				if (open && gesture === "moving") this.host.scrub(view, {
+				if (open && gesture.state === "moving") this.host.scrub(view, {
 					at: open.line.from,
 					value: null
 				});
-				to(then);
+				gesture.to(then);
 			};
 			for (const start of ["pointerdown", "focus"]) range.addEventListener(start, () => {
-				if (gesture === "dropped") to("idle");
+				if (gesture.state === "dropped") gesture.to("idle");
 			});
 			range.addEventListener("input", () => {
 				const open = live();
-				if (gesture === "dropped" || !open) {
-					putBack(gesture);
+				if (gesture.state === "dropped" || !open) {
+					putBack(gesture.state);
 					return;
 				}
 				valueText(range, kind);
-				to("moving");
+				gesture.to("moving");
 				this.host.scrub(view, {
 					at: open.line.from,
 					value: text()
 				});
 			});
 			range.addEventListener("change", () => {
-				if (gesture === "dropped" || !this.write(view, text())) putBack("idle");
-				else to("idle");
+				if (gesture.state === "dropped" || !this.write(view, text())) putBack("idle");
+				else gesture.to("idle");
 			});
 			const ticks = control("div", "cm-moss-token-ticks");
 			ticks.setAttribute("aria-hidden", "true");
@@ -1703,7 +1781,7 @@ var TokenWidget = class extends WidgetType {
 				spellcheck: false,
 				autocomplete: "off"
 			});
-			field.setAttribute("aria-label", strings.value(line.name));
+			field.setAttribute("aria-label", strings.value(name));
 			field.addEventListener("keydown", (e) => {
 				if (e.key === "Enter") {
 					e.preventDefault();
@@ -1734,6 +1812,9 @@ var TokenWidget = class extends WidgetType {
 			button.setAttribute("aria-label", swatch?.label ?? "");
 			button.dataset.from = String(this.open.line.from);
 			button.querySelector(".cm-moss-swatch-fill").style.backgroundColor = swatch?.css ?? "";
+		} else if (kind.kind === "palette") {
+			const at = chosenIndex(kind.choices, true, value);
+			box.querySelectorAll(".cm-moss-token-chip").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
 		} else if (kind.kind === "font") {
 			const at = chosenIndex(kind.choices, kind.byVar, value);
 			box.querySelectorAll(".cm-moss-token-face").forEach((b, i) => b.setAttribute("aria-pressed", String(i === at)));
@@ -1761,17 +1842,29 @@ function valueText(range, kind) {
 }
 /** The widget under the caret's token line, for the style aid to include, and the file's custom properties it keeps for the aid's other readers. */
 function tokenWidgets(host) {
-	const build = (state, defs, kindOf = tokenKinds(defs)) => {
-		const line = tokenLineAt(state);
+	/** The palette is read from the table and the file's tokens once per parse, and only when a caret asks for it. */
+	const paletteOf = (defs) => {
+		let choices = null;
+		return () => choices ??= colourPalette(defs, host.tokenTable);
+	};
+	const build = (state, defs, kindOf = tokenKinds(defs, host.tokenTable), palette = paletteOf(defs)) => {
+		const token = tokenLineAt(state);
+		const colour = token ? null : host.ruleColour(state, state.selection.main.head, defs);
+		const choices = colour ? palette() : [];
+		const line = token ?? (choices.length ? colour : null);
 		if (!line) return {
 			defs,
 			kindOf,
+			palette,
 			open: null,
 			deco: Decoration.none
 		};
 		const open = {
 			line,
-			kind: kindOf(line.name),
+			kind: colour ? {
+				kind: "palette",
+				choices
+			} : kindOf(line.name),
 			value: state.sliceDoc(line.from, line.to),
 			swatch: host.swatch(state, line.from, line.to)
 		};
@@ -1783,6 +1876,7 @@ function tokenWidgets(host) {
 		return {
 			defs,
 			kindOf,
+			palette,
 			open,
 			deco: Decoration.set(widget.range(state.doc.lineAt(line.to).to))
 		};
@@ -1792,7 +1886,7 @@ function tokenWidgets(host) {
 		update(prev, tr) {
 			const reparsed = tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState);
 			if (!reparsed && !tr.selection) return prev;
-			return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf);
+			return reparsed ? build(tr.state, definitions(tr.state)) : build(tr.state, prev.defs, prev.kindOf, prev.palette);
 		},
 		provide: (f) => EditorView.decorations.from(f, (s) => s.deco)
 	});
@@ -1801,10 +1895,16 @@ function tokenWidgets(host) {
 			field,
 			EditorState.transactionExtender.of((tr) => {
 				if (!tr.selection || tr.docChanged) return null;
-				const line = tokenLineAt(tr.startState, tr.newSelection.main.head);
+				const head = tr.newSelection.main.head;
+				const line = tokenLineAt(tr.startState, head) ?? host.ruleColour(tr.startState, head, tr.startState.field(field).defs);
 				if (!line || line.from === tr.startState.field(field).open?.line.from) return null;
-				const below = Math.min(tr.startState.doc.lineAt(line.to).to + 1, tr.startState.doc.length);
-				return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), { y: "nearest" }) };
+				const doc = tr.startState.doc;
+				const below = Math.min(doc.lineAt(line.to).to + 1, doc.length);
+				const yMargin = below === doc.lineAt(line.to).to ? WIDGET_HEIGHT : void 0;
+				return { effects: EditorView.scrollIntoView(EditorSelection.cursor(below, 1), {
+					y: "nearest",
+					yMargin
+				}) };
 			}),
 			tokenWidgetTheme
 		],
@@ -1818,6 +1918,8 @@ function focusTokenWidget(view) {
 	target?.focus();
 	return !!target;
 }
+/** A checkerboard under a swatch's fill shows a translucent colour as translucent. */
+const CHECKER = "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box";
 const tokenWidgetTheme = EditorView.baseTheme({
 	".cm-moss-token-row": { padding: "4px var(--moss-editor-line-inset, 0) 8px" },
 	".cm-moss-token": {
@@ -1864,10 +1966,25 @@ const tokenWidgetTheme = EditorView.baseTheme({
 		flexWrap: "wrap",
 		gap: "4px"
 	},
+	".cm-moss-token .cm-moss-token-chip": {
+		width: "32px",
+		padding: "3px",
+		background: CHECKER
+	},
+	".cm-moss-token .cm-moss-token-chip[aria-pressed=\"true\"]": {
+		background: CHECKER,
+		borderColor: "var(--moss-color-text, CanvasText)",
+		boxShadow: "0 0 0 1px var(--moss-color-text, CanvasText)"
+	},
+	".cm-moss-token-chip .cm-moss-swatch-fill": {
+		display: "block",
+		height: "20px",
+		borderRadius: "3px"
+	},
 	".cm-moss-token .cm-moss-token-swatch": {
 		width: "44px",
 		padding: "3px",
-		background: "repeating-conic-gradient(#c8c8c8 0% 25%, #fff 0% 50%) 50% / 8px 8px content-box"
+		background: CHECKER
 	},
 	".cm-moss-token-swatch .cm-moss-swatch-fill": {
 		display: "block",
@@ -1926,15 +2043,18 @@ const DEFAULT_STRINGS = {
 	contrast: (ratio) => `Text contrast ${ratio}:1 against this rule's background; body text needs 4.5:1`,
 	faces: (name) => `Face for ${name}`,
 	steps: (name) => `Step for ${name}`,
-	value: (name) => `Value of ${name}`
+	value: (name) => `Value of ${name}`,
+	palette: () => "Palette"
 };
 /** AA for body text (WCAG 2, 1.4.3). */
 const MIN_CONTRAST = 4.5;
 /** A pick is written once the picker has been still this long, so a drag is one edit, not hundreds. */
 const PICK_SETTLE_MS = 400;
-function resolver(defs) {
+/** `colours` are the table's tokens: a `var()` to one the file does not define still resolves, to the build's default. */
+function resolver(defs, colours = []) {
+	const known = colours.length ? seeded(defs, colours) : defs;
 	return (text) => {
-		const target = followVar(text, defs);
+		const target = followVar(text, known);
 		const colour = target === null ? null : parseColour(target);
 		const name = varName(text);
 		if (!colour || !name) return colour && { colour };
@@ -2098,9 +2218,8 @@ function swatchLabel(strings, v) {
 	const t = v.token;
 	return !t ? strings.pick() : t.definitions > 1 ? strings.tokenFirstOf(t.name, toHex(v.colour.rgb), t.definitions) : strings.token(t.name, toHex(v.colour.rgb));
 }
-function decorate(view, strings, defs) {
+function decorate(view, strings, resolve) {
 	const state = view.state;
-	const resolve = resolver(defs);
 	const values = [];
 	const marks = [];
 	for (const { from, to } of view.visibleRanges) {
@@ -2136,15 +2255,21 @@ function decorate(view, strings, defs) {
 	};
 }
 /** The colour value under (or touching) the caret, if any. */
-function colourValueAtCaret(state) {
-	const head = state.selection.main.head;
-	return collectColourValues(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1)).find((v) => v.from <= head && head <= v.to) ?? null;
+function colourValueAtCaret(state, head = state.selection.main.head, colours = []) {
+	return colourTouching(state, head, resolver(definitions(state), colours));
+}
+function colourTouching(state, head, resolve) {
+	return collect(state, Math.max(0, head - 1), Math.min(state.doc.length, head + 1), resolve).find((v) => v.from <= head && head <= v.to) ?? null;
 }
 function styleAid(options = {}) {
 	const strings = {
 		...DEFAULT_STRINGS,
 		...options.strings
 	};
+	const colours = tableColours(options.tokenTable ?? {});
+	const resolverFor = (defs) => resolver(defs, colours);
+	/** The colour value touching `pos` on a line that is not a custom property's own: the one the palette serves. */
+	const ruleColourAt = (state, pos, defs = definitions(state)) => tokenLineAt(state, pos) ? null : colourTouching(state, pos, resolverFor(defs));
 	const scrub = (view, s) => options.onScrub?.(view, s);
 	const write = (view, from, to, insert) => {
 		view.dispatch({
@@ -2169,22 +2294,34 @@ function styleAid(options = {}) {
 			this.input = null;
 			this.picking = null;
 			this.settle = null;
-			({decorations: this.decorations, values: this.values} = decorate(view, strings, widgets.definitionsOf(view.state)));
+			this.gesture = escapable(document, () => this.drop(), () => !this.picking);
+			({decorations: this.decorations, values: this.values} = decorate(view, strings, resolverFor(widgets.definitionsOf(view.state))));
 		}
 		update(u) {
 			const p = this.picking;
-			if (p && u.docChanged) this.picking = u.changes.touchesRange(p.from, p.to) ? null : {
-				...p,
-				from: u.changes.mapPos(p.from),
-				to: u.changes.mapPos(p.to, -1)
-			};
-			if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) ({decorations: this.decorations, values: this.values} = decorate(u.view, strings, widgets.definitionsOf(u.state)));
+			if (p && u.docChanged) {
+				this.picking = u.changes.touchesRange(p.from, p.to) ? null : {
+					...p,
+					from: u.changes.mapPos(p.from),
+					to: u.changes.mapPos(p.to, -1)
+				};
+				if (!this.picking) this.gesture.to("idle");
+			}
+			if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) ({decorations: this.decorations, values: this.values} = decorate(u.view, strings, resolverFor(widgets.definitionsOf(u.state))));
 		}
-		/** Open the picker on a value; a token's swatch moves the caret to its definition instead. */
+		/** Open the picker on a value; a token's swatch moves the caret to its definition instead, and a rule line's value puts the caret in it, which opens the palette. */
 		open(v) {
+			const head = this.view.state.selection.main.head;
 			if (v.token) {
 				if (v.token.definedAt !== null) this.view.dispatch({
 					selection: { anchor: v.token.definedAt },
+					scrollIntoView: true
+				});
+				return;
+			}
+			if (ruleColourAt(this.view.state, v.from)) {
+				if (head < v.from || head > v.to) this.view.dispatch({
+					selection: { anchor: v.from },
 					scrollIntoView: true
 				});
 				return;
@@ -2199,6 +2336,7 @@ function styleAid(options = {}) {
 				hex,
 				token
 			};
+			this.gesture.to("idle");
 			const input = this.pickerInput();
 			input.value = hex;
 			const at = this.view.coordsAtPos(v.from);
@@ -2221,58 +2359,81 @@ function styleAid(options = {}) {
 			input.tabIndex = -1;
 			input.setAttribute("aria-hidden", "true");
 			input.addEventListener("input", () => {
+				const p = this.picking;
+				if (!p || this.gesture.state === "dropped") return;
 				this.preview(input.value);
-				if (this.settle) clearTimeout(this.settle);
-				this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
+				this.clearSettle();
+				if (input.value.toLowerCase() !== p.hex) this.settle = setTimeout(() => this.commit(input.value), PICK_SETTLE_MS);
 			});
 			input.addEventListener("change", () => this.commit(input.value));
 			this.view.dom.append(input);
 			this.input = input;
 			return input;
 		}
+		clearSettle() {
+			if (this.settle) {
+				clearTimeout(this.settle);
+				this.settle = null;
+			}
+		}
+		drop() {
+			const p = this.picking;
+			if (!p) return;
+			this.clearSettle();
+			this.paint(p.hex);
+			if (this.input) this.input.value = p.hex;
+			if (p.token) scrub(this.view, {
+				at: p.from,
+				value: null
+			});
+			this.gesture.to("dropped");
+		}
+		/** The inline swatch and the token widget's, which carry the value's start. */
+		paint(hex) {
+			if (!this.picking) return;
+			this.view.contentDOM.querySelectorAll(`[data-from="${this.picking.from}"] .cm-moss-swatch-fill`).forEach((fill) => {
+				fill.style.backgroundColor = hex;
+			});
+		}
 		/** Recolour the open swatch while the picker moves, without touching the text. */
 		preview(hex) {
 			const p = this.picking;
 			const picked = parseColour(hex);
 			if (!p || !picked) return;
-			this.view.contentDOM.querySelectorAll(`[data-from="${p.from}"] .cm-moss-swatch-fill`).forEach((fill) => {
-				fill.style.backgroundColor = hex;
-			});
+			this.paint(hex);
+			this.gesture.to("moving");
 			if (!p.token) return;
-			p.moved = true;
 			scrub(this.view, {
 				at: p.from,
 				value: formatColour(p.colour, picked.rgb)
 			});
 		}
 		commit(hex) {
-			if (this.settle) {
-				clearTimeout(this.settle);
-				this.settle = null;
-			}
+			this.clearSettle();
 			const p = this.picking;
 			const picked = parseColour(hex);
-			if (!p || !picked) return;
+			if (!p || !picked || this.gesture.state === "dropped") return;
 			if (hex.toLowerCase() === p.hex) {
-				if (p.moved) scrub(this.view, {
+				if (this.gesture.state === "moving" && p.token) scrub(this.view, {
 					at: p.from,
 					value: null
 				});
-				p.moved = false;
+				this.gesture.to("idle");
 				return;
 			}
+			this.gesture.to("idle");
 			const insert = formatColour(p.colour, picked.rgb);
 			write(this.view, p.from, p.to, insert);
 			this.picking = {
 				...p,
 				to: p.from + insert.length,
 				hex: hex.toLowerCase(),
-				colour: parseColour(insert) ?? p.colour,
-				moved: false
+				colour: parseColour(insert) ?? p.colour
 			};
 		}
 		destroy() {
-			if (this.settle) clearTimeout(this.settle);
+			this.clearSettle();
+			this.gesture.to("idle");
 			this.input?.remove();
 		}
 	}, {
@@ -2288,7 +2449,7 @@ function styleAid(options = {}) {
 			return true;
 		} }
 	});
-	const valueAt = (state, from, to) => collectColourValues(state, from, to).find((v) => v.from === from && v.to === to);
+	const valueAt = (state, from, to) => collect(state, from, to, resolverFor(definitions(state))).find((v) => v.from === from && v.to === to);
 	const widgets = tokenWidgets({
 		swatch: (state, from, to) => {
 			const v = valueAt(state, from, to);
@@ -2303,14 +2464,17 @@ function styleAid(options = {}) {
 		},
 		write,
 		scrub,
-		strings
+		ruleColour: ruleColourAt,
+		strings,
+		tokenTable: options.tokenTable
 	});
 	const openAtCaret = (view) => {
 		const instance = view.plugin(plugin);
-		const value = colourValueAtCaret(view.state);
+		const value = colourValueAtCaret(view.state, view.state.selection.main.head, colours);
 		if (!instance || !value) return focusTokenWidget(view);
+		const onRule = !value.token && ruleColourAt(view.state, value.from);
 		instance.open(value);
-		return true;
+		return !onRule || focusTokenWidget(view);
 	};
 	return [
 		plugin,
@@ -2374,4 +2538,4 @@ const colourAidTheme = EditorView.baseTheme({
 });
 
 //#endregion
-export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderChips, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };

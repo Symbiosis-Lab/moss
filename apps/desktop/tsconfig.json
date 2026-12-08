@@ -1,0 +1,55 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "types": ["vite/client"],
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "allowJs": true,
+    "checkJs": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noFallthroughCasesInSwitch": true,
+
+    /* Type generation support */
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": true,
+
+    /* Path aliases */
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./app/*"],
+      "@/bindings": ["./app/bindings.ts"],
+      "@codemirror/state": ["./node_modules/@codemirror/state"],
+      "@codemirror/view": ["./node_modules/@codemirror/view"],
+      "@codemirror/language": ["./node_modules/@codemirror/language"],
+      "@codemirror/lint": ["./node_modules/@codemirror/lint"],
+      "@lezer/highlight": ["./node_modules/@lezer/highlight"],
+      "@lezer/markdown": ["./node_modules/@lezer/markdown"]
+    }
+  },
+  "include": [
+    "app/**/*.ts",
+    "app/**/*.js",
+    "app/bindings.ts",
+    "tests/render-gates/**/*.ts"
+  ],
+  "exclude": [
+    "dist",
+    "target",
+    "../../crates/moss-desktop/target",
+    "node_modules"
+  ]
+}

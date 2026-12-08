@@ -102,9 +102,9 @@ advisory_strings! {
     // Addresses the last publish served that this build does not, with no
     // deleted source to explain them. No " — " here: `groupNotices` splits on it.
     addresses_going_offline => {
-        en: "These pages would go offline if you published now: {list}. Run `moss deploy --dry-run` to see why, then add a redirect or accept it.",
-        zh_hans: "如果现在发布，这些页面将下线：{list}。用 `deploy --dry-run` 查看原因，然后添加重定向，或确认接受。",
-        zh_hant: "如果現在發佈，這些頁面將下線：{list}。用 `deploy --dry-run` 查看原因，然後新增重新導向，或確認接受。", de: "Diese Seiten würden offline gehen, wenn du jetzt veröffentlichst: {list}. Führe `moss deploy --dry-run` aus, um den Grund zu sehen, und füge dann eine Weiterleitung hinzu oder nimm es in Kauf."
+        en: "These pages would go offline if you published now: {list}. Run `moss publish --dry-run` to see why, then add a redirect or accept it.",
+        zh_hans: "如果现在发布，这些页面将下线：{list}。用 `moss publish --dry-run` 查看原因，然后添加重定向，或确认接受。",
+        zh_hant: "如果現在發佈，這些頁面將下線：{list}。用 `moss publish --dry-run` 查看原因，然後新增重新導向，或確認接受。", de: "Diese Seiten würden offline gehen, wenn du jetzt veröffentlichst: {list}. Führe `moss publish --dry-run` aus, um den Grund zu sehen, und füge dann eine Weiterleitung hinzu oder nimm es in Kauf."
     },
     // `duplicate_note_id` — the non-live half of this pair — stood here and was
     // deleted on 2026-08-30. It fired only when moss had picked correctly and
@@ -119,6 +119,10 @@ advisory_strings! {
     // The label on an `Acknowledge` affordance. Past tense, first person: the
     // button is her statement that she looked, not an instruction to look.
     acknowledged_label => { en: "I’ve checked", zh_hans: "我已确认", zh_hant: "我已確認", de: "Ich habe geprüft" },
+    held_copy => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website" },
+    held_copy_comments => { en: "‘{copy}’ is a second copy of ‘{original}’, left by your cloud drive after both were edited. It isn’t on your site, and comments left on ‘{original}’ while the copy was there no longer show", zh_hans: "“{copy}”是“{original}”的第二份副本，是两边都改过之后云盘留下的。它不在你的网站上；副本在网站上期间“{original}”收到的评论不再显示", zh_hant: "「{copy}」是「{original}」的第二份副本，是兩邊都改過之後雲端硬碟留下的。它不在你的網站上；副本在網站上期間「{original}」收到的留言不再顯示", de: "„{copy}“ ist eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat, nachdem beide bearbeitet wurden. Sie ist nicht auf deiner Website, und Kommentare zu „{original}“ aus der Zeit, als die Kopie dort war, werden nicht mehr angezeigt" },
+    held_copy_maybe => { en: "‘{copy}’ may be a second copy of ‘{original}’, left by your cloud drive. It isn’t on your site", zh_hans: "“{copy}”可能是“{original}”的第二份副本，由云盘留下。它不在你的网站上", zh_hant: "「{copy}」可能是「{original}」的第二份副本，由雲端硬碟留下。它不在你的網站上", de: "„{copy}“ ist vielleicht eine zweite Kopie von „{original}“, die dein Cloud-Speicher hinterlassen hat. Sie ist nicht auf deiner Website" },
+    publish_copy_label => { en: "Publish it as its own page", zh_hans: "作为单独的页面发布", zh_hant: "作為單獨的頁面發佈", de: "Als eigene Seite veröffentlichen" },
     // `shared_note_id_left_alone` stood here and was deleted on 2026-08-30,
     // one day after it was added. It named a frontmatter field no editor shows
     // the author ("note ID"), and its remedy was half wrong — a uid survives
@@ -186,7 +190,7 @@ advisory_strings! {
     // Fallback for a plugin that reports failure without saying why. The
     // plugin owns the user-facing toast; this only names the terminal stage
     // for the progress panel.
-    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發布失敗", de: "Veröffentlichung fehlgeschlagen" },
+    publish_failed            => { en: "Publish failed",                                   zh_hans: "发布失败",                                         zh_hant: "發佈失敗", de: "Veröffentlichung fehlgeschlagen" },
     deploy_err_custom_domain  => { en: "Custom domain required",                           zh_hans: "需要自定义域名",                                   zh_hant: "需要自訂網域", de: "Eigene Domain erforderlich" },
     site_limit_one            => { en: "Your mosspub.com hosting includes 1 site.", zh_hans: "你的 mosspub.com 托管包含 1 个网站。", zh_hant: "你的 mosspub.com 託管包含 1 個網站。", de: "Dein mosspub.com-Hosting umfasst 1 Website." },
     site_limit_many           => { en: "Your mosspub.com hosting includes {limit} sites.", zh_hans: "你的 mosspub.com 托管包含 {limit} 个网站。", zh_hant: "你的 mosspub.com 託管包含 {limit} 個網站。", de: "Dein mosspub.com-Hosting umfasst {limit} Websites." },
@@ -285,14 +289,14 @@ mod tests {
     ///
     /// `mosspub.com`, `.moss/config.toml`, `moss.log` and `moss-*` class names
     /// are identifiers, not the brand — a neighbouring `.`, `-`, `/`, `_` or
-    /// alphanumeric marks one. Lowercasing is ASCII-only, so byte indices into
+    /// alphanumeric marks one, and a backtick before it a command to type. Lowercasing is ASCII-only, so byte indices into
     /// the lowered copy still index the original.
     fn says_moss_in_prose(v: &str) -> bool {
         let attached = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '/' | '_');
         v.to_ascii_lowercase().match_indices("moss").any(|(i, _)| {
             let before = v[..i].chars().next_back();
             let after = v[i + 4..].chars().next();
-            !before.is_some_and(attached) && !after.is_some_and(attached)
+            !before.is_some_and(|c| c == '`' || attached(c)) && !after.is_some_and(attached)
         })
     }
 

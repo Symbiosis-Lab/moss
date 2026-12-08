@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 /// The one host capability `requires` can grant, and the prefix of its named
 /// form: `execute_binary:<basename>` grants one executable, bare
-/// `execute_binary` grants every one (deprecated, 2026-08-30). Written once so
+/// `execute_binary` grants every one (deprecated). Written once so
 /// the gate that enforces the grammar (`engine::host_fns::grants`) and the
 /// settings page that reports it cannot drift apart.
 pub const EXECUTE_BINARY_GRANT: &str = "execute_binary";
@@ -124,7 +124,7 @@ pub struct PluginManifest {
     pub homepage: Option<String>,
 
     /// Legacy alias for `contributes.stack` — the plugin also declares its
-    /// pin there now (S3); this stays as the pre-S3 need marker.
+    /// pin there; this stays as the older need marker.
     #[serde(default)]
     pub requires_stack: bool,
 
@@ -141,7 +141,7 @@ pub struct PluginManifest {
     pub translations: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
 
     /// Host capabilities this plugin is granted; absent or unlisted = REFUSED.
-    /// Named per binary since 2026-08-30: `"execute_binary:<basename>"` grants
+    /// Named per binary: `"execute_binary:<basename>"` grants
     /// one executable; the bare `"execute_binary"` blanket is a deprecated
     /// alias granting everything, with a warning per run. Enforced fail-closed
     /// at the QuickJS seam (`require_binary_grant`, engine/host_fns/grants.rs);
@@ -220,11 +220,8 @@ impl PluginManifest {
 /// Each capability maps directly to a hook function that moss will call.
 /// Plugins declare which capabilities they implement in their manifest.
 ///
-/// `generate` and `enhance` were removed 2026-08-29: both were
-/// declared here for three months and implemented by nothing — no bundled,
-/// WIP or archived plugin ever carried either. They remain designed;
-/// an implementer re-adds the variant with its first
-/// real caller.
+/// `generate` and `enhance` are designed but have no variant: an implementer
+/// adds one with its first real caller.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Capability {
@@ -243,10 +240,8 @@ pub enum Capability {
     /// Plugin requires a user login to operate and exposes a standalone
     /// `login` export that moss invokes via `connect_account`.
     ///
-    /// Declaring this capability causes moss to:
-    ///   1. Show a connection-status row in the plugin's settings section.
-    ///   2. With `Process` too, emit `PluginNeedsConnection` when a build
-    ///      starts with no bound session, triggering auto-open-once.
+    /// Declaring this capability gives the plugin a connection-status row in
+    /// its settings section, the one place its sign-in opens from.
     /// Does NOT map to a `hook_name()` (it's not a build hook).
     Login,
 }
@@ -494,7 +489,7 @@ pub struct DeployContext {
 
 /// Context for configure_domain hook (custom domain setup on deploy platform)
 ///
-/// Called after DNS records are configured via moss-seta. Allows deploy plugins
+/// Called after DNS records are configured via seta. Allows deploy plugins
 /// to perform platform-specific domain setup (e.g., GitHub Pages CNAME configuration).
 ///
 /// This is NOT a separate capability - it's an optional hook on Deploy-capable plugins.
@@ -537,7 +532,7 @@ pub struct ProjectInfo {
 
     /// The site's BCP-47 language code (e.g. "en", "zh-hans", "zh-hant") — the same
     /// ladder the pages take: `[site] lang`, then a homepage `lang:`, then content
-    /// detection, then the system language. Not detection alone (2026-09-01).
+    /// detection, then the system language.
     /// Used by plugins for i18n of UI copy (comment forms, subscribe buttons, etc.).
     pub lang: String,
 }
@@ -558,10 +553,9 @@ impl ProjectInfo {
             homepage_file: ps.homepage_file.clone(),
             folder_name: root.name_opt().map(str::to_string),
             site_name: crate::build::resolve_site_name(root, ps.homepage_file.as_deref()),
-            // The SAME ladder the render path and the slot path take. Until
-            // 2026-09-01 this was content sampling alone, so a site with an
-            // explicit `[site] lang` handed its plugins the detected language
-            // and its pages the declared one — one question, two answers.
+            // The SAME ladder the render path and the slot path take:
+            // content sampling alone would hand plugins the detected language
+            // and pages the declared `[site] lang`.
             lang: crate::i18n::detect::resolve_site_lang(
                 crate::build::site_config::get_site_lang(&ps.root_path)
                     .ok()
@@ -786,7 +780,7 @@ pub struct PluginProgressEvent {
 pub struct PluginAdvisory {
     /// Which axis of the system this advisory is about (passed through).
     pub scope: crate::advisory::Scope,
-    /// The severity the plugin REQUESTS. moss clamps it (R13).
+    /// The severity the plugin REQUESTS. moss clamps it.
     pub severity: crate::advisory::Severity,
     /// The item this advisory is about — usually a filename (passed through).
     pub item: Option<String>,
@@ -802,7 +796,7 @@ pub struct PluginAdvisory {
 /// plugin-origin [`crate::advisory::Advisory`].
 ///
 /// moss reserves the panel-popping power for core + actionable-blocking,
-/// exactly as for Deploy. A plugin's `Blocking` clears the R12 surfacing bar
+/// exactly as for Deploy. A plugin's `Blocking` clears the surfacing bar
 /// (`Action ≠ None` AND `severity == Blocking`) ONLY if it carries a real
 /// recovery affordance; a `Blocking` with `Action::None` is clamped down to a
 /// quiet `NeedsAction` hairline dot (it can't auto-pop the panel). Non-blocking
@@ -821,7 +815,7 @@ pub struct PluginAdvisory {
 pub fn clamp_plugin_advisory(p: PluginAdvisory) -> crate::advisory::Advisory {
     use crate::advisory::{is_site_relative, Action, Severity};
     let severity = match (&p.severity, &p.action) {
-        // R13: a plugin Blocking without an actionable affordance can't pop the
+        // A plugin Blocking without an actionable affordance can't pop the
         // panel — clamp to the hairline dot.
         (Severity::Blocking, Action::None) => Severity::NeedsAction,
         (s, _) => s.clone(),

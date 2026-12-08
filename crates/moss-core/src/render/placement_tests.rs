@@ -72,3 +72,11 @@ fn an_embed_style_carries_width_and_height_in_one_attribute() {
     let p = placement(None, None, Some("40%"));
     assert_eq!(embed_style_attr(&p, Some("100vh")), r#" style="width:40%;--moss-embed-height:100vh""#);
 }
+
+#[test]
+fn only_a_pixel_height_is_an_html_attribute() {
+    assert_eq!(pixel_height_attr(Some("900px")), r#" height="900px""#);
+    assert_eq!(pixel_height_attr(Some("100vh")), "");
+    assert_eq!(pixel_height_attr(Some("50%")), "");
+    assert_eq!(pixel_height_attr(None), "");
+}

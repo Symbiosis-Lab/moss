@@ -1179,7 +1179,7 @@ fn request_path_under_root(root: &Path, abs: &Path) -> Option<String> {
                 if crate::build::scan::classify::is_excluded_dir_name(&s_str) {
                     return None;
                 }
-                parts.push(s_str.replace('\\', "/"));
+                parts.push(moss_core::slug::normalize_separators(&s_str));
             }
             _ => return None,
         }
@@ -1242,7 +1242,7 @@ pub(crate) fn raw_create_key(root: &Path, abs: &Path) -> Option<String> {
     for comp in rel.components() {
         match comp {
             std::path::Component::Normal(s) => {
-                let s_str = s.to_string_lossy().replace('\\', "/");
+                let s_str = moss_core::slug::slashed(std::path::Path::new(s));
                 // `parent_relative` is exactly what `list_tree` passes when it filters
                 // this entry: "" at the project root, else the accumulated prefix.
                 // `show_internal: false` because the flash targets the default tree.

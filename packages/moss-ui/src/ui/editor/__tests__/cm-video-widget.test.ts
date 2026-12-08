@@ -1,7 +1,7 @@
 /**
  * Tests for the playable video/audio widget in `MediaEmbedBlockWidget`
- * (cm-media-embed.ts) — verifies that video/audio kinds with a resolved src
- * render a native <video>/<audio> element instead of the placeholder card, and
+ * (cm-block-embed-widgets.ts) — verifies that video/audio kinds with a resolved src
+ * render a native <video>/<audio> element, and a video or audio without one draws nothing, and
  * that the resize handle, eq(), and perf-critical no-rebuild path all work.
  *
  * Also tests that the `ResolveEmbedFn` type extension (carrying `src`) reaches
@@ -38,19 +38,16 @@ function buildImageDecorations(
 // ── Helper ───────────────────────────────────────────────────────────────────
 
 function videoWidget(over: {
-  kind?: string;
+  kind?: 'video' | 'audio';
   src?: string;
   width?: string;
-  resizable?: boolean;
 } = {}) {
   return new MediaEmbedBlockWidget({
     kind: over.kind ?? 'video',
-    name: 'test.mp4',
     target: 'test.mp4',
     intraLineOffset: 0,
     onSetWidth: () => {},
-    resizable: over.resizable ?? true,
-    src: over.src,
+    src: over.src ?? 'moss-source://localhost/test.mp4',
     width: over.width,
   });
 }
@@ -58,12 +55,10 @@ function videoWidget(over: {
 function audioWidget(over: { src?: string } = {}) {
   return new MediaEmbedBlockWidget({
     kind: 'audio',
-    name: 'test.mp3',
     target: 'test.mp3',
     intraLineOffset: 0,
     onSetWidth: () => {},
-    resizable: true,
-    src: over.src,
+    src: over.src ?? 'moss-source://localhost/test.mp3',
   });
 }
 
@@ -77,14 +72,12 @@ function rect(width: number, height = 200): DOMRect {
 // ── video kind with src → native <video controls> ────────────────────────────
 
 describe('MediaEmbedBlockWidget — native video player', () => {
-  test('video + src renders a <video controls> element, not the placeholder card', () => {
+  test('video + src renders a <video controls> element', () => {
     const dom = videoWidget({ src: 'moss-source://localhost/test.mp4' }).toDOM();
     const video = dom.querySelector('video');
     expect(video).toBeTruthy();
     expect(video!.controls).toBe(true);
     expect(video!.src).toContain('test.mp4');
-    // No placeholder card
-    expect(dom.querySelector('.cm-media-embed-card')).toBeNull();
   });
 
   test('video + src preload is "metadata" (lazy load — no eager fetch)', () => {
@@ -93,16 +86,9 @@ describe('MediaEmbedBlockWidget — native video player', () => {
     expect(video.preload).toBe('metadata');
   });
 
-  test('video + src wraps in .cm-media-embed-player (not .cm-media-embed-card)', () => {
+  test('video + src wraps in .cm-media-embed-player', () => {
     const dom = videoWidget({ src: 'moss-source://localhost/v.mp4' }).toDOM();
     expect(dom.querySelector('.cm-media-embed-player')).toBeTruthy();
-    expect(dom.querySelector('.cm-media-embed-card')).toBeNull();
-  });
-
-  test('video WITHOUT src falls back to the placeholder card', () => {
-    const dom = videoWidget({ src: undefined }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-card')).toBeTruthy();
-    expect(dom.querySelector('video')).toBeNull();
   });
 
   test('outer wrapper is .cm-lp-image-row (text column inset)', () => {
@@ -123,47 +109,26 @@ describe('MediaEmbedBlockWidget — native audio player', () => {
   test('audio + src renders a <audio controls> element', () => {
     const dom = new MediaEmbedBlockWidget({
       kind: 'audio',
-      name: 'track.mp3',
       target: 'track.mp3',
       intraLineOffset: 0,
       onSetWidth: () => {},
-      resizable: true,
-      src: 'moss-source://localhost/track.mp3',
+        src: 'moss-source://localhost/track.mp3',
     }).toDOM();
     const audio = dom.querySelector('audio');
     expect(audio).toBeTruthy();
     expect(audio!.controls).toBe(true);
-    expect(dom.querySelector('.cm-media-embed-card')).toBeNull();
   });
 
-  test('audio WITHOUT src falls back to the placeholder card', () => {
-    const dom = new MediaEmbedBlockWidget({
-      kind: 'audio',
-      name: 'track.mp3',
-      target: 'track.mp3',
-      intraLineOffset: 0,
-      onSetWidth: () => {},
-      resizable: true,
-      src: undefined,
-    }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-card')).toBeTruthy();
-    expect(dom.querySelector('audio')).toBeNull();
-  });
 });
 
 // ── Resize handle on native player ───────────────────────────────────────────
 
 describe('MediaEmbedBlockWidget — resize handle on native player', () => {
-  test('video player with resizable:true has a .cm-lp-image-handle', () => {
-    const dom = videoWidget({ src: 'moss-source://localhost/v.mp4', resizable: true }).toDOM();
+  test('video player has a .cm-lp-image-handle', () => {
+    const dom = videoWidget({ src: 'moss-source://localhost/v.mp4' }).toDOM();
     const handle = dom.querySelector('.cm-lp-image-handle');
     expect(handle).toBeTruthy();
     expect(handle!.querySelector('svg')).toBeTruthy();
-  });
-
-  test('video player with resizable:false omits the handle', () => {
-    const dom = videoWidget({ src: 'moss-source://localhost/v.mp4', resizable: false }).toDOM();
-    expect(dom.querySelector('.cm-lp-image-handle')).toBeNull();
   });
 
   test('drag on video handle commits a percent width', () => {
@@ -180,12 +145,10 @@ describe('MediaEmbedBlockWidget — resize handle on native player', () => {
     const onSetWidth = vi.fn();
     const w = new MediaEmbedBlockWidget({
       kind: 'video',
-      name: 'demo.mp4',
       target: 'demo.mp4',
       intraLineOffset: 0,
       onSetWidth,
-      resizable: true,
-      src: 'moss-source://localhost/demo.mp4',
+        src: 'moss-source://localhost/demo.mp4',
     });
     const dom = w.toDOM(fakeView);
     // content basis 600px; drag from 300px start by 60px right
@@ -213,12 +176,6 @@ describe('MediaEmbedBlockWidget — eq() with src', () => {
   test('different src → not eq (player rebuilds when URL changes)', () => {
     const a = videoWidget({ src: 'moss-source://localhost/v1.mp4' });
     const b = videoWidget({ src: 'moss-source://localhost/v2.mp4' });
-    expect(a.eq(b)).toBe(false);
-  });
-
-  test('src present vs absent → not eq', () => {
-    const a = videoWidget({ src: 'moss-source://localhost/v.mp4' });
-    const b = videoWidget({ src: undefined });
     expect(a.eq(b)).toBe(false);
   });
 
@@ -259,40 +216,22 @@ describe('buildImageDecorations — src forwarded to video widget', () => {
     // The widget must produce a <video> element (src was forwarded)
     const dom = found!.toDOM();
     expect(dom.querySelector('video')).toBeTruthy();
-    expect(dom.querySelector('.cm-media-embed-card')).toBeNull();
   });
 
-  test('resolveEmbed without src falls back to placeholder', () => {
+  test('a video or audio with no resolved src draws nothing below its line', () => {
     const state = EditorState.create({
       doc: '![[clip.mp4]]',
       extensions: [markdown({ extensions: [wikilinkConfig] }), shortcodeBlockExtension()],
     });
     // kind=video but no src (e.g. asset not yet in registry)
     const resolveEmbed = () => ({ kind: 'video' as const });
-    const set = buildImageDecorations(state, undefined, undefined, resolveEmbed);
-    let found: MediaEmbedBlockWidget | undefined;
-    const it = set.iter();
-    while (it.value) {
-      const w = (it.value.spec as any).widget;
-      if (w instanceof MediaEmbedBlockWidget) found = w;
-      it.next();
-    }
-    expect(found).toBeTruthy();
-    const dom = found!.toDOM();
-    expect(dom.querySelector('.cm-media-embed-card')).toBeTruthy();
-    expect(dom.querySelector('video')).toBeNull();
+    expect(buildImageDecorations(state, undefined, undefined, resolveEmbed).size).toBe(0);
   });
 });
 
 // ── estimatedHeight ──────────────────────────────────────────────────────────
 
 describe('MediaEmbedBlockWidget — estimatedHeight', () => {
-  test('video with src has a larger estimatedHeight than the placeholder card', () => {
-    const player = videoWidget({ src: 'moss-source://localhost/v.mp4' });
-    const card = videoWidget({ src: undefined });
-    expect(player.estimatedHeight).toBeGreaterThan(card.estimatedHeight);
-  });
-
   // CM6 asks for the height of the widget ROOT — `.cm-lp-image-row`, which
   // carries the block's vertical spacing as padding. block-row-height.ts owns
   // that arithmetic for both widgets; the widget's only job is picking the
@@ -300,13 +239,10 @@ describe('MediaEmbedBlockWidget — estimatedHeight', () => {
   test('the widget maps each render branch to its own row shape', () => {
     expect(videoWidget({ src: 'moss-source://localhost/v.mp4' }).estimatedHeight)
       .toBe(mediaRowHeight('video', { src: 'moss-source://localhost/v.mp4' }));
-    expect(videoWidget({ src: undefined }).estimatedHeight).toBe(mediaRowHeight('card'));
     // A src'd audio embed renders a bare control bar, NOT the 150px video box —
     // conflating the two cost ~126px of phantom height per audio embed.
     expect(audioWidget({ src: 'moss-source://localhost/a.mp3' }).estimatedHeight)
       .toBe(mediaRowHeight('audio'));
-    // No src → the placeholder card, whatever the kind claims to be.
-    expect(audioWidget({ src: undefined }).estimatedHeight).toBe(mediaRowHeight('card'));
   });
 
   // A <video preload="metadata"> has no intrinsic size, so it renders the CSS
@@ -331,86 +267,7 @@ describe('MediaEmbedBlockWidget — estimatedHeight', () => {
   });
 });
 
-// ── A linked card follows the LINK, not the embed inside it ─────────────────
-
-describe('buildImageDecorations — a linked card follows its link', () => {
-  function cardIn(
-    doc: string,
-    navigateLink?: (href: string) => boolean,
-    embedFollow = () => {},
-    canFollowLink: (href: string) => boolean = () => true,
-  ) {
-    const state = EditorState.create({
-      doc,
-      extensions: [markdown({ extensions: [wikilinkConfig] }), shortcodeBlockExtension()],
-    });
-    const resolveEmbed = () => ({
-      kind: 'pdf' as const,
-      follow: embedFollow,
-    });
-    const set = buildImageDecorations(
-      state, undefined, undefined, resolveEmbed, navigateLink, canFollowLink,
-    );
-    let found: MediaEmbedBlockWidget | undefined;
-    const it = set.iter();
-    while (it.value) {
-      const w = (it.value.spec as { widget?: unknown }).widget;
-      if (w instanceof MediaEmbedBlockWidget) found = w;
-      it.next();
-    }
-    return found;
-  }
-
-  test('the card wrapped in a link opens the href', () => {
-    // `[![[report.pdf]]](/reports/)` renders as ONE card. Cmd+click on it must
-    // agree with Mod-Enter on the source line (cm-link-nav's followTargetAt),
-    // which resolves the enclosing link.
-    const hrefs: string[] = [];
-    const card = cardIn('[![[report.pdf]]](/reports/)\n', (h) => { hrefs.push(h); return true; });
-    expect(card).toBeTruthy();
-    const dom = card!.toDOM();
-    const el = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    expect(hrefs).toEqual(['/reports/']);
-  });
-
-  test('the link wins over the embed’s own follow', () => {
-    const embedFollow = vi.fn();
-    const hrefs: string[] = [];
-    const card = cardIn('[![[report.pdf]]](/reports/)\n', (h) => { hrefs.push(h); return true; }, embedFollow);
-    const el = card!.toDOM().querySelector('.cm-media-embed-card') as HTMLElement;
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    expect(embedFollow).not.toHaveBeenCalled();
-    expect(hrefs).toEqual(['/reports/']);
-  });
-
-  test('an unwrapped card still opens the embed itself', () => {
-    const embedFollow = vi.fn();
-    const card = cardIn('![[report.pdf]]\n', () => true, embedFollow);
-    const el = card!.toDOM().querySelector('.cm-media-embed-card') as HTMLElement;
-    el.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    expect(embedFollow).toHaveBeenCalledTimes(1);
-  });
-
-  test('a card wrapped in a link that goes nowhere advertises nothing', () => {
-    // External URL, bare anchor, page not yet written — the href resolves to no
-    // source file, so there is nothing to open and the card must say so by
-    // showing no hand and offering no menu entry.
-    const card = cardIn('[![[report.pdf]]](https://example.com/)\n', () => false, () => {}, () => false);
-    const el = card!.toDOM().querySelector('.cm-media-embed-card') as HTMLElement;
-    expect(el.classList.contains('cm-link-clickable')).toBe(false);
-  });
-
-  test('editing only the URL repaints the card', () => {
-    // Every other compared field is identical across this edit; without the
-    // href in eq() CM6 reuses the DOM and the card keeps opening /reports/.
-    const a = cardIn('[![[report.pdf]]](/reports/)\n', () => true);
-    const b = cardIn('[![[report.pdf]]](/archive/)\n', () => true);
-    expect(a!.eq(b as never)).toBe(false);
-  });
-});
-
-// ── The image block obeys the same two rules as the card ───────────────────
+// ── The image block obeys the same two rules ───────────────────
 
 describe('buildImageDecorations — a linked IMAGE follows the same rules', () => {
   function imageIn(doc: string, canFollowLink: (href: string) => boolean, nav: string[]) {

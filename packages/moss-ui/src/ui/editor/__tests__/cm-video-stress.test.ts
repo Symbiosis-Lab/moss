@@ -139,11 +139,9 @@ describe('video stress: 20-video document — StateField update latency', () => 
     // break identity.
     const base = {
       kind: 'video' as const,
-      name: 'clip.mp4',
       target: 'clip.mp4',
       intraLineOffset: 0,
       onSetWidth: () => {},
-      resizable: true,
       src: 'moss-source://localhost/clip.mp4',
       width: '80%',
     };

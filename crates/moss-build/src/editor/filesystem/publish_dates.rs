@@ -1,21 +1,19 @@
 //! The publish dates a tree walk reads from each page's frontmatter, kept
 //! between walks.
 
-use super::DateSource;
+use super::TreeSortFacts;
 
 /// Per-project publish-date cache passed to `list_tree_inner_cached`.
 ///
 /// Keyed by `(file_path, mtime_secs)` so a stale entry never gets served.
 /// [`PublishDateMemo`] owns the entries per folder; this is a borrowed view.
 ///
-/// The cached tuple is `(publish_date, date_source, home_marker)` — the third
-/// element records whether the file's frontmatter set `home: true`, extracted
-/// from the SAME 4 KB frontmatter read that resolves the date (zero extra
-/// I/O), and feeds the per-folder home election in `list_tree_inner_cached`.
+/// Each entry holds what one 4 KB frontmatter read says to the listing sort,
+/// including whether the file set `home: true`.
 pub type PublishDateCacheView<'a> = std::sync::Mutex<
     &'a mut std::collections::HashMap<
         (std::path::PathBuf, u64),
-        (Option<String>, DateSource, bool),
+        TreeSortFacts,
     >,
 >;
 
@@ -27,7 +25,7 @@ pub struct PublishDateMemo {
     slot: std::sync::Mutex<Option<(std::path::PathBuf, Entries)>>,
 }
 
-type Entries = std::collections::HashMap<(std::path::PathBuf, u64), (Option<String>, DateSource, bool)>;
+type Entries = std::collections::HashMap<(std::path::PathBuf, u64), TreeSortFacts>;
 
 impl PublishDateMemo {
     /// Run `walk` over `root`'s entries. They are taken out for the walk and put

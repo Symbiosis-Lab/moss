@@ -341,12 +341,12 @@ fn corrupt_watermark_reads_as_never_swept() {
 }
 
 #[test]
-fn a_watermark_from_before_source_copies_moved_reads_as_never_swept() {
+fn a_watermark_that_counted_the_synced_store_reads_as_never_swept() {
     let tmp = tempfile::tempdir().unwrap();
     let p = tmp.path().join("cache").join("gc-watermark.json");
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(&p, br#"{"objects_after_gc":6811}"#).unwrap();
-    assert_eq!(load_watermark(&p), None, "the first sweep that moves source copies must not wait for growth");
+    assert_eq!(load_watermark(&p), None, "its count is not of this computer's store");
 }
 
 /// A writer stores blobs and transform records before the hash index that
@@ -360,13 +360,12 @@ fn the_object_store_is_swept_only_when_no_build_holds_a_cache_lease() {
     let tmp = tempfile::tempdir().unwrap();
     let mp = crate::moss_paths::MossPaths::new(tmp.path());
     let _record = crate::build::lifecycle::lock_for(&mp);
-    let cache = mp.store_dir();
     // Big enough to be worth sweeping.
     for i in 0..CACHE_GC_MIN_OBJECTS {
-        std::fs::create_dir_all(cache.join("objects").join("zz").join(format!("{i:04}"))).unwrap();
+        std::fs::create_dir_all(mp.cache_local_objects().join("zz").join(format!("{i:04}"))).unwrap();
     }
-    let objects = ObjectStore::new(cache.join("objects"));
-    let transforms = TransformCache::new(cache.join("transforms"), ObjectStore::new(cache.join("objects")));
+    let objects = ObjectStore::new(mp.cache_local_objects());
+    let transforms = TransformCache::new(mp.cache_local_transforms(), ObjectStore::new(mp.cache_local_objects()));
     let blob = objects.store_bytes(b"just encoded").unwrap();
     let orphan = objects.store_bytes(b"nothing names this").unwrap();
     // Its source is not in hash-index.json yet: the writer saves the index last.
@@ -375,7 +374,7 @@ fn the_object_store_is_swept_only_when_no_build_holds_a_cache_lease() {
         .put(&TransformRecord {
             source_oid: source.clone(),
             source_size: 1,
-            transforms: [("video/mp4".to_string(), TransformEntry { kept_for: None, validation: None, oid: blob.clone(), size: 12, params: serde_json::json!({}) })]
+            transforms: [("video/mp4".to_string(), TransformEntry { validation: None, oid: blob.clone(), size: 12, params: serde_json::json!({}) })]
                 .into_iter()
                 .collect(),
         }, crate::build::cache::RecordMode::Request)
@@ -389,10 +388,30 @@ fn the_object_store_is_swept_only_when_no_build_holds_a_cache_lease() {
     drop(lease);
     assert!(maybe_gc_cache(&mp).is_some(), "with no lease open the sweep runs");
     assert!(!objects.blob_path(&orphan).exists(), "and collects what nothing names");
-    // The record is days from its TTL, so the shared-cache rule keeps its blob
-    // even now: the lease guards the window between storing a blob and
-    // writing the record that names it, which no age can cover.
+    // The record is days from its TTL, so it keeps its blob even now:
+    // the lease guards the window between storing a blob and writing the record that names it, which no age can cover.
     assert!(objects.blob_path(&blob).exists(), "a just-written record keeps what it names");
+}
+
+/// The first build after an upgrade has no watermark it can read, so every
+/// computer sweeps once. One whose index was purged must not.
+#[test]
+fn an_unreadable_watermark_sweeps_nothing_when_the_index_is_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mp = crate::moss_paths::MossPaths::new(tmp.path());
+    let _record = crate::build::lifecycle::lock_for(&mp);
+    for i in 0..CACHE_GC_MIN_OBJECTS {
+        std::fs::create_dir_all(mp.cache_local_objects().join("zz").join(format!("{i:04}"))).unwrap();
+    }
+    let objects = crate::build::cache::ObjectStore::new(mp.cache_local_objects());
+    let blob = objects.store_bytes(b"still served").unwrap();
+    std::fs::create_dir_all(mp.build_dir()).unwrap();
+    std::fs::write(mp.hashes(), "{}").unwrap();
+    std::fs::create_dir_all(mp.gc_watermark().parent().unwrap()).unwrap();
+    std::fs::write(mp.gc_watermark(), br#"{"objects_after_gc":6811,"sources_local":true}"#).unwrap();
+
+    assert!(maybe_gc_cache(&mp).is_none());
+    assert!(objects.blob_path(&blob).exists());
 }
 
 #[test]
@@ -456,8 +475,8 @@ fn a_symlink_entry_is_never_reused_where_ship_copies_its_target() {
 
 
 /// Every record kept beside a generation goes with it: its original
-/// identities, its preview-only list, its article map, its seed record and
-/// its promotion record.
+/// identities, its preview-only list, its article map, what it sends moss's
+/// service, its seed record and its promotion record.
 #[test]
 fn generation_receipts_lifetime_follows_their_generation() {
     let (_temp, generations) = make_generations(&["old", "current"]);
@@ -465,6 +484,7 @@ fn generation_receipts_lifetime_follows_their_generation() {
         crate::build::manifest::preview_originals::receipt_path(&generations, "old"),
         crate::build::manifest::publish_view::receipt_path(&generations, "old"),
         crate::build::manifest::publish_view::articles_path(&generations, "old"),
+        crate::build::manifest::publish_view::service_path(&generations, "old"),
         WholeGeneration::record_path(&generations, "old"),
         crate::infra::folder_lock::promotion_record_path(&generations, "old"),
     ];
@@ -555,4 +575,81 @@ fn a_seal_records_the_stores_size_as_its_generations_plus_a_stage_like_the_curre
     assert_eq!(recorded_store_size(&build), None, "a store sealed before sizes were kept has none");
     crate::build::collect_build_store(&mp, "bbbb", &HashSet::new());
     assert_eq!(recorded_store_size(&build), Some(100 + 250 + 250));
+}
+
+// ---------------------------------------------------------------------------
+// Removal off the seal's path
+// ---------------------------------------------------------------------------
+
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).map_or(Vec::new(), |d| d.flatten().filter_map(|e| e.file_name().into_string().ok()).collect());
+    v.sort();
+    v
+}
+
+/// The seal holds its guard for a rename: the doomed generation leaves
+/// `generations/` at once and waits, whole, for the sweep.
+#[test]
+fn a_doomed_generation_is_moved_aside_for_the_sweep() {
+    let (_tmp, gens) = make_generations(&["old", "new"]);
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    let gone = names_in(&gone_dir(&gens));
+    assert_eq!(gone.len(), 1);
+    assert!(gone[0].starts_with("old."), "{gone:?}");
+    assert!(gone_dir(&gens).join(&gone[0]).join("index.html").exists());
+}
+
+/// While the sweep is behind, the next generation is removed in place, so
+/// no more than one generation ever waits for it.
+#[test]
+fn a_sweep_still_behind_makes_the_gc_remove_in_place() {
+    let (_tmp, gens) = make_generations(&["older", "old", "new"]);
+    std::fs::create_dir_all(gone_dir(&gens).join("earlier.x")).unwrap();
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    assert_eq!(names_in(&gone_dir(&gens)), vec!["earlier.x"]);
+}
+
+/// A trim runs because the store is over budget or the disk is short, so it
+/// frees the space before it returns.
+#[test]
+fn a_trim_leaves_nothing_waiting_for_the_sweep() {
+    let (tmp, gens) = make_generations(&["old", "new"]);
+    std::fs::write(current_marker(&gens), "new").unwrap();
+    trim_to_current(tmp.path(), None).unwrap();
+    assert_eq!(surviving(&gens), vec!["new"]);
+    assert!(names_in(&gone_dir(&gens)).is_empty());
+}
+
+/// A CLI build and the app, or a sweep and the store collector, may remove
+/// the same tree at once; both finish without an error.
+#[test]
+fn two_removers_on_one_tree_both_succeed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("tree");
+    for d in 0..20 {
+        let dir = root.join(format!("d{d}")).join("inner");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in 0..200 {
+            std::fs::write(dir.join(format!("f{f}")), b"x").unwrap();
+        }
+    }
+    let racers: Vec<_> = (0..2).map(|_| { let root = root.clone(); std::thread::spawn(move || remove_tree_paced(&root)) }).collect();
+    for racer in racers {
+        racer.join().unwrap().unwrap();
+    }
+    assert!(!root.exists());
+}
+
+#[test]
+fn a_background_sweep_empties_what_the_gc_moved_aside() {
+    let (_tmp, gens) = make_generations(&["old", "new"]);
+    gc(&gens, &roots_of(&["new"]), 1).unwrap();
+    sweep_in_background(gone_dir(&gens));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while gone_dir(&gens).exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!gone_dir(&gens).exists());
 }

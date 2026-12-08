@@ -19,6 +19,39 @@
 /// thread parks one inside its `__TAURI__.event.emit` closures.
 pub type SharedAppHost = std::sync::Arc<dyn AppHost>;
 
+/// When an opened panel shows its page.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum PanelReveal {
+    /// Once the page has loaded.
+    #[default]
+    OnLoad,
+    /// Once the next fill that puts something in ends; the full rule is on
+    /// moss-api's `openBrowser`.
+    AfterFill,
+}
+
+/// Why a fill gave no answer, and so whether the editor may hold part of it.
+#[derive(Debug)]
+pub enum FillError {
+    /// Refused before anything ran in the page.
+    NotRun(String),
+    /// It had begun.
+    CutOff(String),
+    /// The editor opened a draft that is not to be filled again: see
+    /// [`Standing`](crate::syndication::signals::Standing), never `Draft` here.
+    Found(crate::syndication::signals::Standing),
+}
+
+impl FillError {
+    pub fn why(self) -> String {
+        match self {
+            Self::NotRun(why) | Self::CutOff(why) => why,
+            Self::Found(standing) => format!("nothing was filled, the draft is {standing}"),
+        }
+    }
+}
+
 /// A bus subscription handle, as [`AppHost::listen`] returns it.
 pub type ListenerId = u32;
 
@@ -57,7 +90,7 @@ pub trait AppHost: Send + Sync {
         &self,
         url: Option<String>,
         title: Option<String>,
-        below_titlebar: bool,
+        reveal: PanelReveal,
         plugin: Option<String>,
     ) -> Result<(), String>;
 
@@ -95,7 +128,7 @@ pub trait AppHost: Send + Sync {
         plugin: &str,
         project_path: &str,
         fill: serde_json::Value,
-    ) -> Result<serde_json::Value, String>;
+    ) -> Result<serde_json::Value, FillError>;
 
     // ── moss's own credential modal, opened on a plugin's behalf ─────────────
 

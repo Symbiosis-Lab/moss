@@ -2011,7 +2011,7 @@ fn a_pre_fix_media_meta_entry_is_not_reused_after_the_version_bump() {
     let json_bytes = serde_json::to_vec(&stale).unwrap();
     let meta_oid = fx.objects.store_bytes(&json_bytes).unwrap();
     let old_entry = TransformEntry {
-        kept_for: None, validation: None,
+        validation: None,
         oid: meta_oid,
         size: json_bytes.len() as u64,
         params: serde_json::json!({}),
@@ -2056,7 +2056,7 @@ fn a_version_2_media_meta_entry_is_kept_for_a_jpeg_only() {
 fn seed_media_meta(fx: &ScanFixture, hash: &str, version: u32, meta: CachedMediaMeta) {
     let json_bytes = serde_json::to_vec(&meta).unwrap();
     let oid = fx.objects.store_bytes(&json_bytes).unwrap();
-    let entry = TransformEntry { kept_for: None, validation: None, oid, size: json_bytes.len() as u64, params: serde_json::json!({ "v": version }) };
+    let entry = TransformEntry { validation: None, oid, size: json_bytes.len() as u64, params: serde_json::json!({ "v": version }) };
     let record = TransformRecord { source_oid: hash.to_string(), source_size: 1, transforms: HashMap::from([(MEDIA_META_TRANSFORM.to_string(), entry)]) };
     fx.transforms.put(&record, crate::build::cache::RecordMode::Request).unwrap();
 }
@@ -2902,7 +2902,7 @@ fn media_metadata_is_not_written_over_a_record_that_cannot_be_read() {
         .merge(hash, 10, crate::build::cache::RecordMode::Request, |record| {
             record.transforms.insert(
                 "image/webp".to_string(),
-                crate::build::cache::TransformEntry { kept_for: None, validation: None, oid: "w".into(), size: 1, params: serde_json::Value::Null },
+                crate::build::cache::TransformEntry { validation: None, oid: "w".into(), size: 1, params: serde_json::Value::Null },
             );
         })
         .unwrap();
@@ -3172,6 +3172,49 @@ fn the_scan_keeps_one_of_two_sources_published_under_one_name() {
         let kept = kept_paths(&found);
         assert!(kept.iter().any(|p| p == first) && !kept.iter().any(|p| p == second), "{kept:?}");
     }
+}
+
+/// Decomposed on disk and in another case than the setting, the folder is the
+/// one that is named. Only the files the site takes from it are counted.
+#[test]
+fn the_scan_names_a_guest_folder_that_is_not_there_and_one_that_is_flooded() {
+    let dir = tempfile::tempdir().unwrap();
+    let guests = dir.path().join("Gescha\u{308}fte/neu");
+    fs::create_dir_all(&guests).unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    let problems = |build: &str| {
+        fs::write(dir.path().join(".moss/config.toml"), format!("[build]\n{build}\n")).unwrap();
+        crate::build::scan_folder(dir.path().to_str().unwrap()).unwrap().path_collisions
+    };
+    let there = "plain = [\"Geschäfte\"]\nguest = [\"geschäfte/Neu\"]";
+    assert_eq!(problems(there), Vec::<String>::new());
+    for key in ["plain", "guest"] {
+        let found = problems(&format!("{key} = [\"Geschäfte/Nue\"]"));
+        assert!(found.len() == 1 && found[0].contains("not in the site: geschäfte/nue."), "{found:?}");
+    }
+    for n in 0..1000 { fs::write(guests.join(format!("{n}.md")), "x").unwrap(); }
+    for n in 0..9 { fs::write(guests.join(format!("{n}.txt")), "x").unwrap(); }
+    assert_eq!(problems(there), Vec::<String>::new());
+    fs::write(guests.join("one-more.md"), "x").unwrap();
+    let found = problems(there);
+    assert!(found.len() == 1 && found[0].contains("hold 1001 files"), "{found:?}");
+    assert_eq!(problems("keep_generations = 2"), Vec::<String>::new());
+}
+
+/// One visitor must not be able to stop every publish by deleting a folder inside a guest folder.
+#[test]
+fn a_guest_folder_inside_a_guest_folder_that_is_gone_is_no_problem_but_the_top_one_is() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("Gäste/Zeit")).unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    fs::write(dir.path().join(".moss/config.toml"), "[build]\nguest = [\"Gäste\", \"Gäste/Zeit\"]\n").unwrap();
+    let problems = || crate::build::scan_folder(dir.path().to_str().unwrap()).unwrap().path_collisions;
+    assert_eq!(problems(), Vec::<String>::new());
+    fs::remove_dir_all(dir.path().join("Gäste/Zeit")).unwrap();
+    assert_eq!(problems(), Vec::<String>::new());
+    fs::remove_dir_all(dir.path().join("Gäste")).unwrap();
+    let found = problems();
+    assert!(found.len() == 1 && found[0].contains("not in the site: gäste."), "{found:?}");
 }
 
 /// A file a sync client stored under a decomposed name is named by its

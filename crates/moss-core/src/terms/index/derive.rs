@@ -204,12 +204,12 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
     // the render layer builds after this pass. Both readers take the same
     // value — the claiming page through its own `term_sections` below, the
     // generated page through `TermIndex::sections`.
-    let mut sections_by_term: BTreeMap<String, Vec<(Option<String>, Vec<String>)>> = BTreeMap::new();
+    let mut sections_by_term: BTreeMap<String, Vec<crate::terms::lines::TermSection>> = BTreeMap::new();
     for term_key in index.sites.keys() {
         let Some(term) = TermKey::parse(term_key) else { continue };
         let Some(kind) = kinds.iter().find(|k| k.key == term.ns) else { continue };
         let mut claimed_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut sections: Vec<(Option<String>, Vec<String>)> = kind
+        let mut sections: Vec<crate::terms::lines::TermSection> = kind
             .fields
             .iter()
             .map(|field| {
@@ -219,7 +219,8 @@ pub fn derive_index<P: SitePage>(pages: &[P], kinds: Vec<TermKind>) -> Derived {
                     .cloned()
                     .unwrap_or_default();
                 claimed_urls.extend(urls.iter().cloned());
-                (Some(field.clone()), urls)
+                let labels = kind.roles.get(field).cloned().unwrap_or_default();
+                (Some(crate::terms::lines::TermRole { field: field.clone(), labels }), urls)
             })
             .collect();
         let trailing: Vec<String> = all_members_by_term

@@ -46,17 +46,30 @@ fn what_is_not_the_articles_text_is_removed() {
 }
 
 #[test]
+fn a_heading_loses_its_permalink_and_keeps_its_words_and_its_own_links() {
+    let got = article(
+        r##"<h2 id="setup">Setup with <a href="https://example.org/b/">moss</a><a class="moss-heading-anchor" href="https://example.org/a/#setup" aria-label="Permalink to this section"></a></h2>"##,
+        "T",
+    );
+    assert_eq!(got, vec![html(r##"<h2 id="setup">Setup with <a href="https://example.org/b/">moss</a></h2>"##)]);
+}
+
+#[test]
 fn notes_get_a_heading_and_lose_their_back_links() {
     let got = article(
         concat!(
             r##"<p>Body<sup class="moss-footnote-ref" id="fnref-1"><a href="https://example.org/a/#fn-1" role="doc-noteref">1</a></sup>.</p>"##,
-            r##"<section class="moss-footnotes" role="doc-endnotes"><ol><li id="fn-1"><p>Note <a class="moss-footnote-backref" href="https://example.org/a/#fnref-1">↩</a></p></li></ol></section>"##,
+            r##"<section class="moss-footnotes" role="doc-endnotes"><ol>"##,
+            r##"<li id="fn-1"><a class="moss-footnote-number" href="https://example.org/a/#fnref-1" tabindex="-1" aria-hidden="true"></a><p>Note <a class="moss-footnote-backref" href="https://example.org/a/#fnref-1">↩</a></p></li>"##,
+            r##"<li id="fn-2"><span class="moss-footnote-number" aria-hidden="true"></span><p>Uncited</p></li>"##,
+            r##"</ol></section>"##,
         ),
         "T",
     );
     let [Block::Html { html }] = got.as_slice() else { panic!("{got:?}") };
     assert!(html.contains("</p><h2>Notes</h2><section ") && html.contains("class=\"moss-footnotes\""), "{html}");
     assert!(!html.contains("moss-footnote-backref") && !html.contains('↩'), "{html}");
+    assert!(!html.contains("moss-footnote-number"), "number element must be stripped: {html}");
     assert!(html.contains("#fn-1"), "the reference still leads to its note: {html}");
 }
 

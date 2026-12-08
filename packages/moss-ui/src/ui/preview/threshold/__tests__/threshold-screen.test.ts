@@ -9,7 +9,6 @@ import {
   thresholdShapeKey,
 } from '../threshold-screen';
 import {
-  offersMakeRoot,
   rootFolderName,
   type NestedRootInfo,
   type NestedRootsReport,
@@ -75,34 +74,84 @@ describe('ThresholdScreenSurface', () => {
     vi.useRealTimers();
   });
 
-  describe('case (a): one nested site', () => {
-    it('renders the card, focuses the primary button, and opens on Return/click', () => {
+  describe('unowned: the folder over the sites inside it', () => {
+    const many = (still = false) =>
+      surface.showPrompt(
+        container,
+        unowned({ nested: [nested('blog', 'a/blog'), nested('notes', 'b/notes')] }),
+        still,
+      );
+
+    it('one site is one card under the folder heading: focused, and Return/click opens it', () => {
       surface.showPrompt(container, unowned());
-      const primary = container.querySelector<HTMLButtonElement>('[data-threshold-primary]')!;
-      expect(document.activeElement).toBe(primary);
-      // The single card is informational, not a second click target.
-      expect(container.querySelector('button[data-threshold-card]')).toBeNull();
-      primary.click();
+      expect(container.querySelector('.moss-threshold__title')!.textContent).toBe('Drive');
+      const cards = container.querySelectorAll<HTMLButtonElement>('button[data-threshold-card]');
+      expect(cards).toHaveLength(1);
+      expect(document.activeElement).toBe(cards[0]);
+      cards[0].click();
       expect(decisions).toEqual([
         { kind: 'open_nested', abs_path: '/home/u/Drive/writing/blog' },
       ]);
     });
 
-    it('offers make-root only when the report says preview-only + Normal', () => {
+    it('a card shows only the folders in between, then the name', () => {
+      surface.showPrompt(
+        container,
+        unowned({ nested: [nested('input', 'input'), nested('blog', 'writing/2026/blog')] }),
+      );
+      const prefixes = Array.from(
+        container.querySelectorAll('.moss-threshold__card-prefix'),
+        (el) => el.textContent,
+      );
+      const labels = Array.from(
+        container.querySelectorAll('.moss-threshold__card-label'),
+        (el) => el.textContent,
+      );
+      expect(prefixes).toEqual(['', 'writing/2026/']);
+      expect(labels).toEqual(['input', 'writing/2026/blog']);
+    });
+
+    it('marks a site Published only when the report knows it is', () => {
+      surface.showPrompt(
+        container,
+        unowned({
+          nested: [
+            { ...nested('live', 'a/live'), published: true },
+            nested('draft', 'b/draft'),
+            { ...nested('unknown', 'c/unknown'), published: null },
+          ],
+        }),
+      );
+      const metas = Array.from(container.querySelectorAll('[data-threshold-card]'), (c) =>
+        c.querySelector('.moss-threshold__card-meta')?.textContent ?? null,
+      );
+      expect(metas).toEqual(['Published', null, null]);
+      const announced = Array.from(container.querySelectorAll('[data-threshold-card]'), (c) =>
+        c.getAttribute('aria-label')!.endsWith('Published'),
+      );
+      expect(announced).toEqual([true, false, false]);
+    });
+
+    it('redraws a card whose publish state changed', () => {
+      const site = nested('blog', 'a/blog');
+      surface.showPrompt(container, unowned({ nested: [site] }));
+      surface.showPrompt(container, unowned({ nested: [{ ...site, published: true }] }));
+      expect(container.querySelector('.moss-threshold__card-meta')?.textContent).toBe('Published');
+    });
+
+    it('offers no way to make the opened folder itself a site', () => {
       surface.showPrompt(container, unowned());
-      expect(container.querySelector('[data-threshold-make-root]')).not.toBeNull();
+      const buttons = Array.from(container.querySelectorAll('button'));
+      expect(
+        buttons.every((b) => b.hasAttribute('data-threshold-card') || b.hasAttribute('data-threshold-cancel')),
+      ).toBe(true);
+    });
 
-      surface.drop();
-      const published = unowned({ nested: [{ ...nested('blog', 'writing/blog'), published: true }] });
-      surface.showPrompt(container, published);
-      expect(container.querySelector('[data-threshold-make-root]')).toBeNull();
-
-      surface.drop();
-      const cloud = unowned({
-        root_class: { kind: 'cloud_provider_root', provider: 'google_drive' },
-      });
-      surface.showPrompt(container, cloud);
-      expect(container.querySelector('[data-threshold-make-root]')).toBeNull();
+    it('a still-running walk with one site so far shows the card, never opens it alone', () => {
+      surface.showPrompt(container, unowned(), true);
+      expect(container.querySelectorAll('[data-threshold-card]')).toHaveLength(1);
+      expect(container.querySelector('[data-threshold-footer]')!.hasAttribute('hidden')).toBe(false);
+      expect(decisions).toEqual([]);
     });
 
     it('full paths ride on data-tooltip, never title=', () => {
@@ -118,47 +167,6 @@ describe('ThresholdScreenSurface', () => {
       surface.showPrompt(container, unowned());
       expect(container.querySelector('.moss-threshold__stack')).toBe(stack);
     });
-  });
-
-  describe('make-root confirm beat', () => {
-    it('swaps state in place with Go back pre-focused, and back returns to the prompt', () => {
-      surface.showPrompt(container, unowned());
-      // The grid is the overlay's, so a state swap leaves it running: this
-      // beat used to stop and restart it, which re-seeds the particle field
-      // and makes the background jump.
-      const canvas = container.querySelector('#blueprint-canvas');
-      container.querySelector<HTMLButtonElement>('[data-threshold-make-root]')!.click();
-      expect(container.querySelector('#blueprint-canvas')).toBe(canvas);
-
-      const back = container.querySelector<HTMLButtonElement>('[data-threshold-back]')!;
-      expect(document.activeElement).toBe(back);
-      // The confirm is present but NOT the default keypress.
-      expect(container.querySelector('[data-threshold-confirm]')).not.toBeNull();
-
-      back.click();
-      // Back on the prompt, focus returned to the link that opened the beat.
-      expect(container.querySelector('[data-threshold-make-root]')).not.toBeNull();
-      expect(document.activeElement).toBe(
-        container.querySelector('[data-threshold-make-root]'),
-      );
-      expect(decisions).toEqual([]);
-    });
-
-    it('confirm submits open_here', () => {
-      surface.showPrompt(container, unowned());
-      container.querySelector<HTMLButtonElement>('[data-threshold-make-root]')!.click();
-      container.querySelector<HTMLButtonElement>('[data-threshold-confirm]')!.click();
-      expect(decisions).toEqual([{ kind: 'open_here' }]);
-    });
-  });
-
-  describe('case (b): several nested sites', () => {
-    const many = (still = false) =>
-      surface.showPrompt(
-        container,
-        unowned({ nested: [nested('blog', 'a/blog'), nested('notes', 'b/notes')] }),
-        still,
-      );
 
     it('cards are a roving-tabindex list, first focused, arrows move', () => {
       many();
@@ -181,11 +189,6 @@ describe('ThresholdScreenSurface', () => {
       expect(decisions).toEqual([
         { kind: 'open_nested', abs_path: '/home/u/Drive/b/notes' },
       ]);
-    });
-
-    it('never offers make-root for more than one site', () => {
-      many();
-      expect(container.querySelector('[data-threshold-make-root]')).toBeNull();
     });
 
     it('progressive reveal appends late finds without moving focus', () => {
@@ -221,16 +224,18 @@ describe('ThresholdScreenSurface', () => {
       expect(document.activeElement).toBe(first);
     });
 
-    it('a late find appended to case (a) upgrades to the picker markup instead', () => {
+    it('a late find after a single site appends in place, like any other', () => {
       surface.showPrompt(container, unowned(), true);
+      const first = container.querySelector('[data-threshold-card]')!;
       surface.showPrompt(
         container,
         unowned({ nested: [nested('blog', 'writing/blog'), nested('notes', 'b/notes')] }),
         true,
       );
-      // A single-card informational layout cannot absorb a second candidate:
-      // this is a re-render into the list form.
-      expect(container.querySelectorAll('button[data-threshold-card]')).toHaveLength(2);
+      const cards = container.querySelectorAll('button[data-threshold-card]');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toBe(first);
+      expect(cards[1].classList.contains('moss-threshold__card--row')).toBe(true);
     });
   });
 
@@ -288,10 +293,7 @@ describe('ThresholdScreenSurface', () => {
       expect(cards).toHaveLength(2);
       expect(cards[1].hasAttribute('data-threshold-outer')).toBe(true);
       expect(document.activeElement).toBe(cards[0]);
-      // The removal-mechanism note is on screen; there is no keep-root escape
-      // and no make-root offer (superseded by the amendment).
       expect(container.querySelector('.moss-threshold__note')).not.toBeNull();
-      expect(container.querySelector('[data-threshold-make-root]')).toBeNull();
     });
 
     it('picking the nested site opens it — once, however many clicks land after', () => {
@@ -484,49 +486,21 @@ describe('focus stability and the post-render Enter guard', () => {
 });
 
 describe('seam policy helpers', () => {
-  it('offersMakeRoot: only unowned + Normal + exactly one preview-only site', () => {
-    expect(offersMakeRoot(unownedPrompt())).toBe(true);
-    expect(offersMakeRoot({ ...unownedPrompt(), kind: 'owned' })).toBe(false);
-    expect(
-      offersMakeRoot(unownedPrompt({ root_class: { kind: 'home_dir' } })),
-    ).toBe(false);
-    expect(
-      offersMakeRoot(
-        unownedPrompt({ nested: [{ ...nested('a', 'a'), published: true }] }),
-      ),
-    ).toBe(false);
-    // Unreadable state (evicted) is NOT known preview-only — no offer.
-    expect(
-      offersMakeRoot(
-        unownedPrompt({ nested: [{ ...nested('a', 'a'), published: null }] }),
-      ),
-    ).toBe(false);
-    expect(
-      offersMakeRoot(
-        unownedPrompt({ nested: [nested('a', 'a'), nested('b', 'b')] }),
-      ),
-    ).toBe(false);
-  });
-
-  function unownedPrompt(overrides: Partial<NestedRootsReport> = {}): ThresholdPrompt {
-    return { token: 1, kind: 'unowned', report: report(overrides), suggestion: null };
-  }
-
   it('rootFolderName takes the basename, tolerating a trailing slash', () => {
     expect(rootFolderName(report())).toBe('Drive');
     expect(rootFolderName(report({ root: '/home/u/Drive/' }))).toBe('Drive');
   });
 
   it('thresholdShapeKey changes with kind, root and the candidate set', () => {
-    const a = thresholdShapeKey(unownedPrompt());
-    expect(thresholdShapeKey(unownedPrompt())).toBe(a);
-    expect(thresholdShapeKey({ ...unownedPrompt(), kind: 'owned' })).not.toBe(a);
+    const a = thresholdShapeKey(unowned());
+    expect(thresholdShapeKey(unowned())).toBe(a);
+    expect(thresholdShapeKey({ ...unowned(), kind: 'owned' })).not.toBe(a);
     expect(
-      thresholdShapeKey(unownedPrompt({ nested: [nested('x', 'x')] })),
+      thresholdShapeKey(unowned({ nested: [nested('x', 'x')] })),
     ).not.toBe(a);
     // Amendment 2: a changed guess is new markup.
     expect(
-      thresholdShapeKey({ ...unownedPrompt(), suggestion: { kind: 'outer' } }),
+      thresholdShapeKey({ ...unowned(), suggestion: { kind: 'outer' } }),
     ).not.toBe(a);
   });
 });

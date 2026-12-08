@@ -152,6 +152,8 @@ fn build(fixture: &Path) -> Result<Outcome, String> {
     let site = Site { root: std::env::temp_dir().join(format!("moss_content_lock_{}", uuid::Uuid::new_v4())) };
     copy_dir_recursive(fixture, &site.root).unwrap();
     let built = site::build_logged(&site.root.to_string_lossy(), moss_build::build::BuildTrigger::Full)?;
+    // Shown only when the test fails: what the count below counted.
+    println!("{}: {:?}", fixture.display(), built.problems);
     Ok(Outcome {
         input: input_hash(fixture, shows.as_deref()),
         // What `--strict` counts: logged warnings that are not notes, and the problems the CLI reports itself.

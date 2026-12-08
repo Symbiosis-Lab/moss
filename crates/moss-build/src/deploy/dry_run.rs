@@ -1,4 +1,4 @@
-//! `moss deploy --dry-run`: what a deploy would do, as far as can be known
+//! `moss publish --dry-run`: what a deploy would do, as far as can be known
 //! without doing it.
 //!
 //! The build runs exactly as a deploy's build runs, plugins the flags allow
@@ -95,7 +95,7 @@ pub struct DryRun {
 }
 
 impl DryRun {
-    /// What `moss deploy --dry-run --json` prints: every list in full. A field
+    /// What `moss publish --dry-run --json` prints: every list in full. A field
     /// named `output_path` is a file of the build output (`a/index.html`); one
     /// named `address`, `moved_to` or a move's `to` is what a visitor asks for
     /// (`/a/`); one named `source_path` is a file in the site folder.
@@ -397,12 +397,10 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
         Ok(site) => site.clone(),
         Err(reason) => return unchecked(reason.to_string()),
     };
-    let identity = match crate::identity::Identity::load_for_signing(folder) {
-        Ok(identity) => identity,
+    let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
+        Ok(client) => client,
         Err(e) => return unchecked(format!("the signing key could not be read ({e})")),
     };
-    let environment = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
-    let client = crate::seta::client::MossSetaClient::for_environment(&identity, &environment);
     let answered = |access| Owner::Answered { site: site.clone(), access };
     let at_upload = |kind, text| ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(kind, text)) };
     match client.generation(&site, Some(std::time::Duration::from_secs(5))).await {
@@ -421,7 +419,7 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
             answered(SiteAccess::NotSignedIn),
             at_upload(RefusalKind::NotSignedIn, crate::identity::verify_email::not_signed_in(folder, &address)),
         ),
-        Ok(Generation::NotFound) => (answered(SiteAccess::NotFound), none()),
+        Ok(Generation::NotFound { .. }) => (answered(SiteAccess::NotFound), none()),
         Err(e) => unchecked(format!("the server could not be asked ({e})")),
     }
 }
@@ -463,7 +461,7 @@ pub async fn run_dry_run(
         match published_record::load_for(&mp, target.as_deref()) {
             Some(record) => {
                 Transfer::SinceLastPublish {
-                    upload: change_set::upload_count(&record.files, sealed.site_hashes_view()) as u32,
+                    upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
                     removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
                 }
             }
@@ -663,7 +661,7 @@ mod tests {
         let text = dry.render();
 
         assert!(text.contains("Pages: 0 added, 1 edited, 0 deleted, 79 restyled\n  edited   z-edited.md\n  restyled a-00.md\n"), "{text}");
-        assert!(text.contains("  and 60 more restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.contains("  and 60 more restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     fn listing(pages: &[(PageVerb, usize)]) -> String {
@@ -683,12 +681,12 @@ mod tests {
         let text = listing(&[(PageVerb::Added, 18), (PageVerb::Edited, 4), (PageVerb::Deleted, 3), (PageVerb::Restyled, 5)]);
         assert!(text.contains("  edited   Edited-01.md\n"), "{text}");
         assert!(!text.contains("Edited-02") && !text.contains("  restyled "), "{text}");
-        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+        assert!(text.ends_with("  and 10 more: 2 edited, 3 deleted, 5 restyled; `moss publish --dry-run --json` lists every one\n"), "{text}");
     }
 
     #[test]
     fn a_cut_of_one_verb_names_just_that_verb() {
-        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss deploy --dry-run --json` lists every one\n"));
+        assert!(listing(&[(PageVerb::Added, 25)]).ends_with("  and 5 more added; `moss publish --dry-run --json` lists every one\n"));
     }
 
     #[test]

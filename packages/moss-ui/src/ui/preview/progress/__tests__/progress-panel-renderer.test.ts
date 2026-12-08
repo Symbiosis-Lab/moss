@@ -336,7 +336,7 @@ describe("ProgressPanelRenderer", () => {
     it("per-file advisories render as .moss-notice rows (not .moss-advisory-zone)", () => {
       const reason = "still downloading from iCloud, will optimize on next preview";
       renderer.render(vmFromAdvisories([
-        adv("aimeili.MOV", reason),
+        adv("acrobat.MOV", reason),
         adv("Winter-Song.mov", reason),
         adv("Ave-Maria.mov", reason),
       ]));

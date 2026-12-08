@@ -34,6 +34,8 @@ async function bootEditorMain() {
   resetTestHost();
   const { host } = await import("../../host");
   host.bus = recordingBus(mockEmit, (name, handler) => listenCallbacks.set(name, handler as Function));
+  const on = host.engine.on.bind(host.engine);
+  host.engine.on = ((name: string, handler: never) => { listenCallbacks.set(name, handler); return on(name, handler); }) as typeof on;
   host.onSaveRequest = (handler) => {
     saveRequest = async (token: string) => {
       const ok = await handler();
@@ -80,7 +82,7 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
   }));
   const MockCmEditor = vi.fn().mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -100,6 +102,9 @@ const { mockEmit, mockCommands, listenCallbacks, emittedEvents, MockChipBar, Moc
 
 
 vi.mock('../../engine', async () => ({ engine: (await import('./disk-hash')).withContentHash(mockCommands) }));
+
+const toggleEmbed = vi.hoisted(() => vi.fn());
+vi.mock('../cm/embed/popover/embed-popover', async (original) => ({ ...(await original<object>()), toggleEmbedPopover: toggleEmbed }));
 
 vi.mock('../chip-bar', () => ({
   ChipBar: MockChipBar,
@@ -169,7 +174,7 @@ function resetMocks(): void {
   }));
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(''),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(''),
     setContent: vi.fn(),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() } }),
     setHeld: vi.fn(),
@@ -220,7 +225,7 @@ async function boot(view: object = {}): Promise<{ onChange: (gestureEnd?: boolea
 
   MockCmEditor.mockImplementation(() => ({
     destroy: vi.fn(),
-    getContent: vi.fn().mockReturnValue(initialBody),
+    cancelPendingInsert: vi.fn(), getContent: vi.fn().mockReturnValue(initialBody),
     getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, ...view }),
     setHeld: vi.fn(),
     setContent: vi.fn(),
@@ -272,6 +277,27 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
 
     expect(mockCommands.saveEditorContent).toHaveBeenCalled();
     expect(ok).toBe(true);
+  });
+
+  test('words typed in a pending insert are saved by the flush', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    cm.cancelPendingInsert.mockImplementation(() => { cm.getContent.mockReturnValue('/ide'); onChange(); });
+
+    expect(await invokeFlush()).toBe(true);
+
+    expect(JSON.stringify(mockCommands.saveEditorContent.mock.calls)).toContain('/ide');
+  });
+
+  test('a window blur saves and leaves a pending insert pending', async () => {
+    const { onChange } = await boot();
+    const cm = MockCmEditor.mock.results.at(-1)!.value;
+    onChange();
+
+    window.dispatchEvent(new Event('blur'));
+
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenCalled());
+    expect(cm.cancelPendingInsert).not.toHaveBeenCalled();
   });
 
   test('dirty buffer whose save fails → ok:false', async () => {
@@ -436,4 +462,21 @@ describe("an instrument's release", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1);
   });
+});
+
+test("the Edit menu's embed item opens the popover at the caret of the open editor, in the focused webview only", async () => {
+  vi.resetModules();
+  document.body.innerHTML = '';
+  setupEditorDOM();
+  resetMocks();
+  const focus = vi.fn();
+  await boot({ focus });
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(toggleEmbed).not.toHaveBeenCalled();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  listenCallbacks.get('menu:edit-embed')!();
+  expect(focus).toHaveBeenCalled();
+  expect(toggleEmbed.mock.calls.map(([v]) => v.focus)).toEqual([focus]);
+  vi.restoreAllMocks();
 });

@@ -258,7 +258,7 @@ mod tests {
         std::fs::create_dir_all(MossPaths::new(dir.path()).build_dir()).expect("build.nosync");
 
         let mut map = crate::build::scan::article_map::ArticleMap::new();
-        map.kinds = vec![crate::build::terms::TermKind {
+        map.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "people".to_string(),
             fields: vec!["author".to_string()],
@@ -267,8 +267,8 @@ mod tests {
             parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
         }];
         map.terms.insert(
-            "people/scarly".to_string(),
-            crate::build::terms::TermSite { display: "Scarly".to_string(), claimed_by: None, parent: None },
+            "people/sorrel".to_string(),
+            crate::build::terms::TermSite { display: "Sorrel".to_string(), claimed_by: None, parent: None },
         );
         map.save(&dir.path().join(".moss")).expect("save fixture");
 
@@ -276,7 +276,7 @@ mod tests {
             .await
             .expect("listed command must dispatch")
             .expect("a valid article map is Ok");
-        assert_eq!(out["kinds"]["people"]["names"], json!(["Scarly"]));
+        assert_eq!(out["kinds"]["people"]["names"], json!(["Sorrel"]));
     }
 
     /// Bad args surface as `BadArgs`, mapped to 400 by the handler.

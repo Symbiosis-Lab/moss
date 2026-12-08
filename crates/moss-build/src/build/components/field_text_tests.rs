@@ -13,10 +13,10 @@ fn date(s: &str) -> EdtfDate {
 fn date_text_reads_each_precision_and_qualifier() {
     let cases = [
         ("1930", En, "1930"),
-        ("1930-10", En, "October 1930"),
+        ("1930-10", En, "Oct 1930"),
         ("1930-10", De, "Oktober 1930"),
         ("1930-10", ZhHans, "1930年10月"),
-        ("1930-10-12", En, "October 12, 1930"),
+        ("1930-10-12", En, "Oct 12, 1930"),
         ("1930-10-12", De, "12. Oktober 1930"),
     ];
     for (input, lang, expected) in cases {
@@ -27,18 +27,18 @@ fn date_text_reads_each_precision_and_qualifier() {
     assert_eq!(date_text(&date("~1930"), De, None), "um 1930", "approximate");
     assert_eq!(date_text(&date("~1930"), ZhHans, None), "约1930", "approximate");
     assert_eq!(date_text(&date("1930?"), En, None), "1930?", "uncertain");
-    assert_eq!(date_text(&date("1930-10-12%"), En, None), "c. October 12, 1930?", "both");
+    assert_eq!(date_text(&date("1930-10-12%"), En, None), "c. Oct 12, 1930?", "both");
 }
 
 #[test]
 fn period_text_collapses_ranges_and_reads_open_ends() {
     let cases: [(&str, Option<&str>, Language, &str); 10] = [
         ("1927", Some("1933"), En, "1927–1933"),
-        ("1930-10-12", Some("1930-10-14"), En, "October 12–14, 1930"),
+        ("1930-10-12", Some("1930-10-14"), En, "Oct 12–14, 1930"),
         ("1930-10-12", Some("1930-10-14"), De, "12.–14. Oktober 1930"),
         ("1930-10-12", Some("1930-10-14"), ZhHans, "1930年10月12日–1930年10月14日"),
-        ("1929-12-31", Some("1930-01-02"), En, "December 31, 1929 – January 2, 1930"),
-        ("1930", Some("1931-10-12"), En, "1930 – October 12, 1931"),
+        ("1929-12-31", Some("1930-01-02"), En, "Dec 31, 1929 – Jan 2, 1930"),
+        ("1930", Some("1931-10-12"), En, "1930 – Oct 12, 1931"),
         ("1923", None, En, "from 1923"),
         ("1923", None, De, "ab 1923"),
         ("1923", None, ZhHans, "1923起"),
@@ -53,8 +53,8 @@ fn period_text_collapses_ranges_and_reads_open_ends() {
 
 #[test]
 fn count_text_groups_digits_and_keeps_decimals() {
-    assert_eq!(count_text(1382.0, None, En), ("1,382".to_string(), None));
-    assert_eq!(count_text(1382.0, Some("flats"), De), ("1.382".to_string(), Some("flats".to_string())));
+    assert_eq!(count_text(1250.0, None, En), ("1,250".to_string(), None));
+    assert_eq!(count_text(1250.0, Some("flats"), De), ("1.250".to_string(), Some("flats".to_string())));
     assert_eq!(count_text(48.1, None, En), ("48.1".to_string(), None));
     assert_eq!(count_text(48.1, None, De), ("48,1".to_string(), None));
     assert_eq!(count_text(-1234567.0, None, ZhHans), ("-1,234,567".to_string(), None));

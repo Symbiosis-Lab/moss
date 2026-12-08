@@ -20,7 +20,7 @@ export interface VersionsRestoreModalOptions {
   when: string;
   /** The pages the restore writes back. */
   pages: number;
-  /** The pages added since this moment that the restore moves to the Trash
+  /** The pages and theme files added since this moment that the restore moves to the Trash
    *  (the drill-down's `to_trash`). */
   added: number;
   /** The folder's display name for a folder-scope restore, or `null` for the

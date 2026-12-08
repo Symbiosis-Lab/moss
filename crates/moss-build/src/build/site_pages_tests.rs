@@ -163,13 +163,15 @@ fn masthead_of(html: &str) -> Option<String> {
 }
 
 /// The footer element without moss's colophon, links written from the site
-/// root as the preview writes them, and without the whitespace between tags.
+/// root as the preview writes them, without the source marks only the preview
+/// carries, and without the whitespace between tags.
 fn footer_of(html: &str) -> String {
     let Some(start) = html.find(r#"<footer class="container">"#) else { return String::new() };
     let Some(end) = html[start..].find("</footer>") else { return String::new() };
     let out = &html[start..start + end + "</footer>".len()];
     let out = regex::Regex::new(r#"<div class="moss-colophon"[\s\S]*?</div>"#).unwrap().replace(out, "");
     let out = out.replace(r#"href="/"#, r#"href=""#);
+    let out = regex::Regex::new(r#" data-source-file="[^"]*""#).unwrap().replace_all(&out, "");
     regex::Regex::new(r">\s+<").unwrap().replace_all(out.trim(), "><").into_owned()
 }
 

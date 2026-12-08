@@ -399,6 +399,12 @@ describe('CSS: cm-hang/cm-hung base rule', () => {
   });
 });
 
+describe('an embed with no target yet', () => {
+  test('![[]] styles its brackets and draws no empty mark', () => {
+    expect(() => decosFor('![[]]')).not.toThrow();
+  });
+});
+
 describe('a hung indicator is not a caret position', () => {
   function viewFor(doc: string, anchor: number): EditorView {
     const state = parsedState({

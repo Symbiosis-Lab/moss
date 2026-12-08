@@ -83,6 +83,31 @@
     flex: 1;
     min-width: 0;
   }
+  .moss-subscribe-form[data-position="inline"] .moss-input[aria-invalid="true"] {
+    border-color: var(--moss-error, #c85450);
+  }
+
+  /* What is missing, on its own line under the row. Here and not in forms.css,
+     which a site with no other form does not ship. */
+  .moss-subscribe-form[data-position="inline"] .moss-form__status {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: var(--moss-subscribe-status-size, 0.95rem);
+    /* Mixed with the ink around the form, since a footer may have a ground of its own. The red is
+       written out, not `--moss-error`: WebKit crashes the page on a color-mix() of currentColor and
+       another color-mix(), which a theme's token may be. One red per scheme, so that it keeps 4.5:1
+       beside a muted footer ink on either ground. */
+    color: color-mix(in oklab, #a82828 50%, currentColor);
+  }
+  [data-theme="dark"] .moss-subscribe-form[data-position="inline"] .moss-form__status {
+    color: color-mix(in oklab, #e07068 50%, currentColor);
+  }
+  .moss-subscribe-form[data-position="inline"] .moss-form__status:empty {
+    display: none;
+  }
+  .moss-subscribe-form[data-position="inline"] .moss-form__status a {
+    color: inherit;
+  }
 
   /* Under 32rem the in-page card stacks the field above the button; a footer form keeps one row. */
   @media (max-width: 32rem) {

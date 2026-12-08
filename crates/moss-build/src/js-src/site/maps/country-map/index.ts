@@ -131,7 +131,7 @@ function setup(figure: HTMLElement): void {
     const target = event.target as Element;
     const path = target.closest<SVGPathElement>(".moss-country");
     if (path) choose(path.dataset.slug || "");
-    else if (!target.closest(".moss-country-disputed")) clear();
+    else clear();
   });
   // A row of this map's list, inside the figure or apart from it where `style:levels`
   // put it. Listening on the document keeps a list a preview morph replaced working.

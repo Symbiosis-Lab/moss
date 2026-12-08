@@ -81,6 +81,7 @@ fn fixture() -> tempfile::TempDir {
 
 #[test]
 fn every_entry_point_names_the_same_file() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -118,6 +119,7 @@ fn every_entry_point_names_the_same_file() {
 /// with a leading `/` is a published address and is not a file reference.)
 #[test]
 fn a_leading_slash_names_the_same_file_for_images_embeds_and_the_editor() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -136,6 +138,7 @@ fn a_leading_slash_names_the_same_file_for_images_embeds_and_the_editor() {
 
 #[test]
 fn the_editor_shows_the_nearest_copy_and_reports_only_a_true_tie() {
+    let _turn = crate::site::turn();
     let d = fixture();
     let r = d.path();
     let g = graph_for(r);
@@ -158,6 +161,7 @@ fn the_editor_shows_the_nearest_copy_and_reports_only_a_true_tie() {
 
 #[test]
 fn rename_scan_and_delete_see_the_same_references() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_refs_");
     let r = d.path();
     write(r, "x/dup.md", "# x\n");
@@ -202,6 +206,7 @@ fn path_site() -> tempfile::TempDir {
 
 #[test]
 fn a_path_that_names_a_file_means_that_file_not_a_nearer_copy_by_name() {
+    let _turn = crate::site::turn();
     let d = path_site();
     let g = graph_for(d.path());
     let page = "a/b/page.md";
@@ -218,6 +223,7 @@ fn a_path_that_names_a_file_means_that_file_not_a_nearer_copy_by_name() {
 
 #[test]
 fn a_rename_rewrites_the_references_that_name_the_file_and_only_those() {
+    let _turn = crate::site::turn();
     let d = path_site();
     let root = d.path().canonicalize().unwrap();
     let abs = |rel: &str| root.join(rel).to_string_lossy().to_string();
@@ -235,6 +241,7 @@ fn a_rename_rewrites_the_references_that_name_the_file_and_only_those() {
 /// page wins, for a page link and a wiki link alike.
 #[test]
 fn the_path_from_the_page_beats_the_path_from_the_site_root() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_conflict_");
     for f in ["blog/post.md", "blog/notes/a.md", "notes/a.md"] {
         touch(d.path(), f);
@@ -247,6 +254,7 @@ fn the_path_from_the_page_beats_the_path_from_the_site_root() {
 
 #[test]
 fn an_extension_less_path_from_the_page_finds_the_file_in_that_folder() {
+    let _turn = crate::site::turn();
     let d = tmp("one_resolver_noext_");
     for f in ["a/b/page.md", "a/photos/photo.jpg", "a/b/photos/photo.jpg", "a/notes/alpha.md", "a/b/notes/alpha.md"] {
         touch(d.path(), f);

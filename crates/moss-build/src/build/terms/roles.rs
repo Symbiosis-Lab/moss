@@ -7,13 +7,10 @@ use crate::build::types::ParsedDocument;
 
 /// The `<h2>` above one field's group on a term page — "Editor" over the
 /// pages that named this person through `editor:`. The class is in
-/// moss-core's component table; the copy is `term_role_<field>` in
-/// `i18n::strings`.
-pub fn term_role_heading(lang: crate::i18n::Language, field: &str) -> String {
-    format!(
-        "<h2 class=\"moss-term-role\">{}</h2>",
-        html_escape(&term_role_label(lang, field))
-    )
+/// moss-core's component table; the copy is the field's declared label, else
+/// `term_role_<field>` in `i18n::strings`.
+pub fn term_role_heading(lang: crate::i18n::Language, role: &moss_core::terms::lines::TermRole) -> String {
+    format!("<h2 class=\"moss-term-role\">{}</h2>", html_escape(&role.label(lang)))
 }
 
 pub use moss_core::terms::lines::term_role_label;

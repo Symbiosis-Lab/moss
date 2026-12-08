@@ -1,6 +1,6 @@
 //! Pre-built static-site deploy path.
 //!
-//! `moss deploy --prebuilt <dir>` (or `[deployment].prebuilt_output` in
+//! `moss publish --prebuilt <dir>` (or `[deployment].prebuilt_output` in
 //! `.moss/state.toml`) routes through here instead of through moss's
 //! markdown build pipeline. The directory is walked, hashed, and uploaded
 //! to seta using the same sync → upload → commit contract as a moss-format
@@ -18,7 +18,7 @@
 //!
 //! Everything that IS still done: identity load, manifest hash, sync diff,
 //! HTTP/2 parallel upload (20 concurrent), commit, save deployment URL, and
-//! the publish record `moss deploy`'s stale-copy check reads.
+//! the publish record `moss publish`'s stale-copy check reads.
 
 use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::deploy::{progress, PushResult};
@@ -28,7 +28,7 @@ use crate::identity::Identity;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Walk `dir` and build a moss-seta manifest (`path → "100644:<xxh3_64>"`).
+/// Walk `dir` and build a seta manifest (`path → "100644:<xxh3_64>"`).
 ///
 /// Paths are forward-slash separated and relative to `dir`. Symlinks within
 /// the tree are followed transparently — the upload path uses the file's
@@ -63,9 +63,9 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
             .map_err(|e| format!("strip_prefix error: {}", e))?;
         // Forward-slash-only on the wire; Windows-style backslashes break
         // server-side path joins.
-        let rel_str = rel.to_string_lossy().replace('\\', "/");
-        // A folder another tool built names no reader, so nothing in it is sent as members-only.
-        if crate::build::emit::members::gated_address(&rel_str).is_some() {
+        let rel_str = moss_core::slug::slashed(rel);
+        // A folder another tool built names no reader and no letter of its own.
+        if crate::build::emit::members::gated_address(&rel_str).is_some() || rel_str.starts_with(crate::build::emit::members::EMAIL_DIR) {
             continue;
         }
         // The same streaming xxh3_64 the normal build seals into its manifest,
@@ -123,10 +123,10 @@ pub fn resolve_prebuilt_dir(
 ///   before the first deploy of a new site_id)
 ///
 /// Single-flight: this path runs its OWN full upload loop, so it takes the same
-/// latch `push_site` takes rather than a private one. `moss deploy --prebuilt`
+/// latch `push_site` takes rather than a private one. `moss publish --prebuilt`
 /// and a Publish from the window are the same act to the user and to the
 /// network; whichever arrives second is rejected, not queued. The latch is an
-/// in-process atomic, so it does NOT cover two concurrent `moss deploy` OS
+/// in-process atomic, so it does NOT cover two concurrent `moss publish` OS
 /// processes — serializing those would take a filesystem lock, which we do not
 /// take. Everything routed through one running moss IS covered.
 pub async fn push_prebuilt(
@@ -140,7 +140,7 @@ pub async fn push_prebuilt(
 ) -> Result<PushResult, crate::deploy::PublishError> {
     super::profile::record(project_folder, "prebuilt", false, async {
     // Under the same stall watchdog as the interactive publish. This path had
-    // NO outer bound at all, so `moss deploy --prebuilt` against a wedged
+    // NO outer bound at all, so `moss publish --prebuilt` against a wedged
     // socket hung forever with no error; it now fails after
     // `activity::STALL_TIMEOUT` of nothing happening, while a slow-but-moving
     // upload runs as long as the link needs (I1).
@@ -170,9 +170,8 @@ pub(crate) fn removed_against_last_publish(
     manifest: &HashMap<String, String>,
 ) -> Option<(crate::build::manifest::change_set::PublishedSnapshot, Vec<String>)> {
     let mp = crate::moss_paths::MossPaths::new(project_folder);
-    let target = crate::config::deployment::slot_for("moss", Some(site_id));
-    let baseline =
-        crate::build::manifest::published_record::load_address_baseline(&mp, target.as_deref())?;
+    let target = crate::config::deployment::moss_slot(site_id);
+    let baseline = crate::build::manifest::published_record::load_address_baseline(&mp, Some(&target))?;
     let gone = crate::build::manifest::change_set::removed_public_paths(&baseline, manifest);
     Some((baseline, gone))
 }
@@ -258,6 +257,7 @@ async fn push_prebuilt_inner(
         client: &client,
         site_id,
         dir: prebuilt_dir,
+        held: &HashMap::new(),
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,
@@ -272,6 +272,7 @@ async fn push_prebuilt_inner(
             url: crate::deploy::view_site_url(&folder_str, site_id, env.clone()),
             files_uploaded: 0,
             files_removed: 0,
+            generation_id: opened.live_generation.unwrap_or(opened.deploy),
         });
     }
     let total = opened.needed.len() as u32;
@@ -285,15 +286,15 @@ async fn push_prebuilt_inner(
     let deployed_at = commit_result.timestamp.and_then(|t| chrono::DateTime::from_timestamp(t as i64, 0))
         .unwrap_or_else(chrono::Utc::now)
         .to_rfc3339();
-    // The record a later `moss deploy` compares the live site against, from
+    // The record a later `moss publish` compares the live site against, from
     // either route: without it, a folder that alternates the two routes reads
     // its own prebuilt publish as someone else's and is refused.
-    if let Some(target) = crate::config::deployment::slot_for("moss", Some(site_id)) {
-        crate::deploy::landed::record_prebuilt_landed(project_folder, &generation_id, &target, &manifest);
-    }
+    let target = crate::config::deployment::moss_slot(site_id);
+    crate::deploy::landed::record_prebuilt_landed(project_folder, &generation_id, &target, &manifest);
     let hosted = crate::deploy::hosted_address(&env, site_id, commit_result.url.as_deref().unwrap_or_default());
     if let Err(e) = crate::vault::deployment_state::record_publish(
         &folder_path_str,
+        &target,
         crate::vault::deployment_state::PublishOutcome {
             url: hosted.clone().unwrap_or_else(|| env.assumed_site_url(site_id)),
             deployed_at,
@@ -314,6 +315,7 @@ async fn push_prebuilt_inner(
         url: crate::deploy::view_site_url(&folder_path_str, site_id, env),
         files_uploaded: total,
         files_removed: commit_result.files_removed.unwrap_or(0),
+        generation_id,
     })
 }
 
@@ -322,7 +324,7 @@ async fn push_prebuilt_inner(
 mod tests;
 
 /// One prebuilt publish, from a resolved directory to a result — the whole of
-/// what `moss deploy --prebuilt` does, shared by both binaries.
+/// what `moss publish --prebuilt` does, shared by both binaries.
 ///
 /// The app and the CLI differ in exactly one value, the [`DeploySink`], so
 /// they call this rather than each assembling the same four steps. Before

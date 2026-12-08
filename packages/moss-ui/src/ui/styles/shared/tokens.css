@@ -186,10 +186,11 @@
   --moss-warning-subtle: rgba(245, 158, 11, 0.1);
   --moss-error-subtle: rgba(200, 84, 80, 0.1);
 
-  /* Invisible drag target at the action-panel/preview seam. In tiled mode
-     the whole strip extends into the preview: the editor is a separate native
-     webview, so a CSS overhang cannot catch presses on its side of the seam. */
-  --moss-divider-width: 32px;
+  /* How far right of the seam a press grabs the divider. The left side is the
+     same width (DIVIDER_GRAB_LEFT). 7, not 6: the hairline takes the first
+     point, so 6 pt lie past it; a wider target steals presses meant for the
+     preview. */
+  --moss-divider-width: 7px;
 
   /* ── Glass Pill System ── */
   --moss-pill-size: 36px;
@@ -205,6 +206,7 @@
      the nav-pill/control-panel weld transition, where two elements must
      read the identical literal mid-animation — a capsule token that
      recomputes per box would desync that weld. */
+  --moss-radius-sm: 4px;
   --moss-radius-capsule: 9999px;
   /* ── Windows Caption Button Tokens ── */
   --moss-caption-btn-w: 46px;
@@ -276,6 +278,7 @@
      secondary) so settings inputs, the editor find-pill, and panels — which
      follow the app theme — are unaffected. */
   --moss-chrome-icon-color: #5d5853;
+  --moss-chrome-logo-out: grayscale(1) opacity(.5);
   --moss-chrome-surface-bg: rgba(248, 245, 240, 0.88);
   --moss-chrome-pill-bg: rgba(255, 255, 255, 0.9);
   /* Depth on the backdrop axis: the same one-light model as --moss-elevation-N,
@@ -560,7 +563,8 @@ body.fullscreen-mode {
    "light"-resolved bar). */
 [data-chrome-theme="dark"] {
   --moss-chrome-surface-bg: rgba(26, 24, 22, 0.88);
-  --moss-chrome-pill-bg: rgba(255, 255, 255, 0.14); /* floor: up from 0.08 */
+  /* The pills are the menus' surface: a white wash made a mid grey that no logo colour could clear. */
+  --moss-chrome-pill-bg: var(--moss-chrome-menu-bg);
   --moss-chrome-panel-bg: rgba(26, 24, 22, 0.94);
   /* --moss-color-surface's dark value, at the panel's opacity. */
   --moss-chrome-menu-bg: rgba(36, 32, 24, 0.94);
@@ -578,9 +582,10 @@ body.fullscreen-mode {
   --moss-chrome-shadow-color: #000000;
   --moss-chrome-shadow-strength: 0.8;
   --moss-chrome-edge-light: rgba(255, 255, 255, 0.07);
-  --moss-chrome-elevation-1: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(32% * var(--moss-chrome-shadow-strength)), transparent);
+  --moss-chrome-elevation-1: inset 0 0 0 1px var(--moss-chrome-panel-border), inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(32% * var(--moss-chrome-shadow-strength)), transparent);
   --moss-chrome-elevation-2: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -13.6px) calc(var(--moss-light-y) * -13.6px) 9.6px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(24% * var(--moss-chrome-shadow-strength)), transparent);
-  --moss-chrome-icon-color: #a8a39c;
+  --moss-chrome-icon-color: var(--moss-chrome-panel-fg);
+  --moss-chrome-logo-out: grayscale(1) brightness(1.5) opacity(.55);
   /* Ink inverts to bone over a dark page — same contrast job, opposite pole. */
   --moss-chrome-publish-bg: #ece7e0;
   --moss-chrome-publish-fg: #1a1816;
@@ -616,6 +621,7 @@ body.fullscreen-mode {
   --moss-chrome-elevation-1: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -6.8px) calc(var(--moss-light-y) * -6.8px) 4.8px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(32% * var(--moss-chrome-shadow-strength)), transparent);
   --moss-chrome-elevation-2: inset calc(var(--moss-light-x) * -1px) calc(var(--moss-light-y) * -1px) 0 var(--moss-chrome-edge-light), calc(var(--moss-light-x) * -13.6px) calc(var(--moss-light-y) * -13.6px) 9.6px 0.8px color-mix(in srgb, var(--moss-chrome-shadow-color) calc(24% * var(--moss-chrome-shadow-strength)), transparent);
   --moss-chrome-icon-color: #5d5853;
+  --moss-chrome-logo-out: grayscale(1) opacity(.5);
   --moss-chrome-publish-bg: #26221e;
   --moss-chrome-publish-fg: #f8f5f0;
   --moss-verb-added: #4a7c4a;

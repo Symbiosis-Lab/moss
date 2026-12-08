@@ -78,20 +78,20 @@ fn new_refuses_when_the_folder_is_gone() {
 fn new_translation_writes_both_files() {
     let site = site();
     let root = site.path();
-    let original = "---\ntitle: Paper Bridges\ndate: 2026-05-01\n---\nBody\n";
-    write(&root.join("work/paper-bridges.md"), original);
+    let original = "---\ntitle: Paper Lanterns\ndate: 2026-05-01\n---\nBody\n";
+    write(&root.join("work/paper-lanterns.md"), original);
     write(&root.join("zh-hans/index.md"), "---\ntitle: 首页\n---\n");
 
-    let out = new_in(&args(&["--translation", "work/paper-bridges.md", "--lang", "zh-hans"]), root, None, NOW).unwrap();
+    let out = new_in(&args(&["--translation", "work/paper-lanterns.md", "--lang", "zh-hans"]), root, None, NOW).unwrap();
 
-    assert_eq!(out, "zh-hans/work/paper-bridges.md");
-    let translated = fs::read_to_string(root.join("zh-hans/work/paper-bridges.md")).unwrap();
-    assert!(translated.contains("translationKey: paper-bridges"), "{translated}");
+    assert_eq!(out, "zh-hans/work/paper-lanterns.md");
+    let translated = fs::read_to_string(root.join("zh-hans/work/paper-lanterns.md")).unwrap();
+    assert!(translated.contains("translationKey: paper-lanterns"), "{translated}");
     assert!(translated.contains("lang: zh-hans"), "{translated}");
-    let after = fs::read_to_string(root.join("work/paper-bridges.md")).unwrap();
+    let after = fs::read_to_string(root.join("work/paper-lanterns.md")).unwrap();
     let without_key: Vec<&str> = after.lines().filter(|l| !l.starts_with("translationKey:")).collect();
     assert_eq!(without_key, original.lines().collect::<Vec<_>>());
-    assert!(after.contains("translationKey: paper-bridges"), "{after}");
+    assert!(after.contains("translationKey: paper-lanterns"), "{after}");
 }
 
 #[test]
@@ -129,17 +129,17 @@ fn describe_lists_new() {
 fn new_translation_leaves_the_original_alone_when_the_create_fails() {
     let site = site();
     let root = site.path();
-    let original = "---\ntitle: Paper Bridges\ndate: 2026-05-01\n---\nBody\n";
-    write(&root.join("work/paper-bridges.md"), original);
+    let original = "---\ntitle: Paper Lanterns\ndate: 2026-05-01\n---\nBody\n";
+    write(&root.join("work/paper-lanterns.md"), original);
     write(&root.join("zh-hans/index.md"), "---\ntitle: 首页\n---\n");
     // Not valid UTF-8, so the site scan skips it and the plan goes ahead.
     fs::create_dir_all(root.join("zh-hans/work")).unwrap();
-    fs::write(root.join("zh-hans/work/paper-bridges.md"), [0xff, 0xfe, 0x00]).unwrap();
+    fs::write(root.join("zh-hans/work/paper-lanterns.md"), [0xff, 0xfe, 0x00]).unwrap();
 
-    let err = new_in(&args(&["--translation", "work/paper-bridges.md", "--lang", "zh-hans"]), root, None, NOW);
+    let err = new_in(&args(&["--translation", "work/paper-lanterns.md", "--lang", "zh-hans"]), root, None, NOW);
 
     assert!(err.is_err());
-    assert_eq!(fs::read_to_string(root.join("work/paper-bridges.md")).unwrap(), original);
+    assert_eq!(fs::read_to_string(root.join("work/paper-lanterns.md")).unwrap(), original);
 }
 
 #[test]

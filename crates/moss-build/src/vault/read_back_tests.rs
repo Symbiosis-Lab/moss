@@ -126,14 +126,15 @@ async fn an_analytics_event_reaches_the_folder_once() {
     page(&mut server, path, 0, json!({"events": [view], "cursor": 9, "more": false})).await;
     page(&mut server, path, 9, json!({"events": [view], "cursor": 9, "more": false})).await;
     let (dir, seta) = (TempDir::new().unwrap(), client(&server));
-    let old_cursor = dir.path().join(OLD_ANALYTICS_CURSOR);
+    // Where an older moss kept its place in the stream.
+    let old_cursor = dir.path().join(".moss/data/events-cursor.json");
     fs::create_dir_all(old_cursor.parent().unwrap()).unwrap();
     fs::write(&old_cursor, r#"{"cursor":3}"#).unwrap();
 
     assert_eq!(pull_parts(&seta, dir.path(), &[Part::Analytics]).await, [1]);
     assert_eq!(pull_parts(&seta, dir.path(), &[Part::Analytics]).await, [0]);
     assert_eq!(lines(dir.path(), ANALYTICS.file), [view]);
-    assert!(!old_cursor.exists());
+    assert!(old_cursor.exists());
 }
 
 /// A crash cut the last line short: the pull asks again from the last whole
@@ -225,6 +226,53 @@ async fn a_request_form_entry_reaches_its_form_view_once_in_the_form_order() {
     assert_eq!(lines(dir.path(), FORM_ENTRIES.file), [entry]);
     let csv = fs::read_to_string(dir.path().join(".moss/data/forms/report.csv")).unwrap();
     assert_eq!(csv, "receivedAt,page,program,outcome,topics\n1700000000,/add/,\"'=HYPERLINK(\"\"x\"\")\",'\t=1+1,Culture; Youth\n");
+}
+
+#[tokio::test]
+async fn an_entry_under_a_fields_ascii_only_name_shares_the_column_of_its_readable_name() {
+    let mut server = Server::new_async().await;
+    page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [], "cursor": 0, "more": false})).await;
+    let before = json!({"seq": 1, "form": "add", "page": "/a/", "receivedAt": 1, "fields": ["e_mail_f_r_r_ckfragen", "stra_e"], "answers": {"e_mail_f_r_r_ckfragen": "a@example.org", "stra_e": "Hof"}});
+    let after = json!({"seq": 2, "form": "add", "page": "/a/", "receivedAt": 2, "fields": ["e_mail_für_rückfragen", "straße"], "answers": {"e_mail_für_rückfragen": "b@example.org"}});
+    page(&mut server, "/api/sites/s1/form-entries", 0, json!({"records": [before, after], "cursor": 2, "more": false})).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+
+    pull_parts(&seta, dir.path(), &[Part::Forms]).await;
+    let csv = fs::read_to_string(dir.path().join(".moss/data/forms/add.csv")).unwrap();
+    assert_eq!(csv, "receivedAt,page,e_mail_für_rückfragen,straße\n1,/a/,a@example.org,Hof\n2,/a/,b@example.org,\n");
+}
+
+#[test]
+fn request_forms_reads_each_forms_answers_from_disk_under_the_readable_field_names() {
+    let dir = TempDir::new().unwrap();
+    let before = json!({"seq": 1, "form": "add", "page": "/a/", "receivedAt": 1700000000, "fields": ["e_mail_f_r_r_ckfragen", "stra_e"], "answers": {"e_mail_f_r_r_ckfragen": "a@example.org", "stra_e": "Hof"}});
+    let after = json!({"seq": 2, "form": "add", "page": null, "receivedAt": 1700000100, "fields": ["e_mail_für_rückfragen", "straße"], "answers": {"e_mail_für_rückfragen": "b@example.org"}});
+    let report = json!({"seq": 3, "form": "report", "page": "/add/", "receivedAt": 1700000200, "fields": ["topics"], "answers": {"topics": ["Culture", "Youth"]}});
+    hold(dir.path(), &FORM_ENTRIES, &[before, after, report]);
+
+    let forms = request_forms(dir.path()).unwrap();
+    let names: Vec<&str> = forms.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["add", "report"]);
+    assert_eq!(forms[0].fields, ["e_mail_für_rückfragen", "straße"]);
+    fn answers(e: &RequestEntry) -> Vec<(&str, String)> { e.answers.iter().map(|(k, v)| (k.as_str(), v.join("|"))).collect() }
+    assert_eq!(answers(&forms[0].entries[0]), [("e_mail_für_rückfragen", "a@example.org".into()), ("straße", "Hof".into())]);
+    assert_eq!(answers(&forms[0].entries[1]), [("e_mail_für_rückfragen", "b@example.org".into()), ("straße", String::new())]);
+    assert_eq!((forms[0].entries[1].seq, forms[0].entries[1].received_at, &forms[0].entries[1].page), (2, 1700000100, &None));
+    assert_eq!(forms[1].entries[0].answers["topics"], ["Culture", "Youth"]);
+}
+
+#[tokio::test]
+async fn a_subscribe_answer_under_an_ascii_only_name_shares_the_column_of_its_readable_name() {
+    let mut server = Server::new_async().await;
+    no_requests(&mut server).await;
+    let entry = |seq: u64, question: &str| json!({"seq": seq, "recordedAt": seq, "email": "b@example.org",
+        "fact": {"type": "response_submitted", "scope": "rsvp", "answers": {question: "ja"}}});
+    page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [entry(1, "gr_e"), entry(2, "grüße")], "cursor": 2, "more": false})).await;
+    let (dir, seta) = (TempDir::new().unwrap(), client(&server));
+
+    pull_parts(&seta, dir.path(), &[Part::Forms]).await;
+    let csv = fs::read_to_string(dir.path().join(".moss/data/forms/rsvp.csv")).unwrap();
+    assert_eq!(csv, "recordedAt,email,grüße\n1,b@example.org,ja\n2,b@example.org,ja\n");
 }
 
 #[tokio::test]

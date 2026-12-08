@@ -2,13 +2,61 @@
 title: Plugin reference
 url: plugin
 uid: 8ec7c709
-weight: 30
+order: 7
 description: "Manifest and hooks."
 translationKey: docs-reference-plugin
 builds_on: ["[[Plugins]]"]
 ---
 
-The exact shape of a plugin: its folder, its manifest and the hooks moss calls. [[Plugins]] walks through writing one. The SDK's own documentation, generated from its source, has every type and function: [moss-api reference](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/moss-api/docs/api), and the [manifest guide](https://github.com/Symbiosis-Lab/moss/blob/develop/packages/moss-api/docs/plugin-manifest.md) covers contributions and settings in full.
+The exact shape of a plugin: its folder, its manifest and the hooks moss calls. The SDK's own documentation, generated from its source, has every type and function: [moss-api reference](https://github.com/Symbiosis-Lab/moss/tree/develop/packages/moss-api/docs/api), and the [manifest guide](https://github.com/Symbiosis-Lab/moss/blob/develop/packages/moss-api/docs/plugin-manifest.md) covers contributions and settings in full.
+
+A plugin adds what pages, settings and a theme cannot: bringing in posts from another service, publishing to other hosting, sending each post to a network moss does not know yet. It is a folder in `.moss/plugins/` with a manifest and a script; moss finds it there and calls the functions it names at the right moment of each build. A plugin that came with a folder runs only once the folder is trusted: `--allow-plugins` on the command line, or trusting the folder in the moss app. Without that, the build says the plugin is off and why.
+
+## A minimal plugin
+
+`.moss/plugins/hello/manifest.json`:
+
+```json
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "description": "Says hello before each build",
+  "entry": "main.bundle.js",
+  "capabilities": ["process"],
+  "global_name": "HelloPlugin"
+}
+```
+
+`.moss/plugins/hello/main.bundle.js`:
+
+```js
+var HelloPlugin = {
+  async process(ctx) {
+    console.log("Hello from " + ctx.project_info.folder_name);
+    return { success: true };
+  }
+};
+```
+
+`moss build . --allow-plugins` then prints a line starting `[plugin hello] process`.
+
+| Hook | When it runs | For |
+|---|---|---|
+| `process` | before each build | fetching outside data, preparing files |
+| `deploy` | on publish | publishing to your own hosting; one plugin per site |
+| `publish_copy`, `update_copy`, `find_copy` | after a post is live | sending a copy of each post to another network |
+| `login` | when the person presses Sign in | signing in to the network a channel posts to |
+| `listing` | while a folder's list of pages is drawn | a listing style of the plugin's own |
+
+`capabilities` names what the plugin does: `process`, `deploy`, `syndicate` (the copy hooks) or `login`. `contributes.processor`, `contributes.deploy_target` and `contributes.channel` turn on the same hooks, and `listing` comes with `contributes.listing_styles`. moss calls each hook by name on the object `global_name` names.
+
+## Writing in TypeScript
+
+`npm install @symbiosis-lab/moss-api` gives the types and the functions a hook needs: reading and writing files in the folder, fetching from the web, a secret store, progress messages. Bundle to one file, so the global object is defined when moss runs it; `--global-name` matches `global_name` in the manifest:
+
+```sh
+esbuild src/main.ts --bundle --format=iife --global-name=MyPlugin --outfile=main.bundle.js
+```
 
 ## The plugin folder
 
@@ -30,7 +78,7 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `name` | `string` | yes | Plugin identifier (e.g. "matters"). Must match the plugin directory name. |
 | `version` | `string` | yes | Plugin version in semver format (e.g. "1.0.0"). |
 | `entry` | `string` | no | Entry point JavaScript file path, relative to the plugin directory. Required unless the plugin declares only contributes.derivations (a pinned binary) or contributes.blocks (custom elements moss places) or contributes.public_data or contributes.site_settings, which need no script. |
-| `capabilities` | `string[]` | no | Hook names this plugin implements (e.g. ["process", "syndicate"]). Each must be a valid hook name. An empty or omitted capabilities field is valid (plugin implements no hooks). |
+| `capabilities` | `string[]` | no | Capability names: `process`, `deploy`, `syndicate`, `login`. |
 | `description` | `string` | no | Human-readable description of what the plugin does. |
 | `author` | `string` | no | Plugin author name or contact. |
 | `global_name` | `string` | no | Global JavaScript variable name the plugin exports. Defaults to PascalCase(name) + "Plugin". |
@@ -39,17 +87,26 @@ The folder's name is the plugin's `name`. moss reads a plugin's settings from `c
 | `domain` | `string` | no | Primary domain for cookie access (e.g. "matters.town"). Required for plugins using cookie-based authentication. |
 | `domains` | `string[]` | no | Full set of domains the plugin operates on (e.g. prod + staging). Used for scope-wide cookie clearing on force-fresh login. |
 | `config` | `object` | no | Plugin-specific configuration key-value pairs (e.g. login_url, api_endpoint). Merged with .moss/config.toml at runtime. |
-| `config_schema` | `object` | no | Legacy alias: field name -> type string, folded at parse into the contribution's setup.settings[]. New manifests declare settings[] directly. |
-| `config_labels` | `object` | no | Legacy alias: field name -> label, folded into settings[].label. A dotted "<field>.<value>" key labels one enum option. |
-| `config_descriptions` | `object` | no | Legacy alias: field name -> help text, folded into settings[].description. |
-| `config_options` | `object` | no | Legacy alias: field name -> allowed values, folded into settings[].options on a string field. |
-| `config_placeholders` | `object` | no | Legacy alias: field name -> placeholder text, folded into settings[].placeholder. |
-| `contributes` | `object` | no | Contributions (deploy targets, frontmatter fields, embed renderers, job descriptors, stack declarations, derivations, blocks, public data, site settings, identity proofs, listing styles), VS Code style. Each contribution may carry a setup block — needs (host-checked preconditions like "stack"), settings (fields moss draws, the Field vocabulary), credentials, and check (the plugin implements the check_setup hook). A stack contribution carries its own artifact pin (id, version, sources) instead of a setup block. A derivation (contributes.derivations[id]) names the file extensions it accepts, the fragments it produces, and a pinned one-shot binary that turns a file into markdown fragments an author embeds as ![[file.ext#fragment]]. A listing style (contributes.listing_styles[id] = {label, description, content_width}) is a way of listing a folder that the plugin's `listing` export draws; authors choose it with `children_style: <id>` on the folder's home page. |
+| `contributes` | `object` | no | Contributions (deploy targets, frontmatter fields, embed renderers, job descriptors, stack declarations, derivations, blocks, public data, site settings, identity proofs, listing styles), VS Code style. Each contribution may carry a setup block — needs (host-checked preconditions like "stack"), settings (fields moss draws, the Field vocabulary), credentials, and check (the plugin implements the check_setup hook). A stack contribution carries its own artifact pin (id, version, sources) instead of a setup block. A derivation (contributes.derivations[id]) names the file extensions it accepts, the fragments it produces, and a pinned one-shot binary that turns a file into markdown fragments an author embeds as `![[file.ext#fragment]]`. A listing style (contributes.listing_styles[id] = {label, description, content_width}) is a way of listing a folder that the plugin's `listing` export draws; authors choose it with `children_style: <id>` on the folder's home page. |
+| `contributes.channel.syndication.forms` | `string[]` | no | The shapes of copy the network takes: "short" (the whole text), "thread" (parts, each a reply to the one before), "long" (the whole article) and "teaser" (title, description and link). moss takes the first that fits in that order, whatever order the list is in. |
+| `contributes.channel.syndication.max_chars` | `integer` | no | The longest short post or thread part, counted as `counting` says. A post that does not fit goes in the next form that does. |
+| `contributes.channel.syndication.counting` | `string` | no | How the network counts length: "graphemes" (the default), "chars", "utf16" (a JavaScript string's length) or "weighted" (Latin one, everything else two, each link `link_chars`). |
+| `contributes.channel.syndication.link_chars` | `integer` | no | What every address counts as, where the network counts it so (23 on X and Mastodon). Weighted counting assumes 23. |
+| `contributes.channel.syndication.images` | `object` | no | `{max, alt}`: how many pictures a short post may attach, and whether the network shows alt text, so moss sends it. |
+| `contributes.channel.syndication.idempotent` | `boolean` | no | The plugin passes the job's idempotency key to its network, so a retry after an interrupted send cannot make a second copy. |
+| `contributes.channel.syndication.host_setting` | `string` | no | The name of the setting holding the author's own server (a Mastodon instance), whose host the copies live on. |
+| `contributes.channel.syndication.long_setting` | `string` | no | The name of the on/off setting without which the channel does not take "long", for a network whose article format only some accounts have. |
+| `contributes.channel.syndication.max_article_chars` | `integer` | no | The longest article the "long" form holds, as plain text counted as `counting` says; a longer page goes as a teaser, where the channel takes one. |
+| `contributes.channel.syndication.editor` | `string[]` | no | The forms whose copy opens the network's editor in the panel for the author to finish. moss opens these one after another, in the order of their ids. A copy of such a form whose page is shut before the plugin filled it or sent any request but GET and HEAD is sent again by the next publish. An older moss refuses the key: set `min_moss_version`. |
+| `contributes.channel.syndication.finds_drafts` | `boolean` | no | `find_copy` asks the network for a waiting draft by its id, and answers `draft: true` beside its `handoff` where it is still one, neither published nor scheduled. moss writes into a draft in an `editor` only after this answer, or where `signals` can tell; with neither, it leaves the draft as it is. An older moss refuses the key: set `min_moss_version`. |
+| `contributes.channel.syndication.signals` | `object` | no | How the network's editor page says where an article stands: `address` (the editor's, with `{id}` for the draft's id and `{host}` for the host in `host_setting`), `answers` (which of the page's own answers to read, each with `on` as "load" for a draft's opening or "publish" for the author's press, its method, its path and the JSON paths of `id`, `state` and `url`) and `states` (the network's words for draft, published and scheduled). moss reads a waiting draft before it fills it again, and leaves a published one alone; after the author's press it records the copy and goes on with the next channel. Nothing is in force until the plugin's `recordings.json` proves it can tell the cases apart. |
 | `min_moss_version` | `string` | no | Minimum moss version this plugin supports (semver). The registry client checks it at install and load; older moss ignores the field. |
 | `repository` | `string` | no | Source repository URL. Display and provenance only. |
 | `homepage` | `string` | no | Homepage URL. Display only. |
-| `requires_stack` | `boolean` | no | Legacy alias: parses as needs: ["stack"] on every contribution. New manifests declare the need inside the contribution's setup block. |
-| `requires` | `array` | no | Declared host-capability requirements, named per binary: "execute_binary:<basename>" grants exactly one executable (e.g. "execute_binary:git"). The bare "execute_binary" blanket is a deprecated alias that still grants every binary, with a warning per run. |
+| `requires` | `array` | no | Declared host-capability requirements, named per binary: "execute_binary:`<basename>`" grants exactly one executable (e.g. "execute_binary:git"). The bare "execute_binary" blanket is a deprecated alias that still grants every binary, with a warning per run. |
+| `network.hosts` | `array` | no | Hosts the plugin's code may reach: exact, or "*.domain", each optionally ":`<port>`"; a loopback host needs its port. Without network, every request is refused. |
+| `network.setting_hosts` | `array` | no | Settings whose value is an address the person typed; its host may be reached. |
+| `network.site` | `boolean` | no | Allows the site's own address: [site] url, or the one moss hosting gave it. |
 <!-- auto:end:manifest -->
 
 A deploy plugin, for example:
@@ -73,11 +130,44 @@ A plugin's settings are a `setup.settings` list on the contribution they belong 
 
 ### Contributions
 
-`contributes` declares what a plugin adds besides hooks: a deploy target, page settings the editor checks and completes (`contributes.frontmatter.fields`), a file type turned into text with no script (`contributes.derivations`), custom blocks, listing styles, a channel and more. Each one is described in the manifest guide.
+`contributes` declares what a plugin adds besides hooks: a deploy target, page settings the editor checks and completes (`contributes.frontmatter.fields`), a file type turned into text with no script (`contributes.derivations`), blocks, listing styles, a channel and more. Each one is described in the manifest guide.
 
 ### Permissions
 
 A plugin runs in a sandbox. To run a program on the computer, it names each one in `requires` as `execute_binary:<name>`. A call to a program it did not name fails with an error. A bare `execute_binary` still grants every program, with a warning on each run; name the program instead.
+
+A plugin that runs a program, as a git deploy runs `git`, names it as `"requires": ["execute_binary:git"]`.
+
+### Signing keys
+
+A plugin can have signing keys of its own, for an IPNS record, a Nostr event or anything a protocol signs. moss keeps the key and signs on request; the plugin never receives the private bytes.
+
+```ts
+import { getKey, signWithKey } from "@symbiosis-lab/moss-api";
+
+const key = await getKey("ipns", "ed25519");           // created the first time
+const signature = await signWithKey("ipns", recordBytes);
+```
+
+- Keys belong to the plugin: two plugins that both ask for `"ipns"` get different keys, and `listKeys()` lists only the caller's.
+- They need no permission.
+- moss signs exactly the bytes passed; any framing the protocol wants, such as an IPNS record's signature prefix, is added first.
+- Algorithms: `ed25519` and `secp256k1-schnorr` (for Nostr).
+
+A site's keys are in `.moss/keys` and `.moss/identity` inside the folder. git ignores them and a cloud drive copies them, so a second computer can publish the same site. The key is the site's identity for protocols where the name is the public key, so it is worth backing up.
+
+### Providers
+
+A plugin can be the provider of a service. Today that is analytics: set `provider` in `[services.analytics]` to the plugin's name, with the `site_id` it needs ([[Configuration]]). A plugin's own site settings go in a `[services.<plugin>]` table, declared in its manifest under `contributes.site_settings`.
+
+### Derivations
+
+A plugin that only turns one kind of file into text needs no script. It declares `contributes.derivations`: the file types it reads, the pieces of text it returns, and a pinned program that reads one file and prints JSON. moss runs the program once per file, in a sandbox, and keeps the answer until the file changes; authors embed the text like any file.
+
+### Bundled plugins
+
+The Matters plugin, chosen as **Plugin**, then **Matters** in an empty folder, opens Matters' login page; after sign-in the window waits about twenty seconds and closes. It copies published posts with their covers, pictures, and comment and like counts; drafts stay on Matters. Posts go in a folder named `文章` for Chinese, `articles` otherwise. The first copy is slow; later ones bring only what is new or changed.
+
 
 ## Hooks
 
@@ -94,16 +184,16 @@ moss reads the folder
 `login` and `listing` run outside this line: `login` when the person presses Sign in, `listing` while moss draws a folder's list of pages in a style the plugin contributes.
 
 <!-- auto:start:hooks -->
-| Hook | Arity | Context | Description |
-|---|---|---|---|
-| `process` | multiple | `ProcessContext` | Pre-process source files before generation (e.g. download remote assets, transform markdown). |
-| `deploy` | single | `DeployContext` | Deploy the built site to a hosting platform (e.g. GitHub Pages, Netlify). |
-| `publish_copy` | multiple | `CopyJob` | Post one copy of a post to a channel's network once its page is live (contributes.channel.syndication); returns the copy's id and address. |
-| `update_copy` | multiple | `CopyJob` | Edit a posted copy after its post's source changed; optional, absent means the network cannot edit a copy. |
-| `find_copy` | multiple | `CopyJob` | Look a copy up after a send whose outcome is unknown, or one handed off to the author; optional. Answers the copy, a `handoff` still waiting, or `absent: true`; anything else leaves it unknown, and only `absent` lets moss send again. |
-| `copy_account` | multiple | `AccountQuery` | Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it; optional. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`. |
-| `listing` | multiple | `ListingContext` | Draw a folder's listing in a style the plugin contributes (contributes.listing_styles); runs after render, once per folder home page whose children_style names one of the plugin's styles. |
-| `login` | multiple | `BaseContext` | Sign the person in to a channel's account (contributes.channel.login: true) when they press Sign in, never during a build. Answers a `LoginResult`: `completed` with the account's stable `id` (and `name`, shown), which moss records as the folder's account in `.moss/state.toml`, `cancelled`, or `failed` with a `message`. A `login` that answers nothing is read from its own config, as before. |
+| Hook | Arity | Context | Turned on by | Description |
+|---|---|---|---|---|
+| `process` | multiple | `ProcessContext` | `contributes.processor` | Pre-process source files before generation (e.g. download remote assets, transform markdown). |
+| `deploy` | single | `DeployContext` | `contributes.deploy_target` | Deploy the built site to a hosting platform (e.g. GitHub Pages, Netlify). |
+| `publish_copy` | multiple | `CopyJob` | `contributes.channel.syndication` | Post one copy of a post to a channel's network once its page is live (contributes.channel.syndication); returns the copy's id and address. |
+| `update_copy` | multiple | `CopyJob` | `contributes.channel.syndication` | Edit a posted copy after its post's source changed; optional, absent means the network cannot edit a copy. |
+| `find_copy` | multiple | `CopyJob` | `contributes.channel.syndication` | Look a copy up after a send whose outcome is unknown, or one handed off to the author; optional. Answers the copy, a `handoff` still waiting (with `draft: true` where the network called it a draft), or `absent: true`; anything else leaves it unknown, and only `absent` lets moss send again. |
+| `copy_account` | multiple | `AccountQuery` | `contributes.channel.syndication` | Say which account a channel is signed in to, as `copy.account` (and `copy.name`, shown to the person), or `copy.signed_out: true` (or a refusal with cause `auth`) when its session or credential was read and holds none or the service refused it; optional. Asked once per run before a channel's copies are worked on; a copy sent from another account is left alone until that account is signed in again, and a signed-out channel's copies wait for a sign-in. A read that failed or is not available on this host is a failed call, never `signed_out`. |
+| `listing` | multiple | `ListingContext` | `contributes.listing_styles` | Draw a folder's listing in a style the plugin contributes (contributes.listing_styles); runs after render, once per folder home page whose children_style names one of the plugin's styles. |
+| `login` | multiple | `BaseContext` | `contributes.channel.login` | Sign the person in to a channel's account (contributes.channel.login: true) when they press Sign in, never during a build. Answers a `LoginResult`: `completed` with the account's stable `id` (and `name`, shown), which moss records as the folder's account in `.moss/state.toml`, `cancelled`, or `failed` with a `message`. A `login` that answers nothing is read from its own config, as before. |
 <!-- auto:end:hooks -->
 
 Every hook answers a `HookResult`: `success`, and optionally a `message` for the log and a `toast` for moss to show. A deploy hook adds `deployment`, a copy hook `copy`.
@@ -147,14 +237,14 @@ How much of a build waits for plugins:
 
 | Build | Plugins |
 |---|---|
-| `moss build`, `moss deploy` | waits for the process hooks |
+| `moss build`, `moss publish` | waits for the process hooks |
 | the preview's first build | starts the process hooks without waiting |
 | the preview's rebuilds on each save | skips the process hooks |
 | `moss build --no-plugins` | runs no hooks at all |
 
 ## Testing
 
-[[Plugins]] shows how to bundle a plugin. `@symbiosis-lab/moss-api/testing` stands in for moss in a test runner such as vitest: `setupMockTauri()` and its mock filesystem, browser and secret store let a hook run with no moss around it.
+`@symbiosis-lab/moss-api/testing` stands in for moss in a test runner such as vitest: `setupMockTauri()` and its mock filesystem, browser and secret store let a hook run with no moss around it.
 
 ```ts
 import { describe, it, expect, beforeEach } from "vitest";

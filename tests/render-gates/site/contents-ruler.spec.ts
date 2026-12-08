@@ -405,7 +405,10 @@ test.describe('when it shows', () => {
     // to the top, so the ruler is faded while the key press happens. The ruler
     // follows `main` in the document, so the key after that link is the
     // ruler's first.
-    await page.locator('main a:visible').last().focus();
+    // A heading's link has no width, so Playwright's :visible leaves it out.
+    await page.locator('main').evaluate((main) => {
+      [...main.querySelectorAll<HTMLElement>('a[href], button')].filter((el) => el.checkVisibility({ visibilityProperty: true })).at(-1)!.focus();
+    });
     await scrollTo(page, 0);
     await expect.poll(() => isAway(page)).toBe(true);
     // Safari tabs to links only with Option held (its default preference);

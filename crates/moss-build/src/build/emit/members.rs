@@ -7,7 +7,7 @@
 //! data file at `_gated/<path>`. A page keeps its public version at `P`; a
 //! data file has no file at `P`. A host that can check a reader's membership
 //! serves `_gated/P` at `P` to a member and never serves the prefix itself.
-//! Every other host is sent [`public_files`] only.
+//! Every other host is sent [`without_gated`] only.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -25,15 +25,15 @@ pub fn emit(config: &MembersConfig, output: &Path, pending: &mut PendingManifest
         .map_err(|e| format!("Failed to emit {MEMBERS_PATH}: {e}"))
 }
 
-/// The site's Reply-to at `.moss-email/sender.json`, for a host that keeps
-/// `.moss-email/` private. Unset writes nothing, and the host replies to the
-/// owner's login email.
-pub fn emit_sender(config: &MembersConfig, output: &Path, pending: &mut PendingManifest) -> Result<(), String> {
-    let Some(reply_to) = &config.reply_to else { return Ok(()) };
-    let bytes = serde_json::json!({ "reply_to": reply_to }).to_string().into_bytes();
-    BuildContext::for_render(output, pending)
-        .emit_held(&ServedPath::for_email_sender(), bytes, HashBucket::Files)
-        .map_err(|e| format!("Failed to emit .moss-email/sender.json: {e}"))
+/// Where moss's service reads a site's welcome letters and Reply-to from.
+pub const EMAIL_DIR: &str = ".moss-email/";
+
+/// The site's Reply-to at `.moss-email/sender.json` in the service record.
+/// Unset adds nothing, and moss's service replies to the owner's login email.
+pub fn emit_sender(config: &MembersConfig, service: &mut crate::build::manifest::ServiceFiles) {
+    if let Some(reply_to) = &config.reply_to {
+        service.insert(format!("{EMAIL_DIR}sender.json"), serde_json::json!({ "reply_to": reply_to }));
+    }
 }
 
 pub use crate::build::served_path::GATED_PREFIX;
@@ -71,9 +71,9 @@ pub fn gated_entries(files: &HashMap<String, String>) -> BTreeMap<String, GatedE
     }).collect()
 }
 
-/// `files` without the members-only versions: what a host that cannot check
-/// membership is sent. Says so when that leaves something out.
-pub fn public_files(files: &HashMap<String, String>) -> HashMap<String, String> {
+/// `files` without the members-only versions: what a moss server that cannot
+/// check membership is sent. Says so when that leaves something out.
+pub fn without_gated(files: &HashMap<String, String>) -> HashMap<String, String> {
     let public: HashMap<_, _> = files.iter().filter(|(path, _)| gated_address(path).is_none()).map(|(p, e)| (p.clone(), e.clone())).collect();
     let withheld = files.len() - public.len();
     if withheld > 0 {
@@ -114,10 +114,10 @@ mod tests {
     #[test]
     fn a_host_that_cannot_check_membership_is_sent_no_gated_file() {
         let files = files(&["index.html", "post/index.html", "_gated/post/index.html", "_gated/data.json"]);
-        let mut public: Vec<_> = public_files(&files).into_keys().collect();
+        let mut public: Vec<_> = without_gated(&files).into_keys().collect();
         public.sort();
         assert_eq!(public, ["index.html", "post/index.html"]);
-        assert!(gated_entries(&public_files(&files)).is_empty());
+        assert!(gated_entries(&without_gated(&files)).is_empty());
     }
 
     #[test]

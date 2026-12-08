@@ -4,8 +4,7 @@
 //! consume: the hash-manifest entry helpers, scan results, media metadata,
 //! and the build hash manifest. No Tauri, no server, no process handles.
 //!
-//! Split out of `types.rs` 2026-08-10 (M5a); `types.rs` re-exports every
-//! item at its old path, so consumers are unchanged.
+//! `types.rs` re-exports every item here.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -43,7 +42,7 @@ pub fn symlink_entry(target: &str) -> String {
 ///   unknown mode as a regular file.
 /// - bare hash (no 6-digit-octal-then-colon prefix) — treated as
 ///   `(MODE_FILE, hash)` for back-compat with `.moss/hashes.json` written
-///   before 2026-04-28.
+///   without modes.
 pub fn parse_entry(value: &str) -> (&str, &str) {
     // Boundary safety: index byte 6 only after asserting the value is long
     // enough AND ASCII through that position. The narrow check `is_ascii`
@@ -80,7 +79,7 @@ mod entry_tests {
 
     #[test]
     fn symlink_entry_uses_target_hash() {
-        let v = symlink_entry("resources/cities-heat-map-app");
+        let v = symlink_entry("resources/harbor-tide-map-app");
         assert!(v.starts_with("120000:"));
         let (m, h) = parse_entry(&v);
         assert_eq!(m, MODE_SYMLINK);
@@ -202,13 +201,11 @@ pub struct MediaMetadata {
     /// an ANIM chunk). Sniffed from the file header at scan time (bounded
     /// ≤4 KB read, gif/webp extensions only — every other extension is
     /// `false` without touching the file). Animated sources must never be
-    /// resized/re-encoded, so this flag gates the responsive ladder
-    /// (Phase B of the responsive image variants plan).
+    /// resized/re-encoded, so this flag gates the responsive ladder.
     #[serde(default)]
     pub is_animated: bool,
-    // `webp_variant` field deleted 2026-05-20.
-    // The snapshot mechanism was the parallel-oracle root cause of the
-    // broken-hero bug. Synthesizer now always emits <picture>, AssetRegistry
+    // No `webp_variant` field: a snapshot would be a second oracle.
+    // The synthesizer always emits <picture>, AssetRegistry
     // handles placeholder lifecycle at request time.
 }
 
@@ -283,6 +280,10 @@ pub struct ProjectStructure {
     #[serde(skip)]
     #[specta(skip)]
     pub has_language_trees: bool,
+    /// The folders of `[build] plain` and `guest` as this scan applied them.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub plain: moss_core::frontmatter::plain_folders::PlainFolders,
     /// Passthrough directory roots (trailing-slash-terminated) and exact HTML files.
     /// Matching sources are copied verbatim — no WebP/video conversion or SPA meta
     /// injection. Directories are auto-detected from `index.html` presence; either
@@ -329,8 +330,9 @@ pub struct ProjectStructure {
     #[serde(skip)]
     #[specta(skip)]
     pub storage_folders: Vec<String>,
-    /// Problems naming files the scan left out because another file has
-    /// their name on a Mac or Windows disk or publishes under it.
+    /// Problems the scan found that refuse the publish: files it left out
+    /// because another has their name on a Mac or Windows disk or publishes
+    /// under it, and plain folders that are missing or hold too many files.
     #[serde(skip)]
     #[specta(skip)]
     pub path_collisions: Vec<String>,
@@ -428,11 +430,11 @@ pub struct SiteHashes {
     /// Wire format:
     ///   `<octal-mode>:<hash>`
     ///   - `100644:<hash>` — regular file, xxh3_64 of the bytes (16 hex chars); the
-    ///     manifest `moss deploy --prebuilt` builds uses the same
+    ///     manifest `moss publish --prebuilt` builds uses the same
     ///   - `120000:<hash>` — symlink, hash of the target path string
     ///
     /// Legacy bare-hash values (no colon) deserialize as `100644:<hash>`
-    /// for back-compat with `.moss/hashes.json` written before 2026-04-28.
+    /// for back-compat with `.moss/hashes.json` written without modes.
     ///
     /// Use the helpers `file_entry()` / `symlink_entry()` to construct
     /// values; use `parse_entry()` to read them. The diff algorithm is
@@ -447,6 +449,13 @@ pub struct SiteHashes {
     /// name, a WebP base, a gated file): a missing entry is the source path.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub asset_outputs: HashMap<String, String>,
+    /// Output path → the derivation key of a rendition (a video encode and
+    /// its ladder, thumbnail and poster): what was encoded, from which source
+    /// bytes, with which recipe. A re-encode is not byte-identical, so the
+    /// publish keeps a rendition the host already serves under the same key
+    /// instead of uploading new bytes for unchanged work.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub derivations: HashMap<String, String>,
     /// When this manifest's hashing began, as Unix seconds — git's
     /// "racily clean" clock. A source file whose mtime lands within one
     /// timestamp-granularity epsilon of this instant could have been
@@ -582,6 +591,10 @@ pub struct SiteHashes {
     /// that can read it, same as before this field existed.
     #[serde(default)]
     pub page_meta: HashMap<String, PageMeta>,
+    /// Sources this build held back as a cloud drive's copy of the page beside
+    /// them: a page gone for that reason is the author's to answer for.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held_copies: std::collections::BTreeSet<String>,
     /// What the build read besides its source tree: `.moss/` files and
     /// environment variables. A later build that saw no events proves from
     /// these that nothing it cannot see moved. `None` on a manifest that
@@ -618,6 +631,20 @@ impl PageMeta {
 }
 
 impl SiteHashes {
+    pub(crate) fn unsettled_cards(&self) -> impl Iterator<Item = &String> {
+        self.files.keys().filter(|path| crate::build::served_path::is_sharing_card(path) && !self.image_outputs.contains(*path))
+    }
+
+    /// Forget the sharing cards drawn without a file their address names, so each is drawn
+    /// again, and answer their addresses: they ship as plain files and are no image outputs.
+    pub(crate) fn take_unsettled_cards(&mut self) -> Vec<String> {
+        let unsettled: Vec<String> = self.unsettled_cards().cloned().collect();
+        for card in &unsettled {
+            self.files.remove(card);
+        }
+        unsettled
+    }
+
     /// Create a new empty hash map
     pub fn new() -> Self {
         Self::default()
@@ -859,8 +886,8 @@ mod tests {
     #[test]
     fn test_site_hashes_video_outputs_insert() {
         let mut hashes = SiteHashes::new();
-        hashes.video_outputs.insert("videos/aimeili.mp4".to_string());
-        assert!(hashes.video_outputs.contains("videos/aimeili.mp4"));
+        hashes.video_outputs.insert("videos/acrobat.mp4".to_string());
+        assert!(hashes.video_outputs.contains("videos/acrobat.mp4"));
     }
 
     /// Test that video_outputs is included in serialization.

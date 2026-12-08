@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Blueprint Grid - Onboarding Background</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: #fafafa;
+      color: #1a1a1a;
+      position: relative;
+      overflow: hidden;
+    }
+
+    body.dark {
+      background: #1a1a1a;
+      color: #e5e5e5;
+    }
+
+    #blueprint-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+      padding: 2rem;
+      max-width: 480px;
+      width: 100%;
+    }
+
+    .icon { font-size: 3rem; margin-bottom: 1.5rem; }
+
+    h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem 0;
+    }
+
+    .subtitle {
+      color: #666;
+      font-size: 0.9rem;
+      margin-bottom: 2rem;
+    }
+    body.dark .subtitle { color: #999; }
+
+    .input-group {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    input[type="url"] {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      font-size: 0.95rem;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      background: #fff;
+      color: #1a1a1a;
+      outline: none;
+    }
+    body.dark input[type="url"] {
+      border-color: #444;
+      background: #2a2a2a;
+      color: #e5e5e5;
+    }
+
+    button {
+      padding: 0.75rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 500;
+      background: #0066cc;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    body.dark button { background: #4da6ff; }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      margin: 2rem 0;
+      color: #666;
+      font-size: 0.85rem;
+    }
+    body.dark .divider { color: #999; }
+    .divider::before, .divider::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: #e5e5e5;
+    }
+    body.dark .divider::before, body.dark .divider::after { background: #333; }
+    .divider::before { margin-right: 1rem; }
+    .divider::after { margin-left: 1rem; }
+
+    .alt-action { color: #666; font-size: 0.9rem; }
+    body.dark .alt-action { color: #999; }
+
+    #dark-toggle {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 10;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      background: #fff;
+      cursor: pointer;
+      font-size: 0.8rem;
+    }
+    body.dark #dark-toggle {
+      border-color: #555;
+      background: #333;
+      color: #e5e5e5;
+    }
+  </style>
+</head>
+<body>
+  <button id="dark-toggle">Toggle Dark Mode</button>
+  <canvas id="blueprint-canvas"></canvas>
+  <div class="container">
+    <div class="icon">&#127760;</div>
+    <h1>Import a website</h1>
+    <p class="subtitle">Enter a URL to convert it to markdown files</p>
+    <form id="scrape-form">
+      <div class="input-group">
+        <input type="url" id="url-input" placeholder="https://example.com/blog/">
+        <button type="submit">Import</button>
+      </div>
+    </form>
+    <div class="divider">or</div>
+    <p class="alt-action">Drop markdown files into this folder to create your site manually</p>
+  </div>
+
+  <script type="module">
+    import { startBlueprintGrid } from '@symbiosis-lab/moss-blueprint-grid';
+
+    startBlueprintGrid(document.body);
+
+    document.getElementById('dark-toggle').addEventListener('click', () => {
+      document.body.classList.toggle('dark');
+    });
+  </script>
+</body>
+</html>

@@ -42,3 +42,32 @@ fn a_plain_build_names_its_output_on_stderr_and_leaves_stdout_empty() {
     let line = stderr.lines().find_map(|l| l.strip_prefix("Output: ")).unwrap_or_else(|| panic!("{stderr}"));
     assert!(std::path::Path::new(line).join("index.html").is_file(), "{line}");
 }
+
+#[test]
+fn config_build_failure_names_the_line_and_quotes_in_stderr_and_json() {
+    let tmp = tempfile::tempdir().unwrap();
+    let site = std::fs::canonicalize(tmp.path()).unwrap();
+    std::fs::write(site.join("index.md"), "# Welcome\n").unwrap();
+    std::fs::create_dir(site.join(".moss")).unwrap();
+    let config_path = site.join(".moss/config.toml");
+    for invalid in ["[site]\n[fields.階段]\ntype = \"text\"", "[fields]\n階段 = \"text\""] {
+        std::fs::write(&config_path, invalid).unwrap();
+        for extra in [&[][..], &["--json"][..]] {
+            let out = build(&site, extra);
+            assert!(!out.status.success());
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let diagnostic = |text: &str| {
+                assert!(text.contains("Failed to parse config.toml: TOML parse error at line 2,"), "{text}");
+                assert!(text.contains("in quotes, for example [fields.\"階段\"]."), "{text}");
+            };
+            diagnostic(&stderr);
+            if extra == ["--json"] {
+                let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON error object");
+                diagnostic(json["error"].as_str().expect("an error message"));
+            }
+        }
+    }
+    std::fs::write(config_path, "[fields.\"階段\"]\ntype = \"text\"\n").unwrap();
+    let out = build(&site, &["--json"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}

@@ -78,11 +78,15 @@ import type { MeterMode, ScreenFraction } from "./shell";
 /**
  * The menu item that pins a folder so the provider keeps its bytes on disk.
  *
- * All five reach it the same way — right-click the folder in Finder — but each
+ * All six reach it the same way — right-click the folder in Finder — but each
  * names it differently, and the Chinese names are not translations of the
  * English ones. Sources: Apple support HT210401, Dropbox "smart sync", Google
  * Drive for desktop, and Microsoft "Files On-Demand" help pages, each read in
  * the corresponding locale.
+ *
+ * Nextcloud's is the File Provider extension's own action, read from the
+ * desktop client's `Localizable.xcstrings`; it has no Simplified Chinese entry,
+ * so that cell holds the English string the extension shows.
  *
  * Box is the exception: no localized Box Drive documentation exists, so every
  * non-English cell holds the English string.
@@ -103,6 +107,12 @@ const PIN_ACTION: Record<string, Record<AppLocale, string>> = {
     "zh-hans": "Always keep on device",
     "zh-hant": "Always keep on device",
   },
+  nextcloud: {
+    en: "Always Keep Downloaded",
+    de: "Immer heruntergeladen halten",
+    "zh-hans": "Always Keep Downloaded",
+    "zh-hant": "一律保留已下載的檔案",
+  },
 };
 
 /**
@@ -118,6 +128,7 @@ const PROVIDER_NAME: Record<string, Record<AppLocale, string>> = {
   google_drive: { en: "Google Drive", de: "Google Drive", "zh-hans": "Google 云端硬盘", "zh-hant": "Google 雲端硬碟" },
   onedrive: { en: "OneDrive", de: "OneDrive", "zh-hans": "OneDrive", "zh-hant": "OneDrive" },
   box: { en: "Box", de: "Box", "zh-hans": "Box", "zh-hant": "Box" },
+  nextcloud: { en: "Nextcloud", de: "Nextcloud", "zh-hans": "Nextcloud", "zh-hant": "Nextcloud" },
 };
 
 /** What the backend told us about the sync provider, if anything. */

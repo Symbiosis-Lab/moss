@@ -46,6 +46,15 @@ describe("Browser Utilities", () => {
       expect(handle).toBeDefined();
     });
 
+    it("asks the app to keep the page out of sight until the fill when told to", async () => {
+      await openBrowser("https://network.example/new", { reveal: "after-fill" });
+      expect(mockInvoke).toHaveBeenCalledWith("open_action_panel", {
+        url: "https://network.example/new",
+        belowTitlebar: true,
+        reveal: "after-fill",
+      });
+    });
+
     it("opens the panel in its loading state when called without a URL", async () => {
       const handle = await openBrowser();
       expect(mockInvoke).toHaveBeenCalledWith("open_action_panel", {

@@ -489,17 +489,17 @@ mod tests {
             eprintln!("skipping: MOSS_NOTEBOOK_FIXTURE not set");
             return;
         };
-        let nb = "resources/orbit-model.ipynb";
+        let nb = "resources/tide-tables.ipynb";
         if !root.join(nb).exists() {
             eprintln!("skipping: {} not under MOSS_NOTEBOOK_FIXTURE", nb);
             return;
         }
 
         let mut builder = ContentGraphBuilder::new();
-        builder.add_file(nb, "orbit-model");
+        builder.add_file(nb, "tide-tables");
         let graph = builder.build();
 
-        let md = "# Real notebook\n\n![[orbit-model.ipynb]]\n";
+        let md = "# Real notebook\n\n![[tide-tables.ipynb]]\n";
         let handlers = builtin_marker_handlers(root.clone(), crate::i18n::Language::En);
         let file_reader = |path: &str| std::fs::read_to_string(root.join(path)).ok();
 
@@ -518,7 +518,7 @@ mod tests {
         assert!(
             result
                 .content_markdown
-                .contains("/jupyter/notebooks/?path=orbit-model.ipynb")
+                .contains("/jupyter/notebooks/?path=tide-tables.ipynb")
         );
     }
 

@@ -41,6 +41,7 @@ function tree(files, rows) {
   }
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.copyFileSync(SCRIPT, path.join(root, 'scripts', 'ratchet.mjs'));
+  fs.copyFileSync(path.join(path.dirname(SCRIPT), 'asset-aliases.mjs'), path.join(root, 'scripts', 'asset-aliases.mjs'));
   const baselineFile = path.join(root, 'scripts', 'ratchet-baseline.open.json');
   fs.writeFileSync(baselineFile, JSON.stringify({ rows }, null, 2) + '\n');
   return {
@@ -78,6 +79,24 @@ function gitTree(files, rows) {
 
 const perPath = (value) => ({ [ROW]: { letter: 'a', disposition: 'permanent', armed: true, value } });
 
+/** The rows that read zero in a tree without the desktop app or the engine's seam files. */
+const APP_ROWS = Object.fromEntries(
+  [
+    ['raw_emit', 'd', 'permanent-tripwire', 0], ['host_fn_parity', 'm', 'permanent-tripwire', {}],
+    ['channel_source_forks', 'n', 'permanent-tripwire', 0], ['seam_surface', 'o', 'permanent-tripwire', 0],
+    ['html_string_mutation', 'p', 'permanent-tripwire', 0], ['raw_pulldown_parser', 'q', 'permanent-tripwire', {}],
+    ['raw_z_index', 'r', 'permanent', 0], ['command_surface_parity', 's', 'permanent-tripwire', {}],
+    ['hand_rolled_frontmatter_split', 'u', 'permanent-tripwire', {}], ['app_host_surface', 'v', 'permanent-tripwire', 0],
+    ['raw_box_shadow_app', 'w', 'permanent', 0], ['raw_box_shadow_site', 'x', 'permanent', 0],
+    ['raw_form_control', 'y', 'permanent', 0], ['engine_glob_reexports', 'z', 'permanent-tripwire', 0],
+    ['raw_border_radius_app', 'aa', 'permanent', 0], ['dated_comment_lines', 'ab', 'permanent', 0],
+    ['popup_without_outside_dismiss', 'ac', 'permanent-tripwire', {}], ['test_retries', 'ae', 'permanent-tripwire', {}],
+    ['benched_tests', 'af', 'permanent', {}], ['raw_webview_constructor', 'ag', 'permanent-tripwire', 0],
+    ['window_confirm', 'ah', 'permanent', 0], ['raw_invoke', 'ai', 'permanent', 0],
+    ['duplicated_selectors', 'aj', 'retires-at:css-import-rule', 0],
+  ].map(([key, letter, disposition, value]) => [key, { letter, disposition, armed: true, value }]),
+);
+
 /** A baseline with every row present — `check` self-check 1 requires it. */
 const fullBaseline = (value, deps = {}) => ({
   ...perPath(value),
@@ -89,6 +108,8 @@ const fullBaseline = (value, deps = {}) => ({
   raw_radius_shadow_ui: { letter: 'i', disposition: 'permanent', armed: true, value: 0 },
   raw_env_reads: { letter: 'j', disposition: 'permanent', armed: true, value: 0 },
   artifact_bytes: { letter: 'k', disposition: 'permanent', armed: true, value: {} },
+  inline_separators: { letter: 'l', disposition: 'permanent', armed: true, value: 0 },
+  ...APP_ROWS,
 });
 
 /** a and b are over their baselines, c sits exactly at its own. */
@@ -151,10 +172,10 @@ describe('row (a) banding', () => {
 
   it('accept bands to the ceiling above current lines, not the raw count', () => {
     within(tree({ [A]: 901 }, perPath({ [A]: 850 })), (t) => {
-      const r = t.run('accept', ROW, 'grew past its old ceiling', '--path', A);
+      const r = t.run('accept', ROW, 'grew past its old ceiling [offset: tightened b.rs]', '--path', A);
       assert.equal(r.status, 0, r.stderr);
       assert.equal(t.baseline().rows[ROW].value[A], 1000);
-      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — grew past its old ceiling/);
+      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — grew past its old ceiling \[offset: tightened b\.rs\]/);
     });
   });
 });
@@ -403,7 +424,7 @@ describe('row (g) lines_per_function', () => {
 describe('accept --path', () => {
   it('raises only the named file and leaves the other over-baseline file alone', () => {
     within(twoOverOneAtBaseline(), (t) => {
-      const r = t.run('accept', ROW, 'a grew on purpose', '--path', A);
+      const r = t.run('accept', ROW, 'a grew on purpose [offset: tightened c.rs]', '--path', A);
 
       assert.equal(r.status, 0, r.stderr);
       const value = t.baseline().rows[ROW].value;
@@ -415,28 +436,28 @@ describe('accept --path', () => {
 
   it('prints one Ratchet-Accept trailer line per named path, and nothing is written to the baseline JSON', () => {
     within(twoOverOneAtBaseline(), (t) => {
-      const r = t.run('accept', ROW, 'because reasons', '--path', A);
+      const r = t.run('accept', ROW, 'because reasons [offset: tightened c.rs]', '--path', A);
 
-      assert.match(r.stdout, /^Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — because reasons$/m);
+      assert.match(r.stdout, /^Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — because reasons \[offset: tightened c\.rs\]$/m);
       assert.equal(t.baseline().accepts, undefined, 'the reason lives in the commit message now, not in accepts[]');
     });
   });
 
   it('takes several --path flags and raises exactly those, one trailer line each', () => {
     within(tree({ [A]: 900, [B]: 950, [C]: 1010 }, perPath({ [A]: 850, [B]: 900, [C]: 1000 })), (t) => {
-      const r = t.run('accept', ROW, 'two of three grew this cycle', '--path', A, '--path', B);
+      const r = t.run('accept', ROW, 'two of three grew this cycle [offset: tightened d.rs]', '--path', A, '--path', B);
 
       assert.equal(r.status, 0, r.stderr);
       const value = t.baseline().rows[ROW].value;
       assert.deepEqual([value[A], value[B], value[C]], [900, 1000, 1000]);
-      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — two of three grew this cycle/);
-      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/b\.rs — two of three grew this cycle/);
+      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/a\.rs — two of three grew this cycle \[offset: tightened d\.rs\]/);
+      assert.match(r.stdout, /Ratchet-Accept: prod_lines_per_file crates\/c\/src\/b\.rs — two of three grew this cycle \[offset: tightened d\.rs\]/);
     });
   });
 
   it('records a new file over the threshold, banded, as from: null equivalent (no prior entry)', () => {
     within(tree({ [A]: 900, [B]: 950 }, perPath({ [A]: 900 })), (t) => {
-      const r = t.run('accept', ROW, 'new file crossed the threshold', '--path', B);
+      const r = t.run('accept', ROW, 'new file crossed the threshold [offset: tightened a.rs]', '--path', B);
 
       assert.equal(r.status, 0, r.stderr);
       assert.equal(t.baseline().rows[ROW].value[B], 1000);
@@ -447,7 +468,7 @@ describe('accept --path', () => {
     for (const spelling of [`./${A}`, (root) => path.join(root, A)]) {
       within(twoOverOneAtBaseline(), (t) => {
         const arg = typeof spelling === 'function' ? spelling(t.root) : spelling;
-        const r = t.run('accept', ROW, 'spelling of the path varies', '--path', arg);
+        const r = t.run('accept', ROW, 'spelling of the path varies [offset: tightened c.rs]', '--path', arg);
 
         assert.equal(r.status, 0, r.stderr);
         assert.equal(t.baseline().rows[ROW].value[A], 900);
@@ -568,7 +589,7 @@ describe('verify-accepts', () => {
     within(gitTree({ [A]: 900 }, perPath({ [A]: 850 })), (t) => {
       t.writeBaseline(perPath({ [A]: 900 }));
       t.stageBaseline();
-      const r = t.verifyAccepts('bump A\n\nRatchet-Accept: prod_lines_per_file crates/c/src/a.rs — grew on purpose\n');
+      const r = t.verifyAccepts('bump A\n\nRatchet-Accept: prod_lines_per_file crates/c/src/a.rs — grew on purpose [offset: tightened b.rs]\n');
       assert.equal(r.status, 0, r.stdout + r.stderr);
     });
   });
@@ -610,7 +631,7 @@ describe('verify-accepts', () => {
 
       t.writeBaseline(perPath({ [A]: 900, [B]: 900 })); // same content, re-stage for the second half
       t.stageBaseline();
-      const withTrailer = t.verifyAccepts('add B\n\nRatchet-Accept: prod_lines_per_file crates/c/src/b.rs — new file crossed 800 lines\n');
+      const withTrailer = t.verifyAccepts('add B\n\nRatchet-Accept: prod_lines_per_file crates/c/src/b.rs — new file crossed 800 lines [offset: tightened a.rs]\n');
       assert.equal(withTrailer.status, 0, withTrailer.stdout + withTrailer.stderr);
     });
   });
@@ -801,6 +822,7 @@ describe('verify-accepts --range (item 8)', () => {
       t.writeBaseline(perPath({ [A]: 850 }));
       t.stageBaseline();
       fs.copyFileSync(SCRIPT, scriptPath);
+      fs.copyFileSync(path.join(path.dirname(SCRIPT), 'asset-aliases.mjs'), path.join(path.dirname(scriptPath), 'asset-aliases.mjs'));
       t.git('add', 'scripts/ratchet.mjs');
       t.git('commit', '-q', '-m', 'add the verifier with an existing baseline raise');
 
@@ -823,7 +845,7 @@ describe('verify-accepts --range (item 8)', () => {
       t.git('add', 'scripts/ratchet-baseline.open.json');
       t.git(
         'commit', '-q', '-m',
-        'bump A\n\nRatchet-Accept: prod_lines_per_file crates/c/src/a.rs — grew past its old ceiling\n',
+        'bump A\n\nRatchet-Accept: prod_lines_per_file crates/c/src/a.rs — grew past its old ceiling [offset: tightened b.rs]\n',
       );
 
       const r = t.run('verify-accepts', '--range', 'HEAD~1..HEAD');
@@ -856,7 +878,7 @@ describe('verify-accepts --range (item 8)', () => {
     return { start, original: t.git('rev-parse', 'HEAD').trim() };
   }
 
-  const historyTrailer = (original, row = ROW, key = A, reason = 'keeps the measured source-name sorting behavior') =>
+  const historyTrailer = (original, row = ROW, key = A, reason = 'keeps the measured source-name sorting behavior [offset: tightened b.rs]') =>
     `Ratchet-Accept-History: ${original} ${row} ${key} — ${reason}`;
 
   function recovery(t, ...trailers) {
@@ -1043,7 +1065,7 @@ describe('the pre-push hook audits the commits a push adds', () => {
   });
 
   it('lets a raise with its trailer through', () => {
-    within(raisedAfterOrigin(`bump A\n\nRatchet-Accept: ${ROW} ${A} — the parser gained its table-driven fallback`), (t) => {
+    within(raisedAfterOrigin(`bump A\n\nRatchet-Accept: ${ROW} ${A} — the parser gained its table-driven fallback [offset: tightened b.rs]`), (t) => {
       const r = prePush(t, t.git('rev-parse', 'origin/develop').trim());
       assert.equal(r.status, 0, r.stdout + r.stderr);
     });
@@ -1384,9 +1406,9 @@ describe('row (f) direct_deps_per_crate', () => {
       const red = t.run('check');
       assert.notEqual(red.status, 0);
       assert.match(red.stdout, new RegExp(`NEW 'crates/c/Cargo\\.toml' has ${COUNT} direct dependencies, not in baseline`));
-      const ok = t.run('accept', 'direct_deps_per_crate', 'the new crate needs serde for its manifest format', '--path', MANIFEST);
+      const ok = t.run('accept', 'direct_deps_per_crate', 'the new crate needs serde for its manifest format [offset: tightened b]', '--path', MANIFEST);
       assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-      assert.match(ok.stdout, /Ratchet-Accept: direct_deps_per_crate crates\/c\/Cargo\.toml — the new crate needs serde/);
+      assert.match(ok.stdout, /Ratchet-Accept: direct_deps_per_crate crates\/c\/Cargo\.toml — the new crate needs serde for its manifest format \[offset: tightened b\]/);
       assert.equal(t.baseline().rows.direct_deps_per_crate.value[MANIFEST], COUNT);
     });
   });
@@ -1680,5 +1702,162 @@ describe('row (k) artifact_bytes', () => {
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.match(r.stdout, /\(k\) artifact_bytes\s+measured by `ratchet\.mjs size`/);
     });
+  });
+});
+
+describe('row (l) inline_separators', () => {
+  const INLINE = "fn f(p: &str) -> String { p.replace('\\\\', \"/\") }\n";
+  const run = (files) => {
+    const t = tree(files, fullBaseline({}));
+    try {
+      return t.run('check');
+    } finally {
+      t.done();
+    }
+  };
+
+  it('an inline replace in production code is red', () => {
+    const r = run({ 'crates/c/src/a.rs': INLINE });
+    assert.equal(r.status, 1);
+    assert.match(r.stdout, /RED \(l\) inline_separators\s+1 > 0/);
+  });
+
+  it('the string and char spellings of the same replace are red', () => {
+    const r = run({
+      'crates/c/src/a.rs': "fn f(p: &str) -> String { p.replace(\"\\\\\", \"/\") }\n",
+      'crates/c/src/b.rs': "fn g(p: &str) -> String { p.replace('\\\\', '/') }\n",
+    });
+    assert.match(r.stdout, /RED \(l\) inline_separators\s+2 > 0/);
+  });
+
+  it('the owner module, test modules and test siblings are not counted', () => {
+    const r = run({
+      'crates/moss-core/src/slug.rs': INLINE,
+      'crates/c/src/b.rs': `fn g() {}\n#[cfg(test)]\nmod tests {\n    ${INLINE}}\n`,
+      'crates/c/src/b_tests.rs': INLINE,
+    });
+    assert.match(r.stdout, /OK {2}\(l\) inline_separators\s+0 <= 0/);
+  });
+});
+
+describe('structural row offset marker', () => {
+  it('accept refuses structural rows without [offset: ...] or [consolidation: M-nnn]', () => {
+    within(twoOverOneAtBaseline(), (t) => {
+      const before = t.bytes();
+      const missing = t.run('accept', ROW, 'grew past its old ceiling', '--path', A);
+      assert.notEqual(missing.status, 0);
+      assert.match(missing.stderr, /offset marker/);
+      assert.ok(t.bytes().equals(before));
+
+      const emptyOffset = t.run('accept', ROW, 'grew past ceiling [offset:   ]', '--path', A);
+      assert.notEqual(emptyOffset.status, 0);
+      assert.match(emptyOffset.stderr, /offset marker/);
+
+      const badConsolidation = t.run('accept', ROW, 'grew past ceiling [consolidation: M-abc]', '--path', A);
+      assert.notEqual(badConsolidation.status, 0);
+      assert.match(badConsolidation.stderr, /offset marker/);
+    });
+
+    const files = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`crates/c/src/f${i}.rs`, 1]));
+    within(tree(files, { children_per_dir: { letter: 'b', disposition: 'permanent', armed: true, value: { 'crates/c/src': 15 } } }), (t) => {
+      const before = t.bytes();
+      const r = t.run('accept', 'children_per_dir', 'added one more module file', '--path', 'crates/c/src');
+      assert.notEqual(r.status, 0);
+      assert.match(r.stderr, /offset marker/);
+      assert.ok(t.bytes().equals(before));
+    });
+  });
+
+  it('accept allows structural rows with [offset: tightened ...] or [consolidation: M-641]', () => {
+    within(twoOverOneAtBaseline(), (t) => {
+      const withOffset = t.run('accept', ROW, 'split needed helper [offset: tightened crates/c/src/b.rs]', '--path', A);
+      assert.equal(withOffset.status, 0, withOffset.stderr);
+      assert.equal(t.baseline().rows[ROW].value[A], 900);
+    });
+
+    within(twoOverOneAtBaseline(), (t) => {
+      const withCard = t.run('accept', ROW, 'temporary growth [consolidation: M-641]', '--path', A);
+      assert.equal(withCard.status, 0, withCard.stderr);
+      assert.equal(t.baseline().rows[ROW].value[A], 900);
+    });
+  });
+
+  it('verify-accepts refuses structural raises without an offset marker and passes with one', () => {
+    const cases = [
+      ['prod_lines_per_file', A, { [ROW]: { value: { [A]: 850 } } }, { [ROW]: { value: { [A]: 900 } } }],
+      ['direct_deps_per_crate', 'crates/c/Cargo.toml', { direct_deps_per_crate: { value: { 'crates/c/Cargo.toml': 4 } } }, { direct_deps_per_crate: { value: { 'crates/c/Cargo.toml': 5 } } }],
+      ['children_per_dir', 'crates/c/src', { children_per_dir: { value: { 'crates/c/src': 15 } } }, { children_per_dir: { value: { 'crates/c/src': 16 } } }],
+      ['seam_surface', '(total)', { seam_surface: { value: 37 } }, { seam_surface: { value: 38 } }],
+    ];
+    for (const [row, key, headRows, stagedRows] of cases) {
+      within(gitTree({}, headRows), (t) => {
+        t.writeBaseline(stagedRows);
+        t.stageBaseline();
+
+        const refused = t.verifyAccepts(`raise ${row}\n\nRatchet-Accept: ${row} ${key} — legitimate growth explained here\n`);
+        assert.notEqual(refused.status, 0, `${row} without offset marker should fail`);
+        assert.match(refused.stderr, /offset marker/);
+
+        const withOffset = t.verifyAccepts(`raise ${row}\n\nRatchet-Accept: ${row} ${key} — legitimate growth [offset: tightened sibling]\n`);
+        assert.equal(withOffset.status, 0, withOffset.stdout + withOffset.stderr);
+
+        const withConsolidation = t.verifyAccepts(`raise ${row}\n\nRatchet-Accept: ${row} ${key} — legitimate growth [consolidation: M-641]\n`);
+        assert.equal(withConsolidation.status, 0, withConsolidation.stdout + withConsolidation.stderr);
+      });
+    }
+  });
+
+  it('non-structural rows keep existing behavior without an offset marker', () => {
+    within(gitTree({}, { mirror_markers: { value: 0 } }), (t) => {
+      t.writeBaseline({ mirror_markers: { value: 1 } });
+      t.stageBaseline();
+      const r = t.verifyAccepts('bump mirror_markers\n\nRatchet-Accept: mirror_markers (total) — justified without offset marker\n');
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+    });
+  });
+});
+
+describe('set rows (keyed by name or site, not by file)', () => {
+  const PARSER = 'crates/c/src/p.rs';
+  const rows = (value) => ({ ...fullBaseline({}), raw_pulldown_parser: { ...APP_ROWS.raw_pulldown_parser, value } });
+
+  it('a new site is red, and accept takes it by its key', () => {
+    within(tree({ [PARSER]: 'fn f() { Parser::new(s); }\n' }, rows({})), (t) => {
+      const check = t.run('check');
+      assert.equal(check.status, 1);
+      assert.match(check.stdout, /NEW raw parser call site 'crates\/c\/src\/p\.rs:1'/);
+      const accept = t.run('accept', 'raw_pulldown_parser', 'the one sanctioned site for this test', '--path', `${PARSER}:1`);
+      assert.equal(accept.status, 0, accept.stderr);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, { [`${PARSER}:1`]: 1 });
+    });
+  });
+
+  it('tighten keeps a site that is still there, though its key names no file', () => {
+    within(tree({ [PARSER]: 'fn f() { Parser::new(s); }\n' }, rows({ [`${PARSER}:1`]: 1 })), (t) => {
+      assert.equal(t.run('tighten').status, 0);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, { [`${PARSER}:1`]: 1 });
+    });
+  });
+
+  it('a site that is gone is stale while its file remains, and tighten drops it', () => {
+    within(tree({ [PARSER]: 'fn f() {}\n' }, rows({ [`${PARSER}:1`]: 1 })), (t) => {
+      assert.match(t.run('check').stdout, /no longer a raw parser call site/);
+      assert.equal(t.run('tighten').status, 0);
+      assert.deepEqual(t.baseline().rows.raw_pulldown_parser.value, {});
+    });
+  });
+});
+
+describe('row counters', async () => {
+  const { retrySettingCount, datedCommentLineCount } = await import(SCRIPT);
+
+  it('retrySettingCount counts a retry above 0 and a trace kept only on a retry, not 0 or a comment', () => {
+    const src = ['  retries: process.env.CI ? 2 : 0,', '    retry: 1,', "    trace: 'on-first-retry',", '  retries: 0,', '  // retries: 2,'].join('\n');
+    assert.equal(retrySettingCount(src), 3);
+  });
+
+  it('datedCommentLineCount counts comment lines with a date, not code, strings or trailing comments', () => {
+    const src = ['// fixed 2026-09-21', '/*', ' * also 2026-01-02', ' */', 'const d = "2026-09-21";', 'go(); // 2026-09-21'].join('\n');
+    assert.equal(datedCommentLineCount(src), 2);
   });
 });

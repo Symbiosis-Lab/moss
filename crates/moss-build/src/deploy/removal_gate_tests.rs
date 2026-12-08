@@ -102,7 +102,7 @@ fn the_refusal_for_a_moved_page_names_the_redirect_and_both_ways_out() {
         text,
         "Nothing published — 1 page would go offline, and you did not remove it:\n\
          \x20 /old/ now lives at /new/. To keep the old link working, add \"/old/\" = \"/new/\" under [redirects] in .moss/config.toml.\n\
-         Either keep the page working (for a moved page, add the redirect shown), or accept losing it and publish with `moss deploy --accept-removals`."
+         Either keep the page working (for a moved page, add the redirect shown), or accept losing it and publish with `moss publish --accept-removals`."
     );
 }
 
@@ -129,7 +129,7 @@ fn the_list_is_capped_at_twenty_with_the_rest_counted() {
     let text = refusal_text(&many);
     assert!(text.contains("23 pages"), "{text}");
     assert!(text.contains("/f19.html") && !text.contains("/f20.html"), "{text}");
-    assert!(text.contains("  and 3 more; `moss deploy --dry-run --json` lists every one\n"), "{text}");
+    assert!(text.contains("  and 3 more; `moss publish --dry-run --json` lists every one\n"), "{text}");
 }
 
 /// Only an `index.html` is served at its directory. Every other output keeps
@@ -395,6 +395,22 @@ fn redirect_lines_are_the_config_lines_for_every_move() {
     assert_eq!(lines, [r#""/review/old/" = "/review/new/""#, r#""/files/x.html" = "/archive/x.html""#]);
 }
 
+/// Each proposed redirect names the removals it keeps, so the app can draw one
+/// row per line without grouping them again.
+#[test]
+fn a_proposed_redirect_names_the_removals_it_keeps() {
+    let removed = [
+        moved("review/old/a.html", "review/new/a.html", "review/old/a.html"),
+        moved("review/old/b.html", "review/new/b.html", "review/old/b.html"),
+        moved("files/x.html", "archive/x.html", "files/x.html"),
+        address("feed.html", RemovalReason::Unexplained),
+    ];
+    let proposed = super::removal_gate::proposed_redirects(&pending_removals(&removed, None));
+    let kept: Vec<(&str, Vec<&str>)> =
+        proposed.iter().map(|r| (r.from.as_str(), r.paths.iter().map(String::as_str).collect())).collect();
+    assert_eq!(kept, [("/review/old/", vec!["review/old/a.html", "review/old/b.html"]), ("/files/x.html", vec!["files/x.html"])]);
+}
+
 /// A file name with a quote still gives a line TOML reads back as written.
 #[test]
 fn a_redirect_line_quotes_an_address_toml_can_read_back() {
@@ -633,4 +649,31 @@ async fn a_folder_with_colliding_names_builds_and_refuses_publish() {
         assert!(refusal.contains("[site] url") && refusal.contains("[site] domain"), "{build}: {refusal}");
         assert!(sealed.files().keys().any(|path| path.ends_with("photo.webp")), "{build}: the kept picture is published");
     }
+}
+
+/// The cloud renames a guest folder while the site is read, and back before the
+/// publish: the build holds what strangers wrote as the owner's pages. A folder
+/// nobody has written in yet is there. A named folder inside a guest folder
+/// that a visitor deleted stops nothing, so one visitor cannot stop every publish.
+#[tokio::test]
+async fn a_guest_folder_missing_from_the_build_refuses_publish_and_an_empty_one_does_not() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |rel: &str| folder.path().join(rel);
+    std::fs::create_dir_all(at(".moss")).unwrap();
+    std::fs::create_dir_all(at("gifts/new")).unwrap();
+    std::fs::write(at(".moss/config.toml"), "[build]\nguest = [\"gifts/new\", \"gifts/new/unsafe\"]\n").unwrap();
+    std::fs::write(at("index.md"), "Home\n").unwrap();
+    let root = crate::vault::paths::VaultRoot::resolve(folder.path());
+    let build = || async {
+        crate::deploy::one_shot::require_sealed(
+            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()), crate::build::PluginMode::Skip, false).await.unwrap(),
+        ).unwrap()
+    };
+    assert_eq!(super::removal_gate::refuse_output_collisions(&build().await), Ok(()));
+    std::fs::write(at("gifts/new/a.md"), "<script>x()</script>\n").unwrap();
+    std::fs::rename(at("gifts/new"), at("gifts/neu")).unwrap();
+    let sealed = build().await;
+    std::fs::rename(at("gifts/neu"), at("gifts/new")).unwrap();
+    let refusal = super::removal_gate::refuse_output_collisions(&sealed).unwrap_err();
+    assert!(refusal.contains("not in the site: gifts/new."), "{refusal}");
 }

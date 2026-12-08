@@ -7,7 +7,7 @@
 // shifted with no user action" churn.
 //
 // Every block widget that owns a row gets its estimate from here: the picture
-// and media-card blocks drawn below an embed's source line
+// and player blocks drawn below an embed's source line
 // (cm-block-embed-widgets.ts). They used to each do their
 // own arithmetic, or none — which is how the media widget ended up returning
 // one flat 180px for BOTH the audio and the video player (audio really
@@ -49,11 +49,6 @@ export const ROW_PADDING = 8;
 //  - audio: the native control bar. Fixed height, no intrinsic media size
 //    involved — 54px in Chromium at every wrapper width from 1px to 2000px.
 //  - video: see the aspect-ratio cache below.
-//  - card: the placeholder card, one line of icon + label + name plus its own
-//    padding. ~44px, and it CANNOT rewrap
-//    at any width — the name is `white-space: nowrap` + ellipsis and every
-//    sibling is `flex-shrink: 0`. Its height tracks `.cm-scroller`'s
-//    line-height, so it moves with the user's font settings.
 //
 // The defaults are Chromium's at default font settings; WKWebView (macOS) and
 // WebKitGTK (Linux) draw a different control bar, and any font-size change
@@ -62,10 +57,9 @@ export const ROW_PADDING = 8;
 // also what the FIRST layout of a document uses, before anything has rendered
 // to sample, so they need to be right.
 let audioPlayerHeight = 54;
-let mediaCardHeight = 44;
 
 /** Smallest height worth believing from a live sample. A real control bar,
- *  card or table row is a whole line of text tall; anything below this is a
+ *  control bar is a whole line of text tall; anything below this is a
  *  detached, `display:none` or mid-teardown element, and latching it would
  *  collapse every off-viewport estimate for the rest of the session. */
 const MIN_PLAUSIBLE_CHROME = 16;
@@ -96,7 +90,7 @@ export function recordVideoAspect(src: string | undefined, w: number, h: number)
 }
 
 /** The block shapes MediaEmbedBlockWidget can render. */
-export type MediaRowShape = 'audio' | 'video' | 'card';
+export type MediaRowShape = 'audio' | 'video';
 
 // [perf] Last-measured editor text-column width. `estimatedHeight` runs for
 // off-viewport blocks with NO view access, so it reads this instead of a fixed
@@ -146,8 +140,6 @@ export function sampleBlockChromeHeights(contentDOM: HTMLElement | null | undefi
   if (!contentDOM) return;
   const audio = sample(contentDOM, '.cm-media-embed-player > audio');
   if (audio > MIN_PLAUSIBLE_CHROME) audioPlayerHeight = audio;
-  const card = sample(contentDOM, '.cm-media-embed-card');
-  if (card > MIN_PLAUSIBLE_CHROME) mediaCardHeight = card;
 }
 
 /** Options for the shapes whose height is not a constant. */
@@ -164,14 +156,13 @@ export interface MediaRowContext {
  * Height of the `.cm-lp-image-row` root for a media embed of the given shape.
  * Includes ROW_PADDING.
  *
- * `audio` and `card` are constants (both self-calibrating, see above). `video`
+ * `audio` is a constant (self-calibrating, see above). `video`
  * needs the context: once its aspect ratio is known it scales with the column
  * exactly the way an image does, and unlike an image it DOES upscale past its
  * intrinsic width (`.cm-media-embed-video { width: 100% }`).
  */
 export function mediaRowHeight(shape: MediaRowShape, ctx: MediaRowContext = {}): number {
   if (shape === 'audio') return ROW_PADDING + audioPlayerHeight;
-  if (shape !== 'video') return ROW_PADDING + mediaCardHeight;
 
   const ratio = ctx.src ? videoAspect.get(ctx.src) : undefined;
   // Never seen this video play: it is still the 300x150 default replaced box.

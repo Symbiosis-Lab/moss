@@ -52,7 +52,7 @@ fn corpus() -> Vec<(&'static str, &'static str)> {
         ("prose only", "Hello.\n\nSecond paragraph.\n"),
         (
             "cjk prose then grid",
-            "河灣作為一個寫作計畫，記錄的是平凡人書寫的日常。\n\n\
+            "河灣作為一個觀鳥社團，記錄的是尋常鳥飛過的黃昏。\n\n\
              :::grid 2\n[A](a/)\n+++\n[B](b/)\n:::\n\nAfter.\n",
         ),
         (
@@ -120,7 +120,7 @@ fn plan_reassembles_with_source_lines_on() {
         blocks: None,
         emit_source_lines: true,
         implicit_figure: true,
-        source_line_offset: 0,
+        source_lines: None,
         warning_line_offset: 0,
         math: true,
         hard_line_breaks: false,
@@ -405,7 +405,7 @@ fn first_text_block_is_none_for_an_all_heading_and_rule_body() {
 #[test]
 fn first_text_block_skips_a_callout_even_though_it_is_blockquote_syntax() {
     // `> [!note] …` parses to the typed `Block::Callout`, not `Block::BlockQuote`
-    // — it renders as its own boxed component (same weight as a table or a
+    // — it renders as its own boxed component (same order as a table or a
     // figure), not running prose, so the locator must not stop here.
     assert_eq!(
         first_text_block_of("> [!note] Heads up\n> Body of the callout.\n\nReal paragraph.\n"),

@@ -519,6 +519,28 @@ fn a_later_build_day_renders_every_page_again() {
     assert!(carried.is_empty(), "carried pages into a new day:\n{}", carried.join("\n"));
 }
 
+/// A card's action link with an `until` date shows through that day and is
+/// gone from the listing on a build the next day, though no file changed.
+#[test]
+fn a_card_action_past_its_until_day_leaves_the_listing_on_the_next_build() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(
+        ".moss/config.toml",
+        "[site]\ndomain = \"example.com\"\n\n[fields.signup]\ntype = \"url\"\ncard = true\ntext = \"Sign up\"\nuntil = \"deadline\"\n\n[fields.deadline]\ntype = \"date\"\n",
+    );
+    site.write("calls/index.md", "---\ntitle: Calls\n---\n");
+    site.write("calls/prize.md", "---\ntitle: Prize\nsignup: https://example.org/signup\ndeadline: 2026-03-14\n---\n\nOpen.\n");
+    let listing = |root: &Path| String::from_utf8(published(root)["calls/index.html"].clone()).unwrap();
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773446400"); // 2026-03-14 UTC
+    site.sealed();
+    assert!(listing(site.root()).contains("https://example.org/signup"), "the deadline day still shows it");
+    std::env::set_var("SOURCE_DATE_EPOCH", "1773532800"); // 2026-03-15 UTC
+    build(site.root(), BuildTrigger::Unobserved);
+    std::env::remove_var("SOURCE_DATE_EPOCH");
+    assert!(!listing(site.root()).contains("https://example.org/signup"), "the day after drops it");
+}
+
 /// A carried page's bytes come from the last generation, not from staging, so
 /// a build after staging is cleared still publishes what a full render would.
 #[test]
@@ -971,14 +993,18 @@ fn long_page(title: &str) -> String {
     format!("---\ntitle: {title}\n---\n\n## Morning\n\n{words}\n\n## Evening\n\n{words}\n")
 }
 
-/// `[site].floating_nav` changes only the pages that can show the island, so a
-/// watch save of `config.toml` that flips it renders those and carries the
-/// rest; any other change to the file still renders everything.
+/// `[site].floating_nav` changes only the pages with a path, so a watch save of
+/// `config.toml` that flips it renders those and carries the rest; any other
+/// change to the file still renders everything. A `contents: pictures` page has
+/// the island either way, and changes only in what its path's words do.
 #[test]
 fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let site = Site::new();
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("about.md", "---\ntitle: About\nbreadcrumb: false\n---\n\nAbout us.\n");
     site.write("notes/long.md", &long_page("Long"));
+    site.write("notes/pictures.md", &long_page("Pictures").replacen("---\n\n", "contents: pictures\n---\n\n", 1));
     site.sealed();
     let config = site.root().join(".moss/config.toml");
     let save = |text: &str| {
@@ -988,13 +1014,33 @@ fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
 
     for flag in ["true", "false"] {
         let record = save(&format!("[site]\ndomain = \"example.com\"\nfloating_nav = {flag}\n"));
-        assert_eq!(count(&record, "pages_rendered"), 1, "floating_nav = {flag}: {record}");
+        assert_eq!(count(&record, "pages_rendered"), 5, "floating_nav = {flag}: {record}");
         assert!(count(&record, "pages_carried") > 0, "floating_nav = {flag}: {record}");
         assert_publishes_a_full_render(&site);
     }
 
     let record = save("[site]\ndomain = \"example.org\"\nfloating_nav = false\n");
     assert!(rendered_everything(&record), "{record}");
+    assert_publishes_a_full_render(&site);
+}
+
+/// The folders' listings are one file every page's path reads, so a new page
+/// changes that file and not the pages of other folders.
+#[test]
+fn a_new_page_under_floating_nav_leaves_other_folders_pages_carried() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let site = Site::new();
+    site.write(".moss/config.toml", "[site]\nfloating_nav = true\n");
+    site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
+    site.write("tools/hammer.md", "---\ntitle: Hammer\n---\n\nA hammer.\n");
+    site.write("tools/saw.md", "---\ntitle: Saw\n---\n\nA saw.\n");
+    site.sealed();
+
+    site.write("notes/gamma.md", "---\ntitle: Gamma\n---\n\nA third note.\n");
+    let record = build(site.root(), BuildTrigger::ContentOnly(vec![site.root().join("notes/gamma.md")]));
+    assert!(count(&record, "pages_carried") >= 2, "{record}");
+    let index = fs::read_to_string(MossPaths::new(site.root()).current_ptr().join("_moss/folders.json")).unwrap();
+    assert!(index.contains("Gamma"), "{index}");
     assert_publishes_a_full_render(&site);
 }
 
@@ -1061,21 +1107,29 @@ fn a_publish_of_the_sealed_generation_leaves_the_last_seal_standing() {
     assert_publishes_a_full_render(&site);
 }
 
-/// The app opening a folder runs its plugins' import as the person's run; any
-/// other build's run is a build's, which reaches no network.
+/// Opening a folder lets its plugins reach their hosts as the person's run does,
+/// and tells them nobody pressed anything, so a channel signed out opens no sign-in. Any
+/// other build's run is a build's.
 #[test]
-fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s() {
+fn opening_a_folder_gives_plugins_the_person_s_reach_and_no_person_to_sign_in() {
     let site = Site::new();
+    let mut server = mockito::Server::new();
+    server.mock("GET", "/comments").with_body("[]").create();
     site.write(
         ".moss/plugins/importer/manifest.json",
-        r#"{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"]}"#,
+        &format!(r#"{{"name":"importer","version":"1.0.0","entry":"main.js","global_name":"Importer","capabilities":["process"],"network":{{"hosts":["{}"]}}}}"#, server.host_with_port()),
     );
     site.write(
         ".moss/plugins/importer/main.js",
-        r#"var Importer = (() => ({ async process(ctx) { await globalThis.__TAURI__.core.invoke("write_plugin_file", { relativePath: "trigger", content: ctx.trigger }); return { success: true }; } }))();"#,
+        &r#"var Importer = (() => ({ async process(ctx) {
+            const invoke = globalThis.__TAURI__.core.invoke;
+            const host = await invoke("http_get", { url: "URL" }).then(() => "reached", () => "refused");
+            await invoke("write_plugin_file", { relativePath: "run", content: ctx.trigger + " " + host });
+            return { success: true };
+        } }))();"#.replace("URL", &format!("{}/comments", server.url())),
     );
-    let heard = site.root().join(".moss/plugins/importer/trigger");
-    let trigger_of_the_run = || {
+    let heard = site.root().join(".moss/plugins/importer/run");
+    let the_run = || {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         while !heard.exists() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -1084,9 +1138,9 @@ fn the_folder_opening_runs_the_import_as_the_person_s_and_a_build_as_a_build_s()
     };
 
     serve_with(site.root(), &new_cell(), BuildTrigger::Full, moss_build::build::PluginMode::NonBlocking);
-    assert_eq!(trigger_of_the_run(), "settings_manual");
+    assert_eq!(the_run(), "background reached");
 
     fs::remove_file(&heard).unwrap();
     build_with(site.root(), BuildTrigger::Full, moss_build::build::PluginMode::Blocking, None);
-    assert_eq!(trigger_of_the_run(), "background");
+    assert_eq!(the_run(), "background refused");
 }

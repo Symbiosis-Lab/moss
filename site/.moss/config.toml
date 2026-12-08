@@ -1,7 +1,7 @@
 schema_version = 4
 
 [build]
-passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "home"]
+passthrough = ["index.html", "zh-hans/index.html", "zh-hant/index.html", "assets/brand", "assets/platforms", "home", "start.md"]
 [channels.email]
 
 [site]
@@ -14,18 +14,20 @@ rss_footer = false
 selection_tools = true
 # The docs show no page numbers: previous and next without "2 of 4".
 series_position = false
+# On a long page the trail comes back on a scroll up, and a wide window shows the page's sections in its margin.
+floating_nav = true
 
 # Each docs page names the pages it leans on and the ones to read next.
 [fields.builds_on]
 type  = "pages"
 place = "facts"
-label = "Builds on"
+label = { en = "Builds on", zh-hans = "先读", zh-hant = "先讀" }
 in    = ["docs"]
 
 [fields.goes_on_to]
 type  = "pages"
 place = "end"
-label = "Goes on to"
+label = { en = "Goes on to", zh-hans = "接着读", zh-hant = "接著讀" }
 in    = ["docs"]
 
 [redirects]

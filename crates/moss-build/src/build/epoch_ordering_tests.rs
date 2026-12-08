@@ -53,7 +53,7 @@ fn cfg(folder: &std::path::Path, epoch: u64) -> PipelineConfig {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        // shell_attached: false + exits_after_build: true routes the seal
+        // No shell + exits_after_build: true routes the seal
         // (materialize_and_promote) through run_pipeline's
         // SYNCHRONOUS arm (build.rs's "No app context..." branch) instead of
         // a detached background task — the whole point here, since the test
@@ -215,7 +215,7 @@ fn folder_lock_is_free(folder: &std::path::Path) -> bool {
 }
 
 /// A second moss process that starts building a folder while a one-shot build
-/// of it (`moss build`, `moss deploy`) is between its render and its
+/// of it (`moss build`, `moss publish`) is between its render and its
 /// promotion must wait for that promotion.
 ///
 /// The stylesheet is named by its content hash, so two builds with different
@@ -614,7 +614,7 @@ async fn a_seal_removes_the_output_of_an_encode_whose_source_went() {
     let (kept, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), kept, encodes.clone()).await;
     assert!(stage.join("clip.mp4").is_file(), "a running encode's output was swept");
-    encodes.end_item("clip.mov", 1, [], false, &[]);
+    encodes.end_item("clip.mov", 1, [], false, false, &[]);
     encodes.end_run(1);
     let (render, _) = crate::build::lifecycle::show_render(&fx.mp, true);
     serving_tail_with_encodes(&fx, sealed_pages(&stage, &["index.html", "extra/index.html"]), render, encodes).await;

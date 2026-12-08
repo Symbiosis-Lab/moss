@@ -201,11 +201,11 @@ fn normalize_html(content: &str) -> String {
     // Normalize an article's own date line, which `format_article_date`
     // renders in the site's language rather than the numeric "YYYY · M · D"
     // form above (still used, unchanged, by a listing card's compact date —
-    // the two regexes just above this one). English: "Month D, YYYY" /
-    // "Month YYYY"; Chinese (zh-hans/zh-hant): "YYYY年M月D日" / "YYYY年M月". The
+    // the two regexes just above this one). English: "Mon D, YYYY" /
+    // "Mon YYYY"; Chinese (zh-hans/zh-hant): "YYYY年M月D日" / "YYYY年M月". The
     // day-inclusive pattern runs first so the month-only one can't leave a
     // stray "日" behind.
-    let month_names = "January|February|March|April|May|June|July|August|September|October|November|December";
+    let month_names = "(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*";
     let date_en_full_re =
         regex::Regex::new(&format!(r"(?:{month_names}) \d{{1,2}}, \d{{4}}")).unwrap();
     normalized = date_en_full_re.replace_all(&normalized, "[DATE]").to_string();
@@ -222,14 +222,14 @@ fn normalize_html(content: &str) -> String {
 
     // Sort moss-card elements to handle filesystem ordering differences between macOS/Linux
     // Extract all moss-card elements, sort them, and replace the section
-    let article_item_re = regex::Regex::new(r#"<p class="moss-card"><a href="[^"]+"><span class="date">\[DATE\]</span><span class="title">[^<]+</span></a></p>"#).unwrap();
+    let article_item_re = regex::Regex::new(r#"<p class="moss-card" data-shape="minimal"><a href="[^"]+"><span class="date">\[DATE\]</span><span class="title">[^<]+</span></a></p>"#).unwrap();
     let mut article_items: Vec<&str> = article_item_re.find_iter(&normalized).map(|m| m.as_str()).collect();
     if article_items.len() > 1 {
         article_items.sort();
         // Replace all article items with sorted versions
         let sorted_items = article_items.join("\n");
         // Find the section containing article items and replace
-        let section_re = regex::Regex::new(r#"(<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*)(<p class="moss-card">.*?</p>\s*)+"#).unwrap();
+        let section_re = regex::Regex::new(r#"(<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*)(<p class="moss-card" data-shape="minimal">.*?</p>\s*)+"#).unwrap();
         if let Some(cap) = section_re.find(&normalized) {
             let section_start = cap.as_str();
             if let Some(prefix_match) = regex::Regex::new(r#"<section class="moss-cards-minimal-year-group minimal">\s*<h2>\[YEAR\]</h2>\s*"#).unwrap().find(section_start) {
@@ -702,7 +702,7 @@ fn snapshot_places_route_site() {
 /// generator version the hash is a function of `tiles.json` (the
 /// gazetteer's cells and the fit they were chosen for), not of page content
 /// (see `place_map_assets::assets_hash`'s own tests for the gazetteer half
-/// of that claim). Their brotli-q11 size is page weight
+/// of that claim). Their brotli-q11 size is page order
 /// the explorer's later task will actually serve, so it is pinned here the
 /// same way `svg.rs`'s own `the_world_map_stays_under_its_inline_budget`
 /// pins the places-root aggregate map: measured at landing (this commit)
@@ -1117,6 +1117,13 @@ fn snapshot_folder_embed_site() {
 }
 
 #[test]
+fn snapshot_stream_site() {
+    // `children_style: stream`: a reply thread drawn as one unit, a body with
+    // a heading, a footnote and a folder-relative image, and a folder as a row.
+    run_snapshot_test("stream-site");
+}
+
+#[test]
 fn snapshot_folder_passthrough_iframe() {
     // Companion to folder-embed-site: that fixture exercises the
     // markdown-index folder LISTING branch (FolderListing); this one
@@ -1329,8 +1336,8 @@ fn test_homepage_collection_cards_with_covers() {
 
     // Should have title and count in card content
     assert!(
-        homepage_content.contains("moss-card-content"),
-        "Collection cards should have moss-card-content section"
+        homepage_content.contains("moss-card-body"),
+        "Collection cards should have moss-card-body section"
     );
 }
 
@@ -2452,13 +2459,13 @@ fn event_page_shows_event_facts_in_the_meta_line() {
     let concert = page("events/concert");
     let line = date_line(&concert);
     assert!(
-        line.contains(r#"<time class="moss-event-time" datetime="2054-11-01T14:00"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">November</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2054</span><span class="moss-when-sep">, </span><span class="moss-when-time">2:00–4:00 PM</span></time>"#),
+        line.contains(r#"<time class="moss-event-time" datetime="2054-11-01T14:00"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">Nov</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2054</span><span class="moss-when-sep">, </span><span class="moss-when-time">2:00–4:00 PM</span></time>"#),
         "{line}"
     );
     assert!(line.contains(r#"<span class="moss-event-place">Town Hall</span>"#), "{line}");
     assert!(line.contains(r#"<a class="moss-event-link moss-event-tickets" href="https://tickets.example.org/autumn">Tickets</a>"#), "{line}");
     assert!(line.contains(r#"<a class="moss-event-link moss-event-online" href="https://stream.example.org/autumn">Online</a>"#), "{line}");
-    assert!(!line.contains("October"), "the posted date is not shown beside the event time: {line}");
+    assert!(!line.contains("Oct"), "the posted date is not shown beside the event time: {line}");
 
     let cancelled = date_line(&page("events/cancelled")).to_string();
     assert!(cancelled.contains(r#"data-status="cancelled""#), "{cancelled}");
@@ -2467,18 +2474,18 @@ fn event_page_shows_event_facts_in_the_meta_line() {
         cancelled.find("moss-event-status").unwrap() < cancelled.find("moss-event-time").unwrap(),
         "the status is read before the struck time: {cancelled}"
     );
-    assert!(visible_text(&cancelled).contains("Sunday, March 14, 2027, 7:30 PM"), "{cancelled}");
+    assert!(visible_text(&cancelled).contains("Sunday, Mar 14, 2027, 7:30 PM"), "{cancelled}");
 
     let festival = date_line(&page("events/festival")).to_string();
     assert!(
         festival.contains(r#"datetime="2026-12-04">"#)
-            && visible_text(&festival).contains("Friday, December 4, 2026 – Sunday, December 6, 2026"),
+            && visible_text(&festival).contains("Friday, Dec 4, 2026 – Sunday, Dec 6, 2026"),
         "{festival}"
     );
 
     let review = page("events/review");
     assert!(!date_line(&review).contains("moss-event"), "an ordinary dated article has no event markup");
-    assert!(date_line(&review).contains("September 15, 2026"));
+    assert!(date_line(&review).contains("Sep 15, 2026"));
 }
 
 /// The reading-size control sits on a dated article, not on an event page,
@@ -2517,7 +2524,7 @@ fn upcoming_group_orders_events_by_when_and_marks_the_time() {
         assert!(html.contains(r#"<section class="moss-cards-group" data-group="upcoming">"#), "{page}");
         assert!(html.contains(r#"<section class="moss-cards-group" data-group="earlier">"#), "{page}");
         assert!(
-            html.contains(r#"<time class="moss-when" datetime="2099-03-01T19:30"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">March</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2099</span><span class="moss-when-sep">, </span><span class="moss-when-time">7:30–10:00 PM</span></time><span class="moss-event-sep"> · </span><span class="moss-event-upcoming">Upcoming</span><span class="moss-event-sep"> · </span><span class="moss-event-place">Grand Hall</span>"#),
+            html.contains(r#"<time class="moss-when" datetime="2099-03-01T19:30"><span class="moss-when-weekday">Sunday</span>, <span class="moss-when-month">Mar</span> <span class="moss-when-day">1</span>, <span class="moss-when-year">2099</span><span class="moss-when-sep">, </span><span class="moss-when-time">7:30–10:00 PM</span></time><span class="moss-event-sep"> · </span><span class="moss-event-upcoming">Upcoming</span><span class="moss-event-sep"> · </span><span class="moss-event-place">Grand Hall</span>"#),
             "{page}"
         );
     }

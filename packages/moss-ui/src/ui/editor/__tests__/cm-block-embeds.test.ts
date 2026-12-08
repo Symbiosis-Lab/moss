@@ -9,13 +9,13 @@ import { criticmarkupExtension } from '@symbiosis-lab/moss-syntax/cm6';
 import { commentExtension } from '../cm-comment';
 import {
   blockEmbedsExtension,
-  blockEmbedsIn, blockEmbedOnLine, embedAt,
+  embedAt,
   type ResolveEmbedFn,
 } from '../cm-block-embeds';
+import { blockEmbedsIn, blockEmbedOnLine } from '../cm/embed/embed-lines';
 import { MediaEmbedBlockWidget, type ResolveImageFn } from '../cm-block-embed-widgets';
 import { markdownStyleExtension } from '../cm-markdown-style';
 import { refsResolvedEffect } from '../cm-reference-resolver';
-import type { FolderCardDetail } from '../cm-media-embed';
 
 describe('a link-wrapped embed alone on its line is one block, its source untouched', () => {
   // `[![[x.jpg]]](url)` renders as ONE clickable image block — the
@@ -199,84 +199,46 @@ describe('block embed widget: below the source line, replacing nothing', () => {
   });
 });
 
-// ── MediaEmbedBlockWidget ──────
-// Mirrors the harness in cm-image-block.test.ts: construct the widget
-// directly, call `.toDOM()`, assert on the produced DOM (jsdom).
+// ── MediaEmbedBlockWidget: the native player of a resolved video or audio file ──
+// Constructed directly, `.toDOM()` asserted on in jsdom.
 
 function mediaWidget(over: Partial<{
-  kind: string;
-  name: string;
+  kind: 'video' | 'audio';
   target: string;
   intraLineOffset: number;
   onSetWidth: (from: number, to: number, w: string | null) => void;
-  resizable: boolean;
   width: string;
-  folder: FolderCardDetail;
+  src: string;
 }> = {}) {
   return new MediaEmbedBlockWidget({
-    kind: over.kind ?? 'folder',
-    name: over.name ?? 'Resources/app',
-    target: over.target ?? over.name ?? 'Resources/app',
+    kind: over.kind ?? 'video',
+    target: over.target ?? 'clip.mp4',
     intraLineOffset: over.intraLineOffset ?? 0,
     onSetWidth: over.onSetWidth ?? (() => {}),
-    resizable: over.resizable ?? true,
     width: over.width,
-    folder: over.folder,
+    src: over.src ?? 'moss-source://localhost/clip.mp4',
   });
 }
 
 describe('MediaEmbedBlockWidget structure', () => {
-  test('outer element is the .cm-lp-image-row inset wrapper', () => {
+  test('the player sits directly in the .cm-lp-image-row inset wrapper', () => {
     const dom = mediaWidget().toDOM();
     expect(dom.classList.contains('cm-lp-image-row')).toBe(true);
-    // the card is the direct child of the inset row
-    expect(dom.querySelector(':scope > .cm-media-embed-card')).toBeTruthy();
+    expect(dom.querySelector(':scope > .cm-media-embed-player > video[controls]')).toBeTruthy();
   });
 
-  test('renders the kind label and the target name', () => {
-    const dom = mediaWidget({ kind: 'pdf', name: 'report.pdf' }).toDOM();
-    const label = dom.querySelector('.cm-media-embed-label');
-    const name = dom.querySelector('.cm-media-embed-name');
-    expect(label?.textContent).toBe('pdf');
-    expect(name?.textContent).toBe('report.pdf');
-  });
-
-  test('unknown kind falls back to a generic embed label/icon', () => {
-    const dom = mediaWidget({ kind: 'wat', name: 'x' }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-label')?.textContent).toBe('embed');
-    expect(dom.querySelector('.cm-media-embed-icon')?.textContent).toBeTruthy();
-  });
-});
-
-describe('MediaEmbedBlockWidget — inert target name (no navigation)', () => {
-  test.each([
-    ['data:text/html,<script>alert(1)</script>'],
-    ['https://evil.example/x'],
-  ])('%s is rendered as inert text, never an anchor/src', (evil) => {
-    const dom = mediaWidget({ kind: 'external', name: evil }).toDOM();
-    const name = dom.querySelector('.cm-media-embed-name') as HTMLElement;
-    // exact escaped text, no markup injected
-    expect(name.textContent).toBe(evil);
-    expect(name.querySelector('script')).toBeNull();
-    // no navigable element anywhere in the card
-    expect(dom.querySelector('a')).toBeNull();
-    expect(dom.querySelector('[href]')).toBeNull();
-    expect(dom.querySelector('[src]')).toBeNull();
+  test('an audio file gets an audio element', () => {
+    expect(mediaWidget({ kind: 'audio' }).toDOM().querySelector('audio[controls]')).toBeTruthy();
   });
 });
 
 describe('MediaEmbedBlockWidget — resize handle', () => {
-  test('resizable:true appends a .cm-lp-image-handle (reused image CSS)', () => {
-    const dom = mediaWidget({ resizable: true }).toDOM();
+  test('the player has a .cm-lp-image-handle (reused image CSS)', () => {
+    const dom = mediaWidget().toDOM();
     const handle = dom.querySelector('.cm-lp-image-handle');
     expect(handle).toBeTruthy();
     expect(handle!.querySelector('svg')).toBeTruthy();
     expect(handle!.getAttribute('aria-label')).toBe('Resize embed');
-  });
-
-  test('resizable:false omits the handle', () => {
-    const dom = mediaWidget({ resizable: false }).toDOM();
-    expect(dom.querySelector('.cm-lp-image-handle')).toBeNull();
   });
 
   test('drag commits a percent width with coords resolved at gesture time', () => {
@@ -293,11 +255,11 @@ describe('MediaEmbedBlockWidget — resize handle', () => {
       requestMeasure: () => {},
     } as any;
     const onSetWidth = vi.fn();
-    const dom = mediaWidget({ resizable: true, onSetWidth }).toDOM(fakeView);
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
+    const dom = mediaWidget({ onSetWidth }).toDOM(fakeView);
+    const player = dom.querySelector('.cm-media-embed-player') as HTMLElement;
     // content basis 600px; drag the handle right by 60px from a 300px start.
     (dom as any).getBoundingClientRect = () => mediaRect(600);
-    card.getBoundingClientRect = () => mediaRect(300);
+    player.getBoundingClientRect = () => mediaRect(300);
     const handle = dom.querySelector('.cm-lp-image-handle') as HTMLElement;
     handle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 0, bubbles: true, cancelable: true }));
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 60 }));
@@ -308,39 +270,27 @@ describe('MediaEmbedBlockWidget — resize handle', () => {
 });
 
 describe('MediaEmbedBlockWidget — width', () => {
-  test('explicit width applies to the card', () => {
-    const card = mediaWidget({ width: '55%' }).toDOM()
-      .querySelector('.cm-media-embed-card') as HTMLElement;
-    expect(card.style.width).toBe('55%');
+  test('explicit width applies to the player', () => {
+    const player = mediaWidget({ width: '55%' }).toDOM()
+      .querySelector('.cm-media-embed-player') as HTMLElement;
+    expect(player.style.width).toBe('55%');
   });
 
-  test('no explicit width leaves inline width unset (CSS width:100% wins)', () => {
-    const card = mediaWidget().toDOM().querySelector('.cm-media-embed-card') as HTMLElement;
-    expect(card.style.width).toBe('');
+  test('no explicit width leaves inline width unset', () => {
+    const player = mediaWidget().toDOM().querySelector('.cm-media-embed-player') as HTMLElement;
+    expect(player.style.width).toBe('');
   });
 });
 
 describe('MediaEmbedBlockWidget — eq()', () => {
   test('width difference makes widgets unequal (resize repaints)', () => {
-    const a = mediaWidget({ width: '50%' });
-    const b = mediaWidget({ width: '60%' });
-    expect(a.eq(b)).toBe(false);
+    expect(mediaWidget({ width: '50%' }).eq(mediaWidget({ width: '60%' }))).toBe(false);
   });
 
-  test('kind / name / resizable differences flip eq()', () => {
+  test('kind / target differences flip eq()', () => {
     const base = mediaWidget();
-    expect(base.eq(mediaWidget({ kind: 'pdf' }))).toBe(false);
-    expect(base.eq(mediaWidget({ name: 'other' }))).toBe(false);
-    expect(base.eq(mediaWidget({ resizable: false }))).toBe(false);
-  });
-
-  test('a folder detail change flips eq() — a stale count must repaint', () => {
-    const base = mediaWidget({ folder: mediaFolderDetail() });
-    expect(base.eq(mediaWidget({ folder: mediaFolderDetail() }))).toBe(true);
-    expect(base.eq(mediaWidget({ folder: mediaFolderDetail({ title: 'Other' }) }))).toBe(false);
-    expect(base.eq(mediaWidget({ folder: mediaFolderDetail({ childCount: 13 }) }))).toBe(false);
-    expect(base.eq(mediaWidget({ folder: mediaFolderDetail({ chips: ['sort:date'] }) }))).toBe(false);
-    expect(base.eq(mediaWidget())).toBe(false);
+    expect(base.eq(mediaWidget({ kind: 'audio' }))).toBe(false);
+    expect(base.eq(mediaWidget({ target: 'other.mp4' }))).toBe(false);
   });
 
   test('identical config is equal', () => {
@@ -348,199 +298,9 @@ describe('MediaEmbedBlockWidget — eq()', () => {
   });
 });
 
-function mediaFolderDetail(over: Partial<FolderCardDetail> = {}): FolderCardDetail {
-  return {
-    title: over.title !== undefined ? over.title : 'Awards',
-    childCount: over.childCount !== undefined ? over.childCount : 12,
-    chips: over.chips ?? ['style:grid', 'sort:weight'],
-  };
-}
-
-describe('MediaEmbedBlockWidget — folder card', () => {
-  const meta = (d: Partial<FolderCardDetail>) =>
-    mediaWidget({ kind: 'folder', folder: mediaFolderDetail(d) }).toDOM();
-
-  test('the index title replaces the target name', () => {
-    const dom = meta({ title: '獎項' });
-    expect(dom.querySelector('.cm-media-embed-name')?.textContent).toBe('獎項');
-  });
-
-  test('an unknown title falls back to the target name', () => {
-    const dom = mediaWidget({ kind: 'folder', name: 'awards', folder: mediaFolderDetail({ title: null }) }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-name')?.textContent).toBe('awards');
-  });
-
-  test.each([
-    [12, '12 pages', false],
-    [1, '1 page', false],
-    [0, '0 pages', true],
-  ] as const)('childCount %i renders %j', (childCount, text, muted) => {
-    const count = meta({ childCount }).querySelector('.cm-media-embed-count') as HTMLElement;
-    expect(count.textContent).toBe(text);
-    expect(count.classList.contains('cm-media-embed-count--empty')).toBe(muted);
-  });
-
-  test('an unknown folder renders NO count element, but keeps its chips', () => {
-    // "found and zero" and "unknown" must be different states on screen.
-    const dom = meta({ childCount: null });
-    expect(dom.querySelector('.cm-media-embed-count')).toBeNull();
-    expect(dom.querySelectorAll('.cm-media-embed-chip')).toHaveLength(2);
-  });
-
-  test('chips render in the order given, as inert text', () => {
-    const chips = [...meta({}).querySelectorAll('.cm-media-embed-chip')];
-    expect(chips.map((c) => c.textContent)).toEqual(['style:grid', 'sort:weight']);
-    expect(chips[0].querySelector('*')).toBeNull();
-  });
-
-  test('a non-folder card grows no meta group', () => {
-    expect(mediaWidget({ kind: 'pdf' }).toDOM().querySelector('.cm-media-embed-meta')).toBeNull();
-  });
-});
-
 function mediaRect(width: number): DOMRect {
   return { width, height: 40, left: 0, top: 0, right: width, bottom: 40, x: 0, y: 0, toJSON() {} } as DOMRect;
 }
-
-function followableMedia(over: Record<string, unknown> = {}) {
-  return new MediaEmbedBlockWidget({
-    kind: 'folder',
-    name: 'notes',
-    target: 'notes',
-    intraLineOffset: 0,
-    onSetWidth: () => {},
-    resizable: false,
-    ...over,
-  } as never);
-}
-
-/** Run `fn` with `navigator.platform` reporting macOS, then put it back.
- *  `platform` lives on the prototype, so restoring means DELETING the own
- *  property when there was none — a plain re-define leaks 'MacIntel' into
- *  every later test in the file. */
-function asMacPlatformMedia(fn: () => void): void {
-  const prior = Object.getOwnPropertyDescriptor(navigator, 'platform');
-  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
-  try {
-    fn();
-  } finally {
-    if (prior) Object.defineProperty(navigator, 'platform', prior);
-    else delete (navigator as unknown as Record<string, unknown>).platform;
-  }
-}
-
-describe('MediaEmbedBlockWidget — following the card', () => {
-  test('two embeds sharing a basename are NOT the same widget', () => {
-    // The card renders the basename, so `name` cannot tell these apart — and
-    // `onFollow` closes over the target, so a wrong DOM reuse makes the card
-    // open the previous file.
-    const a = followableMedia({ kind: 'pdf', name: 'paper.pdf', target: 'docs/paper.pdf' });
-    const b = followableMedia({ kind: 'pdf', name: 'paper.pdf', target: 'archive/paper.pdf' });
-    expect(a.eq(b as never)).toBe(false);
-  });
-
-  test('followability is part of identity', () => {
-    const inert = followableMedia({ kind: 'folder', name: 'notes' });
-    const live = followableMedia({ kind: 'folder', name: 'notes', onFollow: () => {} });
-    expect(inert.eq(live as never)).toBe(false);
-  });
-
-  test('a followable card is clickable only with the modifier held', () => {
-    const follow = vi.fn();
-    const dom = followableMedia({ kind: 'folder', name: 'notes', onFollow: follow }).toDOM();
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-
-    expect(card.classList.contains('cm-link-clickable')).toBe(true);
-
-    card.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(follow).not.toHaveBeenCalled();
-
-    card.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
-    expect(follow).toHaveBeenCalledTimes(1);
-
-    card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    expect(follow).toHaveBeenCalledTimes(2);
-  });
-
-  test('on macOS, Ctrl+click opens the menu instead of following', () => {
-    // Ctrl+click IS the secondary click there: WebKit fires contextmenu AND
-    // click, so honouring Ctrl would navigate out from under the menu.
-    asMacPlatformMedia(() => {
-      const follow = vi.fn();
-      const dom = followableMedia({ onFollow: follow }).toDOM();
-      const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-
-      card.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-      expect(follow).not.toHaveBeenCalled();
-
-      card.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
-      expect(follow).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  test('a card with nothing to open advertises nothing', () => {
-    const dom = followableMedia({ kind: 'folder', name: 'notes' }).toDOM();
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-    expect(card.classList.contains('cm-link-clickable')).toBe(false);
-    // No listener either: a modifier click must not throw or navigate.
-    card.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
-  });
-
-  test('a chord-held handle drag is swallowed, not merely declined', () => {
-    // Declining is not enough: the click bubbles to the editor-level handler,
-    // which maps a widget click to the end of the source line — inside the link
-    // for a link-wrapped card — and navigates, losing the width just set.
-    const outer = document.createElement('div');
-    document.body.appendChild(outer);
-    const seen: MouseEvent[] = [];
-    outer.addEventListener('click', (e) => seen.push(e as MouseEvent));
-    try {
-      const dom = followableMedia({ resizable: true, onFollow: () => {} }).toDOM();
-      outer.appendChild(dom);
-      const handle = dom.querySelector('.cm-lp-image-handle') as HTMLElement;
-      handle.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-      expect(seen).toHaveLength(0);
-    } finally {
-      outer.remove();
-    }
-  });
-
-  test('a card owns its right-click even with nothing to open', () => {
-    // The native webview menu never leaks onto moss chrome; with no action to
-    // offer, owning it means suppressing that menu and showing none.
-    const dom = followableMedia({ kind: 'folder', name: 'notes' }).toDOM();
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-    card.dispatchEvent(e);
-    expect(e.defaultPrevented).toBe(true);
-    expect(document.querySelector('.ctx-menu')).toBeNull();
-  });
-
-  test('a chord-held drag of the resize handle does not navigate', () => {
-    // The handle is a child of the card, and preventDefault on its pointerdown
-    // does not suppress the click that arrives on release.
-    const follow = vi.fn();
-    const dom = followableMedia({ resizable: true, onFollow: follow }).toDOM();
-    const card = dom.querySelector('.cm-media-embed-card') as HTMLElement;
-    const handle = card.querySelector('.cm-lp-image-handle') as HTMLElement;
-    expect(handle).not.toBeNull();
-
-    handle.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
-    expect(follow).not.toHaveBeenCalled();
-  });
-
-  test('a player carries no follow affordance, deliberately', () => {
-    // A <video> owns its own gestures and its native menu is the only door to
-    // playback speed / PiP / save. Following stays available via Mod-Enter on
-    // the source line.
-    const dom = followableMedia({
-      kind: 'video', name: 'clip.mp4', target: 'clip.mp4',
-      src: 'moss-source://localhost/clip.mp4', onFollow: () => {},
-    }).toDOM();
-    expect(dom.querySelector('.cm-media-embed-player')).not.toBeNull();
-    expect(dom.querySelector('.cm-link-clickable')).toBeNull();
-  });
-});
 
 describe('the picture below an embed line is wired to the editor callbacks', () => {
   // The widget's own behaviour is tested in cm-image-block.test.ts against a

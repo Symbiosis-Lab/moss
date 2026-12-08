@@ -24,7 +24,7 @@ const KNOWN_KEYS: &[&str] = &["style", "where"];
 pub struct DataOptions {
     pub style: Style,
     /// Every `where:<column>=<value>`; a row is shown only when it matches all.
-    pub filters: Vec<(String, String)>,
+    pub filters: Vec<crate::page::listing::Where>,
     /// What the build should warn about: unknown keys and malformed values.
     pub problems: Vec<String>,
 }
@@ -42,8 +42,8 @@ impl DataOptions {
                 ("style", "table") => out.style = Style::Table,
                 ("style", "list") => out.style = Style::List,
                 ("style", other) => out.problems.push(format!("ignores `style:{other}`; a data file is drawn as `style:table` or `style:list`")),
-                ("where", _) => match value.split_once('=') {
-                    Some((column, wanted)) => out.filters.push((column.trim().to_string(), wanted.trim().to_string())),
+                ("where", _) => match crate::page::listing::Where::parse(value) {
+                    Some(filter) => out.filters.push(filter),
                     None => out.problems.push(format!("ignores `where:{value}`; write `where:<column>=<value>`")),
                 },
                 (other, _) => out.problems.push(format!("ignores unknown option `{other}`; known options: style:table, style:list, where:<column>=<value>")),
@@ -71,18 +71,20 @@ pub struct Rendered {
 /// Markdown-table renderer uses (`ast::render`), so every moss table scrolls
 /// sideways the same accessible way.
 pub fn render(content: &str, separator: char, options: &DataOptions, item_separator: &str) -> Rendered {
-    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let mut rows = parse_rows(content, separator);
+    let Records { mut rows, unclosed_quote } = read_table(content, separator);
     let mut warnings = options.problems.clone();
+    if let Some(line) = unclosed_quote {
+        warnings.push(format!("has a quote on line {line} that never closes, so the rest of the file is one cell"));
+    }
     let header: Vec<String> = if rows.is_empty() { Vec::new() } else { rows.remove(0) };
     let column = |name: &str| header.iter().position(|h| h.trim().eq_ignore_ascii_case(name));
     let mut wanted = Vec::with_capacity(options.filters.len());
     let mut missing_column = false;
-    for (name, value) in &options.filters {
-        match column(name) {
-            Some(i) => wanted.push((i, value.as_str())),
+    for filter in &options.filters {
+        match column(&filter.field) {
+            Some(i) => wanted.push((i, filter)),
             None => {
-                warnings.push(format!("has no column `{name}` for `where:{name}={value}`, so it shows no rows"));
+                warnings.push(format!("has no column `{}` for `where:{}={}`, so it shows no rows", filter.field, filter.field, filter.value));
                 missing_column = true;
             }
         }
@@ -90,7 +92,7 @@ pub fn render(content: &str, separator: char, options: &DataOptions, item_separa
     if missing_column {
         rows.clear();
     } else if !wanted.is_empty() {
-        rows.retain(|row| wanted.iter().all(|(i, v)| row.get(*i).is_some_and(|cell| cell.trim() == *v)));
+        rows.retain(|row| wanted.iter().all(|(i, filter)| row.get(*i).is_some_and(|cell| filter.matches(&[cell]))));
         if rows.is_empty() {
             warnings.push("shows no rows: none matches its `where:` filters".to_string());
         }
@@ -176,41 +178,52 @@ fn escape_block_start(item: &str) -> String {
     format!("{head}\\{rest}")
 }
 
-fn parse_rows(content: &str, sep: char) -> Vec<Vec<String>> {
-    // Minimal CSV parser: handles quoted fields with embedded commas, newlines,
-    // and escaped quotes (`""` → `"`). Not a full RFC 4180 parser but correct
-    // for well-formed authored data. Upgrade to the `csv` crate if needed.
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut field = String::new();
-    let mut in_quotes = false;
-    let mut chars = content.chars().peekable();
+/// The records of an RFC 4180 table.
+#[derive(Debug, PartialEq)]
+pub struct Records {
+    pub rows: Vec<Vec<String>>,
+    /// The line a quote opens on that never closes; its cell runs to the end of the text.
+    pub unclosed_quote: Option<usize>,
+}
 
+/// Split a CSV or TSV text into records: cells split on `delimiter`, a cell
+/// that starts with a quote may hold the delimiter, a newline or a doubled
+/// quote, records end at LF or CRLF, and a leading byte-order mark is dropped.
+pub fn read_table(text: &str, delimiter: char) -> Records {
+    let mut rows = Vec::new();
+    let (mut record, mut cell) = (Vec::new(), String::new());
+    let mut chars = text.strip_prefix('\u{feff}').unwrap_or(text).chars().peekable();
+    let (mut quoted, mut line, mut opened) = (false, 1, 1);
     while let Some(c) = chars.next() {
-        match (c, in_quotes) {
-            ('"', true) if chars.peek() == Some(&'"') => {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
                 chars.next();
-                field.push('"');
+                cell.push('"');
             }
-            ('"', true) => in_quotes = false,
-            ('"', false) => in_quotes = true,
-            (c, true) => field.push(c),
-            (c, false) if c == sep => {
-                row.push(std::mem::take(&mut field));
+            '"' if quoted => quoted = false,
+            '"' if cell.is_empty() => {
+                quoted = true;
+                opened = line;
             }
-            ('\n', false) => {
-                row.push(std::mem::take(&mut field));
-                rows.push(std::mem::take(&mut row));
+            c if quoted => {
+                line += usize::from(c == '\n');
+                cell.push(c);
             }
-            ('\r', false) => { /* swallow; CRLF handled by \n branch */ }
-            (c, false) => field.push(c),
+            c if c == delimiter => record.push(std::mem::take(&mut cell)),
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' => {
+                line += 1;
+                record.push(std::mem::take(&mut cell));
+                rows.push(std::mem::take(&mut record));
+            }
+            c => cell.push(c),
         }
     }
-    if !field.is_empty() || !row.is_empty() {
-        row.push(field);
-        rows.push(row);
+    if !cell.is_empty() || !record.is_empty() {
+        record.push(cell);
+        rows.push(record);
     }
-    rows
+    Records { rows, unclosed_quote: quoted.then_some(opened) }
 }
 
 fn build_table(header: &[String], rows: &[Vec<String>]) -> String {
@@ -427,5 +440,33 @@ mod tests {
     fn a_link_cell_with_spaces_or_angle_brackets_stays_one_link() {
         let out = with("title,link\nA,docs/my file <1>.pdf\\\n", "style:list").text;
         assert_eq!(out, "\n\n- [A](<docs/my file %3C1%3E.pdf%5C>)\n\n");
+    }
+
+    #[test]
+    fn a_quoted_cell_holds_the_delimiter_a_doubled_quote_and_a_newline() {
+        let text = "\u{feff}name,note\r\n\"Park, Nord\",\"says \"\"hi\"\"\nand more\"\r\nSüd,\n";
+        let rows = read_table(text, ',').rows;
+        assert_eq!(rows, vec![
+            vec!["name".to_string(), "note".to_string()],
+            vec!["Park, Nord".to_string(), "says \"hi\"\nand more".to_string()],
+            vec!["Süd".to_string(), String::new()],
+        ]);
+    }
+
+    #[test]
+    fn a_last_record_needs_no_newline_and_a_tab_separates_a_tsv() {
+        assert_eq!(read_table("a\tb\nc\td", '\t').rows, vec![vec!["a", "b"], vec!["c", "d"]]);
+    }
+
+    #[test]
+    fn a_quote_that_never_closes_is_named_by_its_line_and_warned_about_in_an_embed() {
+        assert_eq!(read_table("a,b\n\"open,c\nd,e\n", ',').unclosed_quote, Some(2));
+        let warned = with("a,b\n\"open,c\n", "");
+        assert!(warned.warnings.iter().any(|w| w.contains("line 2")), "{:?}", warned.warnings);
+    }
+
+    #[test]
+    fn a_quote_inside_a_cell_is_kept_as_written() {
+        assert_eq!(read_table("size\n5\" screen\n", ',').rows, vec![vec!["size"], vec!["5\" screen"]]);
     }
 }

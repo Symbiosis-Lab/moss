@@ -31,7 +31,7 @@ pub fn normalize_component(s: &str) -> String {
 /// with the resolver on whether two spellings name the same file (the
 /// completion ranker, a reader that lists folders itself) folds with it.
 pub fn normalize_path(path: &str) -> String {
-    path.replace('\\', "/")
+    crate::slug::normalize_separators(path)
         .split('/')
         .filter(|c| !c.is_empty())
         .map(normalize_component)
@@ -55,7 +55,7 @@ fn filename_stem(normalized: &str) -> &str {
 /// separators normalized, in the letter case written; `None` when it climbs
 /// above the site root.
 pub fn join_written(base_dir: &str, target: &str) -> Option<String> {
-    let joined = format!("{base_dir}/{target}").replace('\\', "/");
+    let joined = crate::slug::normalize_separators(&format!("{base_dir}/{target}"));
     let mut parts: Vec<&str> = Vec::new();
     for seg in joined.split('/') {
         match seg {
@@ -154,7 +154,7 @@ fn lang_tree_match(candidate: &str, from_lang: Option<&str>) -> u8 {
 /// - `"视频/视频.md"` -> `"视频/视频"`  (non-ASCII passes through)
 pub fn generate_slug(relative_path: &str) -> String {
     // Compose (NFC) first: macOS/iCloud names are decomposed and a combining mark is not alphanumeric.
-    let normalized = relative_path.nfc().collect::<String>().replace('\\', "/");
+    let normalized = crate::slug::normalize_separators(&relative_path.nfc().collect::<String>());
 
     // Strip extension only when the last `.` lives inside the trailing
     // segment AND has at least one character before it. This preserves the
@@ -301,6 +301,9 @@ pub struct ContentGraph {
     /// Normalized names of the folders at the site root that hold a file.
     top_dirs: HashSet<String>,
 
+    /// Folders strangers write in; see [`Self::with_plain`].
+    plain: crate::frontmatter::plain_folders::PlainFolders,
+
     /// See [`Self::identity`]; cleared whenever an input changes.
     identity: std::sync::OnceLock<u64>,
 }
@@ -316,6 +319,14 @@ impl ContentGraph {
     /// with an empty map.
     pub fn with_output_overrides(mut self, overrides: HashMap<String, String>) -> Self {
         self.output_overrides = overrides;
+        self.identity = std::sync::OnceLock::new();
+        self
+    }
+
+    /// A file in one of these folders has a name only where no other file has it:
+    /// a visitor's `logo.png` never takes the place of the owner's.
+    pub fn with_plain(mut self, plain: crate::frontmatter::plain_folders::PlainFolders) -> Self {
+        self.plain = plain;
         self.identity = std::sync::OnceLock::new();
         self
     }
@@ -339,6 +350,7 @@ impl ContentGraph {
             sorted(&self.output_overrides).hash(&mut hasher);
             sorted(&self.auto_index_dirs).hash(&mut hasher);
             sorted(&self.case_twins).hash(&mut hasher);
+            self.plain.hash(&mut hasher);
             hasher.finish()
         })
     }
@@ -482,8 +494,8 @@ impl ContentGraph {
         }
     }
 
-    /// The nearest of several same-named files to the page `norm_from`: a
-    /// page over a same-stem asset for a bare reference, then the same language tree, then the longest shared
+    /// The nearest of several same-named files to the page `norm_from`: a file
+    /// outside the plain folders, a page over a same-stem asset for a bare reference, then the same language tree, then the longest shared
     /// directory prefix, then `.md` over the other page extensions, then alphabetical by path. Pushes every other
     /// candidate that ties with the winner on all but the alphabetical key
     /// onto `ties`.
@@ -501,7 +513,7 @@ impl ContentGraph {
             let tree_match = lang_tree_match(normalized, from_lang);
             let (page_score, extension_rank) = page_preference_score(ref_ext, normalized);
             let near = common_prefix_len(&dir_components(normalized), &from_dirs);
-            ((page_score, tree_match, near, extension_rank), normalized)
+            ((!self.plain.is_plain(normalized), page_score, tree_match, near, extension_rank), normalized)
         };
         let best = candidates
             .iter()
@@ -534,7 +546,7 @@ impl ContentGraph {
         ties: &mut Vec<String>,
         matched: &mut PathMatch,
     ) -> Option<String> {
-        let from = from_path.replace('\\', "/");
+        let from = crate::slug::normalize_separators(from_path);
         let written = join_written(crate::resolve::parent_dir(&from), reference)?;
         let joined = normalize_path(&written);
         if let Some(&idx) = self.path_index.get(&joined) {
@@ -860,6 +872,7 @@ impl ContentGraphBuilder {
             // Installed by the host via `with_output_overrides` once the build's
             // page map is known; the builder itself is scan-time and has none.
             output_overrides: HashMap::new(),
+            plain: Default::default(),
             identity: std::sync::OnceLock::new(),
         }
     }
@@ -1244,6 +1257,19 @@ mod tests {
     // Two files whose paths differ only in letter case (a case-sensitive disk)
     // are one key; which of them the graph keeps must not depend on the order
     // a directory listing happened to return them in.
+    #[test]
+    fn a_file_strangers_wrote_takes_no_name_another_file_has() {
+        let plain = crate::frontmatter::plain_folders::PlainFolders::new(&[], &["gifts/new".into()]).unwrap();
+        let files = ["assets/logo.png", "gifts/new/logo.png", "gifts/new/only.png"];
+        let from = "gifts/index.md";
+        let before = ContentGraph::from_paths(&files);
+        let graph = ContentGraph::from_paths(&files).with_plain(plain);
+        assert_eq!(before.resolve_path("logo.png", from).as_deref(), Some("gifts/new/logo.png"));
+        assert_eq!(graph.resolve_path("logo.png", from).as_deref(), Some("assets/logo.png"));
+        assert_eq!(graph.resolve_path("only.png", from).as_deref(), Some("gifts/new/only.png"));
+        assert_ne!(graph.identity(), before.identity());
+    }
+
     #[test]
     fn the_identity_moves_with_every_input_a_question_can_read() {
         let built = |slug: &str, auto: Option<&str>| {
@@ -1647,8 +1673,8 @@ mod tests {
     fn test_generate_slug_preserves_non_ascii() {
         assert_eq!(generate_slug("视频/视频.md"), "视频/视频");
         assert_eq!(
-            generate_slug("posts/AI 带来写作的黄金时代.md"),
-            "posts/ai-带来写作的黄金时代"
+            generate_slug("posts/AI 带来园艺的黄金时代.md"),
+            "posts/ai-带来园艺的黄金时代"
         );
     }
 

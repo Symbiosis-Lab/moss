@@ -17,7 +17,7 @@ pub fn footer_html<P: SitePage>(pages: &[P], current_url: Option<&str>, lang: La
         .filter(|p| p.footer() == Some(true) && p.lang() == lang && p.edition() == edition)
         .collect();
     // Tied weights fall back to the label so the order is the same on every platform.
-    footer_pages.sort_by(|a, b| match (a.weight(), b.weight()) {
+    footer_pages.sort_by(|a, b| match (a.order(), b.order()) {
         (Some(aw), Some(bw)) => aw.cmp(&bw).then_with(|| a.nav_text().cmp(b.nav_text())),
         (Some(_), None) => std::cmp::Ordering::Less,
         (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -26,7 +26,8 @@ pub fn footer_html<P: SitePage>(pages: &[P], current_url: Option<&str>, lang: La
     let page_links: Vec<String> = footer_pages.iter().map(|p| {
         let pretty = crate::resolve::output_url::to_pretty_url(p.url_path());
         let class = if current_url == Some(p.url_path()) { "footer-link active" } else { "footer-link" };
-        format!(r#"<a href="/{}" class="{class}">{}</a>"#, pretty.trim_start_matches('/'), html_escape(p.nav_text()))
+        let source = crate::page::card::source_file_attr(p.source_path());
+        format!(r#"<a href="/{}" class="{class}"{source}>{}</a>"#, pretty.trim_start_matches('/'), html_escape(p.nav_text()))
     }).collect();
     // The page links and their separator are one bounded part, which
     // `strip_empty_footer` drops whole when `footer.md` replaces them.
@@ -65,6 +66,9 @@ pub fn footer_html<P: SitePage>(pages: &[P], current_url: Option<&str>, lang: La
 /// own raw-HTML `<footer>` elsewhere on the page (moss passes body HTML
 /// through verbatim) could also match.
 ///
+/// `source` is the file filling `footer-left`; a kept footer the preview marked
+/// as chrome (`data-source-none`) is named by it instead.
+///
 /// The keep/drop decision itself is three known facts, never a scan of
 /// `html` for visible content: `footer_left_has_content` /
 /// `footer_end_has_content` (from `inject_slots`'s own `slots.get_html`
@@ -81,7 +85,7 @@ pub fn footer_html<P: SitePage>(pages: &[P], current_url: Option<&str>, lang: La
 /// background, a closing picture) can place the mark; a stripped footer, or
 /// no footer at all, leaves it where the template put it. Its bounds are
 /// erased either way.
-pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_end_has_content: bool) -> String {
+pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_end_has_content: bool, source: Option<&str>) -> String {
     const OPEN: &str = "<!-- moss:footer -->";
     const HAS_CONTENT: &str = "<!-- footer:has-content -->";
     const CLOSE: &str = "<!-- /moss:footer -->";
@@ -116,6 +120,10 @@ pub fn strip_empty_footer(html: String, footer_left_has_content: bool, footer_en
 
     // Keep the element, without its bookkeeping markers.
     let mut kept = inside.replacen(HAS_CONTENT, "", 1);
+    // The bounds open right at the element, so its tag is at the start.
+    if let (Some(path), Some(tail)) = (source, kept.strip_prefix("<footer data-source-none")) {
+        kept = format!("<footer{}{tail}", crate::page::card::source_file_attr(Some(path)));
+    }
     let mut rest = rest.to_string();
     let colophon = rest.split_once(COLOPHON_OPEN).and_then(|(gap, after)| after.split_once(COLOPHON_CLOSE).map(|(mark, after)| (gap, mark, after)));
     if let (Some((gap, mark, after)), Some(at)) = (colophon, kept.rfind("</footer>")) {

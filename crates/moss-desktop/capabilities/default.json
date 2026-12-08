@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-capability",
+  "description": "Main capability for moss application with event permissions. `dialog:allow-open` lives HERE, on a capability covering local pages: a `local: false` capability applies only to remote pages, and moss's own editor (the action-panel webview, served from tauri:// in a release build and from the dev URL in development) is a LOCAL origin, so a grant on such a capability leaves the insert bar's Media/Gallery/Hero pickers and the file tree's Move-to folder picker denied at the ACL, failing silently. No capability lists remote URLs: a remote page moss shows (a login page in the browser panel) gets no IPC at all. `core:webview:allow-set-webview-focus` is granted explicitly because `core:webview:default` lacks it, and cross-webview keyboard handoff (apps/desktop/app/platform/webview-focus.ts) needs it. `dialog:allow-confirm` and `dialog:allow-message` are not granted: moss shows its own in-webview alerts (moss-alert.ts), so only `dialog:allow-open` (the file picker) needs the dialog plugin.",
+  "windows": ["main", "preview", "action-panel", "launcher"],
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:event:allow-listen",
+    "core:event:allow-emit",
+    "core:window:allow-start-dragging",
+    "core:window:allow-is-fullscreen",
+    "core:window:allow-minimize",
+    "core:window:allow-close",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:webview:default",
+    "core:webview:allow-create-webview",
+    "core:webview:allow-set-webview-size",
+    "core:webview:allow-set-webview-position",
+    "core:webview:allow-set-webview-focus",
+    "opener:default",
+    "opener:allow-open-url",
+    "log:default",
+    "drag:default",
+    "dialog:allow-open"
+  ]
+}

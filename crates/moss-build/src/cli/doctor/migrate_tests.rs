@@ -144,7 +144,7 @@ fn list_is_a_run_of_its_own_and_dry_run_says_what_the_plain_run_does() {
 async fn a_folder_ordered_by_a_cascaded_sort_is_named_by_the_build_and_its_home_gets_series_true() {
     let dir = tempfile::tempdir().unwrap();
     let files = [
-        ("Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: weight\n---\n\nShelf.\n"),
+        ("Shelf/Shelf.md", "---\ntitle: Shelf\ncascade:\n  sort: order\n---\n\nShelf.\n"),
         ("Shelf/Books/Books.md", "---\ntitle: Books\n---\n\nBooks.\n"),
         ("Shelf/Books/a.md", "---\ntitle: A\nweight: 2\n---\n\nA.\n"),
         ("Shelf/Books/b.md", "---\ntitle: B\nweight: 1\n---\n\nB.\n"),

@@ -1,4 +1,4 @@
-//! `moss deploy` posting copies through a channel plugin, end to end: a real
+//! `moss publish` posting copies through a channel plugin, end to end: a real
 //! build and publish (through a deploy plugin that only reports an address),
 //! then the copies, against a small HTTP server standing in for a network.
 //! All names and addresses are invented.
@@ -159,7 +159,7 @@ fn notes_note(names_channel: bool) -> String {
 }
 
 fn deploy(s: &Site, extra: &[&str]) -> Output {
-    let mut args = vec!["deploy", s.root.to_str().unwrap(), "--allow-plugins"];
+    let mut args = vec!["publish", s.root.to_str().unwrap(), "--allow-plugins"];
     args.extend_from_slice(extra);
     let o = Command::new(MOSS)
         .args(&args)
@@ -310,7 +310,7 @@ fn a_refused_copy_uses_the_edited_page_and_can_choose_a_different_form() {
     manifest["contributes"]["channel"]["syndication"]["forms"] = serde_json::json!(["short", "long"]);
     std::fs::write(manifest_path, manifest.to_string()).unwrap();
     let refused = deploy(&s, &[]);
-    assert!(stderr(&refused).contains("not posted to fixture (content): text too long"), "{}", stderr(&refused));
+    assert!(stderr(&refused).contains("not posted to fixture (content): text too long. To try again, run moss publish --retry-copies=fixture"), "{}", stderr(&refused));
     assert_eq!(net.lock().unwrap().requests[0].1["form"], "short");
     let records = moss_build::syndication::record::Records::in_vault(&moss_build::moss_paths::MossPaths::new(&s.root));
     let before = records.all().pop().unwrap();

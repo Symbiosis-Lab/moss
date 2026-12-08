@@ -1,0 +1,12 @@
+[package]
+name = "ratex-spike"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ratex-layout = "0.1.13"
+ratex-parser = "0.1.13"
+ratex-svg = { version = "0.1.13", features = ["standalone", "embed-fonts"] }
+ratex-types = "0.1.13"
+resvg = "0.47.0"
+tiny-skia = "0.12.0"

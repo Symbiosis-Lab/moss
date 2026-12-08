@@ -1,0 +1,540 @@
+/* Email composer surface — static stylesheet companion to email-composer-surface.ts.
+ * All .moss-composer* rules live here so they participate in the editor's token
+ * cascade and respond to [data-theme='dark'] without runtime style injection.
+ *
+ * Tokens used: --moss-color-bg, --moss-color-text, --moss-color-surface,
+ * --moss-border-medium, --moss-color-muted, --moss-color-accent, --moss-color-accent-hover,
+ * --moss-color-danger, --moss-error-subtle, --moss-hover-overlay.
+ * All tokens flip automatically with [data-theme='dark'] via tokens.css — no
+ * explicit dark-mode overrides are needed here. */
+
+.moss-composer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--moss-color-bg);
+  color: var(--moss-color-text);
+}
+
+.moss-composer__header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--moss-border-medium);
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px 12px;
+  font-size: 13px;
+  align-items: center;
+}
+
+.moss-composer__label {
+  color: var(--moss-color-muted);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+.moss-composer__value {}
+
+/* FROM row: flex so the InlineEdit name and muted address sit on one line. */
+.moss-composer__value[data-field="from"] { display: flex; align-items: baseline; gap: 6px; }
+
+/* TO row: flex to hold the summary/select and the trailing settings button. */
+.moss-composer__value[data-field="to"] { display: flex; align-items: center; gap: 8px; }
+
+/* Multi-line value rows: label aligns to first line instead of block-center.
+ * FROM is now a single line (name + address flex), so only PREVIEW keeps start-align. */
+.moss-composer__label[data-field="preview"] {
+  align-self: start;
+  padding-top: 4px;
+}
+
+/* Underline-only field — replaces the boxed input for composer rows.
+ * Used by SUBJECT (and later FROM name, PREVIEW). No dark-mode block needed;
+ * tokens flip automatically with [data-theme='dark'] via tokens.css. */
+.moss-composer__field {
+  width: 100%;
+  padding: 4px 0 5px;
+  font-size: 13px;
+  font-family: inherit;
+  background: transparent;
+  color: var(--moss-color-text);
+  border: none;
+  border-bottom: 1px solid var(--moss-border-medium);
+  border-radius: 0;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-bottom-color 120ms ease-out;
+}
+.moss-composer__field:hover:not(:focus) { border-bottom-color: var(--moss-color-muted); }
+.moss-composer__field:focus { border-bottom: 1.5px solid var(--moss-color-accent); }
+.moss-composer__field::placeholder { color: var(--moss-text-placeholder); }
+
+/* Subject warning — shown when subject is empty */
+.moss-composer__subject-warning {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--moss-warning);
+  line-height: 1.4;
+}
+
+/* PREVIEW auto-grow textarea — single block underline (from .moss-composer__field),
+ * grows from 1 line up to ~3 lines, then scrolls. The JS height fallback runs only
+ * when `field-sizing: content` is unsupported (see surface.ts resizeTextarea). */
+.moss-composer__field--preview {
+  field-sizing: content;
+  resize: none;
+  min-height: 1lh;
+  max-height: calc(3 * 1lh + 2 * 4px);
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+/* Preview character count */
+.moss-composer__preview-count {
+  display: block;
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--moss-color-muted);
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.moss-composer__preview-count.is-amber {
+  color: var(--moss-warning);
+}
+
+.moss-composer__preview-count.is-danger {
+  color: var(--moss-color-danger);
+}
+
+
+.moss-composer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 0 14px 18px; /* right spacing moved to .cm-line so scrollbar hugs the seam */
+  /* The padding band is outside CM6's contentDOM, but a click there still
+   * places the caret (CmEditor forwards background mousedowns via
+   * posAtCoords), so the cursor should say so. */
+  cursor: text;
+}
+
+/* Move right inset onto content lines so the CM scrollbar sits flush with the
+ * panel's right edge (seam). scrollbar-gutter:stable prevents layout reflow
+ * when the scrollbar appears. */
+.moss-composer__body .cm-line { padding-right: 18px; }
+.moss-composer__body .cm-scroller { padding-right: 0 !important; scrollbar-gutter: stable; }
+
+.moss-composer__mode-switch { display: flex; gap: 4px; padding: 4px; }
+.moss-composer__mode-seg {
+  /* Every standalone button is a capsule. */
+  border: none;
+  background: none;
+  padding: 4px 10px;
+  border-radius: var(--moss-radius-capsule);
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+.moss-composer__mode-seg.is-active {
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+.moss-composer__preview-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  border: none;
+  background: var(--moss-color-bg);
+}
+
+.moss-composer__banner {
+  margin: 0 18px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--moss-error-subtle);
+  color: var(--moss-color-danger);
+  border: 1px solid var(--moss-color-danger);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* --- Title bar ------------------------------------------------------------ */
+
+.moss-composer__titlebar {
+  display: flex;
+  align-items: center;
+  height: var(--moss-titlebar-height, 48px);
+  /* Shared traffic-light inset (tokens.css), collapses in fullscreen and outside
+     own-titlebar. Consumed directly (NOT via .nav-grid's --ft-tl alias): the composer
+     mounts in #moss-editor-cm, a sibling of #nav-grid, so the alias never inherits here. */
+  padding-inline-start: var(--moss-traffic-light-inset, 76px);
+  padding-inline-end: 12px;
+  gap: 8px;
+  border-bottom: 1px solid var(--moss-border-medium);
+  flex-shrink: 0;
+}
+
+/* Drag-region spacer grows to fill the width left of the action cluster. Built
+ * by createDragSpacer (window-drag.ts), which sets the drag attribute; CSS only
+ * needs to flex-grow it. */
+.moss-composer__titlebar-spacer {
+  flex: 1 1 auto;
+}
+
+.moss-composer__titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+
+/* Screen-reader-only: visually hidden but accessible to assistive tech. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.moss-composer__btn {
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.moss-composer__btn--primary { background: var(--moss-color-accent); color: #fff; }
+.moss-composer__btn--primary:hover { background: var(--moss-color-accent-hover); }
+.moss-composer__btn--primary:disabled { opacity: 0.6; cursor: default; }
+
+.moss-composer__btn--secondary {
+  background: transparent;
+  color: var(--moss-color-text);
+  border: 1px solid var(--moss-border-medium);
+}
+
+.moss-composer__btn--secondary:hover { background: var(--moss-hover-overlay); }
+
+/* Send-disabled reason note — shown as a thin strip below the header when
+ * audienceCount === 0 so the user knows why Send is grayed out. Rendered
+ * outside the title bar so it does not collide with the traffic-light zone. */
+.moss-composer__send-disabled-reason {
+  padding: 6px 18px;
+  font-size: 12px;
+  color: var(--moss-color-muted);
+  border-bottom: 1px solid var(--moss-border-medium);
+  background: var(--moss-color-surface);
+}
+
+/* --- IdentityBlock (FROM row) --------------------------------------------- */
+/* The FROM row uses InlineEdit for the sender name + an inline muted monospace
+ * address span. The row is display:flex (set inline in surface.ts) so name and
+ * address sit on one line. The old name-row/label/input/helper, addr-row/badge,
+ * info button, disclosure panel, and replies line have been removed. */
+
+/* Inline sending address: muted monospace, sits adjacent to the name InlineEdit
+ * inside the FROM flex row. flex-shrink:0 prevents the address from collapsing. */
+.moss-composer__from-addr-inline {
+  font-size: 12px;
+  font-family: var(--moss-font-mono, monospace);
+  color: var(--moss-color-muted);
+  user-select: text;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* --- Loading skeleton ------------------------------------------------------- */
+/* Shimmer animation: a highlight sweeps left-to-right over a gray base.
+ * All skeleton tokens use the same muted/surface pair as the real layout so
+ * the transition from skeleton → composer is visually smooth. */
+
+@keyframes moss-shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+
+.moss-composer__skeleton {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--moss-color-bg);
+}
+
+.moss-composer__skeleton-titlebar {
+  height: var(--moss-titlebar-height, 48px);
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--moss-border-medium);
+  background: var(--moss-color-bg);
+}
+
+.moss-composer__skeleton-header {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--moss-border-medium);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.moss-composer__skeleton-row {
+  height: 18px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    var(--moss-color-surface) 25%,
+    var(--moss-hover-overlay, rgba(0,0,0,0.05)) 50%,
+    var(--moss-color-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: moss-shimmer 1.4s ease-in-out infinite;
+}
+
+.moss-composer__skeleton-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 14px 18px;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--moss-color-surface) 25%,
+    var(--moss-hover-overlay, rgba(0,0,0,0.05)) 50%,
+    var(--moss-color-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: moss-shimmer 1.4s ease-in-out infinite;
+  animation-delay: 0.1s;
+}
+
+/* --- TO row: audience pill (opens the shared ctx-menu) + manage button ------ */
+
+/* Underline-only pill for the TO audience — no box, an SVG caret. Same
+ * bottom-border treatment as .moss-composer__field so it reads like the other
+ * underline fields in the header. The menu under it is the shared .ctx-menu. */
+.moss-composer__to-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 2px center;
+  border: none;
+  border-bottom: 1px solid var(--moss-border-medium);
+  border-radius: 0;
+  padding: 2px 18px 2px 0;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--moss-color-text);
+  outline: none;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  text-align: start;
+  transition: border-bottom-color 120ms ease-out;
+}
+
+.moss-composer__to-pill:hover:not(:focus-visible),
+.moss-composer__to-pill[aria-expanded="true"] {
+  border-bottom-color: var(--moss-color-muted);
+}
+
+.moss-composer__to-pill:focus-visible {
+  border-bottom: 1.5px solid var(--moss-color-accent);
+}
+
+/* "2 left out" rides inside the pill so the hidden exclusion is never silent. */
+.moss-composer__to-leftout:not(:empty) {
+  font-size: 12px;
+  color: var(--moss-color-accent);
+  white-space: nowrap;
+}
+.moss-composer__to-leftout:not(:empty)::before { content: "· "; color: var(--moss-color-muted); }
+
+.moss-composer__recap-more { color: var(--moss-color-muted); }
+
+/* Dark-mode caret — the inline SVG uses a hardcoded fill='%23888'. */
+[data-theme="dark"] .moss-composer__to-pill {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23aaa'/%3E%3C/svg%3E");
+}
+
+/* Single-group zero-subscriber state: muted text. Class toggled by surface.ts
+ * (replaces inline style.color so dark-mode tokens apply correctly). */
+.moss-composer__to-summary--empty {
+  color: var(--moss-color-muted);
+}
+
+/* Icon-only settings button — sits right after the audience dropdown (the row's
+ * 8px gap is the only separation), so it reads as the dropdown's companion
+ * rather than a far-right orphan. Replaces the old "Subscribers ↗" text button. */
+.moss-composer__to-settings {
+  background: transparent;
+  border: none;
+  padding: 2px 4px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--moss-color-muted);
+  cursor: pointer;
+  border-radius: 3px;
+  flex-shrink: 0;
+  transition: color 80ms ease-out, background 80ms ease-out;
+}
+
+.moss-composer__to-settings:hover {
+  color: var(--moss-color-accent);
+  background: var(--moss-hover-overlay);
+}
+
+/* --- Pre-send recap overlay ----------------------------------------------- */
+/* Full-pane overlay that covers the composer surface when the user clicks
+ * "Send → N". Locks the audience and shows a summary before the irreversible
+ * send. It sits on the shared overlay tier, above everything else in the
+ * composer and below toasts. */
+
+.moss-composer {
+  /* Ensure the recap can be positioned absolutely inside the composer root. */
+  position: relative;
+}
+
+.moss-composer__recap {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--moss-color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* Clear of the window buttons, which lie over the title bar it covers. */
+  padding: calc(var(--moss-titlebar-height, 48px) + 8px) 24px 24px;
+  overflow-y: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moss-composer__recap {
+    transition: none;
+  }
+}
+
+.moss-composer__recap-heading {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--moss-color-text);
+  margin: 0;
+  line-height: 1.3;
+}
+
+/* Definition list for FROM / TO / SUBJECT / PREVIEW rows. */
+.moss-composer__recap-rows {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px 12px;
+  font-size: 13px;
+  margin: 0;
+}
+
+.moss-composer__recap-label {
+  color: var(--moss-color-muted);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 11px;
+  padding-top: 2px;
+}
+
+.moss-composer__recap-value {
+  color: var(--moss-color-text);
+  margin-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Per-language TO row span inside the value cell. */
+.moss-composer__recap-to-row {
+  display: block;
+}
+
+/* Button row: Send now (primary) + Go back (secondary). */
+.moss-composer__recap-btns {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+/* ── cm-email-guard: email-faithful decoration overrides ────────────────── */
+/*
+ * These styles correspond to emailGuardExtension() in cm-email-guard.ts.
+ * All rules are scoped to .cm-editor so they only apply inside the body editor,
+ * never to the main editor panel.
+ */
+
+/**
+ * Video / social embed "Watch →" placeholder.
+ * Renders as a styled inline link row that approximates the email fallback
+ * a recipient would see (a plain watch link instead of an embedded player).
+ */
+.cm-editor .cm-email-guard-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background-color: var(--moss-color-surface, rgba(0, 0, 0, 0.04));
+  font-size: 0.875em;
+  line-height: 1.4;
+}
+
+.cm-editor .cm-email-guard-watch-link {
+  color: var(--moss-color-accent, #0066cc);
+  text-decoration: underline;
+  font-weight: 500;
+}
+
+.cm-editor .cm-email-guard-watch-label {
+  color: var(--moss-color-muted, #666);
+  font-size: 0.9em;
+}
+
+/**
+ * "<name> is stripped in email" note, standing in for a shortcode block.
+ * A `block: true` replace widget, so it is a child of `.cm-content` — a SIBLING
+ * of `.cm-line`, which is where the reading inset lives. Without an inset of its
+ * own the note starts at the pane's left edge and runs its full width, i.e.
+ * outside the column of the text it is explaining. `margin-inline` puts it back
+ * in the column, mirroring `.cm-lp-image-row`; the vertical gap is
+ * `padding-block`, never margin (CM6's height map — see the header of
+ * cm-block-embeds.css).
+ */
+.cm-editor .cm-email-guard-stripped {
+  margin-inline: var(--moss-editor-line-inset, 28px);
+  padding-block: 4px;
+  font-size: 0.875em;
+  font-style: italic;
+  color: var(--moss-color-muted, #666);
+}
+
+/**
+ * Callout → blockquote style.
+ * Applied as a line decoration alongside calloutExtension's own .cm-callout-block,
+ * which already draws a 3px bar on the reading column's left edge (an inset
+ * ::before — see the callout block in editor.css). So this only has to RECOLOR
+ * that bar: accent, so the block reads as a structural blockquote rather than a
+ * typed callout, which is what an email client will render.
+ *
+ * It must NOT declare `border-left` on the line itself. The `.cm-line` box spans
+ * the whole pane while the text sits inside a centered reading column, so a
+ * border on the line draws at the pane's left edge, detached from the quote it
+ * marks — the exact bleed the ::before technique exists to avoid.
+ */
+.cm-editor .cm-email-guard-blockquote {
+  --cm-callout-bar-color: var(--moss-color-accent, #0066cc);
+  opacity: 0.85;
+}

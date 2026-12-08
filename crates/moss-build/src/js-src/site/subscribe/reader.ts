@@ -18,6 +18,12 @@ function show(subscribed: boolean): void {
   document.dispatchEvent(new CustomEvent('moss:subscribed', { detail: { subscribed } }));
 }
 
+/** The site's host keeps no session, so no hint can say it or take it back while this page is open. */
+export function subscribedHere(): void {
+  show(true);
+  document.documentElement.dataset.mossSubscribed = 'here';
+}
+
 let asking: Promise<void> | null = null;
 
 /**
@@ -26,7 +32,7 @@ let asking: Promise<void> | null = null;
  */
 export function syncReader(): Promise<void> {
   if (!hinted()) {
-    show(false);
+    if (document.documentElement.dataset.mossSubscribed !== 'here') show(false);
     return Promise.resolve();
   }
   show(true);

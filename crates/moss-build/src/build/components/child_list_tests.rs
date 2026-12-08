@@ -13,7 +13,7 @@ fn test_render_child_article() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::ZhHans, None);
-    assert!(html.contains(r#"<div class="moss-card">"#));
+    assert!(html.contains(r#"<div class="moss-card" data-shape="minimal">"#));
     // No year heading sits above a flat row, so the prefix carries the year
     // and month, not the month alone.
     assert!(html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="2025-11-17">2025年11月</time></span>"#), "{html}");
@@ -34,7 +34,7 @@ fn render_child_shows_the_resolved_place_next_to_a_leafs_date() {
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
     assert!(
-        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">October 1924</time> · Cambridge</span>"#),
+        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">Oct 1924</time> · Cambridge</span>"#),
         "{html}"
     );
 }
@@ -53,7 +53,7 @@ fn render_child_puts_the_listed_names_after_the_date_and_place() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
-    let expected = format!(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">October 1924</time> · Cambridge<span class="moss-event-sep"> · </span>{credits}</span>"#);
+    let expected = format!(r#"<span class="moss-prefix-link-prefix date"><time datetime="1924-10-01">Oct 1924</time> · Cambridge<span class="moss-event-sep"> · </span>{credits}</span>"#);
     assert!(html.contains(&expected), "{html}");
 }
 
@@ -71,7 +71,7 @@ fn flat_row_shows_year_for_month_precision_date() {
     };
     let html = render_child(&props, crate::i18n::Language::En, None);
     assert!(
-        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1793-06">June 1793</time></span>"#),
+        html.contains(r#"<span class="moss-prefix-link-prefix date"><time datetime="1793-06">Jun 1793</time></span>"#),
         "{html}"
     );
 }
@@ -215,7 +215,7 @@ fn a_leaf_falls_back_from_frontmatter_to_a_filename_date() {
     // The raw date is the filename stem as written; only the leading
     // year-month run has to parse.
     assert_eq!(p.date_raw.as_deref(), Some("2021-04-09-spring"));
-    assert_eq!(p.date_display.as_deref(), Some("<time datetime=\"2021-04-09\">April 2021</time>"));
+    assert_eq!(p.date_display.as_deref(), Some("<time datetime=\"2021-04-09\">Apr 2021</time>"));
 }
 
 #[test]
@@ -371,8 +371,8 @@ fn a_past_event_card_carries_no_tickets_link() {
     }];
     let at = |s: &str| chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
     let props_at = |now| props_at(&d[0], &d, &HashMap::new(), now);
-    assert!(props_at(at("2026-11-21 23:59")).tickets.is_some());
-    assert_eq!(props_at(at("2026-11-22 00:00")).tickets, None);
+    assert_eq!(props_at(at("2026-11-21 23:59")).actions.len(), 1);
+    assert!(props_at(at("2026-11-22 00:00")).actions.is_empty());
 }
 
 // ── data-source-file ───────────────────────────────────────────────────
@@ -393,9 +393,9 @@ fn every_card_style_names_the_file_it_stands_for() {
     let attr = r#"data-source-file="posts/first &amp; last.md""#;
 
     let row = render_child(&p, Language::En, None);
-    assert!(row.starts_with(&format!(r#"<div class="moss-card" {attr}>"#)), "{row}");
+    assert!(row.starts_with(&format!(r#"<div class="moss-card" data-shape="minimal" {attr}>"#)), "{row}");
     let summary = child_summary::render_with_sort(&p, Language::En, None, &(), moss_core::sort::SortAxis::Date);
-    assert!(summary.contains(&format!(r#"class="moss-card" {attr}>"#)), "{summary}");
+    assert!(summary.contains(&format!(r#"class="moss-card" data-shape="list" {attr}>"#)), "{summary}");
     let grid = grid_card::render_item_with_typesetting(&p, &(), Language::En, None, moss_core::render::image::Loading::Lazy, false, None);
     assert!(grid.starts_with("<a ") && grid.contains(&format!(r#" {attr}>"#)), "{grid}");
     let year_row = render(
@@ -411,7 +411,7 @@ fn every_card_style_names_the_file_it_stands_for() {
         Language::En,
         None,
     );
-    assert!(year_row.starts_with(&format!(r#"<p class="moss-card" {attr}>"#)), "{year_row}");
+    assert!(year_row.starts_with(&format!(r#"<p class="moss-card" data-shape="minimal" {attr}>"#)), "{year_row}");
 }
 
 #[test]
@@ -446,7 +446,9 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
     let cards: Vec<ChildItemProps> = (1..=5)
         .map(|n| ChildItemProps { title: format!("Card {n}"), url: Some(format!("c{n}/")), cover: Some(format!("cover{n}.jpg")), ..ChildItemProps::default() })
         .collect();
-    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, moss_core::sort::SortAxis::Title, false, &Default::default(), false);
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let ask = moss_core::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+    let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, &ask);
     let img = |n: usize| {
         let at = html.find(&format!(r#"src="cover{n}.jpg""#)).unwrap_or_else(|| panic!("cover{n} missing: {html}"));
         let start = html[..at].rfind("<img").unwrap();
@@ -468,7 +470,6 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
 fn a_card_takes_its_band_color_from_the_covers_color_override() {
     let props = ChildItemProps {
         credits: None,
-        tickets: None,
         title: "Research".to_string(),
         url: Some("/research/".to_string()),
         child_count: Some(3),
@@ -476,9 +477,9 @@ fn a_card_takes_its_band_color_from_the_covers_color_override() {
         ..ChildItemProps::default()
     };
     let html = render_item_with_typesetting(&props, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, Loading::Lazy, false, None);
-    // The colour rides on the outer <a>, not on .moss-card-content.
+    // The colour rides on the outer <a>, not on .moss-card-body.
     assert!(
-        html.contains(r#"<a href="/research/" class="moss-card" aria-label="Research" data-cover-color style="--item-cover-color: hsla(203, 73%, 14%, 1)">"#),
+        html.contains(r#"<a href="/research/" class="moss-card" data-shape="grid" aria-label="Research" data-cover-color style="--item-cover-color: hsla(203, 73%, 14%, 1)">"#),
         "outer <a> must carry the band colour, got: {html}"
     );
     // A cover with no override, no root and no cache yields no colour at all.
@@ -510,4 +511,24 @@ fn a_picture_cover_publishes_its_shape() {
     assert!(!card("prints/unread.jpg").contains("--item-cover-ratio"));
     assert!(!card("prints/flat.jpg").contains("--item-cover-ratio"));
     assert!(!card("prints/clip.mp4").contains("--item-cover-ratio"));
+}
+
+/// A poster listing is the grid flagged `data-poster`, so every grid rule still
+/// applies; a card with no cover is drawn exactly as in a plain grid.
+#[test]
+fn a_poster_listing_is_the_grid_flagged_data_poster_and_a_coverless_card_is_unchanged() {
+    let cards = vec![
+        ChildItemProps { title: "Covered".into(), url: Some("a/".into()), cover: Some("a.jpg".into()), ..ChildItemProps::default() },
+        ChildItemProps { title: "Bare".into(), url: Some("b/".into()), ..ChildItemProps::default() },
+    ];
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let draw = |style| {
+        let ask = moss_core::render::cards::listing::RowsAsk { style, group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+        render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, &ask)
+    };
+    let (poster, grid) = (draw("poster"), draw("grid"));
+    assert!(poster.contains(r#"<div class="moss-cards" data-layout="grid" data-poster"#), "{poster}");
+    assert!(!grid.contains("data-poster"), "{grid}");
+    let bare = |html: &str| html[html.find(r#"href="b/""#).unwrap()..].split("</a>").next().unwrap().to_string();
+    assert_eq!(bare(&poster), bare(&grid));
 }

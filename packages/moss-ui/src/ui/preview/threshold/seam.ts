@@ -39,7 +39,7 @@ export interface NestedRootsReport {
   nested: NestedRootInfo[];
   /** A depth/dir/report cap was hit — the walk may have missed sites. */
   truncated: boolean;
-  /** Telemetry, and the live count the checking narration shows. */
+  /** Telemetry. */
   dirs_visited: number;
 }
 
@@ -75,26 +75,6 @@ export interface ThresholdPrompt {
   suggestion: SuggestedSite | null;
 }
 
-/**
- * Decision-table row 4's third option: "make this folder a site anyway" is
- * offered ONLY for exactly one nested site that is preview-only
- * (`published !== true`; null = unreadable counts as not-known-preview-only,
- * so no offer) under a Normal root class. Rows 5 (N > 1) and 6 (suspicious
- * root class) never offer it, and neither does case (d).
- *
- * This is the single frontend statement of that policy — the screen calls it,
- * nothing else restates it. The backend re-checks the same rule on receipt
- * (`map_unowned_decision`), so a screen bug cannot widen the table.
- */
-export function offersMakeRoot(prompt: ThresholdPrompt): boolean {
-  return (
-    prompt.kind === 'unowned' &&
-    prompt.report.root_class.kind === 'normal' &&
-    prompt.report.nested.length === 1 &&
-    prompt.report.nested[0].published === false
-  );
-}
-
 /** The opened folder's display name — basename of the report's root path. */
 export function rootFolderName(report: NestedRootsReport): string {
   const trimmed = report.root.replace(/[/\\]+$/, '');
@@ -107,7 +87,7 @@ export function rootFolderName(report: NestedRootsReport): string {
  *  plain object. */
 export interface ThresholdUi {
   /** Detection narration: the guard pass named by `token` is scanning. */
-  showChecking(dirsVisited: number, token: number): void;
+  showChecking(token: number): void;
   /** The guard's one question — cases (a)/(b)/(d). `prompt.token` names the
    *  pass; the transport has already acked it. */
   showPrompt(prompt: ThresholdPrompt): void;
@@ -166,9 +146,7 @@ export function createThresholdTransport(
     },
     async start(): Promise<() => void> {
       const unlisteners = await Promise.all([
-        onMossEvent('ThresholdChecking', (msg) =>
-          ui.showChecking(msg.payload.dirs_visited, msg.payload.token),
-        ),
+        onMossEvent('ThresholdChecking', (msg) => ui.showChecking(msg.payload.token)),
         onMossEvent('ThresholdPrompt', (msg) => {
           // Ack first: the guard holds a bounded wait for this before it
           // trusts the screen with the question (webview-exists is not

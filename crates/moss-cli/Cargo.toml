@@ -1,10 +1,10 @@
-# The open moss CLI (open-CLI slice 3): `moss build` with no
+# The open moss CLI: `moss build` with no
 # window system anywhere in the dependency graph. check-crate-dag.mjs arms its
 # moss-cli rule on this crate's existence — no tauri/wry, and never the app
 # crate.
 [package]
 name = "moss-cli"
-version = "0.15.31"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

@@ -2,8 +2,8 @@
 title: Channels
 url: channels
 uid: "541650b9"
-weight: 16
-description: "Send each post to the networks you're on."
+order: 16
+description: "The networks each post goes to, and what you do on each."
 translationKey: docs-start-syndicate
 builds_on:
   - "[[Hosting]]"
@@ -12,46 +12,53 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Write once in your folder, then send each post to the networks you're on. Every copy links back to the page on your site.
+A channel is a network you post to, such as Bluesky or Mastodon. When you publish a post, moss sends it to the channels you choose, with a link back to the page on your site.
 
 ![[publish-fanout.html]]
 
-## Send a post
+## Add a channel
 
-Add a network with **+** in settings and sign in to it once. Then open a post, switch the network on in the publish panel, and press **Publish**. Your site goes online first, then moss sends the copy. Switching a network on sends nothing by itself, and a post that's already been sent isn't sent twice.
+In moss
+: Settings (the gear) › App Settings › Preview features
+: Settings (the gear) › Channels › Add channel
 
-When a post changes, moss updates its copy too, where the network lets a post be edited.
+Networks are unfinished, so moss lists them only with **Preview features** on. Click a network to add it, then sign in to it under **Channels**.
 
-| Network | Status |
-|---|---|
-| Email to your subscribers | Built in (see [[Subscribers]]) |
-| Bluesky | Plugin |
-| Mastodon | Plugin |
-| X | Plugin |
-| LinkedIn | Plugin |
-| Threads | Plugin |
-| Matters | Plugin |
+## Post to it
 
-**Bluesky, as an example.** Sign in with your handle and an app password. moss sends a short post whole, a longer one as a thread where you've split it with `---`, or else the title, the page's description and its link. It can also make your domain your Bluesky handle.
+In moss
+: The post, in the preview › the network's icon, below the gear › Publish
 
-**Matters** works a little differently: a short post goes to Matters as a moment, and an article becomes a draft that opens in your browser, for you to publish there. Once it's up, moss adds the link back to your site.
+A post starts with no network chosen. Your site goes online first, then the copies go out. Nothing is sent twice.
 
-## A whole folder at once
+On some networks moss posts for you. On others it fills in the network's own editor, inside moss, and you press the last button. The lengths count the post's title and the link back. Pictures go only with articles.
 
-To send every post in a folder to the same networks, write the list once on the folder's home page:
+| Network | What moss does | What you do |
+|---|---|---|
+| Bluesky | Posts up to 300 characters, or a thread. Anything longer isn't sent. | Nothing |
+| Mastodon | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
+| Threads | Posts up to 500 characters, or a thread. Longer: title, description and link. | Nothing |
+| Matters | Posts up to 240 characters as a moment. Longer: publishes an article. | Nothing |
+| LinkedIn | Opens LinkedIn with the post filled in, up to 3,000 characters. Longer: title, description and link. | Press **Post** |
+| X | Opens X with the post filled in, up to 280 characters. Longer: opens it as an article. | Press **Post**, or check the article and publish |
+| Substack | Opens Substack's editor with the post filled in, as an article | Check it and publish |
 
-```yaml
----
-title: Notes
-cascade:
-  syndicate: [bluesky, mastodon]
----
-```
+To write a thread, put a line with only `---` between its parts, with an empty line above and below. On X, the first part opens, and moss shows the rest for you to add as replies.
 
-A post's own `syndicate:` replaces its folder's list, and `syndicate: false` keeps a post to your site. Posts that were online before you named a network aren't sent. moss sends at most ten new posts per network each time you publish, and the rest go next time.
+X counts a Chinese, Japanese or Korean character as two. If your X account has no Articles, a longer post goes out as its title, description and link. On LinkedIn, turn on **Articles** in its settings under **Channels** to have a longer post open as an article, for you to check and publish.
 
-Copies link back on their own. To leave the link off, set `link_back = false` under `[syndication]` in `.moss/config.toml`, or under `[channels.<name>]` for one network.
+## When you change a post
 
-## Switching
+moss updates the copy on Mastodon, and an article on Matters. Everywhere else the copy stays as it was: change it on the network yourself.
 
-moss keeps one small record for each copy in your folder, in `.moss/deploy/copies/`: where it went, its address there, and whether it was sent. That's how it finds a copy to update, from any computer your folder is on. A network you add later starts with no copies, and earlier posts stay on your site until you send them. Replies on Matters come back to your folder; replies on the other networks stay there for now.
+Deleting a post leaves its copies where they are.
+
+## Posts you already have
+
+Adding a network doesn't send the posts already on your site. To send one, open it and turn the network on. Each publish sends at most ten new posts to each network, and the rest go with the next.
+
+## Replies
+
+Comments on your Matters articles come back to your folder. Replies on the other networks stay there.
+
+Details: [[Writing syntax]], [[Configuration]], [[Data files]]

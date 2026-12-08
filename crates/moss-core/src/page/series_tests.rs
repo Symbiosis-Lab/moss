@@ -209,7 +209,7 @@ struct Page {
     url: &'static str,
     label: &'static str,
     folder: bool,
-    weight: Option<i32>,
+    order: Option<i32>,
     date: Option<&'static str>,
     series: Option<SeriesField>,
     layout: Option<&'static str>,
@@ -221,7 +221,7 @@ struct Page {
 impl crate::sort::SortableDoc for Page {
     fn url_path(&self) -> &str { self.url }
     fn date(&self) -> Option<&str> { self.date }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&crate::sort::SortField> { None }
     fn clean_stem(&self) -> &str { self.label }
     fn is_folder_index(&self) -> bool { self.folder }
@@ -273,19 +273,21 @@ impl SitePage for Page {
     fn awaits_event_date(&self) -> bool { false }
     fn card_facts(&self) -> std::borrow::Cow<'_, crate::page::card::CardFacts> { Default::default() }
     fn section(&self) -> Option<&crate::page::card::SectionAccent> { None }
+    fn untitled(&self) -> bool { false }
+    fn thread(&self) -> impl Iterator<Item = &str> { std::iter::empty() }
 }
 
 fn by_weight() -> Option<ResolvedSort> {
-    Some(ResolvedSort { axis: SortAxis::Weight, explicit_order: None })
+    Some(ResolvedSort { axis: SortAxis::Order, explicit_order: None })
 }
 
 fn weighted_series() -> Vec<Page> {
     vec![
         Page { url: "guide/index.html", label: "Guide", folder: true, sort: by_weight(), series: Some(SeriesField::Flag(true)), ..Default::default() },
-        Page { url: "guide/two/index.html", label: "Two", weight: Some(2), ..Default::default() },
-        Page { url: "guide/one/index.html", label: "One", weight: Some(1), ..Default::default() },
-        Page { url: "guide/draft/index.html", label: "Draft", weight: Some(3), draft: Some(true), ..Default::default() },
-        Page { url: "guide/deep/more/index.html", label: "Deeper", weight: Some(0), ..Default::default() },
+        Page { url: "guide/two/index.html", label: "Two", order: Some(2), ..Default::default() },
+        Page { url: "guide/one/index.html", label: "One", order: Some(1), ..Default::default() },
+        Page { url: "guide/draft/index.html", label: "Draft", order: Some(3), draft: Some(true), ..Default::default() },
+        Page { url: "guide/deep/more/index.html", label: "Deeper", order: Some(0), ..Default::default() },
         Page { url: "about/index.html", label: "About", ..Default::default() },
     ]
 }
@@ -293,7 +295,7 @@ fn weighted_series() -> Vec<Page> {
 #[test]
 fn a_weighted_folder_chains_its_listable_direct_children_in_weight_order() {
     let pages = weighted_series();
-    let parent = series_parent(&pages[1], &pages).expect("a step in a weighted folder");
+    let parent = series_parent(&pages[1], &pages).expect("a step in a ordered folder");
     assert_eq!(parent.url, "guide/index.html");
     let labels: Vec<&str> = chain(&pages, parent).iter().map(|p| p.label).collect();
     assert_eq!(labels, ["One", "Two"], "a draft and a grandchild are not steps");
@@ -303,7 +305,7 @@ fn a_weighted_folder_chains_its_listable_direct_children_in_weight_order() {
 fn ordering_a_folder_does_not_make_it_a_series() {
     let mut pages = weighted_series();
     pages[0].series = None;
-    assert!(series_parent(&pages[1], &pages).is_none(), "a weight orders the listing, it does not chain the pages");
+    assert!(series_parent(&pages[1], &pages).is_none(), "a hand order orders the listing, it does not chain the pages");
 }
 
 #[test]
@@ -331,15 +333,15 @@ fn an_opted_out_page_and_a_top_level_page_have_no_series_parent() {
 #[test]
 fn a_folder_home_is_a_step_only_when_laid_out_as_an_article() {
     let mut pages = weighted_series();
-    pages.push(Page { url: "guide/part/index.html", label: "Part", folder: true, weight: Some(4), ..Default::default() });
+    pages.push(Page { url: "guide/part/index.html", label: "Part", folder: true, order: Some(4), ..Default::default() });
     assert!(series_parent(&pages[6], &pages).is_none());
     pages[6].layout = Some("article");
     assert_eq!(series_parent(&pages[6], &pages).map(|p| p.url), Some("guide/index.html"));
 }
 
 fn deep_docs() -> Vec<Page> {
-    let folder = |url, label, weight| Page { url, label, folder: true, weight, sort: by_weight(), ..Default::default() };
-    let page = |url, label, weight| Page { url, label, weight: Some(weight), ..Default::default() };
+    let folder = |url, label, order| Page { url, label, folder: true, order, sort: by_weight(), ..Default::default() };
+    let page = |url, label, order| Page { url, label, order: Some(order), ..Default::default() };
     vec![
         Page { series: Some(SeriesField::Flag(true)), depth: Some("all"), ..folder("docs/index.html", "Docs", None) },
         folder("docs/build/index.html", "Build", Some(2)),
@@ -357,7 +359,7 @@ fn deep_docs() -> Vec<Page> {
 fn a_folder_reading_all_its_depth_chains_its_subfolders_in_place() {
     let pages = deep_docs();
     let labels: Vec<&str> = chain(&pages, &pages[0]).iter().map(|p| p.label).collect();
-    assert_eq!(labels, ["Intro", "A", "B", "C"], "subfolders read in weight order, each in its own; folder homes are not steps");
+    assert_eq!(labels, ["Intro", "A", "B", "C"], "subfolders read in hand order, each in its own; folder homes are not steps");
     assert_eq!(series_parent(&pages[7], &pages).map(|p| p.url), Some("docs/index.html"));
     assert_eq!(series_parent(&pages[2], &pages).map(|p| p.url), Some("docs/build/inner/index.html"), "the nearer series keeps its pages");
     let mut direct = deep_docs();

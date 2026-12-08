@@ -208,8 +208,7 @@ pub struct ScanComplete {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// The typed moss→frontend event bus — crossed from the desktop app's events
-// module at S1 of the relocation (2026-08-28, plan decision 4): the SSE event
+// The typed moss→frontend event bus: the SSE event
 // carrier (`crate::ops::serve::events`) publishes `MossEvent`s, so the contract
 // TYPES live crate-side while the Tauri emitters (`emit_moss_event*`) stay
 // app-side. Desktop-only variants (toast, fullscreen, panel, updater) ride
@@ -236,8 +235,8 @@ pub const MOSS_EVENT_CHANNEL: &str = "moss-event";
 /// the browser's counterpart of the app's build channel.
 pub const BUILD_PROGRESS_CHANNEL: &str = "build-progress";
 
-// The S1-crossed payload vocabulary lives in the sibling
-// `types/event_payloads.rs` (row-(a) length budget); re-exported here so the
+// The desktop payload vocabulary lives in the sibling
+// `types/event_payloads.rs`; re-exported here so the
 // enum stays a thin tag and every consumer spells `types::events::X`.
 pub use crate::types::event_payloads::{
     host_from_url, ActionPanelOpened, CredentialRequest, LoginFailureReason, LoginKind,
@@ -278,7 +277,7 @@ pub enum MossEvent {
     /// every seal and once more when a deploy discovers there is no local
     /// record to classify against.
     ///
-    /// On the bus rather than a `Channel<T>` (ownership row 21's chooser)
+    /// On the bus rather than a `Channel<T>`
     /// because it has several independent subscribers — the publish button's
     /// composition ring, its tooltip, the progress panel, and later the globe
     /// badge — which are three renderings of ONE change set. It is also a
@@ -310,7 +309,9 @@ pub enum MossEvent {
     /// 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
     /// frontend sink.
     PreviewTiling { tiled: bool, inset: f64 },
-    OpenSettingsModal,
+    /// Opens the folder's Settings; `section` names the one to show, such as
+    /// `email` for Subscribers.
+    OpenSettingsModal { section: Option<String> },
     FullscreenChanged { is_fullscreen: bool },
     /// Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
     /// NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic
@@ -379,7 +380,7 @@ pub enum MossEvent {
     /// editor webview never reaches the main webview's listener, so a
     /// `CustomEvent` would silently no-op.
     /// `app.emit_to("main", …)` is the supported cross-webview path.
-    /// See project memory: "NEVER use `app.emit()` broadcast".
+    /// Never use `app.emit()` broadcast.
     OpenPluginsView {
         /// Absolute folder path the user is onboarding — surfaced so the
         /// catalog UI can pre-fill any "install into this site" affordance
@@ -401,20 +402,12 @@ pub enum MossEvent {
     /// On receipt the shell HIDES the browser-panel webview (exposing the shell
     /// region) and renders the failure overlay.  Retry re-shows the webview and
     /// triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
-    ///
-    /// Design: C3.
     LoginBrowserFailed { reason: LoginFailureReason },
 
     /// A sign-in worked; `panel` names the panel showing it. The page stays in
     /// view while the shell dries the drop over it, then closes that panel.
     /// Routed via `emit_to("main", …)` — NOT broadcast.
     SignInClosing { panel: u64 },
-
-    /// A plugin whose process hook needs its account has none bound for this
-    /// folder, and the person has not dismissed the prompt. Emitted before
-    /// the process hooks run; the app shell opens that plugin's login once
-    /// per folder and plugin.
-    PluginNeedsConnection { project_path: String, plugin: String },
 
     /// The app UI language changed at runtime (live switch, no restart).
     ///
@@ -445,14 +438,13 @@ pub enum MossEvent {
 
     /// The nested-site guard is scanning the folder the user just opened —
     /// the threshold screen's checking narration. Emitted once before a scan
-    /// starts (the bounded walk is synchronous and reports no live count
-    /// yet), and only when a preview webview exists to render it. `token`
+    /// starts, and only when a preview webview exists to render it. `token`
     /// names the guard pass; the frontend ignores events older than the
     /// newest pass it has seen. Routed via `emit_to("preview", …)` — NOT
     /// broadcast.
-    ThresholdChecking { token: u32, dirs_visited: u32 },
-    /// The guard's one question (nested-site threshold screen, cases
-    /// (a)/(b)/(d)). The transport acks receipt
+    ThresholdChecking { token: u32 },
+    /// The guard's one question, on the screen a folder inside or around a
+    /// site opens with. The transport acks receipt
     /// (`acknowledge_threshold_prompt`) and the guard then awaits exactly
     /// one `submit_threshold_decision` quoting the prompt's token; a closed
     /// window resolves the wait to Cancel, and an un-acked prompt falls back
@@ -477,8 +469,7 @@ pub enum MossEvent {
     /// (`submit_credential_prompt`).
     CredentialRequest(CredentialRequest),
 
-    /// The open folder's health verdicts, surfaced (phase 3 of the
-    /// watcher-reliability design). Re-judged by the folder's sweep every
+    /// The open folder's health verdicts, surfaced. Re-judged by the folder's sweep every
     /// tick (~2s) and emitted on TRANSITIONS ONLY — a healthy folder is
     /// silent, and both flags going quiet is itself a transition, so the
     /// surfaces always hear the all-clear.
@@ -496,8 +487,7 @@ pub enum MossEvent {
     FolderHealthChanged { folder: String, unavailable: bool, degraded: bool },
 
     /// Windows only: the invisible `HTMAXBUTTON` Snap Layouts overlay
-    /// (`platform/windows/snap_overlay.rs`, Tasks 6-7 of the windows custom
-    /// caption design) was entered
+    /// (`platform/windows/snap_overlay.rs`) was entered
     /// or left. The overlay covers the HTML maximize button and answers
     /// non-client hit-testing itself, so ordinary CSS `:hover` never fires on
     /// that button; this is the substitute signal. `hovering: true` on
@@ -517,6 +507,10 @@ pub enum MossEvent {
     /// webview, since the picker and the preview frame live in different
     /// ones; each keeps the row with the higher `rev`.
     StarterState(StarterStateRow),
+
+    /// The app's preview-features setting as just saved, to every webview:
+    /// the editing instruments and pointing follow it.
+    PreviewFeatures { on: bool },
 }
 
 /// The `PipelineEvent` -> `MossEvent` translation, with nowhere to send it yet.
@@ -600,14 +594,12 @@ pub fn moss_event_for(
             open_in_another_app: *open_in_another_app,
         },
         PipelineEvent::PluginProgress(progress) => MossEvent::PluginProgress(progress.clone()),
-        PipelineEvent::PluginNeedsConnection { project_path, plugin } => MossEvent::PluginNeedsConnection {
-            project_path: project_path.clone(),
-            plugin: plugin.clone(),
-        },
         PipelineEvent::Error { message, .. } => MossEvent::BuildFailed { message: message.clone() },
         // Tier-1: rides the loading screen's own channel, which
         // `TauriReporter::report` handles before calling this.
         PipelineEvent::Progress { .. } => return None,
+        // The terminal's alone: the app's sign-in waits for a press.
+        PipelineEvent::PluginNeedsConnection { .. } => return None,
     })
 }
 

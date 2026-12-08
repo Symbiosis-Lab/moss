@@ -58,7 +58,7 @@ const ratioGrid = (sizes: string) =>
 const midGrid = (sizes: string) => grid(4, sizes).replace('data-columns="4"', 'data-columns="4" data-columns-mid="2"');
 // A page's card, as a grid cell that links to it becomes.
 const cardGrid = (sizes: string) =>
-  `<div class="moss-grid" data-columns="2" data-width="screen"><a href="#" class="moss-card"><div class="moss-card-cover"><img id="pic" srcset="${SRCSET}" sizes="${sizes}" width="${W}" height="${H}" loading="eager" alt=""></div><div class="moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Card</span></div></a><div class="moss-grid-card"><p>Cell</p></div></div>`;
+  `<div class="moss-grid" data-columns="2" data-width="screen"><a href="#" class="moss-card" data-shape="grid"><div class="moss-card-cover"><img id="pic" srcset="${SRCSET}" sizes="${sizes}" width="${W}" height="${H}" loading="eager" alt=""></div><div class="moss-card-body moss-card-content"><span class="moss-card-meta"></span><span class="moss-card-title">Card</span></div></a><div class="moss-grid-card"><p>Cell</p></div></div>`;
 // `:::grid {collage}` of four: the lead, then three tiles a sixth of the band each.
 const collage = (sizes: string, pictured: number) =>
   `<div class="moss-grid" data-columns="1" data-collage data-count="4" data-width="screen">${[0, 1, 2, 3].map((i) =>

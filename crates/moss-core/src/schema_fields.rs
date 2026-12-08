@@ -269,7 +269,7 @@ const SERIES_MEMBERS: &[BuiltinField] = &[
     },
 ];
 
-/// Union members for `sort`: a named axis (`date` / `date-asc` / `weight` /
+/// Union members for `sort`: a named axis (`date` / `date-asc` / `order` /
 /// `title`) OR a list of child stems giving the explicit order. Both forms
 /// have always been honoured by the build and both are documented in the
 /// field's own description; declaring the field as a bare string made the
@@ -280,7 +280,7 @@ const SORT_MEMBERS: &[BuiltinField] = &[
         name: "",
         field_type: FieldType::String,
         widget: Widget::Select,
-        enum_values: Some(&["date", "date-asc", "weight", "title"]),
+        enum_values: Some(&["date", "date-asc", "order", "title"]),
         ..FIELD_DEFAULTS
     },
     BuiltinField {
@@ -769,13 +769,13 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
-        name: "weight",
+        name: "order",
         field_type: FieldType::Integer,
         widget: Widget::NumberInput,
         // Frequency=3, Importance=2 → score=74
         score: 75,
-        description: "Sort weight for ordering",
-        label_key: "chip.weight.label",
+        description: "The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads.",
+        label_key: "chip.order.label",
         group: "This Page",
         ..FIELD_DEFAULTS
     },
@@ -784,7 +784,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         field_type: FieldType::String,
         widget: Widget::TextInput,
         score: 76,
-        description: "A shorter name for this page in the site's nav bar and footer links, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards, breadcrumbs and feeds keep the title.",
+        description: "A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards and feeds keep the title.",
         label_key: "chip.nav_label.label",
         group: "This Page",
         ..FIELD_DEFAULTS
@@ -889,7 +889,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         field_type: FieldType::Object,
         widget: Widget::CodeEditor,
         score: 95,
-        description: "Marks this page's markdown table as a country map: `by` names the column whose value colours each country (the first column names the country), `levels` lists that column's values lowest first (each a string or `{name, text}` with the advice shown when a row has no extra columns), optional `unrated` is the text shown for a country with no row, and optional `action: {label, link}` adds a link to the panel, with `{country}` in `link` replaced by the URL-encoded country name, and `search: false` turns off the search field above the map (on by default; it finds every country by name or major city). The page's `date` is the map's as-of stamp; `as_of: today` shows the visitor's date instead. Embed it elsewhere with `![[page|style:map]]`.",
+        description: "Marks this page's markdown table as a country map: `shapes` names the site's GeoJSON or TopoJSON file of borders (or a list of them), since moss draws none of its own, `by` names the column whose value colours each country (the first column names the country), optional `within` draws only the features whose parent it names, `levels` lists that column's values lowest first (each a string or `{name, text}` with the advice shown when a row has no extra columns), optional `unrated` is the text shown for a country with no row, and optional `action: {label, link}` adds a link to the panel, with `{country}` in `link` replaced by the URL-encoded country name, and `search: false` turns off the search field above the map (on by default; it finds every place in the `shapes` file by its names or code). The page's `date` is the map's as-of stamp; `as_of: today` shows the visitor's date instead. Embed it elsewhere with `![[page|style:map]]`.",
         label_key: "chip.country_map.label",
         group: "This Page",
         ..FIELD_DEFAULTS
@@ -1104,10 +1104,10 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         field_type: FieldType::OneOf,
         widget: Widget::Select,
         one_of_members: Some(SORT_MEMBERS),
-        enum_values: Some(&["date", "date-asc", "weight", "title"]),
+        enum_values: Some(&["date", "date-asc", "order", "title"]),
         // Frequency=3, Importance=3 → score = 100 - (3*6 + 3*4) = 70
         score: 70,
-        description: "How to sort children in this folder's listing. Use date for newest-first chronological streams, date-asc for the same but oldest first, weight for authored order, title for alphabetical. A list of child stems (e.g. [intro, setup]) declares explicit order. Ordering arranges the listing only; previous and next links come from `series:`.",
+        description: "How to sort children in this folder's listing. Use date for newest-first chronological streams, date-asc for the same but oldest first, order for the order pages set with `order:`, title for alphabetical. A list of child stems (e.g. [intro, setup]) declares explicit order. Ordering arranges the listing only; previous and next links come from `series:`.",
         label_key: "chip.sort.label",
         group: "Child Pages",
         applies_when: Some(&[FOLDER, HOME]),
@@ -1120,7 +1120,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         one_of_members: Some(SERIES_MEMBERS),
         // Frequency=0, Importance=2 → score=92
         score: 92,
-        description: "Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `weight:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position (\"2 / 3\") counts only the pages still in the order, so a series still being published reads its own length, not its planned one.",
+        description: "Declares children as a sequential series. On a folder index: true turns prev/next on for its children (ordering the folder with `sort:` or `order:` does not), a list of wikilinks declares their order, false turns the sequence off. With `children_depth: all` the order runs through the subfolders too, each in its own order, and a subfolder whose own `series:` is on keeps its pages. On a page inside such a folder, `series: false` takes that page out of the reading order entirely — it keeps its place in the folder listing, shows no prev/next of its own, and stops being any sibling's prev or next, so an appendix or an editor's note no longer follows the last chapter. Position (\"2 / 3\") counts only the pages still in the order, so a series still being published reads its own length, not its planned one.",
         label_key: "chip.series.label",
         group: "Child Pages",
         applies_when: Some(&[PAGE, FOLDER]),
@@ -1143,7 +1143,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         name: "children_style",
         field_type: FieldType::String,
         widget: Widget::Select,
-        enum_values: Some(&["list", "summary", "lead", "grid", "stream"]),
+        enum_values: Some(&["list", "summary", "lead", "grid", "poster", "stream"]),
         default_json: None,
         // Frequency=3, Importance=3 → score=70
         score: 70,
@@ -1228,7 +1228,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         widget: Widget::Union,
         one_of_members: Some(CHILDREN_COUNT_MEMBERS),
         score: 88,
-        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page.",
+        description: "What this listing's folder cards say they count. false hides the count; text replaces \"N articles\", with {n} standing for the number, e.g. \"{n} productions\". Put a singular form first, split by |, to use it when the number is 1 (the first | always splits; an empty form hides the count): \"{n} production|{n} productions\". Applies to the cards this page lists, not to the folder's own page. Unset, the cards say what `[site] children_count` says.",
         label: Some("Card Count"),
         label_key: "chip.children_count.label",
         group: "Child Styles",

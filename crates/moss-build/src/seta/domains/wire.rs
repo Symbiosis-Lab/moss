@@ -1,4 +1,4 @@
-//! The shapes moss-seta speaks on the domain endpoints.
+//! The shapes seta speaks on the domain endpoints.
 //!
 //! Split out of `domains.rs` so the endpoint methods and the vocabulary they
 //! parse are each readable on their own. The second half crossed from the
@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// Domain search result from moss-seta.
+/// Domain search result from seta.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct DomainSearchResult {
     pub domain: String,
@@ -62,7 +62,7 @@ pub struct DomainRegistrationResponse {
     pub expires_at: i64,
 }
 
-/// User domains response from moss-seta.
+/// User domains response from seta.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct UserDomainsResponse {
     pub domains: Vec<UserDomain>,
@@ -94,7 +94,7 @@ fn default_active() -> String {
 
 /// Reference to the site a domain is assigned to. Object-shaped for
 /// forward-compatibility with a future `name` field (human-readable display
-/// label, see F5 follow-up). Today `id` is the site_id slug, which is already
+/// label). Today `id` is the site_id slug, which is already
 /// human-readable (e.g. "her-blog", "landing").
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct AssignedSiteRef {
@@ -168,7 +168,7 @@ pub struct DomainSuggestResponse {
     #[serde(default, rename = "availableCount")]
     pub available_count: u32,
     /// Exact-TLD match pinned at top when the user typed a full domain.
-    /// Populated from moss-seta when the query contained a dot.
+    /// Populated from seta when the query contained a dot.
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "exact_match")]
     pub exact_match: Option<DomainSuggestion>,
 }
@@ -193,7 +193,7 @@ pub struct DomainAvailabilityResult {
 
 /// ICANN-required registrant contact information.
 ///
-/// New (2026-04-22) minimal shape: the server-side registrant resolver
+/// Minimal shape: the server-side registrant resolver
 /// derives city/state from postal code (US/CA/AU) and pulls postal_code +
 /// country from Stripe billing_details. We only forward fields the server
 /// genuinely needs from the user. Email is server-side (user's verified
@@ -334,7 +334,7 @@ impl SubscriptionStatus {
     /// Caveat: the fallback uses the local wall clock. If the user's system
     /// clock is skewed, this can disagree with the server. Accepted because
     /// this path only runs when the server didn't include the authoritative
-    /// flag, and moss-seta's whoami route now derives and returns it
+    /// flag, and seta's whoami route now derives and returns it
     /// (feat/whoami-active-field) — the fallback is belt-and-suspenders, not
     /// the primary contract.
     pub fn is_active(&self) -> bool {

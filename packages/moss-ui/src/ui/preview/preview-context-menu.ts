@@ -21,7 +21,6 @@ import { joinCtxGroups, openCtxMenu, type CtxMenuEntry } from "../shared/ui/ctx-
 import { t } from "../i18n/index";
 import { withoutPreviewParams } from "./shell-marker";
 import type { PictureAct, PictureActRequest } from "../editor/session/editor-position";
-import { getInternalToggleState } from "../editor/internal-toggle";
 import { isRootUrlPath } from "../utils/url-path";
 import { extractDisplayPath } from "./path-utils";
 
@@ -40,11 +39,30 @@ export interface PreviewSourceTarget {
   text?: string;
   /** The annotated element: a tag, or `tag.moss-class`. */
   element?: string;
+  /** Content embedded from another file (`path`): the page's line of its embed. */
+  hostLine?: number;
+  /** `style`: the theme rule to open, and the custom property its line is found by. */
+  selector?: string;
+  token?: string;
+  /** `tree`: the page whose row the file tree shows. */
+  reveal?: string;
   /** A menu row's act on a picture reference at the target's line; absent, the row only opens there. */
   act?: PictureActRequest;
   /** False: put the caret on the line and leave the keyboard where it is, as a pick from the preview does. */
   focus?: false;
+  /** `point`: opened by a pick, which must leave the preview on the page being pointed at. */
+  from?: 'point';
 }
+
+/** A theme rule that styles the element, and the declaration that names what it changes. */
+export interface PreviewThemeRule {
+  selector: string;
+  property: 'colour' | 'background' | 'font' | null;
+  token: string | null;
+}
+
+/** The stylesheet the theme's rules and tokens are written in. */
+export const THEME_STYLE_PATH = '.moss/theme/style.css';
 
 /** The preview bridge's `moss-context-menu` payload. */
 export interface PreviewCtxPayload {
@@ -54,8 +72,8 @@ export interface PreviewCtxPayload {
   page: string;
   /** Source places that decide the element under the cursor, nearest first. */
   targets: PreviewSourceTarget[];
-  /** Selectors of the theme rules (style.css) that style the element, nearest first. */
-  styles: string[];
+  /** The theme rules (style.css) that style the element, nearest first. */
+  styles: PreviewThemeRule[];
   link: string | null;
   image: string | null;
   /** Which of the pictures sharing the clicked picture's source line it is; null with no picture. */
@@ -150,10 +168,6 @@ export interface PreviewCtxDeps {
   copy(text: string): void;
   /** Open a URL in the system browser. */
   openExternal(url: string): void;
-  /** Open the theme stylesheet at the rule for `selector`. */
-  openStyle(selector: string): void;
-  /** "Show internal files" is on: theme rules are offered. */
-  showInternal: boolean;
 }
 
 /** Last path segment, or null when there is no path. */
@@ -204,29 +218,36 @@ function rowLabel(target: PreviewSourceTarget): string {
   return t(EDIT_ROW[kind]);
 }
 
+/** What an edit row changes: the words, where the page sits (order and nav), or the page's own settings. */
+interface EditGroups { words: CtxMenuEntry[]; order: CtxMenuEntry[]; page: CtxMenuEntry[] }
+
 /**
- * The edit group: one row per source target, nearest first. After the last
- * target in a file, a page row for that file is added unless the targets
- * already name it. An unannotated element (no targets) offers the page itself;
- * chrome (a `none` target) offers nothing to edit.
+ * The edit rows, one per source target, nearest first, each in the group of
+ * what it changes. After the last target in a file, a page row for that file
+ * is added unless the targets already name it. An unannotated element (no
+ * targets) offers the page itself; chrome (a `none` target) offers nothing to
+ * edit.
  */
-function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry[] {
-  if (ctx.targets.some((x) => x.kind === 'none')) return [];
+function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): EditGroups {
+  const groups: EditGroups = { words: [], order: [], page: [] };
+  if (ctx.targets.some((x) => x.kind === 'none')) return groups;
   if (ctx.targets.length === 0) {
-    return deps.canEdit
-      ? [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(null) }]
-      : [];
+    if (deps.canEdit) groups.page.push({ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(null) });
+    return groups;
   }
-  const rows: CtxMenuEntry[] = [];
   ctx.targets.forEach((target, i) => {
     // The grid's row belongs to its own area: nothing nearer than its cells was hit.
     if (target.element === 'div.moss-grid' && !ctx.targets.slice(0, i).every((x) => x.element === 'div.moss-grid-card')) return;
     const file = target.path ?? deps.pageFile;
     const name = fileName(file);
-    rows.push({
+    const kind = sourceKind(target);
+    // Nav membership is the file tree's: the row shows the page there.
+    const row = kind === 'nav' && file ? { kind: 'tree', reveal: file } : target;
+    const group = kind === 'nav' ? groups.order : kind === 'field' || kind === 'page' ? groups.page : groups.words;
+    group.push({
       label: rowLabel(target),
       ...(name ? { detail: name } : {}),
-      action: () => deps.openTarget(target),
+      action: () => deps.openTarget(row),
     });
     const path = target.path;
     if (!path) return;
@@ -234,22 +255,25 @@ function editEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry
     const hasPageRow = ctx.targets.some((x) => x.kind === 'page' && x.path === path);
     if (!isLastInFile || hasPageRow) return;
     const page: PreviewSourceTarget = { kind: 'page', path };
-    rows.push({
+    groups.page.push({
       label: t('preview.ctx_edit_named_page', { name: pageName(path) }),
       detail: fileName(path)!,
       action: () => deps.openTarget(page),
     });
   });
-  return rows;
+  return groups;
 }
 
-/** The style group: one row per theme rule that styles the element, while internal files are shown. */
+const STYLE_ROW: Record<NonNullable<PreviewThemeRule['property']>, UiKey> = {
+  colour: 'preview.ctx_style_colour', background: 'preview.ctx_style_background', font: 'preview.ctx_style_font',
+};
+
+/** The style group: one row per theme rule that styles the element, named for what its declaration changes. */
 function styleEntries(ctx: PreviewCtxPayload, deps: PreviewCtxDeps): CtxMenuEntry[] {
-  if (!deps.showInternal) return [];
-  return (ctx.styles ?? []).map((selector) => ({
-    label: t('preview.ctx_style_rule', { selector }),
-    detail: 'style.css',
-    action: () => deps.openStyle(selector),
+  return (ctx.styles ?? []).map(({ selector, property }) => ({
+    label: property ? t(STYLE_ROW[property]) : t('preview.ctx_style'),
+    detail: selector,
+    action: () => deps.openTarget({ kind: 'style', path: THEME_STYLE_PATH, selector }),
   }));
 }
 
@@ -295,8 +319,8 @@ export function buildPreviewCtxEntries(
 ): CtxMenuEntry[] {
   const picture = pictureEntries(ctx, deps);
   // On a picture one row edits the page, at the picture's line.
-  const edit = picture
-    ? [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(picture.at) }]
+  const edit: EditGroups = picture
+    ? { words: [{ label: t('preview.ctx_edit_page'), action: () => deps.openTarget(picture.at) }], order: [], page: [] }
     : editEntries(ctx, deps);
   const style = styleEntries(ctx, deps);
 
@@ -338,7 +362,7 @@ export function buildPreviewCtxEntries(
     },
   ];
 
-  return joinCtxGroups([picture?.rows ?? [], edit, style, copies, open]);
+  return joinCtxGroups([picture?.rows ?? [], edit.words, style, edit.order, edit.page, copies, open]);
 }
 
 /**
@@ -348,7 +372,7 @@ export function buildPreviewCtxEntries(
 export function openPreviewCtxMenu(
   ctx: PreviewCtxPayload,
   link: { readonly node: { sourcePath: string | null } | null; open(target: PreviewSourceTarget | null): void },
-  shell: Pick<PreviewCtxDeps, 'siteUrl' | 'copy' | 'openExternal' | 'openStyle'>,
+  shell: Pick<PreviewCtxDeps, 'siteUrl' | 'copy' | 'openExternal'>,
 ): void {
   const iframe = document.getElementById('moss-preview-iframe') as HTMLIFrameElement | null;
   const pageFile = link.node?.sourcePath ?? null;
@@ -357,7 +381,6 @@ export function openPreviewCtxMenu(
     pageFile,
     // The root's home is found on disk even before the page has answered.
     canEdit: !!pageFile || isRootUrlPath(extractDisplayPath(ctx.page)),
-    showInternal: getInternalToggleState(),
     openTarget: (target) => link.open(target),
   });
   if (!iframe || entries.length === 0) return;

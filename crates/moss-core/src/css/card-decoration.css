@@ -1,0 +1,40 @@
+/* What moss draws on a card beyond its box: the fill behind a tile's text,
+ * the cover band over it, the ink on the band, and the lift on hover. A
+ * theme that styles `.moss-card` owns the card, so this file does not ship
+ * for it; `moss describe --css .moss-card-body` prints these rules for a
+ * theme that wants some of them back. */
+@layer shortcodes {
+
+.moss-card[data-shape="grid"]:where(a, :has(a)):hover {
+  transform: translateY(-2px);
+  box-shadow: var(--moss-elevation-1);
+}
+
+:where(.moss-card[data-shape="grid"]) .moss-card-body {
+  background: var(--moss-color-surface);
+}
+
+/* The band takes the cover's dominant colour, set inline on the card as a
+   fallback, so a theme's --moss-cover-color still wins.
+   allow:runtime-token --item-cover-color set inline beside data-cover-color by
+   build/render/grid_cells.rs — the selector is gated on the same attribute. */
+[data-cover-color]:where([data-shape="grid"]) .moss-card-body {
+    background: var(--moss-cover-color, var(--item-cover-color));
+    color: var(--moss-cover-ink, #fff);
+}
+
+/* Every line on a cover band is set in the full cover ink — white, or the
+   theme's --moss-cover-ink. The band is darkened only until full ink reaches
+   4.5:1, so any fade of it falls short. After the list layout's muted lines,
+   which it must beat at the same specificity. */
+[data-cover-color]:where([data-shape="grid"]) .moss-card-body :is(.moss-card-title, .moss-card-meta, .moss-card-kicker, .moss-card-description) {
+  color: var(--moss-cover-ink, #fff);
+  opacity: 1;
+}
+
+[data-cover-color]:where([data-shape="grid"]) .moss-card-body .moss-lang-mark {
+  color: inherit;
+  border-color: currentColor;
+}
+
+}

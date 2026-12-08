@@ -17,6 +17,7 @@
 //! Hooks fire during the AST walk and every CommonMark-native attribute
 //! reaches the hook, so the consumer owns rendering decisions.
 
+use super::extract_form::FormAction;
 use super::grid_parts::GridParts;
 use super::shortcode::{GridShortcode, Shortcode};
 use super::url::{ResolvedUrl, UrlKind};
@@ -185,7 +186,7 @@ pub trait RenderHooks {
 
     /// The production HTML for a `:::subscribe` form, when the host supplies
     /// one; `None` leaves `render_shortcode` on its skeleton.
-    fn subscribe_form_html(&self, _args: &crate::ast::shortcode::SubscribeShortcode) -> Option<String> {
+    fn subscribe_form_html(&self, _args: &crate::ast::extract_form::FormShortcode) -> Option<String> {
         None
     }
 
@@ -203,7 +204,7 @@ pub trait RenderHooks {
     /// paths) that moss-core doesn't have.
     fn render_shortcode(&self, out: &mut String, sc: &Shortcode, source_line: Option<usize>) {
         match sc {
-            Shortcode::Subscribe(args) => {
+            Shortcode::Form(args) if matches!(args.action, FormAction::Subscribe { .. }) => {
                 if let Some(html) = self.subscribe_form_html(args) {
                     out.push_str(&html);
                     return;
@@ -217,7 +218,10 @@ pub trait RenderHooks {
                 // the COMPONENTS contract round-trip test (and
                 // ShortcodeKind::root_class()) can assert the root class
                 // without depending on the full pipeline.
-                let placeholder = args.placeholder.as_deref().unwrap_or("you@example.com");
+                let placeholder = match &args.action {
+                    FormAction::Subscribe { placeholder: Some(p), .. } => p.as_str(),
+                    _ => "you@example.com",
+                };
                 out.push_str(r#"<div class="moss-subscribe">"#);
                 out.push_str(r#"<div class="moss-subscribe-form">"#);
                 out.push_str(r#"<input type="email" placeholder=""#);
@@ -663,10 +667,10 @@ pub trait RenderHooks {
         true
     }
 
-    /// A class for a paragraph's `<p>`, from what it holds. Default: `moss-links` on a
-    /// paragraph of nothing but links, which CSS cannot tell from a sentence holding one.
+    /// A class for a paragraph's `<p>`, from what it holds, which CSS cannot tell from a
+    /// sentence holding the same. Default: [`super::node::paragraph_class`].
     fn paragraph_class(&self, children: &[super::node::Inline]) -> Option<&'static str> {
-        super::node::is_text_link_row(children).then_some("moss-links")
+        super::node::paragraph_class(children)
     }
 
     /// Which headings at `level` carry the `moss-heading-anchor` permalink.
@@ -700,6 +704,12 @@ pub trait RenderHooks {
         HookStrings::EN
     }
 
+    /// Marks the passages in another language than the page. Default: none,
+    /// for a render with no page around it.
+    fn passages(&self) -> Option<&crate::i18n::passage::PassageMarks> {
+        None
+    }
+
     /// Emit `<h1>...</h1>` (or h2/h3/...) for a heading.
     ///
     /// `id` is the heading anchor id (slug). When `Some`, the rendered
@@ -721,7 +731,7 @@ pub trait RenderHooks {
         source_line: Option<usize>,
         content: &str,
     ) {
-        let HeadingMarks { id, legacy_id, contents_end, contents_label, permalinks_off, named } = marks;
+        let HeadingMarks { id, legacy_id, contents_end, contents_label, named } = marks;
         out.push('<');
         out.push('h');
         out.push((b'0' + level) as char);
@@ -748,23 +758,41 @@ pub trait RenderHooks {
             out.push_str(&escape_attr(old));
             out.push_str("\"></span>");
         }
-        out.push_str(&crate::heading::range::keep_ranges_together(content));
-        // The mark comes after the content, so the opening tag stays as the
-        // preview's scroll sync reads it.
-        //
-        // The `#` glyph is drawn by site.css as generated content, the only
-        // form of it WebKit leaves out of a copied selection.
+        let content = crate::heading::range::keep_ranges_together(content);
         let marked = match self.heading_anchors(level) {
-            HeadingAnchors::All => named || !permalinks_off,
+            HeadingAnchors::All => true,
             HeadingAnchors::Named => named,
             HeadingAnchors::None => false,
         };
         if let Some(id) = id.filter(|_| marked) {
+            // In a theme's flex or grid heading a run of text is one item, and
+            // the mark would be another with a gap before it, so the last run
+            // and the mark share a box. After an author's element the mark
+            // stands alone: wrapped, a linked title would no longer be the
+            // heading's child, which is how a theme finds one.
+            let (before, run) = content.split_at(crate::heading::range::last_text_run(&content));
+            let wrapped = !run.trim().is_empty();
+            out.push_str(before);
+            if wrapped {
+                out.push_str(r#"<span class="moss-heading-end">"#);
+            }
+            out.push_str(run);
+            // The `#` glyph is drawn by site.css as generated content, the only
+            // form of it WebKit leaves out of a copied selection.
             out.push_str(r##"<a class="moss-heading-anchor" href="#"##);
             out.push_str(&escape_attr(id));
             out.push_str(r##"" aria-label=""##);
             out.push_str(&escape_attr(self.permalink_section_label()));
-            out.push_str(r##""></a>"##);
+            out.push('"');
+            if content.ends_with(TRIMMED_AT_LINE_END) {
+                out.push_str(" data-wide-end");
+            }
+            out.push_str("></a>");
+            if wrapped {
+                out.push_str("</span>");
+            }
+        } else {
+            out.push_str(&content);
         }
         out.push_str("</h");
         out.push((b'0' + level) as char);
@@ -772,10 +800,14 @@ pub trait RenderHooks {
     }
 }
 
+/// The full-width closing marks a browser narrows to half where that lets them
+/// fit their line. Text that ends in one inside an element is not narrowed.
+const TRIMMED_AT_LINE_END: [char; 11] = ['」', '』', '）', '】', '〕', '〉', '》', '｝', '］', '〗', '〙'];
+
 /// Which headings carry the permalink mark.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HeadingAnchors {
-    /// Every heading, on a page long enough for them; a named id on any page.
+    /// Every heading with an id.
     #[default]
     All,
     /// Only a heading whose id the author named with `{#id}`.
@@ -797,9 +829,6 @@ pub struct HeadingMarks<'a> {
     pub legacy_id: Option<&'a str>,
     pub contents_end: bool,
     pub contents_label: Option<&'a str>,
-    /// The page is too short for permalinks: no mark on a heading whose id
-    /// moss derived.
-    pub permalinks_off: bool,
     /// The author wrote this id as `{#id}` and it is the one emitted.
     pub named: bool,
 }
@@ -840,6 +869,8 @@ pub struct DefaultHooks<'a> {
     hero_words: bool,
     /// Returned by [`RenderHooks::strings`].
     strings: HookStrings<'a>,
+    /// Returned by [`RenderHooks::passages`].
+    passages: Option<&'a crate::i18n::passage::PassageMarks>,
     /// Body images emitted by [`RenderHooks::render_image`] load eagerly
     /// (`loading="eager" fetchpriority="high"`). Set per call by the caller
     /// that knows the image is the page's opening one; see
@@ -865,7 +896,7 @@ impl std::fmt::Debug for RequestFormFn<'_> {
 
 /// Renders a `:::subscribe` shortcode to its production HTML.
 #[derive(Clone, Copy)]
-pub struct SubscribeFormFn<'a>(pub &'a dyn Fn(&crate::ast::shortcode::SubscribeShortcode) -> String);
+pub struct SubscribeFormFn<'a>(pub &'a dyn Fn(&crate::ast::extract_form::FormShortcode) -> String);
 
 impl std::fmt::Debug for SubscribeFormFn<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -905,6 +936,12 @@ impl<'a> DefaultHooks<'a> {
     /// words, or they fall back to English.
     pub fn with_strings(mut self, strings: HookStrings<'a>) -> Self {
         self.strings = strings;
+        self
+    }
+
+    /// A caller that renders a part of its page here lends the page's marks.
+    pub fn with_passages(mut self, passages: Option<&'a crate::i18n::passage::PassageMarks>) -> Self {
+        self.passages = passages;
         self
     }
 
@@ -990,7 +1027,7 @@ impl Default for HookStrings<'_> {
 }
 
 impl<'a> RenderHooks for DefaultHooks<'a> {
-    fn subscribe_form_html(&self, args: &crate::ast::shortcode::SubscribeShortcode) -> Option<String> {
+    fn subscribe_form_html(&self, args: &crate::ast::extract_form::FormShortcode) -> Option<String> {
         self.subscribe_form.map(|render| (render.0)(args))
     }
 
@@ -1000,6 +1037,10 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
 
     fn strings(&self) -> HookStrings<'_> {
         self.strings
+    }
+
+    fn passages(&self) -> Option<&crate::i18n::passage::PassageMarks> {
+        self.passages
     }
 
     fn gallery_assets(&self) -> Option<&crate::asset_snapshot::AssetSnapshot> {
@@ -1018,7 +1059,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
         if self.hero_words && super::node::is_link_row(children) {
             Some("moss-hero-actions")
         } else {
-            super::node::is_text_link_row(children).then_some("moss-links")
+            super::node::paragraph_class(children)
         }
     }
 
@@ -1257,8 +1298,21 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, None, "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
+    }
+
+    #[test]
+    fn the_mark_says_where_its_heading_ends_in_a_wide_closing_mark() {
+        let heading = |content: &str| {
+            let mut out = String::new();
+            DefaultHooks::new().render_heading(&mut out, 2, HeadingMarks { id: Some("a"), ..Default::default() }, None, content);
+            out
+        };
+        assert!(heading("《远航旧事》").ends_with(r#" data-wide-end></a></span></h2>"#));
+        for other in ["《远航旧事》 again", "<em>《远航旧事》</em>", "海港。", "(a)"] {
+            assert!(!heading(other).contains("data-wide-end"), "{other}");
+        }
     }
 
     #[test]
@@ -1276,7 +1330,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, Some(42), "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup" data-source-line="42">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup" data-source-line="42"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1295,7 +1349,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, None, "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1322,7 +1376,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some("setup"), ..Default::default() }, Some(42), "Setup");
         assert_eq!(
             out,
-            r##"<h2 id="setup" data-source-line="42">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="setup" data-source-line="42"><span class="moss-heading-end">Setup<a class="moss-heading-anchor" href="#setup" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -1333,7 +1387,7 @@ mod tests {
         hooks.render_heading(&mut out, 2, HeadingMarks { id: Some(r#"a&b"#), ..Default::default() }, None, "AB");
         assert_eq!(
             out,
-            r##"<h2 id="a&amp;b">AB<a class="moss-heading-anchor" href="#a&amp;b" aria-label="Permalink to this section"></a></h2>"##
+            r##"<h2 id="a&amp;b"><span class="moss-heading-end">AB<a class="moss-heading-anchor" href="#a&amp;b" aria-label="Permalink to this section"></a></span></h2>"##
         );
     }
 
@@ -2398,13 +2452,9 @@ mod tests {
 
     #[test]
     fn render_shortcode_accepts_source_line_param() {
-        use crate::ast::shortcode::{Shortcode, SubscribeShortcode};
-        let sc = Shortcode::Subscribe(SubscribeShortcode {
-            placeholder: None,
-            button: None,
-            members: None,
-            ..Default::default()
-        });
+        use crate::ast::extract_form::FormShortcode;
+        use crate::ast::shortcode::Shortcode;
+        let sc = Shortcode::Form(FormShortcode::subscribe());
         let mut out = String::new();
         let hooks = DefaultHooks::new();
         // Compiles only after the signature change.

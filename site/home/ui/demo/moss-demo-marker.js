@@ -5,9 +5,10 @@
 //
 // Authors never write this element: `.moss/theme/script.js` upgrades a plain
 // `a[href^="#scene="]` link into one of these (docs/reference/docs-demo.md, "Markdown markers") — the
-// upgrade is what supplies the `name` attribute (the part of the href after `#scene=`, empty for
-// "just open the surface").
+// upgrade is what supplies the `name` attribute (the part of the href after `#scene=`).
 import { string } from './strings.js';
+
+let markerSeq = 0;
 
 /**
  * The id of the heading markdown rendered this marker under. Walks up from `el`, scanning each
@@ -18,21 +19,18 @@ function findHeadingId(el) {
   let node = el;
   while (node && node.tagName !== 'ARTICLE' && node !== document.body) {
     for (let sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
-      if (/^H[1-6]$/.test(sib.tagName)) return sib.id || '';
+      // The page title carries no id; a marker straight under it still needs a name to point at.
+      if (/^H[1-6]$/.test(sib.tagName)) return (sib.id ||= `moss-demo-heading-${++markerSeq}`);
     }
     node = node.parentElement;
   }
   return '';
 }
 
-let markerSeq = 0;
-
 class MossDemoMarker extends HTMLElement {
   connectedCallback() {
-    // `null` (the attribute is altogether missing) is the authoring bug this guards against — an
-    // empty string (`#scene=`, "just open the surface") is a deliberate, valid name.
     const name = this.getAttribute('name');
-    if (name === null) {
+    if (!name) {
       console.error('moss-demo-marker: missing a name attribute');
       return;
     }

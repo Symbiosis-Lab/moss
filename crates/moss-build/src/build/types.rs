@@ -1,10 +1,7 @@
 //! Build-local types: parsed document model, series metadata, and source file metadata.
 //!
 //! These types are consumed exclusively within the build pipeline and are co-located
-//! here as part of an earlier codebase restructure plan.
-//!
-//! Consumers import these directly from `crate::build::types` — the old
-//! `crate::types` back-compat re-exports were removed 2026-08-12 (M5a landing 3).
+//! here. Consumers import these directly from `crate::build::types`.
 
 use serde::{Deserialize, Serialize};
 use moss_core::page::site_page::SitePage;
@@ -86,7 +83,7 @@ pub struct ParsedDocument {
     ///
     /// For INDEX/folder pages: frontmatter `title:` if non-empty, else the
     /// filename/folder name (`filename_text`). NEVER sourced from body content
-    /// (Obsidian-match, 2026-05-30). A no-`title:` index.md therefore feeds
+    /// (as Obsidian does). A no-`title:` index.md therefore feeds
     /// `homepage_title` with the folder name (or, for the root home where the
     /// stem is an index-stem, `homepage_title` is filtered to None and
     /// `LayoutConfig::site_name` falls back to the folder name).
@@ -105,8 +102,8 @@ pub struct ParsedDocument {
     pub url_path: String,
     /// Publication date if specified in frontmatter
     pub date: Option<String>,
-    /// Estimated reading time in minutes
-    pub reading_time: u32,
+    /// Body text length: one per CJK character or space-separated word.
+    pub article_text_count: u32,
     /// URL-safe slug identifier (auto-generated from title/filename)
     /// Following Hugo slug conventions
     pub slug: String,
@@ -119,12 +116,12 @@ pub struct ParsedDocument {
     /// (folder name for index/self-named notes). Never sourced from body content.
     pub label: String,
     /// Frontmatter `nav_label`, trimmed; `None` when absent or blank. Read only
-    /// by the site's own navigation (nav bar, footer links) through
+    /// by the site's own navigation (nav bar, footer links, trail) through
     /// [`ParsedDocument::nav_text`]; everything that names the page as content
     /// keeps `label`/`title`.
     pub nav_label: Option<String>,
-    /// Navigation weight for ordering (lower numbers = higher priority)
-    pub weight: Option<i32>,
+    /// Navigation order for ordering (lower numbers = higher priority)
+    pub order: Option<i32>,
     /// Analytics configuration for privacy-focused analytics
     pub analytics: Option<crate::build::markdown::AnalyticsConfig>,
     /// The `logo:` as the URL the header asks for (`render::config::logo_src`)
@@ -352,7 +349,7 @@ pub struct ParsedDocument {
     /// split, and the facade includes it so generated pages track membership.
     #[serde(skip)]
     #[specta(skip)]
-    pub term_sections: Option<Vec<(Option<String>, Vec<String>)>>,
+    pub term_sections: Option<Vec<moss_core::terms::lines::TermSection>>,
     /// This place term's direct children, `(display, url, count)`, set
     /// alongside `term_sections` for claiming and generated term pages.
     /// `None` for a non-place page and for a leaf place with no children.
@@ -364,6 +361,10 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub term_lines: Vec<crate::build::terms::TermLine>,
+    /// Author term URLs, resolved in the page's edition before rendering.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub author_urls: std::collections::BTreeMap<String, String>,
     /// The page's resolved place names, plain and unlinked, joined with ", "
     /// and with no role label: for a card's compact meta line to show next to
     /// its date. Set by `build::terms::set_term_lines`, whether or not the
@@ -379,6 +380,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub card_extras: Option<String>,
+    /// The declared url fields a card draws as its own action links
+    /// (`field_places::set_card_fields`), each with the last day it shows on.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub card_actions: Vec<(moss_core::page::card::CardAction, Option<String>)>,
     /// True for a folder-index page sitting exactly at a place-typed term
     /// namespace root — an authored `places/index.md` with no `place_page:`
     /// claim, or a synthetic one when no such file exists. An authored page
@@ -460,8 +466,7 @@ pub struct ParsedDocument {
     ///
     /// Wrapped in [`moss_core::Resolved`] so the renderer can tell
     /// author intent apart from auto-detected defaults — explicit
-    /// `children_group: year` survives a non-Date sort axis (the
-    /// regression on a real site). Only auto-detected values are overridden.
+    /// `children_group: year` survives a non-Date sort axis. Only auto-detected values are overridden.
     pub children_group: Option<moss_core::Resolved<String>>,
     /// What children to include: "direct" (default), "all" descendants
     pub children_depth: Option<String>,
@@ -593,8 +598,7 @@ pub struct ParsedDocument {
     /// (post-resolution, ready to use as `<img src>`). Captured at
     /// parse time by `transform_events`. Feeds the body-image rung of
     /// `cover.rs::resolve_cover_chain` so the cover fallback no longer
-    /// requires a regex post-pass over rendered HTML (Step 5 of the
-    /// structural-html-emission migration).
+    /// requires a regex post-pass over rendered HTML.
     ///
     /// Intentionally excludes raw HTML `<img>` tags embedded in markdown
     /// source (pulldown-cmark passes them as `Event::Html`, not
@@ -742,8 +746,7 @@ pub struct ParsedDocument {
     pub bare: bool,
     /// The body's sections are worth the floating contents bar
     /// (`moss_core::ast::wants_contents_list`). False on a page without a parsed
-    /// body (a generated listing), which a `floating_nav` site then draws
-    /// without the island, as the script would show none there.
+    /// body (a generated listing), whose bar then has no sections button.
     #[serde(skip)]
     #[specta(skip)]
     pub contents_list: bool,
@@ -825,6 +828,15 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub remote_picture_occurrences: Vec<ReferenceOccurrence>,
+    /// The page lies in a plain folder (`[build] plain` or `guest`).
+    #[serde(skip)]
+    #[specta(skip)]
+    pub plain: bool,
+    /// The page, or the folder a generated one lists, lies in a guest folder.
+    /// Set for every page by `FolderIndexPlan::resolve`.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub guest: bool,
 }
 
 pub use moss_core::resolve::folder_within;
@@ -864,7 +876,7 @@ impl ParsedDocument {
             content: full.content.clone(),
             html_content: full.html_content.clone(),
             body_plan: full.body_plan.clone(),
-            reading_time: full.reading_time,
+            article_text_count: full.article_text_count,
             media_items: full.media_items.clone(),
             features: full.features.clone(),
             citations: full.citations.clone(),
@@ -969,10 +981,31 @@ impl ParsedDocument {
 
     /// A public page that does not ask to be left out of search
     /// (`search_engines: false`, its own or its folder home's). It alone
-    /// decides the page's `noindex`, its place in the site's search, the
-    /// hover-preview file, the places map and the photography and video pages.
+    /// decides the page's place in the site's search, the hover-preview file,
+    /// the places map and the photography and video pages.
     pub fn is_indexable(&self) -> bool {
         self.is_public_page() && !self.hidden_from_search_engines()
+    }
+
+    /// Whether the files that name pages outside the site (`sitemap.xml`,
+    /// `llms.txt` and the feeds) hold the page: one the lists hold and no guest
+    /// wrote. A feed reader keeps an entry after the page is deleted.
+    pub fn is_named_outside(&self) -> bool {
+        self.is_listable() && !self.guest
+    }
+
+    /// Whether the page is `noindex`. A guest's page always is, though the site's
+    /// own lists and search show it: it goes live before its owner has read it,
+    /// and a search result outlives the file.
+    pub fn is_noindex(&self) -> bool {
+        self.guest || !self.is_indexable()
+    }
+
+    /// A copy posted elsewhere names the page to everyone and speaks for the
+    /// site, so one reached only by its link posts none, and neither does one
+    /// that strangers write, whatever a folder cascades.
+    pub fn kept_from_channels(&self) -> bool {
+        self.plain || self.hidden_from_search_engines()
     }
 
     /// `search_engines: false`, the page's own or its folder home's.
@@ -980,11 +1013,9 @@ impl ParsedDocument {
         self.search_engines == Some(false) || self.hidden_home.is_some()
     }
 
-    /// Where this page's copies go. A copy posted elsewhere names the page to
-    /// everyone, so a page reached only by its link posts none, whatever a
-    /// folder cascades.
+    /// Where this page's copies go.
     pub fn channels(&self) -> Option<Vec<String>> {
-        if self.hidden_from_search_engines() { Some(Vec::new()) } else { self.syndicate.clone() }
+        if self.kept_from_channels() { Some(Vec::new()) } else { self.syndicate.clone() }
     }
 }
 
@@ -1006,8 +1037,8 @@ pub(crate) fn mark_hidden_folders(docs: &mut [ParsedDocument]) {
 ///
 /// Set during markdown processing as shortcodes/blocks fire. Aggregated by
 /// the build feature pass to decide which feature-CSS modules and JS
-/// bundles to embed. This is the prototype for the eventual `SiteFeatures`
-/// registry (a later roadmap step). When that lands, `PageFeatures` becomes a typed enum-set or
+/// bundles to embed. This is a precursor of a `SiteFeatures`
+/// registry, where `PageFeatures` would be a typed enum-set or
 /// bitset; today it's a struct of `bool`s for legibility.
 ///
 /// **Adding a new feature flag:** add a field here, set it where the feature
@@ -1060,6 +1091,10 @@ pub struct PageFeatures {
     /// (`moss_core::ast::has_diagram_recursive`). Gates the `diagrams`
     /// stylesheet partial via [`SiteAssets`].
     pub diagrams: bool,
+    /// True if the page has a code block or a line of code on its own
+    /// (`moss_core::ast::has_code_recursive`). Gates the copy button's script and
+    /// stylesheet via [`SiteAssets`].
+    pub code: bool,
     /// True if the page draws a `style:stream` listing, which gates the
     /// `stream` stylesheet partial.
     pub stream: bool,
@@ -1081,6 +1116,7 @@ impl PageFeatures {
             viewer,
             field_places,
             diagrams,
+            code,
             // A page drawn whole lists no folder, so it draws no stream itself.
             stream: _,
         } = inlined;
@@ -1094,16 +1130,17 @@ impl PageFeatures {
         self.viewer |= *viewer;
         self.field_places |= *field_places;
         self.diagrams |= *diagrams;
+        self.code |= *code;
     }
 }
 
 /// Which optional asset partials this build ships — the site-level union of
 /// every page's [`PageFeatures`] with the resolved site config.
 ///
-/// **One asset set per build, never per page.** `emit::scripts`'
-/// `shell_tags` records the reason for the JS half (a script set that
-/// varies per page trips the preview morph-guard's `scriptsDiffer` full
-/// reload); for CSS the same call plus content-hashed caching means one
+/// **One asset set per build.** Every page links the same scripts, except
+/// those `emit::scripts::ON_ITS_PAGE` links only where their markup is (a
+/// script set that varies per page costs a preview reload); for CSS,
+/// content-hashed caching means one
 /// `_moss/style.<hash>.css` shared by every page. A per-page stylesheet
 /// would multiply the cache-key space by page count to save bytes it then
 /// spends on cache misses.
@@ -1147,7 +1184,7 @@ pub struct SiteAssets {
     /// `[site].link_preview` — hover link previews. Defaults ON.
     pub link_preview: bool,
     /// Click-to-copy section permalinks. Absent `[site].heading_anchors` means
-    /// ON, and the per-page rule decides; `false` turns them off.
+    /// ON; `false` turns them off.
     pub heading_anchors: bool,
     /// `[site].selection_tools` — Share and Copy on selected text, the
     /// share-card chunk and every page's QR code. Defaults OFF.
@@ -1168,9 +1205,11 @@ pub struct SiteAssets {
     pub field_places: bool,
     /// Some page has a mermaid diagram. Gates the `diagrams` stylesheet partial.
     pub diagrams: bool,
-    /// The theme stylesheet styles `hr`, so it draws its own divider and the
-    /// `divider` partial (moss's three dots) does not ship.
-    pub theme_hr: bool,
+    /// Some page has a code block or a line of code on its own. Gates `code-copy.js` and the `code` stylesheet partial.
+    pub code: bool,
+    /// The moss decorations the theme stylesheet takes over (the divider's
+    /// dots, the card's band), whose partials then do not ship.
+    pub theme_takes: moss_core::css::ThemeTakes,
     /// Some page draws a `style:stream` listing, a thread or a reply line. Gates the `stream` stylesheet partial.
     pub stream: bool,
     /// The site ships the search overlay: `[site].search`, resolved once by the config phase
@@ -1193,6 +1232,9 @@ pub struct SiteAssets {
     /// where the ladder's `<source>` also comes from, so the gate and the tag
     /// that needs it cannot disagree.
     pub video_ladder: bool,
+    /// The theme has a `script.js` or a `script.mjs`. Gates the scripts its
+    /// `mossTheme` object loads.
+    pub theme_script: bool,
     /// `features::should_inject_places_explorer` — a place-typed namespace
     /// root (real or synthetic) is in use in this build AND its kind
     /// resolves `explorer` true. Not a page fact folded here the way
@@ -1204,6 +1246,9 @@ pub struct SiteAssets {
     pub places_explorer: bool,
     /// Some page is a country map, so the panel script and the map's stylesheet ship.
     pub country_map: bool,
+    /// Some page draws `style:bars`. Read from the expanded body, since bars
+    /// come from an embed.
+    pub bars: bool,
     /// The site declares `[map.layers]`, so its map figures carry a credit line.
     pub map_layers: bool,
     /// The site shows its own credit before moss's mark in the colophon
@@ -1244,6 +1289,7 @@ impl SiteAssets {
             viewer: false,
             field_places: false,
             diagrams: false,
+            code: false,
             stream: false,
             vertical: site_typesetting == Some("vertical"),
             ..from_config
@@ -1261,8 +1307,10 @@ impl SiteAssets {
             out.event_ends |= crate::build::folder_embed::upcoming::is_upcoming(page, now);
             out.viewer |= page.features.viewer;
             out.diagrams |= page.features.diagrams;
+            out.code |= page.features.code;
             out.stream |= page.features.stream || page.declared.contains_key(moss_core::fields::IN_REPLY_TO);
             out.country_map |= page.country_map.is_some();
+            out.bars |= page.html_content.contains("<ul class=\"moss-bars\">");
             out.field_places |= page.features.field_places || crate::build::components::field_places::title_block_beside_picture(page);
         }
         out
@@ -1339,6 +1387,8 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn event_span(&self) -> Option<moss_core::event::EventSpan> { self.event.as_ref().map(|e| moss_core::event::EventSpan { start: e.start, end: e.end }) }
     fn awaits_event_date(&self) -> bool { self.event.is_none() && self.raw_frontmatter.contains_key("start") }
     fn section(&self) -> Option<&SectionAccent> { self.section.as_ref() }
+    fn untitled(&self) -> bool { self.untitled }
+    fn thread(&self) -> impl Iterator<Item = &str> { self.thread.iter().map(|m| m.source_path.as_str()) }
     fn card_facts(&self) -> std::borrow::Cow<'_, moss_core::page::card::CardFacts> {
         let str_field = |key: &str| self.raw_frontmatter.get(key).and_then(|v| v.as_str());
         std::borrow::Cow::Owned(moss_core::page::card::CardFacts {
@@ -1347,6 +1397,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
             cover: self.cover.clone(),
             cover_type: self.cover_type.clone(),
             outlet: moss_core::page::card::outlet_href(str_field("external_url"), self.is_pageless_entry()),
+            by_stranger: self.plain,
             kicker: str_field("publisher").filter(|s| !s.is_empty()).map(str::to_string),
             location: self.location.clone(),
             tickets: self.event.as_ref().and_then(|e| e.tickets.clone()),
@@ -1360,7 +1411,7 @@ impl moss_core::sort::SortableDoc for ParsedDocument {
     fn url_path(&self) -> &str { &self.url_path }
     /// The page's one "when": its event `start` if it has one, else its `date`.
     fn date(&self) -> Option<&str> { self.event.as_ref().map(|e| e.when.as_str()).or(self.date.as_deref()) }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&moss_core::sort::SortField> { self.sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.kind == moss_core::PageKind::Folder }
@@ -1419,14 +1470,14 @@ mod tests {
         let doc = ParsedDocument {
             url_path: "blog/post.html".to_string(),
             date: Some("2025-01-01".to_string()),
-            weight: Some(10),
+            order: Some(10),
             clean_stem: "post".to_string(),
             label: "Post".to_string(),
             ..Default::default()
         };
         assert_eq!(doc.url_path(), "blog/post.html");
         assert_eq!(doc.date(), Some("2025-01-01"));
-        assert_eq!(doc.weight(), Some(10));
+        assert_eq!(doc.order(), Some(10));
         assert!(doc.declared_sort().is_none());
         assert_eq!(doc.clean_stem(), "post");
         assert_eq!(doc.label(), "Post");
@@ -1553,8 +1604,7 @@ mod tests {
 
         // `appendix_note` is `appendix`'s own child, not a direct child of
         // `journal/` — it plays no part in the sort below; it just gives
-        // `appendix` the shape the bug report names ("a subfolder that has
-        // children of its own"), the reason its home file is `index.md`
+        // `appendix` children of its own, the reason its home file is `index.md`
         // rather than a self-named one in the first place.
         let _ = &appendix_note;
 

@@ -482,15 +482,15 @@ fn the_plugin_gets_declarations_in_the_listing_language_and_each_pages_field_err
 fn a_count_on_a_german_page_reads_its_decimal_mark_from_the_page_language() {
     let s = site("board");
     write(&s.root, ".moss/config.toml", "[fields.homes]\ntype = \"count\"\n");
-    write(&s.root, "board/Beta.md", "---\ntitle: Beta\nlang: de\nhomes: 1.382 Wohnungen\n---\nbeta body\n");
-    write(&s.root, "board/Gamma.md", "---\ntitle: Gamma\nhomes: 1,382 flats\n---\ngamma\n");
+    write(&s.root, "board/Beta.md", "---\ntitle: Beta\nlang: de\nhomes: 1.250 Wohnungen\n---\nbeta body\n");
+    write(&s.root, "board/Gamma.md", "---\ntitle: Gamma\nhomes: 1,250 flats\n---\ngamma\n");
     plugin(&s.root, "boardview", &["board"], DUMP);
     let o = s.build(&["--allow-plugins", "--strict"]);
     assert!(o.status.success(), "{}", stderr(&o));
     let ctx = context_of(&s.out("board/index.html").unwrap());
     let pages = ctx["pages"].as_array().unwrap();
     let beta = pages.iter().find(|p| p["title"] == "Beta").unwrap();
-    assert_eq!(beta["fields"]["homes"]["number"], 1382, "{beta}");
+    assert_eq!(beta["fields"]["homes"]["number"], 1250, "{beta}");
     let gamma = pages.iter().find(|p| p["title"] == "Gamma").unwrap();
-    assert_eq!(gamma["fields"]["homes"]["number"], 1382, "{gamma}");
+    assert_eq!(gamma["fields"]["homes"]["number"], 1250, "{gamma}");
 }

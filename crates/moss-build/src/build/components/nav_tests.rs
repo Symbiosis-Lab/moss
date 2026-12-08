@@ -6,15 +6,15 @@ use moss_core::page::nav::{
 use moss_core::frontmatter_typed::BreadcrumbSetting;
 
 /// Helper to create a test ParsedDocument with minimal fields
-fn make_doc(url_path: &str, title: &str, weight: Option<i32>, nav: Option<bool>) -> ParsedDocument {
-    make_doc_with_root_level(url_path, title, weight, nav, false)
+fn make_doc(url_path: &str, title: &str, order: Option<i32>, nav: Option<bool>) -> ParsedDocument {
+    make_doc_with_root_level(url_path, title, order, nav, false)
 }
 
 /// Helper to create a test ParsedDocument with explicit is_root_level
 fn make_doc_with_root_level(
     url_path: &str,
     title: &str,
-    weight: Option<i32>,
+    order: Option<i32>,
     nav: Option<bool>,
     is_root_level: bool,
 ) -> ParsedDocument {
@@ -24,10 +24,9 @@ fn make_doc_with_root_level(
         label: title.to_string(),
         content: format!("{} content", title),
         html_content: format!("<p>{} content</p>", title),
-        reading_time: 1,
         slug: title.to_lowercase().replace(' ', "-"),
         permalink: format!("/{}", url_path), // allow:served-path-url-construct (test fixture — permalink field, not HTML-emitted URL)
-        weight,
+        order,
         nav,
         is_root_level,
         kind: moss_core::PageKind::Article,
@@ -176,22 +175,22 @@ fn test_navigation_weight_sorting() {
     assert!(navigation_html.contains("Contact"));
     assert!(navigation_html.contains("FAQ"));
 
-    // Weighted items should appear before unweighted (About=1, Services=2, Contact=3, FAQ=none)
+    // Weighted items should appear before unordered (About=1, Services=2, Contact=3, FAQ=none)
     let about_pos = navigation_html.find("About").unwrap();
     let services_pos = navigation_html.find("Services").unwrap();
     let contact_pos = navigation_html.find("Contact").unwrap();
     let faq_pos = navigation_html.find("FAQ").unwrap();
     assert!(
         about_pos < services_pos,
-        "About (weight 1) should come before Services (weight 2)"
+        "About (order 1) should come before Services (order 2)"
     );
     assert!(
         services_pos < contact_pos,
-        "Services (weight 2) should come before Contact (weight 3)"
+        "Services (order 2) should come before Contact (order 3)"
     );
     assert!(
         contact_pos < faq_pos,
-        "Contact (weight 3) should come before FAQ (no weight)"
+        "Contact (order 3) should come before FAQ (no order)"
     );
 }
 
@@ -715,7 +714,7 @@ fn editor_preview_breadcrumb_and_logo_name_their_fields() {
 #[test]
 fn nav_entry_names_the_page_that_owns_it() {
     // A nav entry is rendered into every page but its settings (`nav`,
-    // `nav_label`, `weight`) live in that page's frontmatter.
+    // `nav_label`, `order`) live in that page's frontmatter.
     let mut about = make_doc("about.html", "About", Some(1), Some(true));
     about.source_path = Some("about & more.md".into());
     let documents = vec![about, make_doc("contact.html", "Contact", Some(2), Some(true))];
@@ -985,7 +984,7 @@ fn test_breadcrumb_current_page_is_absent() {
 fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
     // The masthead folds like the island (as of 2026-08-09):
     // with three or more crumbs there is a middle to sacrifice, so nav.rs
-    // ships the `…` button and the levels panel — hidden, because whether
+    // ships the `…` button — hidden, because whether
     // anything actually folds is a measurement only masthead-fold.ts can
     // make. With fewer, the controls could never unhide, so they are not
     // emitted at all.
@@ -1014,8 +1013,8 @@ fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
          controls must ship: {deep_html}"
     );
     assert!(
-        deep_html.contains(r#"<div class="moss-breadcrumb-menu" hidden></div>"#),
-        "the levels panel ships (hidden, empty) beside the deep trail: {deep_html}"
+        !deep_html.contains("moss-breadcrumb-menu"),
+        "the script makes the panel: {deep_html}"
     );
     assert!(
         deep_html.contains("data-trail-crumb"),
@@ -1035,8 +1034,7 @@ fn deep_masthead_trail_ships_fold_controls_shallow_does_not() {
     .generate_navigation();
 
     assert!(
-        !shallow_html.contains("moss-breadcrumb-more")
-            && !shallow_html.contains("moss-breadcrumb-menu"),
+        !shallow_html.contains("moss-breadcrumb-more"),
         "a trail with no middle gets no fold controls: {shallow_html}"
     );
 }
@@ -1791,23 +1789,23 @@ fn test_navigation_lang_toggle_multiple_translations() {
 
 /// A page whose CONTENT is detected as a non-site language but which does NOT
 /// live under a language tree (e.g. an English-titled translator page at
-/// `awards/translation/s2/david-yang/` on a zh-hant site with no `en/` tree)
+/// `annals/transcripts/s2/dario-yarn/` on a zh-hant site with no `en/` tree)
 /// must keep `/` as the site-name home link — `/en/` does not exist and 404s —
 /// and must still show the SITE language's nav items rather than an empty nav.
 /// Regression: riverbend-review port, 2026-07-28.
 #[test]
 fn detected_lang_without_language_tree_keeps_root_home_and_site_nav() {
     use crate::i18n::Language;
-    let mut awards =
-        make_doc_with_root_level("awards/index.html", "評選", None, Some(true), false);
-    awards.lang = Language::ZhHant;
+    let mut annals =
+        make_doc_with_root_level("annals/index.html", "年鑑", None, Some(true), false);
+    annals.lang = Language::ZhHant;
 
-    let documents = vec![awards];
+    let documents = vec![annals];
     // Site language zh-hant; current page detected En, url NOT under a lang tree.
     let nav_html = NavigationBuilder::new(
         &documents,
         "河灣 · 週刊",
-        Some("awards/translation/s2/david-yang/index.html"),
+        Some("annals/transcripts/s2/dario-yarn/index.html"),
         Language::ZhHant,
         true,
     )
@@ -1825,7 +1823,7 @@ fn detected_lang_without_language_tree_keeps_root_home_and_site_nav() {
         nav_html
     );
     assert!(
-        nav_html.contains(">評選<"),
+        nav_html.contains(">年鑑<"),
         "site-language nav items must still show. Got: {}",
         nav_html
     );
@@ -1974,14 +1972,14 @@ fn make_footer_doc(
     title: &str,
     url_path: &str,
     footer: Option<bool>,
-    weight: Option<i32>,
+    order: Option<i32>,
 ) -> ParsedDocument {
     ParsedDocument {
         title: title.to_string(),
         label: title.to_string(),
         url_path: url_path.to_string(),
         footer,
-        weight,
+        order,
         lang: crate::i18n::Language::En,
         kind: moss_core::PageKind::Article,
         ..Default::default()
@@ -2038,7 +2036,7 @@ fn footer_pages_sorted_by_weight_then_title() {
     );
     assert!(
         zebra_pos < alpha_pos,
-        "Zebra (w=2) should come before Alpha (no weight)"
+        "Zebra (w=2) should come before Alpha (no order)"
     );
     assert!(
         alpha_pos < gamma_pos,
@@ -2817,18 +2815,13 @@ fn island_buttons_ship_inert_so_a_scriptless_page_shows_no_dead_chrome() {
     // The base state must work with JavaScript off, and
     // an inert icon in shipped chrome is worse than no icon.
     // The `…` is `hidden` in the emitted HTML because the trail may never need
-    // to fold. The sections button is not: since 2026-08-30 an island only
-    // ever shows on a page with a contents table, so its button always has
-    // something to open — and with no script the whole island is
-    // `display: none` anyway, which is what makes the attribute unobservable.
+    // to fold. The sections button is not: with no script the whole island is
+    // `display: none`, and the script hides it where it has nothing to open.
     let island = island_for_deep_page();
     assert!(!island.contains(r#"class="moss-nav-island-sections" hidden"#), "got: {island}");
     assert!(island.contains(r#"class="moss-nav-island-more" hidden"#), "got: {island}");
-    // Both menus ship empty and hidden — they are filled in by measurement.
-    assert!(
-        island.contains(r#"data-island-menu="levels" hidden></div>"#),
-        "got: {island}"
-    );
+    // The sections panel ships empty and hidden; the script makes the trail's.
+    assert!(!island.contains(r#"data-island-menu="levels""#), "got: {island}");
     assert!(
         island.contains(r#"data-island-menu="sections" hidden></div>"#),
         "got: {island}"
@@ -3001,7 +2994,7 @@ fn nav_mode_home_link_has_no_aria_current_off_home() {
 
 #[test]
 fn nav_mode_items_follow_weight_order_after_home() {
-    // Blog carries weight 1, About weight 2 — Home always leads regardless.
+    // Blog carries order 1, About order 2 — Home always leads regardless.
     let documents = nav_mode_documents();
     let html = NavigationBuilder::new(&documents, "My Site", None, crate::i18n::Language::En, true)
         .with_header_mode(HeaderMode::Nav)
@@ -3086,8 +3079,8 @@ fn brand_mode_is_the_default_and_renders_no_home_link() {
 // nav mode's current-section cue (stands in for the dropped breadcrumb)
 // =========================================================================
 
-fn make_folder_doc(url_path: &str, title: &str, weight: Option<i32>) -> ParsedDocument {
-    let mut doc = make_doc(url_path, title, weight, Some(true));
+fn make_folder_doc(url_path: &str, title: &str, order: Option<i32>) -> ParsedDocument {
+    let mut doc = make_doc(url_path, title, order, Some(true));
     doc.kind = moss_core::PageKind::Folder;
     doc
 }

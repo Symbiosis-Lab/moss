@@ -7,23 +7,23 @@ use std::process::{Command, Stdio};
 
 const OFFER: &str = r#"[services.booking]
 endpoint = "https://booking.example/sites/demo/booking"
-timezone = "America/Los_Angeles"
-currency = "usd"
-start_every = 60
-notice_hours = 12
-horizon_days = 60
+timezone = "Europe/Berlin"
+currency = "eur"
+start_every = 30
+notice_hours = 48
+horizon_days = 90
 
 [services.booking.open]
-mon = ["09:00-23:00"]
+mon = ["10:00-18:00"]
 
 [services.booking.cancel]
-full_before_hours = 24
-late_percent = 50
+full_before_hours = 72
+late_percent = 20
 
 [services.booking.pages]
-book = "/book/"
-done = "/book/done/"
-manage = "/book/manage/"
+book = "/reserve/"
+done = "/reserve/thanks/"
+manage = "/reserve/change/"
 
 [services.booking.services.tour]
 name = "Guided walk"
@@ -44,7 +44,7 @@ fn site(config: &str, home: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         std::fs::write(p, body).unwrap();
     };
     write("index.md", &format!("---\ntitle: Home\n---\n\nWelcome.\n\n{home}"));
-    for (page, title) in [("book/index.md", "Book"), ("book/done.md", "Booked"), ("book/manage.md", "Your booking")] {
+    for (page, title) in [("reserve/index.md", "Book"), ("reserve/thanks.md", "Booked"), ("reserve/change.md", "Your booking")] {
         write(page, &format!("---\ntitle: {title}\n---\n\n{title}.\n"));
     }
     write(".moss/config.toml", &format!("schema_version = 6\n\n{config}"));
@@ -82,13 +82,13 @@ fn a_booking_offer_is_published_for_the_booking_service() {
     assert_eq!(booking["endpoint"], "https://booking.example/sites/demo/booking");
     assert_eq!(booking["services"]["tour"]["per_hour"], 4000);
     assert_eq!(booking["services"]["tour"]["fields"]["meeting_point"], "required");
-    assert_eq!(booking["pages"]["done"], "/book/done/");
-    assert_eq!(booking["cancel"]["full_before_hours"], 24);
+    assert_eq!(booking["pages"]["done"], "/reserve/thanks/");
+    assert_eq!(booking["cancel"]["full_before_hours"], 72);
 }
 
 #[test]
 fn a_broken_offer_is_a_problem_and_is_not_published() {
-    let (_t, dir) = site(&OFFER.replace("currency = \"usd\"", "currency = \"US dollars\""), "");
+    let (_t, dir) = site(&OFFER.replace("currency = \"eur\"", "currency = \"US dollars\""), "");
     let (ok, stderr) = run(&dir, false);
     assert!(ok, "{stderr}");
     assert!(stderr.contains("[services.booking] currency"), "{stderr}");
@@ -112,8 +112,8 @@ fn a_misspelt_booking_key_costs_the_site_nothing_else() {
 
 #[test]
 fn a_booking_page_the_build_did_not_write_is_a_problem() {
-    let (_t, dir) = site(&OFFER.replace("manage = \"/book/manage/\"", "manage = \"/book/change/\""), "");
+    let (_t, dir) = site(&OFFER.replace("manage = \"/reserve/change/\"", "manage = \"/reserve/missing/\""), "");
     let (ok, stderr) = run(&dir, false);
     assert!(ok, "{stderr}");
-    assert!(stderr.contains("pages.manage is `/book/change/`"), "{stderr}");
+    assert!(stderr.contains("pages.manage is `/reserve/missing/`"), "{stderr}");
 }

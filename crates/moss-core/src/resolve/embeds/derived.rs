@@ -18,9 +18,13 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::resolve::embeds::line_map::LineMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::resolve::embed_renderer::{html_escape_attr, MARKER_DERIVED};
+
+use super::splice::{self, Container};
 
 #[cfg(test)]
 mod tests;
@@ -337,6 +341,7 @@ pub(in crate::resolve) struct Spliced {
     pub deps: Vec<(String, String)>,
     /// The first ready derivation's facts, field by field.
     pub facts: DerivedFacts,
+    pub line_map: Option<LineMap>,
 }
 
 /// Replace every marker line with its derivation's text or placeholder.
@@ -344,13 +349,15 @@ pub(in crate::resolve) fn splice_markers(
     content: &str,
     source_path: &str,
     derivations: &Derivations<'_>,
+    map: Option<&LineMap>,
 ) -> Spliced {
+    let mut out_map = map.map(LineMap::empty_like);
     let mut output = String::with_capacity(content.len());
     let mut deps = Vec::new();
     let mut facts = DerivedFacts::default();
     let regions = crate::inert_regions::InertRegions::scan(content);
     let mut line_start = 0;
-    for chunk in content.split_inclusive('\n') {
+    for (index, chunk) in content.split_inclusive('\n').enumerate() {
         let line = chunk.trim_end_matches(['\n', '\r']);
         let at = line_start;
         line_start += chunk.len();
@@ -360,27 +367,30 @@ pub(in crate::resolve) fn splice_markers(
         let Some((path, fragment)) = parse_marker(line).filter(|_| !inside_earlier_region) else {
             output.push_str(line);
             output.push('\n');
+            if let (Some(out), Some(map)) = (out_map.as_mut(), map) {
+                out.push(map.get(index).unwrap_or_default());
+            }
             continue;
         };
         deps.push((path.to_string(), source_path.to_string()));
-        let state = (derivations.reader)(path, fragment);
-        // Blank lines on both sides keep the block from fusing with a
-        // neighbouring paragraph; the HTML block itself has none inside.
-        output.push('\n');
-        match &state {
+        let block = match (derivations.reader)(path, fragment) {
             DerivedFragment::Ready { markdown, facts: fact } => {
-                facts.fill_from(fact);
-                output.push_str(&format!("{WRAPPER_OPEN}{}\">\n\n", html_escape_attr(fragment)));
-                output.push_str(&escape_derived_markdown(markdown.trim_end()));
-                output.push_str("\n\n");
-                output.push_str(WRAPPER_CLOSE);
+                facts.fill_from(&fact);
+                let text = escape_derived_markdown(markdown.trim_end());
+                format!("{WRAPPER_OPEN}{}\">\n\n{text}\n\n{WRAPPER_CLOSE}", html_escape_attr(fragment))
             }
-            other => output.push_str(&placeholder_html(other).unwrap_or_default()),
+            other => placeholder_html(&other).unwrap_or_default(),
+        };
+        // An HTML block runs on to the next blank line, so one always follows.
+        let mut written = out_map.is_some().then(Vec::new);
+        splice::push_block(&mut output, 0, &block, &Container::default(), true, written.as_mut());
+        if let (Some(out), Some(map), Some(written)) = (out_map.as_mut(), map, written) {
+            let marker = map.get(index).unwrap_or_default();
+            written.iter().for_each(|_| out.push(marker));
         }
-        output.push_str("\n\n");
     }
     if !content.ends_with('\n') && output.ends_with('\n') {
         output.pop();
     }
-    Spliced { content: output, deps, facts }
+    Spliced { content: output, deps, facts, line_map: out_map }
 }

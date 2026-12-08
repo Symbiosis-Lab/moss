@@ -133,6 +133,7 @@ impl Harness {
                 sealed_render_id: self.sealed_render_id.as_deref(),
                 staged_render_id: self.staged_render_id.as_deref(),
                 graph: None,
+                unsettled_cards: &[],
                 site_assets: &crate::build::types::SiteAssets::of(documents, None, chrono::NaiveDateTime::default(), Default::default()),
             },
         )
@@ -230,7 +231,7 @@ fn generated_folder_listing_rerenders_when_a_child_excerpt_moves() {
 fn generated_term_listing_rerenders_when_an_also_in_member_excerpt_moves() {
     let h = Harness::new();
     let mut term_page = generated_folder("tags/craft/index.html", "Craft");
-    term_page.term_sections = Some(vec![(Some("tags".into()), vec!["posts/alpha/".into()])]);
+    term_page.term_sections = Some(vec![(Some(moss_core::terms::lines::TermRole { field: "tags".into(), labels: Vec::new() }), vec!["posts/alpha/".into()])]);
     let home = doc("index.html", PageKind::Folder, "home", Some("Home"));
     let mut member = doc("posts/alpha/index.html", PageKind::Article, "First paragraph.\n\nTail.", None);
     member.also_in = Some(vec!["tags/craft".into()]);
@@ -671,7 +672,7 @@ fn the_group_set_is_keyed_by_shape_not_by_host() {
 fn a_places_toml_only_edit_full_renders_via_surface_changed_and_moves_membership() {
     let h = Harness::new();
 
-    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind {
+    let places_kind = |parent_of_kyoto: &str| crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
         cards: false,
         key: "places".to_string(),
         fields: vec!["location".to_string()],
@@ -834,7 +835,7 @@ fn a_term_card_move_narrows_to_its_page_and_its_listing_host() {
 /// test pins is that it is `Full` for a REASON now covered twice, not zero
 /// times. `a_nav_items_weight_edit_widens_to_its_language_not_the_site`
 /// (below) is the scenario where `lang_switcher_globals` stays silent
-/// (weight is not part of its membership tuple) and `nav_globals` is the
+/// (order is not part of its membership tuple) and `nav_globals` is the
 /// only thing standing between this edit and the old blanket `Full`.
 #[test]
 fn a_nav_items_lang_reassignment_is_still_safe_via_the_coarser_lang_globals_gate() {
@@ -853,7 +854,7 @@ fn a_nav_items_lang_reassignment_is_still_safe_via_the_coarser_lang_globals_gate
     assert_full(&h.run(&docs), FullCause::LangGlobalsMoved);
 }
 
-/// The same channel, the field that names it: a nav item's `weight` moves the
+/// The same channel, the field that names it: a nav item's `order` moves the
 /// language's whole nav digest (order changed), not just the item's own page.
 #[test]
 fn a_nav_items_weight_edit_widens_to_its_language_not_the_site() {
@@ -863,7 +864,7 @@ fn a_nav_items_weight_edit_widens_to_its_language_not_the_site() {
     let mut docs = vault();
     let mut about = doc("about/index.html", PageKind::Article, "About body", Some("About"));
     about.nav = Some(true);
-    about.weight = Some(1);
+    about.order = Some(1);
     about.lang = Language::En;
     let mut zh_leaf = doc("zh-hans/other/index.html", PageKind::Article, "zh leaf", Some("O"));
     zh_leaf.lang = Language::ZhHans;
@@ -872,7 +873,7 @@ fn a_nav_items_weight_edit_widens_to_its_language_not_the_site() {
     h.run(&docs);
 
     let about_idx = docs.iter().position(|d| d.url_path == "about/index.html").unwrap();
-    docs[about_idx].weight = Some(2);
+    docs[about_idx].order = Some(2);
     let verdict = h.run(&docs);
     assert_incremental(&verdict);
     assert!(!verdict.may_skip("about/index.md"));
@@ -926,6 +927,21 @@ fn a_folder_indexs_label_edit_widens_to_its_breadcrumb_descendants_only() {
     assert!(verdict.may_skip("other/leaf/index.md"), "an unrelated folder's descendant must not be swept in");
 }
 
+/// `nav_label` names the folder in its descendants' trails too, so an edit of
+/// it alone must not leave them with the old word.
+#[test]
+fn a_folder_indexs_nav_label_edit_reaches_its_breadcrumb_descendants() {
+    let h = Harness::new();
+    let mut docs = vault();
+    docs[0].breadcrumb = Some(moss_core::frontmatter_typed::BreadcrumbSetting::On);
+    h.run(&docs);
+
+    let writings = docs.iter().position(|d| d.url_path == "writings/index.html").unwrap();
+    docs[writings].nav_label = Some("Work".into());
+    let verdict = h.run(&docs);
+    assert!(!verdict.may_skip("writings/alpha/index.md"), "a breadcrumb descendant must refresh its trail");
+}
+
 /// The site-wide (not per-language) shape of the breadcrumb-ENABLE toggle:
 /// flipping the homepage's `breadcrumb:` flag reaches every page's trail,
 /// regardless of language, because `breadcrumb_segments` always
@@ -946,7 +962,7 @@ fn a_homepage_breadcrumb_toggle_widens_the_whole_site() {
     }
 }
 
-/// The series-siblings channel: a step's `weight` (reading-order position)
+/// The series-siblings channel: a step's `order` (reading-order position)
 /// moves the whole chain's prev/next labels — every sibling in the SAME
 /// series folder narrows in, an unrelated leaf elsewhere does not, and the
 /// verdict stays narrowed rather than forcing `Full`.
@@ -957,16 +973,16 @@ fn a_series_members_weight_edit_narrows_to_its_siblings() {
     let mut parent = doc("series/index.html", PageKind::Folder, "series body", Some("Series"));
     parent.series = Some(crate::build::types::SeriesField::Flag(true));
     let mut part1 = doc("series/part-1/index.html", PageKind::Article, "Part one.", Some("Part 1"));
-    part1.weight = Some(1);
+    part1.order = Some(1);
     let mut part2 = doc("series/part-2/index.html", PageKind::Article, "Part two.", Some("Part 2"));
-    part2.weight = Some(2);
+    part2.order = Some(2);
     docs.push(parent);
     docs.push(part1);
     docs.push(part2);
     h.run(&docs);
 
     let part1_idx = docs.iter().position(|d| d.url_path == "series/part-1/index.html").unwrap();
-    docs[part1_idx].weight = Some(3);
+    docs[part1_idx].order = Some(3);
     let verdict = h.run(&docs);
     assert_incremental(&verdict);
     assert!(!verdict.may_skip("series/part-1/index.md"));

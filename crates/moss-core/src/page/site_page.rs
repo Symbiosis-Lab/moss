@@ -93,6 +93,12 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts>;
     /// The accent of the section the page sits in.
     fn section(&self) -> Option<&super::card::SectionAccent>;
+    /// A post named by its filename's stamp alone, with no title and no date
+    /// of its own: listings draw it without a title.
+    fn untitled(&self) -> bool;
+    /// The source paths of the pages in the page's reply thread, in thread
+    /// order, the page included; empty when it is in none.
+    fn thread(&self) -> impl Iterator<Item = &str>;
 
     /// A partial that says `listed: true`: a row in its own folder's listings
     /// with no page behind it. Only folder listings take it; every surface
@@ -156,7 +162,7 @@ pub struct PageFacts {
     pub url_path: String,
     /// The event `start` if the page has one, else its `date`.
     pub date: Option<String>,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     pub declared_sort: Option<SortField>,
     pub clean_stem: String,
     pub is_folder_index: bool,
@@ -205,6 +211,7 @@ pub struct PageFacts {
     pub awaits_event_date: bool,
     pub card: super::card::CardFacts,
     pub section: Option<super::card::SectionAccent>,
+    pub untitled: bool,
 }
 
 impl PageFacts {
@@ -212,7 +219,7 @@ impl PageFacts {
         Self {
             url_path: page.url_path().to_string(),
             date: page.date().map(str::to_string),
-            weight: page.weight(),
+            order: page.order(),
             declared_sort: page.declared_sort().cloned(),
             clean_stem: page.clean_stem().to_string(),
             is_folder_index: page.is_folder_index(),
@@ -258,6 +265,7 @@ impl PageFacts {
             awaits_event_date: page.awaits_event_date(),
             card: page.card_facts().into_owned(),
             section: page.section().cloned(),
+            untitled: page.untitled(),
         }
     }
 }
@@ -265,7 +273,7 @@ impl PageFacts {
 impl SortableDoc for PageFacts {
     fn url_path(&self) -> &str { &self.url_path }
     fn date(&self) -> Option<&str> { self.date.as_deref() }
-    fn weight(&self) -> Option<i32> { self.weight }
+    fn order(&self) -> Option<i32> { self.order }
     fn declared_sort(&self) -> Option<&SortField> { self.declared_sort.as_ref() }
     fn clean_stem(&self) -> &str { &self.clean_stem }
     fn is_folder_index(&self) -> bool { self.is_folder_index }
@@ -325,6 +333,10 @@ impl SitePage for PageFacts {
     fn awaits_event_date(&self) -> bool { self.awaits_event_date }
     fn card_facts(&self) -> std::borrow::Cow<'_, super::card::CardFacts> { std::borrow::Cow::Borrowed(&self.card) }
     fn section(&self) -> Option<&super::card::SectionAccent> { self.section.as_ref() }
+    fn untitled(&self) -> bool { self.untitled }
+    /// Replies are not read from page texts yet, so each part of a thread
+    /// stands alone.
+    fn thread(&self) -> impl Iterator<Item = &str> { std::iter::empty() }
 }
 
 /// Every page of the site as the build sees it once all pages are read: its
@@ -337,7 +349,11 @@ impl SitePage for PageFacts {
 pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, root_name: &str) -> SitePages {
     use super::page_map::{apply_cascading_dir_overrides, home_file_winners, home_overrides, page_map_entry, HomeClaim};
     let site_lang = Language::from_code(&bundle.lang).unwrap_or(Language::En);
-    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_page_path(std::path::Path::new(p))).collect();
+    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
+        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
+        .collect();
+    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
+    let mut paths: Vec<&str> = texts.keys().map(String::as_str).filter(|p| crate::source_edit::policy::is_site_page(p, &passthrough)).collect();
     // Duplicate-address ties keep this order, so it is the build's walk order.
     paths.sort_by(|a, b| crate::slug::walk_order(a, b));
     let graph = crate::content_graph::ContentGraph::from_paths(&bundle.files.iter().map(String::as_str).collect::<Vec<_>>());
@@ -346,10 +362,6 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
 
     // A folder with a verbatim `index.html` has no home election, as in the build.
-    let html: Vec<&str> = bundle.files.iter().map(String::as_str)
-        .filter(|f| std::path::Path::new(f).extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_lowercase().as_str(), "html" | "htm")))
-        .collect();
-    let passthrough = crate::source_edit::policy::compute_passthrough_roots(&html, &bundle.passthrough);
     let reserved = crate::source_edit::policy::reserved_home_dirs(html.iter().copied(), &passthrough);
     let open = |path: &&str| !reserved.contains(crate::resolve::parent_dir(path));
     let claims: Vec<HomeClaim<'_>> = paths.iter().zip(&read).filter(|(path, _)| open(path))
@@ -357,8 +369,8 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
         .collect();
     let (overrides, _) = home_overrides(&claims, root_name);
     let winners = home_file_winners(paths.iter().copied().filter(open), root_name, &overrides);
-    use crate::frontmatter::member_cascade::{declared_cascade, HomeCascade, MemberCascade};
-    let members = MemberCascade::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
+    use crate::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
+    let members = SourcePolicy::from_homes(super::page_map::folder_homes(&winners, &overrides, root_name).into_iter()
         .map(|home| (home, texts.get(home).map_or(HomeCascade::Unreadable, |text| HomeCascade::Read(declared_cascade(text))))), false);
     let mut dir_overrides = HashMap::new();
     let mut entries: Vec<(String, String, bool)> = paths.iter().zip(&read).map(|(path, (fm, _))| {
@@ -392,7 +404,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
 
     let slug_entries: Vec<super::page_map::SlugEntry<'_>> = pages.iter().zip(&paths)
         .map(|(p, path)| super::page_map::SlugEntry {
-            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path),
+            url_path: &p.url_path, is_folder: p.is_folder_index, lang: p.lang, slot_only: p.slot_only, source_path: Some(path), plain: bundle.plain.is_plain(path),
         })
         .collect();
     let (moved, _) = super::page_map::resolve_duplicate_slugs(&slug_entries, site_lang);
@@ -589,8 +601,7 @@ impl SitePages {
             _ => format!(r#"<div class="nav-left"><a href="{home_path}" class="site-name">{title}</a></div>"#),
         };
         let bar = nav::nav_bar_pages(&self.pages, lang, &page.edition, self.has_content_folders);
-        let mut items = nav::nav_items(&bar, Some(&page.url_path), false, page.lang);
-        nav::sort_nav_items(&mut items);
+        let items = nav::sort_root_nav_items(nav::nav_items(&bar, Some(&page.url_path), false, page.lang), &self.pages, &page.edition);
         let links: String = items.into_iter().map(|item| item.html).collect();
         let links = if links.is_empty() { links } else { format!(r#"<div class="nav-links" id="nav-links">{links}</div>"#) };
         Some(format!(r#"<header><nav class="main-nav container"><div class="nav-content">{left}<div class="nav-right">{links}</div></div></nav></header>"#))
@@ -622,7 +633,7 @@ impl SitePages {
             .and_then(|path| Some(super::render_fill(path, texts.get(path)?, inputs).body_html))
             .unwrap_or_default();
         let filled = element.replace("<!-- slot:footer-left -->", &fill).replace("<!-- slot:footer-end -->", "");
-        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false))
+        Some(footer::strip_empty_footer(filled, !fill.trim().is_empty(), false, None))
     }
 
     /// The site's name on a page in `lang`: its edition home's own title, else the site name.
@@ -709,6 +720,58 @@ fn folder_languages(paths: &[&str], read: &[(FrontMatter, String)], bundle: &sup
     )
 }
 
+/// The date listings sort a page by: an event's start, else `date:`, else a
+/// stamp on the file name (written into `fm.date`). Also whether the page
+/// declared a date itself.
+pub fn listing_date(fm: &mut FrontMatter, stem: &str) -> (Option<String>, bool) {
+    let event_when = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref()).map(|e| e.start.sort_key());
+    let dated = fm.date.is_some() || fm.start.is_some();
+    if !dated {
+        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
+    }
+    (event_when.or_else(|| fm.date.clone()), dated)
+}
+
+/// What a listing sort reads of one page: its date, whether the page declared
+/// it, the title it shows, and the title taken from its file name.
+pub struct ListingFacts {
+    pub date: Option<String>,
+    pub dated: bool,
+    pub label: String,
+    pub filename_title: String,
+    /// No title of its own: its label is its opening words.
+    pub untitled: bool,
+}
+
+/// The build's own reading of a page for the listing sort. The build and the
+/// file tree both call it, so the two orders cannot drift apart. `body` is the
+/// page's markdown after its frontmatter; `stem` is the file name without its
+/// extension.
+pub fn listing_facts(fm: &mut FrontMatter, path: &str, stem: &str, body: &str, root_name: &str, is_home_override: bool, math: bool) -> ListingFacts {
+    use crate::heading;
+    let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
+    let (date, dated) = listing_date(fm, stem);
+    let filename_title = heading::filename_text_with_root(path, Some(root_name));
+    let untitled = heading::is_untitled_stamp(path, fm.title.as_deref(), dated);
+    let label = if untitled {
+        // The build reads the body after source hygiene, before link resolution.
+        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
+        heading::opening_words(&super::excerpt::extract_description(&source, math)).unwrap_or_else(|| filename_title.clone())
+    } else {
+        let state = heading::compute(heading::HeadingInputs {
+            file_path: path,
+            frontmatter_title: fm.title.as_deref(),
+            body_markdown: body,
+            root_folder_name: Some(root_name),
+            is_home_override,
+            slot_only,
+            dated,
+        });
+        if state.text.is_empty() { filename_title.clone() } else { state.text }
+    };
+    ListingFacts { date, dated, label, filename_title, untitled }
+}
+
 /// One page's own facts, before any other page is consulted, and its language.
 fn one_page(
     path: &str,
@@ -720,17 +783,11 @@ fn one_page(
     langs: &SiteLangs,
     bundle: &super::SiteBundle,
 ) -> PageFacts {
-    use crate::heading;
     fm.normalize();
     // `sidebar:` lists a folder in the rail, read as `children_source`.
     let _ = crate::frontmatter_typed::apply_sidebar_alias(&mut fm);
     let event = EventSpan::from_fields(fm.start.as_deref(), fm.end.as_deref());
-    let event_when = event.map(|e| e.start.sort_key());
-    let dated = fm.date.is_some() || fm.start.is_some();
     let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    if !dated {
-        fm.date = crate::date::parse_filename_stamp(stem).map(|s| s.page_date());
-    }
     let slot_only = super::nav::slot::SourceRole::of(path, fm.partial == Some(true), None).slot_only;
     let folder = path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let inferred = langs.folders.get(folder).copied();
@@ -744,23 +801,7 @@ fn one_page(
     let is_home_override = !by_name && url_path == home_url;
     let is_folder_index = by_name || is_home_override;
 
-    let filename_title = heading::filename_text_with_root(path, Some(root_name));
-    let label = if heading::is_untitled_stamp(path, fm.title.as_deref(), dated) {
-        // The build reads the body after source hygiene, before link resolution.
-        let (source, _) = crate::resolve::prepare_markdown_source(body, 0);
-        heading::opening_words(&super::excerpt::extract_description(&source, bundle.math.unwrap_or(true))).unwrap_or_else(|| filename_title.clone())
-    } else {
-        let state = heading::compute(heading::HeadingInputs {
-            file_path: path,
-            frontmatter_title: fm.title.as_deref(),
-            body_markdown: body,
-            root_folder_name: Some(root_name),
-            is_home_override,
-            slot_only,
-            dated,
-        });
-        if state.text.is_empty() { filename_title.clone() } else { state.text }
-    };
+    let ListingFacts { date: when, label, filename_title, untitled, .. } = listing_facts(&mut fm, path, stem, body, root_name, is_home_override, bundle.math.unwrap_or(true));
     let order_match_name = crate::sort::order_match_name(is_folder_index, Some(path), &url_path, &clean_stem).to_string();
     let nav_label = fm.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
     let nav_link = super::nav::nav_link(fm.external_url.as_deref()).map(str::to_string);
@@ -771,6 +812,7 @@ fn one_page(
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),
+        by_stranger: bundle.plain.is_plain(path),
         kicker: fm.publisher.clone().filter(|s| !s.is_empty()),
         location: fm.location.clone().unwrap_or_default(),
         tickets: event.and(fm.tickets.clone()),
@@ -778,8 +820,9 @@ fn one_page(
         subtitle: super::card::trimmed(fm.subtitle.as_deref()),
     };
     PageFacts {
-        date: event_when.or(fm.date),
-        weight: fm.weight,
+        untitled,
+        date: when,
+        order: fm.order,
         declared_sort: fm.sort,
         is_folder_index,
         order_match_name,

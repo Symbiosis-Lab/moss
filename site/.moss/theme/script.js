@@ -1,17 +1,6 @@
-// Favicon dark-mode swap. The moss mark's SVG favicon (site/assets/brand/favicon.svg,
-// same file whether it's the landing page's own <link> or the one moss's docs-page
-// build rasterizes from) carries a `<style>@media (prefers-color-scheme:dark)` rule
-// that darkens the disc under the mark and turns the ink to white/#a3d483 — but Safari
-// (through at least 26.0) fetches and renders an SVG favicon's base styles only, never
-// evaluating @media inside it, so Safari shows the light-mode icon regardless of OS
-// theme. There is no reliable way to
-// fix that with markup alone: Safari's support for the alternative, separate
-// `<link rel="icon" media="...">` elements, is undocumented and inconsistently
-// reported. So this swaps the icon links' `href` directly with a `matchMedia`
-// listener — ordinary DOM behavior every engine (including Safari) implements the
-// same way, sidestepping favicon-specific media handling entirely. site/assets/brand/
-// carries pre-rendered dark counterparts (favicon-dark.svg/-16/-32/-180.png) for this;
-// see favicon-dark.svg's own header for how they were generated.
+// Safari reads an SVG favicon's base styles only, never the @media (prefers-color-scheme) rule in
+// favicon.svg, so it would keep the light icon on a dark system. Swapping each link's href works in
+// every engine; favicon-dark.svg's header says how its PNG counterparts are made.
 (() => {
   const darkHref = (link) => {
     if (link.getAttribute('rel') === 'apple-touch-icon') return '/assets/brand/favicon-dark-180.png';
@@ -31,43 +20,51 @@
   query.addEventListener('change', (event) => apply(event.matches));
 })();
 
-// Authors write a plain link at the end of a paragraph or list item — `[▶](#scene=tree)`, or
-// `[▶](#scene=)` for "just open the surface" with no scripted scene (docs/reference/docs-demo.md,
-// "Markdown markers"). This upgrades every such link into a <moss-demo-marker> and, if the
-// article has any, inserts the one demo frame it drives after the article's first paragraph.
-// `demo.css` hides an unupgraded `a[href^="#scene="]` outright, so a reader without JavaScript
-// never sees a dead ▶ that does nothing (verified: the rule is removed only by the anchor itself
-// being replaced below, never by a second toggle that could fall out of sync with it).
+// A page's ▶ is a plain link, `[▶](#scene=tree)` (docs/reference/docs-demo.md). Each becomes a
+// <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
+// `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor goes after the title
+// where the stylesheet sets it beside the text, after the first paragraph where the window is
+// narrower. The whole window takes the place of the still before its first ▶. demo.css hides a
+// link that was never upgraded.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
-  const demoFrameModule = new URL('../../home/ui/demo/demo-frame.js', window.mossTheme.base);
-  const editorDemoModule = new URL('../../home/ui/demo/moss-editor-demo.js', window.mossTheme.base);
-  const markerModule = new URL('../../home/ui/demo/moss-demo-marker.js', window.mossTheme.base);
-  // Sequenced, not parallel: a marker's click dispatches `moss-demo-play`, which only reaches a
-  // frame if the frame's document-level listener is already attached — so demo-frame.js (via
-  // moss-editor-demo.js, which defines the element) must finish attaching that listener before
-  // moss-demo-marker.js can upgrade any link into a marker that might fire before the reader even
-  // finishes loading the page.
-  import(demoFrameModule.href)
-    .then(() => import(editorDemoModule.href))
-    .then(() => import(markerModule.href))
-    .then(() => {
+  const demo = (file) => new URL(`../../home/ui/demo/${file}`, window.mossTheme.base).href;
+  const sceneOf = (link) => decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
+  const first = sceneOf(sceneLinks[0]);
+  const surface = fetch(demo(`scenes/${first}.json`))
+    .then((res) => (res.ok ? res.json() : {}))
+    .then((scene) => scene.surface ?? 'editor');
+  // In this order: a marker's click reaches a frame only once the frame's listener is attached.
+  Promise.all([surface, import(demo('demo-frame.js'))])
+    .then(([kind]) => import(demo(`moss-${kind}-demo.js`)).then(() => kind))
+    .then((kind) => import(demo('moss-demo-marker.js')).then(() => kind))
+    .then((kind) => {
       const article = document.querySelector('article');
+      const frame = document.createElement(`moss-${kind}-demo`);
+      if (kind === 'window') {
+        const still = [...article.querySelectorAll('img')]
+          .filter((img) => img.compareDocumentPosition(sceneLinks[0]) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .pop();
+        const block = still?.closest('figure, p');
+        frame.setAttribute('scene', first);
+        if (block) {
+          // The still goes in first: the window looks for it as it connects.
+          frame.append(still);
+          if (block.dataset.width) frame.dataset.width = block.dataset.width;
+          block.before(frame);
+          if (!block.textContent.trim() && !block.querySelector('img, video')) block.remove();
+        } else {
+          sceneLinks[0].closest('p')?.before(frame);
+        }
+      }
       for (const link of sceneLinks) {
-        const name = decodeURIComponent(link.getAttribute('href').slice('#scene='.length));
         const marker = document.createElement('moss-demo-marker');
-        marker.setAttribute('name', name);
+        marker.setAttribute('name', sceneOf(link));
         link.replaceWith(marker);
       }
-      // One surface per page today (docs/reference/docs-demo.md, "Surfaces") — every scene a page
-      // links is checked by scripts/check-demo-scenes.mjs to name the same surface, so inserting
-      // the one editor-surface frame unconditionally is correct without first fetching every
-      // linked scene's own JSON just to ask which surface it wants.
-      if (article && !article.querySelector('moss-editor-demo')) {
-        const frame = document.createElement('moss-editor-demo');
-        const firstParagraph = article.querySelector('p');
-        if (firstParagraph) firstParagraph.after(frame);
-        else article.prepend(frame);
+      if (kind === 'editor') {
+        const beside = matchMedia('(min-width: 1100px)').matches;
+        article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
       }
     })
     .catch((error) => {
@@ -75,16 +72,32 @@ if (sceneLinks.length > 0) {
     });
 }
 
-// Docs front page: the visitor's own system's download moves to the front and becomes the
-// primary button. Phones, an unknown system and readers without JavaScript keep the page's order.
+// Docs front page: the reader's own system comes first, filled and in full words, and only its
+// note stays under the buttons. Pointing at another button, or reaching it by keyboard, shows that
+// one's note instead. A phone gets no note; an unknown system keeps the page as written.
 (() => {
-  if (/iphone|ipad|android/i.test(navigator.userAgent)) return;
+  const row = document.querySelector('article .moss-buttons:has(> [href$=".dmg"])');
+  const phone = /iphone|ipad|android/i.test(navigator.userAgent);
   const platform = navigator.userAgentData?.platform || navigator.platform || '';
-  const file = /win/i.test(platform) ? 'moss-windows-setup.exe' : /linux/i.test(platform) ? 'moss-linux.deb' : null;
-  const mine = file && document.querySelector(`article .moss-buttons a[href$="/releases/latest/download/${file}"]`);
-  const primary = mine?.parentElement.querySelector('[data-role="primary"]');
-  if (!primary || primary === mine) return;
-  primary.dataset.role = 'secondary';
-  mine.dataset.role = 'primary';
-  primary.before(mine);
+  const file = phone ? 'none' : /win/i.test(platform) ? '.exe' : /linux/i.test(platform) ? '.deb' : /mac/i.test(platform) ? '.dmg' : null;
+  if (!row || !file) return;
+  const primary = row.firstElementChild;
+  const mine = row.querySelector(`[href$="${file}"]`) ?? primary;
+  if (mine !== primary) {
+    const [name, label] = [mine.firstChild, primary.firstChild];
+    [name.data, label.data] = [label.data.replace('macOS', name.data), 'macOS'];
+    [mine.dataset.role, primary.dataset.role] = ['primary', 'secondary'];
+    primary.before(mine);
+  }
+  const notes = [...row.parentElement.querySelectorAll(':scope > p:has(> [href*="/latest/download/"])')];
+  const show = (button) => {
+    for (const note of notes) note.toggleAttribute('data-away', phone || note.querySelector('a').href !== button.href);
+  };
+  show(mine);
+  const beside = matchMedia('(min-width: 900px) and (hover: hover)');
+  for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout']) {
+    row.addEventListener(type, (event) => {
+      if (beside.matches) show(row.querySelector(':hover') ?? row.querySelector(':focus-visible') ?? mine);
+    });
+  }
 })();

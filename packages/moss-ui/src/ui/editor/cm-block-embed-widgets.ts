@@ -1,5 +1,5 @@
-// Block embed widgets: the WidgetType classes `cm-block-embeds.ts` places — the image,
-// media card and player drawn below an embed's own source line. Each takes
+// Block embed widgets: the WidgetType classes `cm-block-embeds.ts` places — the image
+// and player drawn below an embed's own source line. Each takes
 // everything it needs as constructor arguments and never imports `cm-block-embeds.ts`
 // (which imports this file), so the pair stays acyclic: the two callback/resolver
 // types the widgets share live here and are re-read by the block-embed field.
@@ -7,15 +7,12 @@
 import { EditorView, WidgetType } from '@codemirror/view';
 import { imageNodeAtWidget } from '@symbiosis-lab/moss-syntax/cm6';
 import { createResizeController, type ResizeController } from './cm-resize-controller';
-import { iconFor, type MediaEmbedKind, type FolderCardDetail } from './cm-media-embed';
 import { isFollowChord } from './cm-link-nav';
 import {
   imageRowHeight, imageCapWidth, imageDisplayWidth, editorColumnWidth, refreshEditorColumnWidth,
   mediaRowHeight, recordVideoAspect, IMAGE_HEIGHT_CAP, COMPACT_IMAGE_HEIGHT_CAP, type MediaRowShape,
 } from './block-row-height';
 import { t } from "../i18n/index";
-import type { UiStringMap } from "../i18n/index";
-import { openCtxMenu } from "../shared/ui/ctx-menu";
 import { count as diagCount } from "../lib/diag";
 
 export type ResolveImageFn = (target: string) => {
@@ -189,100 +186,45 @@ export class ImageBlockWidget extends WidgetType {
   ignoreEvent() { return false; }
 }
 
-/** i18n key per kind. Resolved at render time (not baked into a module const)
- *  so a locale switch is reflected on the next repaint. Moved here (with
- *  `MediaEmbedBlockWidget`) from cm-media-embed.ts — the only consumer. */
-const KIND_LABEL_KEYS: Record<MediaEmbedKind, keyof UiStringMap> = {
-  folder: 'editmisc.kind.folder',
-  app: 'editmisc.kind.app',
-  external: 'editmisc.kind.external',
-  pdf: 'editmisc.kind.pdf',
-  video: 'editmisc.kind.video',
-  audio: 'editmisc.kind.audio',
-  html: 'editmisc.kind.html',
-  '3d': 'editmisc.kind.3d',
-  notebook: 'editmisc.kind.notebook',
-  table: 'editmisc.kind.table',
-  embed: 'editmisc.kind.embed',
-};
-
-function labelFor(kind: string): string {
-  return t(KIND_LABEL_KEYS[kind as MediaEmbedKind] ?? KIND_LABEL_KEYS.embed);
-}
-
-/**
- * MediaEmbedBlockWidget — a resizable, 100%-width placeholder card for
- * non-image embeds.
- */
+/** A native player for a resolved video or audio file, with the width handle. */
 export interface MediaEmbedBlockWidgetOptions {
-  kind: string;
-  name: string;
+  kind: MediaRowShape;
   target: string;
   intraLineOffset: number;
   onSetWidth: (from: number, to: number, w: string | null) => void;
-  resizable: boolean;
   width?: string;
-  src?: string;
-  folder?: FolderCardDetail;
-  onFollow?: () => void;
-  linkHref?: string;
+  src: string;
 }
 
 export class MediaEmbedBlockWidget extends WidgetType {
   private rc: ResizeController | null = null;
 
-  private readonly kind: string;
-  private readonly name: string;
+  private readonly kind: MediaRowShape;
   private readonly target: string;
   private readonly intraLineOffset: number;
   private readonly onSetWidth: (from: number, to: number, w: string | null) => void;
-  private readonly resizable: boolean;
   private readonly width: string | undefined;
-  private readonly src: string | undefined;
-  private readonly folder: FolderCardDetail | undefined;
-  private readonly onFollow: (() => void) | undefined;
-  private readonly linkHref: string | undefined;
-  private readonly folderKey: string;
+  private readonly src: string;
 
   constructor(opts: MediaEmbedBlockWidgetOptions) {
     super();
     this.kind = opts.kind;
-    this.name = opts.name;
     this.target = opts.target;
     this.intraLineOffset = opts.intraLineOffset;
     this.onSetWidth = opts.onSetWidth;
-    this.resizable = opts.resizable;
     this.width = opts.width;
     this.src = opts.src;
-    this.folder = opts.folder;
-    this.onFollow = opts.onFollow;
-    this.linkHref = opts.linkHref;
-    this.folderKey = opts.folder
-      ? `${opts.folder.title} ${opts.folder.childCount} ${opts.folder.chips.join(',')}`
-      : '';
   }
 
   eq(other: MediaEmbedBlockWidget): boolean {
     return other.kind === this.kind
-      && other.name === this.name
       && other.target === this.target
       && other.src === this.src
-      && other.width === this.width
-      && other.resizable === this.resizable
-      && other.folderKey === this.folderKey
-      && !!other.onFollow === !!this.onFollow
-      && other.linkHref === this.linkHref;
-  }
-
-  private get rowShape(): MediaRowShape {
-    if (!this.src) return 'card';
-    if (this.kind === 'video') return 'video';
-    if (this.kind === 'audio') return 'audio';
-    return 'card';
+      && other.width === this.width;
   }
 
   get estimatedHeight(): number {
-    return mediaRowHeight(this.rowShape, {
+    return mediaRowHeight(this.kind, {
       src: this.src,
       widthToken: this.width,
       columnWidth: editorColumnWidth(),
@@ -293,145 +235,48 @@ export class MediaEmbedBlockWidget extends WidgetType {
     const outer = document.createElement('div');
     outer.className = 'cm-lp-image-row';
 
-    if (this.src && (this.kind === 'video' || this.kind === 'audio')) {
-      const wrapper = document.createElement('div');
-      wrapper.className = 'cm-media-embed-player';
-      if (this.width) wrapper.style.width = this.width;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'cm-media-embed-player';
+    if (this.width) wrapper.style.width = this.width;
 
-      if (this.kind === 'video') {
-        const video = document.createElement('video');
-        video.className = 'cm-media-embed-video';
-        video.controls = true;
-        video.preload = 'metadata';
-        video.src = this.src;
-        const src = this.src;
-        video.addEventListener(
-          'loadedmetadata',
-          () => recordVideoAspect(src, video.videoWidth, video.videoHeight),
-          { once: true },
-        );
-        wrapper.appendChild(video);
-      } else {
-        const audio = document.createElement('audio');
-        audio.className = 'cm-media-embed-audio';
-        audio.controls = true;
-        audio.preload = 'metadata';
-        audio.src = this.src;
-        wrapper.appendChild(audio);
-      }
-
-      if (this.resizable) {
-        this.rc = createResizeController({
-          wrapper,
-          getContentWidth: () =>
-            outer.getBoundingClientRect().width ||
-            Math.max((view?.contentDOM?.offsetWidth ?? 600) - 56, 120),
-          onCommit: (w) => {
-            if (!view) return;
-            const node = imageNodeAtWidget(view, outer, this.intraLineOffset);
-            if (node) this.onSetWidth(node.from, node.to, w);
-          },
-          ariaLabel: t('editmisc.resize_embed'),
-          classPrefix: 'cm-lp-image',
-        });
-        wrapper.appendChild(this.rc.handle);
-      }
-
-      outer.appendChild(wrapper);
-      return outer;
+    if (this.kind === 'video') {
+      const video = document.createElement('video');
+      video.className = 'cm-media-embed-video';
+      video.controls = true;
+      video.preload = 'metadata';
+      video.src = this.src;
+      const src = this.src;
+      video.addEventListener(
+        'loadedmetadata',
+        () => recordVideoAspect(src, video.videoWidth, video.videoHeight),
+        { once: true },
+      );
+      wrapper.appendChild(video);
+    } else {
+      const audio = document.createElement('audio');
+      audio.className = 'cm-media-embed-audio';
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.src = this.src;
+      wrapper.appendChild(audio);
     }
 
-    const card = document.createElement('div');
-    card.className = 'cm-media-embed-card';
-    if (this.width) card.style.width = this.width;
-
-    const icon = document.createElement('span');
-    icon.className = 'cm-media-embed-icon';
-    icon.textContent = iconFor(this.kind);
-
-    const label = document.createElement('span');
-    label.className = 'cm-media-embed-label';
-    label.textContent = labelFor(this.kind);
-
-    const name = document.createElement('span');
-    name.className = 'cm-media-embed-name';
-    name.textContent = this.folder?.title ?? this.name;
-
-    card.appendChild(icon);
-    card.appendChild(label);
-    card.appendChild(name);
-
-    if (this.folder) {
-      card.classList.add('cm-media-embed-card--folder');
-      const meta = document.createElement('div');
-      meta.className = 'cm-media-embed-meta';
-      if (this.folder.childCount !== null) {
-        const count = document.createElement('span');
-        count.className = 'cm-media-embed-count';
-        if (this.folder.childCount === 0) count.classList.add('cm-media-embed-count--empty');
-        count.textContent = this.folder.childCount === 1
-          ? t('editmisc.folder.pages_one')
-          : t('editmisc.folder.pages_other', { count: String(this.folder.childCount) });
-        meta.appendChild(count);
-      }
-      for (const chip of this.folder.chips) {
-        const el = document.createElement('span');
-        el.className = 'cm-media-embed-chip';
-        el.textContent = chip;
-        meta.appendChild(el);
-      }
-      if (meta.childElementCount) card.appendChild(meta);
-    }
-
-    const follow = this.onFollow;
-    if (follow) {
-      card.classList.add('cm-link-clickable');
-      card.addEventListener('click', (e: MouseEvent) => {
-        if (!isFollowChord(e)) return;
-        if ((e.target as Element | null)?.closest('.cm-lp-image-handle')) {
-          e.stopPropagation();
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        follow();
-      });
-    }
-
-    card.addEventListener('contextmenu', (e: MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!follow) return;
-      openCtxMenu({
-        entries: [{
-          label: t('editmisc.open_reference'),
-          kbd: '⌘↩',
-          action: () => follow(),
-        }],
-        position: { kind: 'point', x: e.clientX, y: e.clientY },
-        ariaLabel: t('editmisc.embed_card_menu'),
-        logSurface: 'media-embed-card',
-      });
+    this.rc = createResizeController({
+      wrapper,
+      getContentWidth: () =>
+        outer.getBoundingClientRect().width ||
+        Math.max((view?.contentDOM?.offsetWidth ?? 600) - 56, 120),
+      onCommit: (w) => {
+        if (!view) return;
+        const node = imageNodeAtWidget(view, outer, this.intraLineOffset);
+        if (node) this.onSetWidth(node.from, node.to, w);
+      },
+      ariaLabel: t('editmisc.resize_embed'),
+      classPrefix: 'cm-lp-image',
     });
+    wrapper.appendChild(this.rc.handle);
 
-    if (this.resizable) {
-      this.rc = createResizeController({
-        wrapper: card,
-        getContentWidth: () =>
-          outer.getBoundingClientRect().width ||
-          Math.max((view?.contentDOM?.offsetWidth ?? 600) - 56, 120),
-        onCommit: (w) => {
-          if (!view) return;
-          const node = imageNodeAtWidget(view, outer, this.intraLineOffset);
-          if (node) this.onSetWidth(node.from, node.to, w);
-        },
-        ariaLabel: t('editmisc.resize_embed'),
-        classPrefix: 'cm-lp-image',
-      });
-      card.appendChild(this.rc.handle);
-    }
-
-    outer.appendChild(card);
+    outer.appendChild(wrapper);
     return outer;
   }
 

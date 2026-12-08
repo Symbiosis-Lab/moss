@@ -482,7 +482,7 @@ fn expand_derives_missing_text_and_writes_it_into_the_page() {
     let written = fs::read_to_string(&target).unwrap();
     assert_eq!(
         written,
-        "---\ntitle:   Kept  \n---\nintro\n\n## Hello\n\nworld\n\n![[locked.fake#text]]\n# Part\n\nfrom the note\n",
+        "---\ntitle:   Kept  \n---\nintro\n\n## Hello\n\nworld\n\n![[locked.fake#text]]\n\n# Part\n\nfrom the note\n",
     );
 
     let again = moss_build::cli::expand::expand_in(&target, site.root(), false).unwrap();

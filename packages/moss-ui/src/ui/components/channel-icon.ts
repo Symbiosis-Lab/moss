@@ -11,26 +11,20 @@
  */
 
 /**
- * The disc's hue. Absent = success green, the default for every morph pose.
- * `attention` repaints it amber — the channel rail's "needs attention" lamp.
- * It is a tone rather than a kind
- * so the ring still MORPHS into it: a channel that fails goes ring → amber
- * dot on paint properties alone, with no node swap.
+ * The disc's hue. Absent = success green. `attention` repaints it amber on the
+ * same node, so a pose and a hue each change on paint properties alone.
  */
 export type ChannelIconTone = "attention";
 
 export type ChannelIconBadge =
   | { kind: "spinner"; dim?: boolean } // dim:true → queued (opacity .45, pulse); false/absent → sending
-  // circle and dot are ONE persistent element — a disc posed two ways via CSS
-  // — so armed → published is the ring filling in, not a node swap.
-  //
-  // The install lifecycle (plus / minus / check / hidden / failed poses) lives
-  // in `components/install-ring.ts`, on top of
-  // `shared/icon-morph.ts`, which rewrites path data per frame — the only
-  // technique that can bend a bar into an arc at all. Do not re-add a pose
-  // here.
-  | { kind: "circle"; tone?: ChannelIconTone } // outline ring — disc stroked, unfilled
-  | { kind: "dot"; tone?: ChannelIconTone };   // filled disc — circle's fill morphs in
+  // The rest are ONE persistent element posed by CSS, so a state change is a
+  // repaint, not a node swap. The install lifecycle lives in
+  // `components/install-ring.ts`, on top of `shared/icon-morph.ts`.
+  | { kind: "circle"; tone?: ChannelIconTone } // outline ring
+  | { kind: "dot"; tone?: ChannelIconTone }    // filled disc
+  | { kind: "check" }                          // a bare check, no disc
+  | { kind: "bang" };                          // amber disc with "!"
 
 export interface ChannelIconProps {
   /** Inline SVG markup for the main glyph. If null/invalid, falls back to a letter. */
@@ -63,9 +57,8 @@ export function updateChannelIconBadge(
   badge: ChannelIconBadge | undefined,
 ): void {
   const existing = root.querySelector(".channel-icon-badge");
-  // Morph family → keep the node and flip its pose in place. The whole point
-  // of the morph vocabulary is that plus/minus/check/hidden are ONE element
-  // whose strokes transition between states; replacing it would jump-cut.
+  // Morph family → keep the node and flip its pose in place; replacing it
+  // would jump-cut.
   if (
     existing instanceof HTMLElement &&
     badge &&
@@ -122,6 +115,8 @@ function renderBadge(badge: ChannelIconBadge): HTMLElement {
       break;
     case "circle":
     case "dot":
+    case "check":
+    case "bang":
       el.classList.add("channel-icon-badge--morph");
       el.innerHTML = morphSvg();
       applyMorphShape(el, badge.kind, toneOf(badge));
@@ -151,43 +146,31 @@ function spinnerSvg(): string {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="channel-icon-spinner"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
 }
 
-// --- The lamp badge (circle / dot) ------------------------------------------
+// --- The lamp badge ---------------------------------------------------------
 //
-// One skeleton: a disc plus two 8-unit stroke lines, each drawn CENTERED AT
-// THE ORIGIN so a state is nothing but a CSS transform (translate → place,
-// rotate → orient, scaleX → length). Poses and transitions live in the host's stylesheet
-// under `.channel-icon-badge--morph`; every pose writes the same canonical
-// `translate() rotate() scaleX()` list so transitions interpolate per
-// function instead of falling back to matrix decomposition.
-// circle/dot are pure disc poses (strokes retracted): circle keeps the disc
-// unfilled with a stroked rim, dot fills it — so armed → published morphs as
-// the ring filling in, on paint properties alone.
-// Colors: the disc reads success green for circle/dot/plus/check, amber under
-// the `attention` tone, and neutral gray for minus (the minus is removal, not
-// failure — the plugin installer's red ✗ shares no skeleton and stays a
-// separate badge kind). The strokes are inked by `--icon-morph-ink`, which is
-// re-pointed per disc color so the glyph clears 3:1 on whichever disc it lands
-// on.
+// A disc, a check (with a wider stroke under it in the plate's colour, which
+// keeps a line logo from running through it) and a "!". The skeleton carries
+// geometry only: every paint, and which part a pose shows, is the host
+// stylesheet's under `.channel-icon-badge--morph`, keyed on `data-shape`. The
+// "!" is inked by `--icon-morph-ink`, which follows the disc's colour so it
+// clears the 3:1 floor for non-text graphics.
 
-type MorphKind = "circle" | "dot";
-const MORPH_KINDS: readonly MorphKind[] = ["circle", "dot"];
+type MorphKind = "circle" | "dot" | "check" | "bang";
+const MORPH_KINDS: readonly MorphKind[] = ["circle", "dot", "check", "bang"];
 
 function isMorphKind(kind: ChannelIconBadge["kind"]): kind is MorphKind {
   return (MORPH_KINDS as readonly string[]).includes(kind);
 }
 
-/** Only circle/dot carry a tone; every other kind reads as the default hue. */
 function toneOf(badge: ChannelIconBadge): ChannelIconTone | undefined {
+  if (badge.kind === "bang") return "attention";
   return "tone" in badge ? badge.tone : undefined;
 }
 
-// The skeleton carries geometry only — no paint. Both the disc's fill and the
-// strokes' color come from the host's stylesheet, because the ink has to follow the disc
-// (see `--icon-morph-ink` there): a glyph hard-coded to white was 2.54:1 on
-// the light success disc and 1.92:1 on the dark one, under the 3:1 WCAG
-// 1.4.11 floor for non-text graphics.
+const CHECK = "M20 6 9 17l-5-5";
+
 function morphSvg(): string {
-  return `<svg viewBox="0 0 24 24"><circle class="icon-morph-disc" cx="12" cy="12" r="10"/><line class="icon-morph-a" x1="-4" y1="0" x2="4" y2="0" stroke-width="2.5" stroke-linecap="round"/><line class="icon-morph-b" x1="-4" y1="0" x2="4" y2="0" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  return `<svg viewBox="0 0 24 24"><circle class="icon-morph-disc" cx="12" cy="12" r="10"/><path class="icon-morph-cut" d="${CHECK}"/><path class="icon-morph-check" d="${CHECK}"/><path class="icon-morph-bang" d="M12 6.5v6.5M12 17.5v.01"/></svg>`;
 }
 
 /** Pose an existing lamp badge in place — the node is never replaced. */
@@ -195,8 +178,7 @@ function applyMorphShape(el: HTMLElement, kind: MorphKind, tone?: ChannelIconTon
   for (const k of MORPH_KINDS) {
     el.classList.toggle(`channel-icon-badge--${k}`, k === kind);
   }
-  // The tone is a class rather than a pose, so it survives every shape flip
-  // and repaints the disc through the same `fill` transition the poses use.
+  // A class rather than a pose, so it survives every shape flip.
   el.classList.toggle("channel-icon-badge--attention", tone === "attention");
   el.dataset.shape = kind;
 }

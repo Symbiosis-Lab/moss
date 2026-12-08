@@ -1,4 +1,4 @@
-import { _ as SHORTCODES, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as isCloseFence, g as shortcodeBlockConfig, h as shortcodeAssetRef, i as inSrgbGamut, l as rgbToOklch, m as parseAttrKvSpans, n as contrastRatio, o as oklchToRgb, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "./colour-D-Z3SeSI.mjs";
+import { _ as SHORTCODES, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as isCloseFence, g as shortcodeBlockConfig, h as shortcodeAssetRef, i as inSrgbGamut, l as rgbToOklch, m as parseAttrKvSpans, n as contrastRatio, o as oklchToRgb, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "./colour-8Qv1g3vy.mjs";
 
 //#region src/wikilink-grammar.ts
 const BANG = 33;
@@ -64,6 +64,9 @@ const NEWLINE = 10;
 function isWhitespace(ch) {
 	return ch === SPACE || ch === TAB || ch === NEWLINE;
 }
+function isAsciiDigit(ch) {
+	return ch >= 48 && ch <= 57;
+}
 /** `$$…$$`: no whitespace rules on either side (the TeX keeps surrounding
 *  spaces/newlines verbatim — `$$ x^2 $$` → " x^2 "). The FIRST unescaped `$`
 *  after the opener is the only closer candidate: it must start a `$$` pair,
@@ -88,11 +91,6 @@ function parseDisplay(cx, pos) {
 	}
 	return -1;
 }
-/** `$…$`: opener not followed by whitespace; the FIRST unescaped `$` after
-*  the opener is the only closer candidate — preceded by whitespace means the
-*  whole opener FAILS, the scan does NOT continue to a later `$` (measured:
-*  `$a $b$ c$` → inline "b", not "a $b"). May span soft line breaks — see
-*  the module header. */
 function parseInlineMath(cx, pos) {
 	const after = cx.char(pos + 1);
 	if (after < 0 || isWhitespace(after)) return -1;
@@ -105,7 +103,7 @@ function parseInlineMath(cx, pos) {
 			continue;
 		}
 		if (ch === DOLLAR) {
-			if (isWhitespace(cx.char(i - 1))) return -1;
+			if (isWhitespace(cx.char(i - 1)) || isAsciiDigit(cx.char(i + 1))) return -1;
 			return cx.addElement(cx.elt("InlineMath", pos, i + 1, [cx.elt("MathMark", pos, pos + 1), cx.elt("MathMark", i, i + 1)]));
 		}
 		i++;

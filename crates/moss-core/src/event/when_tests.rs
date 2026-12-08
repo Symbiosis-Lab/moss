@@ -29,17 +29,17 @@ fn a_time_carries_its_date_parts_in_their_own_spans() {
     let element = when("2026-11-01 14:00", Some("2026-11-01 16:00"), Language::En);
     assert!(element.contains(r#"<span class="moss-when-day">1</span>"#), "{element}");
     assert!(element.contains(r#"<span class="moss-when-time">2:00–4:00 PM</span>"#), "{element}");
-    assert_eq!(text("2026-11-01 14:00", Some("2026-11-01 16:00"), Language::En), "Sunday, November 1, 2026, 2:00–4:00 PM");
+    assert_eq!(text("2026-11-01 14:00", Some("2026-11-01 16:00"), Language::En), "Sunday, Nov 1, 2026, 2:00–4:00 PM");
 }
 
 #[test]
 fn clock_collapses_the_meridiem_only_when_shared() {
-    assert_eq!(text("2026-11-01 11:00", Some("2026-11-01 13:00"), Language::En), "Sunday, November 1, 2026, 11:00 AM–1:00 PM");
+    assert_eq!(text("2026-11-01 11:00", Some("2026-11-01 13:00"), Language::En), "Sunday, Nov 1, 2026, 11:00 AM–1:00 PM");
 }
 
 #[test]
 fn midnight_and_noon_read_as_twelve() {
-    assert_eq!(text("2026-11-01 00:30", None, Language::En), "Sunday, November 1, 2026, 12:30 AM");
+    assert_eq!(text("2026-11-01 00:30", None, Language::En), "Sunday, Nov 1, 2026, 12:30 AM");
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn german_puts_the_unit_after_the_last_clock() {
 
 #[test]
 fn end_before_start_is_treated_as_no_end() {
-    assert_eq!(text("2026-11-01 14:00", Some("2026-11-01 09:00"), Language::En), "Sunday, November 1, 2026, 2:00 PM");
+    assert_eq!(text("2026-11-01 14:00", Some("2026-11-01 09:00"), Language::En), "Sunday, Nov 1, 2026, 2:00 PM");
 }
 
 #[test]
@@ -103,4 +103,12 @@ fn only_web_addresses_become_links() {
     let link = online_link(" https://example.test/live ", Language::En, Some("Talk")).unwrap();
     assert!(link.starts_with(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">"#), "{link}");
     assert!(link.contains(r#"<span class="visually-hidden">"#), "{link}");
+}
+
+#[test]
+fn a_day_has_passed_only_once_the_whole_day_is_behind_now() {
+    let now = "2026-03-14T09:30";
+    for (day, passed) in [("2026-03-13", true), ("2026-03-14", false), ("2026-03-15", false), ("2026-02", true), ("2026-03", false), ("2025", true), ("2026", false), ("", false), (" 2026-03-13 ", true)] {
+        assert_eq!(day_has_passed(day, now), passed, "{day:?}");
+    }
 }

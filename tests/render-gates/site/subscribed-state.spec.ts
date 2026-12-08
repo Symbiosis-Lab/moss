@@ -2,7 +2,9 @@
 // form, from the first frame. The host sets a readable hint cookie beside its
 // session; the form's inline script reads it before the body paints, sets
 // `data-moss-subscribed` on the root, then asks /_moss/account/session, and
-// only a 401 brings the form back. With no hint nothing is asked.
+// only a 401 brings the form back. With no hint nothing is asked. On a host
+// that keeps no session, the mailed link opens the page with its token and the
+// form confirms it there.
 import { test, expect, type BrowserContext, type Page } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +47,16 @@ async function watchFirstFrame(page: Page): Promise<void> {
       };
     });
   });
+}
+
+/** Answers the confirm with `status`; returns the tokens posted. */
+async function answerConfirm(context: BrowserContext, status: 200 | 410): Promise<string[]> {
+  const tokens: string[] = [];
+  await context.route('**/subscribe/confirm', (route) => {
+    tokens.push(route.request().postDataJSON().token);
+    return route.fulfill({ status, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: JSON.stringify({ subscribed: status === 200 }) });
+  });
+  return tokens;
 }
 
 const state = (page: Page) =>
@@ -94,6 +106,41 @@ for (const width of [390, 1280]) {
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
       expect(await state(page)).toMatchObject({ root: true, field: false, subscribed: true });
       await expect.poll(() => asked.length).toBe(1);
+    });
+
+    test('a mailed link asks beside the button, above it on a phone, and the press turns it to "Subscribed"', async ({ page, context }) => {
+      const asked = await serve(context);
+      const tokens = await answerConfirm(context, 200);
+      await page.goto(ORIGIN + '/#moss-subscribe=tok', { waitUntil: 'load' });
+      const form = page.locator('.moss-subscribe-form');
+      const line = form.getByText('Confirm your subscription.');
+      await expect(line).toBeInViewport();
+      expect(page.url()).toBe(ORIGIN + '/');
+      expect(await state(page)).toMatchObject({ field: false, button: true, subscribed: false });
+      const [text, button, box] = await Promise.all([line.boundingBox(), form.getByRole('button').boundingBox(), form.boundingBox()]);
+      if (page.viewportSize()!.width < 512) {
+        expect(text!.y + text!.height).toBeLessThanOrEqual(button!.y);
+        expect(button!.width).toBeCloseTo(box!.width, 0);
+      } else {
+        expect(text!.x + text!.width).toBeLessThanOrEqual(button!.x);
+        expect(Math.abs(text!.y + text!.height / 2 - button!.y - button!.height / 2)).toBeLessThan(6);
+      }
+      expect(button!.x + button!.width).toBeLessThanOrEqual(box!.x + box!.width + 0.5);
+      expect(tokens).toEqual([]);
+      await form.getByRole('button').click();
+      await expect.poll(() => state(page)).toMatchObject({ root: true, field: false, button: false, subscribed: true });
+      expect(tokens).toEqual(['tok']);
+      expect(asked).toEqual([]);
+    });
+
+    test('a spent link says so and gives the field back', async ({ page, context }) => {
+      await serve(context);
+      await answerConfirm(context, 410);
+      await page.goto(ORIGIN + '/#moss-subscribe=old', { waitUntil: 'load' });
+      const form = page.locator('.moss-subscribe-form');
+      await form.getByRole('button').click();
+      await expect(form.getByText('This link no longer works. Enter your email again.')).toBeInViewport();
+      expect(await state(page)).toMatchObject({ root: false, field: true, button: true, subscribed: false });
     });
   });
 }

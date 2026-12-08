@@ -64,9 +64,9 @@ In moss's secret store: one file per secret, readable only by the person, under 
 
 ## Moving what exists
 
-- **Bindings.** A folder whose plugin config holds `boundUserId` is bound to that account. Matters keeps only `userName`, a handle that can change, so its folders are bound to the id its `copy_account` names on the next run, not to the handle. moss keeps reading `boundUserName`, `boundUserId` and `login_dismissed` from plugin config until every registry channel ships on this contract, and writes only `state.toml`.
+- **Bindings.** A folder whose plugin config holds `boundUserId` is bound to that account. Matters keeps only `userName`, a handle that can change, so its folders are bound to the id its `copy_account` names on the next run, not to the handle. moss keeps reading `boundUserName` and `boundUserId` from plugin config until every registry channel ships on this contract, and writes only `state.toml`.
 - **Secrets.** A secret under the old per-plugin key moves to the bound account's place only after the new place reads it back; the old file goes last. A move that stops halfway starts again, and never deletes the only copy. Matters' own `access_token:<name>` keys and its pending slot move the same way, and its code for them is deleted.
-- **What reads the old binding today** moves to `state.toml`: the check that opens a sign-in by itself when a publish needs one, the sync that follows a sign-in (which keys off `completed` instead), the "Signed in as" row, Matters' account-mismatch guard, and the panel sign-in helper LinkedIn, X and Substack share, whose `copy_account` answers from that config.
+- **What reads the old binding today** moves to `state.toml`: the check that tells the terminal a run it was asked for needs a sign-in, the sync that follows a sign-in (which keys off `completed` instead), the "Signed in as" row, Matters' account-mismatch guard, and the panel sign-in helper LinkedIn, X and Substack share, whose `copy_account` answers from that config.
 
 ## Compatibility
 

@@ -2,50 +2,35 @@
 title: Markdown
 url: markdown
 uid: c579abc5
-weight: 6
+order: 6
 description: "Plain text with a few symbols."
 translationKey: docs-editors
 builds_on: ["[[The editor]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
 ---
 
-A page in moss is a plain text file. A few symbols give it shape: `#` starts a heading, `**` around words makes them bold, `-` starts a list. That's Markdown, and the editor writes it for you as you type, so you never have to learn it to use it.
-
-Try it in the editor here. [▶](#scene=)
-
-| Type | To get |
-|---|---|
-| `# Title`, `## Section` | headings |
-| `**bold**`, `*italic*` | **bold**, *italic* |
-| `- item` or `1. item` | a list |
-| `> words` | a quote |
-| `[words](https://example.org)` | a link |
-| `![A sunset](sunset.jpg)` | a picture |
-
-moss reads standard Markdown (CommonMark, with GitHub's tables and strikethrough), so the [Markdown Guide](https://www.markdownguide.org/basic-syntax/) and [Obsidian's formatting help](https://help.obsidian.md/syntax) both apply.
-
-## Lines and paragraphs
-
-A blank line starts a new paragraph. A single line break inside a paragraph reads as a space. For a poem, where each line should stay a line, end it with two spaces.
-
-## Notes
-
-Put `[^1]` where a note belongs, and the note itself on a line of its own:
+A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text can open the file.[^apps]
 
 ```markdown
-The parish agrees[^1].
+## A heading
 
-[^1]: The parish register, 1958.
+Some **bold** words, some *italic* ones, and a [link](https://example.org).
+
+- a list
+> a quote
 ```
 
-On a wide screen moss sets each note in the margin beside its line. On a phone, tapping the number lifts the note from the bottom of the screen.
+Double-click a word and press **Bold**: the stars appear around it. [▶](#scene=format-text)
+
+A blank line starts a new paragraph. The [Markdown Guide](https://www.markdownguide.org/basic-syntax/) has the other symbols.
 
 ## What moss adds
 
-- [[Links and embeds]]: `[[a page]]` links a page by its name, and `![[a picture]]` places a file.
-- [[Page blocks]]: grids, galleries, buttons and callouts, written between `:::` lines.
-- [[Page settings]]: a few lines at the top of a file for the date, a cover and where the page shows.
+- `[^1]` marks a note, and `[^1]: Your words.` on a line of its own is the note. It sits in the margin, or opens at a tap on a phone.
+- `[[A page]]` links a page by its name, and `![[photo.jpg]]` shows a file ([[Links and embeds]]).
+- `:::` opens and closes a grid, a gallery or another block ([[Page blocks]]).
+- A few lines at the top of the file hold the [[Page settings]].
 
-## Writing in other apps
+[^apps]: Obsidian or iA Writer, for example. moss's preview follows each time you save.
 
-The files are yours, so any editor works: Obsidian, iA Writer, Typora, VS Code. Save, and moss's preview updates straight away.
+Details: [[Writing syntax]]

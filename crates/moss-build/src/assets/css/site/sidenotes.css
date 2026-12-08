@@ -241,6 +241,28 @@ body:not([data-typesetting="vertical"]) .moss-footnotes {
   .moss-sidenote p:last-child {
     margin-bottom: 0;
   }
+
+  /* A note runs on past a heading, as in Tufte CSS, and the next note still
+     stacks below it by `clear: right`. A heading cannot clear a right wrap
+     picture without clearing the notes too, so from the first one on it
+     clears both: a selector cannot say "since the previous heading". */
+  article.container:has(.moss-sidenote) > :is(h2, h3, hr) {
+    clear: left;
+  }
+
+  article.container:has(.moss-sidenote) > .moss-align-right ~ :is(h2, h3, hr) {
+    clear: both;
+  }
+
+  /* The article grows to hold its last note. Not `flow-root`, which
+     keeps the last paragraph's margin inside the article in every engine; this
+     does so in Chromium only. Only with notes: on an article a theme lays out
+     as a grid the box is one more item. */
+  article.container:has(.moss-sidenote)::after {
+    content: "";
+    display: block;
+    clear: both;
+  }
 }
 
 /* Retirement: once every note has a margin twin (the atomic licence,
@@ -372,25 +394,35 @@ body:not([data-typesetting="vertical"]) .moss-footnotes {
    column and the numbers as a rail beside it. The figure is small and
    raised, the same voice as the marker in the text. (Vertical typesetting
    keeps its own list conventions.) */
-body:not([data-typesetting="vertical"]) .moss-footnotes ol {
+body:not([data-typesetting="vertical"]) :is(.moss-footnotes, .moss-footnote-scroller) > ol {
   list-style: none;
   margin: 0;
   padding: 0;
   counter-reset: moss-fn;
 }
-body:not([data-typesetting="vertical"]) .moss-footnotes li {
+body:not([data-typesetting="vertical"]) .moss-footnotes li:has(> .moss-footnote-number) {
   counter-increment: moss-fn;
   position: relative;
-  padding-left: 1.75em;
+  min-height: 24px;
+  padding-left: max(24px, 1.75em);
 }
-body:not([data-typesetting="vertical"]) .moss-footnotes li > p:first-child::before {
-  content: counter(moss-fn);
+.moss-footnote-number {
+  display: none;
+}
+body:not([data-typesetting="vertical"]) .moss-footnotes li > .moss-footnote-number {
+  display: block;
   position: absolute;
   left: 0;
   top: 0;
+  min-width: 24px;
+  min-height: 24px;
   font-size: var(--moss-size-2xs);
   font-weight: 600;
   color: var(--moss-color-ui-accent);
+  text-decoration: none;
+}
+body:not([data-typesetting="vertical"]) .moss-footnotes li > .moss-footnote-number::before {
+  content: counter(moss-fn);
 }
 
 .moss-footnotes-lifted .moss-footnote-scroller {

@@ -34,7 +34,7 @@ pub mod md_extract;
 pub mod authored_assets;
 /// Text-level passes before parsing: CriticMarkup and `%%` comments.
 pub mod source;
-pub use source::prepare_markdown_source;
+pub use source::{prepare_markdown_source, prepare_markdown_source_mapped};
 
 /// A link going out from a document.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -101,6 +101,8 @@ pub struct ResolveResult {
     /// The first ready derived embed's facts (`title`, `description`), for
     /// pages that infer those fields from what they embed.
     pub derived_facts: embeds::derived::DerivedFacts,
+    /// Where each line of `content_markdown` was written; built only when asked for.
+    pub line_map: Option<crate::resolve::embeds::line_map::LineMap>,
 }
 
 /// Resolve all Obsidian syntax in a markdown file, producing clean standard markdown.
@@ -167,12 +169,30 @@ pub fn resolve_content_with_derivations(
     graph: &ContentGraph,
     file_reader: &dyn Fn(&str) -> Option<String>,
     handlers: &embeds::MarkerHandlers<'_>,
+    assets: &AssetSnapshot,
+    derivations: Option<&embeds::derived::Derivations<'_>>,
+) -> ResolveResult {
+    resolve_content_mapped(source_path, raw_markdown, graph, file_reader, handlers, assets, derivations, false)
+}
+
+/// [`resolve_content_with_derivations`] that, when `track_lines`, also returns
+/// where each line of the result was written.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_content_mapped(
+    source_path: &str,
+    raw_markdown: &str,
+    graph: &ContentGraph,
+    file_reader: &dyn Fn(&str) -> Option<String>,
+    handlers: &embeds::MarkerHandlers<'_>,
     // Not yet consumed.
     _assets: &AssetSnapshot,
     derivations: Option<&embeds::derived::Derivations<'_>>,
+    track_lines: bool,
 ) -> ResolveResult {
     // Step 1: Separate frontmatter from body.
     let (frontmatter, body) = split_frontmatter(raw_markdown);
+    let fm_lines = frontmatter.map_or(0, |fm| fm.lines().count());
+    let body_map = track_lines.then(|| crate::resolve::embeds::line_map::LineMap::seed(raw_markdown, None).skip(fm_lines));
 
     // pulldown-cmark parses `[[…]]` / `![[…]]` natively via
     // `Options::ENABLE_WIKILINKS` (set at every Parser::new_ext site),
@@ -213,7 +233,7 @@ pub fn resolve_content_with_derivations(
             format!("{}{lowered}", fm.unwrap_or(""))
         })
     };
-    let embed_result = embeds::resolve_embeds(&body, source_path, &lowering_reader);
+    let embed_result = embeds::resolve_embeds_mapped(&body, source_path, &lowering_reader, body_map.as_ref());
     let mut diagnostics = diagnostics;
     diagnostics.extend(lowering_diagnostics);
     diagnostics.extend(embed_result.diagnostics);
@@ -224,19 +244,19 @@ pub fn resolve_content_with_derivations(
     // handler must not emit `![[…]]`: built-in handlers emit HTML, or (a
     // table's `style:list`) a markdown list whose cells have embeds escaped.
     // Skipped cheaply if handlers is empty.
-    let deferred_result = embeds::resolve_deferred_markers(&embed_result.content, handlers);
+    let deferred_result = embeds::resolve_deferred_markers_mapped(&embed_result.content, handlers, embed_result.line_map.as_ref());
     diagnostics.extend(deferred_result.diagnostics);
 
     // Step 3.6: splice derived text. After the passes above so the text is
     // never scanned for embed markers; it still flows through block refs and
     // the one markdown pipeline like a transcluded note.
-    let (deferred_content, derived_facts) = match derivations {
+    let (deferred_content, derived_facts, body_lines) = match derivations {
         Some(d) => {
-            let spliced = embeds::derived::splice_markers(&deferred_result.content, source_path, d);
+            let spliced = embeds::derived::splice_markers(&deferred_result.content, source_path, d, deferred_result.line_map.as_ref());
             embed_deps.extend(spliced.deps);
-            (spliced.content, spliced.facts)
+            (spliced.content, spliced.facts, spliced.line_map)
         }
-        None => (deferred_result.content, Default::default()),
+        None => (deferred_result.content, Default::default(), deferred_result.line_map),
     };
 
     // Standard markdown links are not resolved here. The typed AST
@@ -264,6 +284,13 @@ pub fn resolve_content_with_derivations(
         }
         None => block_result,
     };
+    // The frontmatter keeps its lines, so the page's own lines lead the map.
+    let line_map = body_lines.map(|body| {
+        let mut map = crate::resolve::embeds::line_map::LineMap::seed(raw_markdown, None);
+        map.truncate(fm_lines);
+        map.extend(&body);
+        map
+    });
 
     ResolveResult {
         content_markdown,
@@ -272,6 +299,7 @@ pub fn resolve_content_with_derivations(
         block_ids,
         embed_deps,
         derived_facts,
+        line_map,
     }
 }
 
@@ -1027,9 +1055,9 @@ mod tests {
 
     #[test]
     fn test_split_simplified_preserves_body() {
-        let input = "children: false\nuid: a48746ca\n---\n\n# Page Title\n\nBody content here\n";
+        let input = "children: false\nuid: 1a2b3c4d\n---\n\n# Page Title\n\nBody content here\n";
         let (fm, body) = split_frontmatter(input);
-        assert_eq!(fm, Some("children: false\nuid: a48746ca\n---\n"));
+        assert_eq!(fm, Some("children: false\nuid: 1a2b3c4d\n---\n"));
         assert_eq!(body, "\n# Page Title\n\nBody content here\n");
     }
 
@@ -1301,19 +1329,19 @@ mod tests {
     fn test_deeply_nested_unicode_bare_filename() {
         let mut b = ContentGraphBuilder::new();
         b.add_file(
-            "assets/d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg",
-            "d9512f2d",
+            "assets/00000000-1111-4222-8333-444444444444.jpg",
+            "00000000",
         );
         b.add_file(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}",
         );
         let graph = b.build();
         let files = HashMap::new();
 
-        let input = "---\ndate: 2025-12-03\n---\n![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)\n\nSome text.";
+        let input = "---\ndate: 2025-12-03\n---\n![](00000000-1111-4222-8333-444444444444.jpg)\n\nSome text.";
         let result = resolve_content(
-            "articles/\u{65e0}\u{7528}\u{4e4b}\u{65c5}/\u{771f}\u{6b63}\u{7684}\u{65c5}\u{7a0b}.md",
+            "articles/\u{65e0}\u{540d}\u{4e4b}\u{65c5}/\u{6f2b}\u{957f}\u{7684}\u{65c5}\u{7a0b}.md",
             input,
             &graph,
             &mock_reader(&files),
@@ -1326,7 +1354,7 @@ mod tests {
         assert!(
             result
                 .content_markdown
-                .contains("![](d9512f2d-fdcf-4a22-b1d5-340f74ddedae.jpg)"),
+                .contains("![](00000000-1111-4222-8333-444444444444.jpg)"),
             "Expected bare filename to pass through verbatim, got: {}",
             result.content_markdown
         );
@@ -1603,14 +1631,14 @@ mod tests {
 
         // Simplified frontmatter (no leading ---) with a wikilink in sidebar value.
         // Frontmatter wikilinks ARE still resolved here (to a path).
-        let input = "children: false\nsidebar: \"[[news]]\"\nuid: a48746ca\n---\n\n# Welcome\n\nBody with [[news]] link.";
+        let input = "children: false\nsidebar: \"[[news]]\"\nuid: 1a2b3c4d\n---\n\n# Welcome\n\nBody with [[news]] link.";
         let result = resolve_content("index.md", input, &graph, &mock_reader(&files));
 
         // Frontmatter wikilink [[news]] resolved to path "news.md", quotes preserved.
         assert!(
             result
                 .content_markdown
-                .starts_with("children: false\nsidebar: \"news.md\"\nuid: a48746ca\n---\n"),
+                .starts_with("children: false\nsidebar: \"news.md\"\nuid: 1a2b3c4d\n---\n"),
             "Frontmatter wikilink not resolved to path: {}",
             result.content_markdown
         );

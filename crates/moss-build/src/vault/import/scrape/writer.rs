@@ -200,10 +200,15 @@ fn field(fields: &HashMap<String, serde_yaml::Value>, key: &str) -> Option<Strin
 }
 
 /// An imported page's address as one key: the scheme, a leading `www.`, the
-/// fragment and a trailing slash do not make two pages.
+/// fragment and a trailing slash do not make two pages. A `file:` address
+/// (an imported table's) keys by its path.
 pub(crate) fn origin_key(address: &str) -> Option<String> {
     let url = Url::parse(address.trim()).ok()?;
-    let host = super::scope::bare_host(url.host_str()?);
+    let host = match url.host_str() {
+        Some(host) => super::scope::bare_host(host),
+        None if url.scheme() == "file" => "file:".to_string(),
+        None => return None,
+    };
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
     let query = url.query().map(|q| format!("?{q}")).unwrap_or_default();
     Some(format!("{host}{port}{}{query}", url.path().trim_end_matches('/')))
@@ -322,14 +327,14 @@ impl OutputPaths {
                 written.push(relative.clone());
             }
         }
-        if members { crate::vault::config::require_members_moss(folder)?; }
+        if members { crate::vault::config::require_moss(folder, crate::vault::config::MEMBERS_MOSS)?; }
         Ok(written)
     }
 }
 
 /// Fields that decide whether, to whom or where a page shows. A page this
 /// import did not write takes them only with a body (see below).
-const PLACEMENT: &[&str] = &["draft", "members", "nav", "weight"];
+const PLACEMENT: &[&str] = &["draft", "members", "nav", "order", "weight"];
 
 /// Give a page the folder already had the fields of `incoming` it lacks, and
 /// return the page as written. Every field it has stays, and so does its
@@ -370,7 +375,7 @@ fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bo
 
 /// Whether an older moss would publish more of this page than this one does.
 fn restricts(content: &str) -> bool {
-    use moss_core::frontmatter::{member_cascade::declared_cascade, members::public_source};
+    use moss_core::frontmatter::{source_policy::declared_cascade, members::public_source};
     matches!(public_source(content), std::borrow::Cow::Owned(_)) || declared_cascade(content).is_some()
 }
 

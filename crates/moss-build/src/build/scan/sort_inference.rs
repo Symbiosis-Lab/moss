@@ -45,6 +45,23 @@ pub(crate) fn populate_direct_children_sorts(docs: &mut [ParsedDocument]) {
     }
 }
 
+/// The order a kind's `sort` gives the folder at `folder`, when it is a kind's root.
+pub(crate) fn kind_root_order(term_index: &crate::build::terms::TermIndex, folder: &str) -> Option<moss_core::sort::ResolvedSort> {
+    term_index.kind_for(folder).and_then(|(kind, edition)| kind.root_order(edition))
+}
+
+/// A page that takes a kind root's address (`url: topics`) is that root: it
+/// lists in the kind's order unless it names its own.
+pub(crate) fn order_pages_on_kind_roots(documents: &mut [ParsedDocument], term_index: &crate::build::terms::TermIndex) {
+    // The page's own `sort:`, not one cascaded onto it from a folder above.
+    let declares_sort = |d: &ParsedDocument| d.raw_frontmatter.get("sort").is_some_and(|v| serde_json::from_value::<moss_core::sort::SortField>(v.clone()).is_ok());
+    for doc in documents.iter_mut().filter(|d| !declares_sort(d) && d.direct_children_sort.as_ref().map_or(true, |s| s.explicit_order.is_none())) {
+        if let Some(order) = doc.url_path.strip_suffix("/index.html").and_then(|folder| kind_root_order(term_index, folder)) {
+            doc.direct_children_sort = Some(order);
+        }
+    }
+}
+
 /// A folder whose pages moss before 0.15.30 linked to the previous and next
 /// page from its order alone, and that sets no `series:` to keep them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,10 +104,23 @@ pub(crate) fn unlinked_note(unlinked: &[UnlinkedFolder], previous_moss: Option<&
     Some(format!("Pages in {folders} no longer link to the previous and next page: `moss migrate --apply` keeps the links"))
 }
 
+/// The note for pages still written in an older spelling of `order` that
+/// moss reads under the new one: `weight:`, `sort: weight`, an `order:` list.
+pub(crate) fn older_order_note(documents: &[ParsedDocument]) -> Option<String> {
+    let older = |key: &str, value: &serde_json::Value| {
+        moss_core::contract::retired::find(moss_core::contract::retired::RetiredKind::FrontMatter, key)
+            .is_some_and(|r| matches!(r.migrate, moss_core::contract::retired::Migrate::Rename("order")))
+            || serde_yaml::to_value(value).ok().is_some_and(|v| moss_core::contract::retired::value_row(key, &v).is_some())
+    };
+    let n = documents.iter().filter(|d| d.raw_frontmatter.iter().any(|(k, v)| older(k, v))).count();
+    let pages = if n == 1 { "1 page uses".to_string() } else { format!("{n} pages use") };
+    (n > 0).then(|| format!("{pages} an older spelling of `order` (`weight:`, `sort: weight` or an `order:` list): `moss migrate --apply` rewrites it"))
+}
+
 /// Whether moss before 0.15.30 drew previous and next links in a folder with
-/// this order and no `series:`: a weight order or a typed `sort:` list.
+/// this order and no `series:`: a hand order or a typed `sort:` list.
 pub(crate) fn linked_by_order(resolved: &moss_core::sort::ResolvedSort) -> bool {
-    resolved.axis == moss_core::sort::SortAxis::Weight || resolved.explicit_order.is_some()
+    resolved.axis == moss_core::sort::SortAxis::Order || resolved.explicit_order.is_some()
 }
 
 #[cfg(test)]
@@ -189,13 +219,13 @@ mod tests {
             ParsedDocument {
                 url_path: "course/lesson-1.html".into(),
                 clean_stem: "lesson-1".into(),
-                weight: Some(1),
+                order: Some(1),
                 ..Default::default()
             },
             ParsedDocument {
                 url_path: "course/lesson-2.html".into(),
                 clean_stem: "lesson-2".into(),
-                weight: Some(2),
+                order: Some(2),
                 ..Default::default()
             },
         ];
@@ -205,7 +235,7 @@ mod tests {
             .find(|d| d.url_path == "course/index.html")
             .unwrap();
         let r = folder.direct_children_sort.as_ref().unwrap();
-        assert_eq!(r.axis, SortAxis::Weight);
+        assert_eq!(r.axis, SortAxis::Order);
     }
 
     #[test]
@@ -271,10 +301,10 @@ mod tests {
     }
 
     fn ordered_folder(prefix: &str, edition: &str, series: Option<moss_core::frontmatter_typed::SeriesField>) -> Vec<ParsedDocument> {
-        let page = |stem: &str, weight| ParsedDocument {
+        let page = |stem: &str, order| ParsedDocument {
             url_path: format!("{prefix}{stem}.html"),
             clean_stem: stem.into(),
-            weight: Some(weight),
+            order: Some(order),
             edition: edition.into(),
             ..Default::default()
         };
@@ -308,21 +338,21 @@ mod tests {
     #[test]
     fn a_weighted_folder_of_article_subfolders_is_unlinked_and_of_plain_subfolders_is_not() {
         let folders = |layout: &str| {
-            let sub = |stem: &str, weight| ParsedDocument {
-                url_path: format!("Awards/{stem}/index.html"),
+            let sub = |stem: &str, order| ParsedDocument {
+                url_path: format!("Annals/{stem}/index.html"),
                 clean_stem: "index".into(),
                 kind: moss_core::PageKind::Folder,
                 layout: Some(layout.into()),
-                weight: Some(weight),
+                order: Some(order),
                 ..Default::default()
             };
-            let mut docs = ordered_folder("Awards/", "", None);
+            let mut docs = ordered_folder("Annals/", "", None);
             docs.truncate(1);
-            docs[0].sort = Some(SortField::Axis(SortAxis::Weight));
+            docs[0].sort = Some(SortField::Axis(SortAxis::Order));
             docs.extend([sub("writing", 1), sub("film", 2)]);
             docs
         };
-        assert_eq!(unlinked(folders("article")), ["Awards"]);
+        assert_eq!(unlinked(folders("article")), ["Annals"]);
         assert!(unlinked(folders("page")).is_empty());
     }
 

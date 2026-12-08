@@ -1,4 +1,5 @@
-// postinstall: download the moss binary for this platform.
+// postinstall: download the moss binary for this platform, where npm did not
+// already install it as a platform package.
 //
 // Two things it will not do. It never fails the npm install — an offline
 // machine or a proxy hiccup should not break an unrelated `npm install`, and

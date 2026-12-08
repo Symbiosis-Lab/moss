@@ -23,6 +23,7 @@ import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { dropExtension } from '../../cm-drop';
+import { pickedRef } from '../../__tests__/mock-data';
 import { FileTree } from '../controller';
 import { EntryRegistry } from '../../entry-registry';
 import { enterDirMode, dir, file } from './test-helpers';
@@ -163,7 +164,8 @@ describe('tree→editor drop integration', () => {
         extensions: [
           dropExtension({
             resolveEntries: (ids) => fileTree.resolveDropEntries(ids),
-            destinationFor: async (t) => t,
+            // Stands in for the engine, whose embed the drop writes as given.
+            refFor: async (t) => pickedRef(t, `![[${t}]]`),
           }),
         ],
       }),
@@ -200,8 +202,8 @@ describe('tree→editor drop integration', () => {
     // into subsequent drops.
     betaRow!.dispatchEvent(new Event('dragend', { bubbles: true }));
 
-    // ── Assert ![](posts/beta.md) inserted ─────────────────────────────
-    await vi.waitFor(() => expect(view.state.doc.toString()).toContain('![](posts/beta.md)'));
+    // ── Assert the engine's embed for posts/beta.md inserted ───────────
+    await vi.waitFor(() => expect(view.state.doc.toString()).toContain('![[posts/beta.md]]'));
 
     view.destroy();
     editorContainer.remove();
@@ -225,7 +227,7 @@ describe('tree→editor drop integration', () => {
           dropExtension({
             resolveEntries: (ids) => fileTree.resolveDropEntries(ids),
             // The engine's answer for a page in `notes/` (asset_ref_for_path).
-            destinationFor: async (t) => `../${t}`,
+            refFor: async (t) => pickedRef(`../${t}`, `![](../${t})`),
           }),
         ],
       }),
@@ -276,7 +278,8 @@ describe('tree→editor drop integration', () => {
         extensions: [
           dropExtension({
             resolveEntries: (ids) => fileTree.resolveDropEntries(ids),
-            destinationFor: async (t) => t,
+            // Stands in for the engine, whose embed the drop writes as given.
+            refFor: async (t) => pickedRef(t, `![[${t}]]`),
           }),
         ],
       }),
@@ -315,8 +318,8 @@ describe('tree→editor drop integration', () => {
     // into subsequent drops.
     assetsRow!.dispatchEvent(new Event('dragend', { bubbles: true }));
 
-    // ── Assert ![](assets/) inserted (folder embed) ──────────────
-    await vi.waitFor(() => expect(view.state.doc.toString()).toContain('![](assets/)'));
+    // ── Assert the engine's embed for assets/ inserted ───────────
+    await vi.waitFor(() => expect(view.state.doc.toString()).toContain('![[assets/]]'));
 
     view.destroy();
     editorContainer.remove();

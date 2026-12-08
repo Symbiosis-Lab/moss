@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>moss Email Composer — Visual Harness</title>
+  <link rel="stylesheet" href="editor.css" />
+</head>
+<body>
+  <!-- The composer takes over #moss-editor-cm; other chrome is hidden by mountEmailComposer -->
+  <div class="moss-editor" id="moss-editor-root">
+    <div class="nav-surface" id="nav-surface">
+      <div class="nav-grid" id="nav-grid"></div>
+      <div class="nav-right" id="nav-right"></div>
+    </div>
+    <div class="divider" id="divider"></div>
+    <div class="chip-bar" id="chip-bar"></div>
+    <div class="editor-heading" id="editor-heading" contenteditable="plaintext-only" spellcheck="false" data-empty="true"></div>
+    <div class="moss-editor-cm" id="moss-editor-cm"></div>
+  </div>
+  <div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+
+  <script type="module">
+    // ─── Mock @tauri-apps/api/event ───────────────────────────────────────
+    // tauri-event.ts mock reads window.__mockListen / __mockEmit at import
+    // time — set them BEFORE the module imports resolve.
+    const eventListeners = new Map();
+    window.__mockListen = async (event, handler) => {
+      if (!eventListeners.has(event)) eventListeners.set(event, []);
+      eventListeners.get(event).push(handler);
+      return () => {
+        const fns = eventListeners.get(event);
+        if (fns) {
+          const idx = fns.indexOf(handler);
+          if (idx >= 0) fns.splice(idx, 1);
+        }
+      };
+    };
+    window.__mockEmit = async (event, payload) => {
+      for (const fn of eventListeners.get(event) || []) fn({ payload });
+    };
+
+    // ─── Mock commands (window.__mockBindings is read by __mocks__/bindings.ts
+    //     which imports from mock-data.ts; we override the composer-specific
+    //     commands by swapping window.__composerCommands which the vite config
+    //     reads via a proxy approach). Instead, we override mockCommands inline
+    //     by setting window.__composerCommandOverrides before editor-main.ts
+    //     loads.  The __mocks__/bindings.ts exports `commands = mockCommands`,
+    //     so we patch the prototype on `mockCommands` at module evaluation time
+    //     via the global below. ─────────────────────────────────────────────
+    //
+    // Actually: we expose extra mocks via window.__composerMocks so that the
+    // proxy in __mocks__/bindings.ts can pick them up. The cleanest approach
+    // for a self-contained harness is to wire the full mock object here and
+    // point the Vite alias to a shim that reads it.
+
+    // ─── Full command mock (replaces __mocks__/bindings.ts entirely via alias) ─
+    const MOCK_SCHEMA = {
+      generator: 'moss', version: '1.0',
+      frontmatter: { fields: {
+        title: { type: 'string', widget: 'text-input', required: true, description: 'Page title' },
+        date: { type: 'string', widget: 'date-picker', format: 'date', description: 'Publication date' },
+        draft: { type: 'boolean', widget: 'checkbox', description: 'Draft flag' },
+      }},
+      shortcodes: { delimiters: [':::', ':::'], definitions: {} },
+    };
+
+    const MOCK_TREE = {
+      name: 'mira-vale.example', path: '/mock/mira-vale', is_dir: true,
+      modified: 1700000900, publish_date: null, date_source: 'none', file_id: null,
+      children: [
+        { name: 'en', path: '/mock/mira-vale/en', is_dir: true, modified: 1700000800,
+          publish_date: null, date_source: 'none', file_id: null,
+          children: [
+            { name: 'on-solitude.md', path: '/mock/mira-vale/en/on-solitude.md', is_dir: false,
+              modified: 1700000700, publish_date: null, date_source: 'none', file_id: null, children: null },
+          ]},
+        { name: 'zh-hans', path: '/mock/mira-vale/zh-hans', is_dir: true, modified: 1700000700,
+          publish_date: null, date_source: 'none', file_id: null,
+          children: [
+            { name: '孤独.md', path: '/mock/mira-vale/zh-hans/孤独.md', is_dir: false,
+              modified: 1700000600, publish_date: null, date_source: 'none', file_id: null, children: null },
+          ]},
+        { name: 'about.md', path: '/mock/mira-vale/about.md', is_dir: false,
+          modified: 1700000500, publish_date: null, date_source: 'none', file_id: null, children: null },
+      ],
+    };
+
+    const ARTICLE_BODY = `---
+title: On Solitude
+date: 2026-06-01
+---
+
+# On Solitude
+
+There is a difference between **loneliness** and *solitude*.
+
+Loneliness is the pain of being alone. Solitude is the glory of being alone.
+
+> The greatest thing in the world is to know how to belong to oneself.
+> — Montaigne
+
+## Finding stillness
+
+In the noise of the city, we forget how to listen.
+
+![A quiet path through the forest](forest-path.jpg)
+
+When we sit with ourselves long enough, something shifts.
+`;
+
+    // Synthetic subscribers, all @example.com: 120 deliverable English, 100 Chinese, and a few
+    // that are not deliverable. Nothing here is a real address.
+    const MOCK_SUBSCRIBERS = [
+      ...Array.from({ length: 120 }, (_, i) => ({
+        email: `reader${String(i + 1).padStart(3, '0')}@example.com`, scope: 'en',
+        status: i % 10 === 9 ? 'unverified' : 'confirmed', subscribedAt: '2025-01-01T00:00:00Z',
+      })),
+      ...Array.from({ length: 100 }, (_, i) => ({
+        email: `dushu${String(i + 1).padStart(3, '0')}@example.com`, scope: 'zh-hans',
+        status: 'confirmed', subscribedAt: '2025-02-01T00:00:00Z',
+      })),
+      { email: 'gone1@example.com', scope: 'en', status: 'unsubscribed', subscribedAt: '2024-01-01T00:00:00Z' },
+      { email: 'gone2@example.com', scope: 'en', status: 'bounced', subscribedAt: '2024-01-01T00:00:00Z' },
+      { email: 'pending1@example.com', scope: 'en', status: 'pending', subscribedAt: '2024-01-01T00:00:00Z' },
+    ];
+
+    let ARTICLE = { body: ARTICLE_BODY, title: 'On Solitude', date: '2026-06-01', project: '/mock/mira-vale', local: 'mira', preview: 'There is a difference between loneliness and solitude — and knowing it changes everything.' };
+
+    const MOCK_EMAIL_AUDIENCES = [
+      { scope: 'en', lang: 'English' },
+      { scope: 'zh-hans', lang: '简体中文' },
+    ];
+
+    // ?fixture=issue: a newsletter issue "Tide Notes 4" in a folder named td/,
+    // with a sample list of 300 English readers at example.com. Used by the publish-to-channels
+    // harness.
+    const FIXTURE = new URLSearchParams(location.search).get('fixture');
+    if (FIXTURE === 'issue') {
+      ARTICLE = {
+        body: "---\ntitle: Tide Notes 4\ndate: 2025-10-01\n---\n\nThe tide gauge at the old pier was read by hand for the last time on Friday. From now on a float and a pencil drum will do it, and the keeper will only need to change the paper once a month. \n\nThe first drum came from a workshop two towns over. It is taller than expected, with a brass lid, and it hums a little when the wind is from the west. \n\nBy spring the curve of a whole winter should fit on a single roll \u2014 maybe! \u2014 long enough to reach across the boathouse floor. \n\nIt's a quiet change. For the pier, and for the boats that rely on it. \n\nBut every instrument has its needs. \n\nThe work on the pier is divided into small parts. This season they are: \n\n*   2-3 moorings checked each week\n*   1 lantern painted at the far end\n*   the fog bell and the boathouse cat\n*   the long inspection \u2014 mainly [the walk along the seawall](../assets/imported/river.jpg)\n*   the seed beds behind the store \u2014 the greenhouse\n*   and one notice board \u2014 this page!\n\nThe inspection takes 10+ hours in bad weather. To make that fit, something on the list has to wait. \n\nThe lantern and the bell cannot wait, because the boats steer by them. \n",
+        title: 'Tide Notes 4', date: '2025-10-01', project: '/mock/mira-vale', local: 'mira',
+        preview: 'The tide gauge at the old pier was read by hand for the last time on Friday.',
+      };
+      MOCK_SUBSCRIBERS.length = 0;
+      for (let i = 0; i < 300; i++) MOCK_SUBSCRIBERS.push({ email: `reader${String(i + 1).padStart(3, '0')}@example.com`, scope: 'en', status: 'confirmed', subscribedAt: '2025-01-01T00:00:00Z' });
+      MOCK_EMAIL_AUDIENCES.splice(1);
+    }
+
+    const commands = {
+      // ── Core editor boot ─────────────────────────────────────────────────
+      async editorBootstrap(_sourcePath) {
+        return { status: 'ok', data: {
+          schema: MOCK_SCHEMA,
+          project_path: '/mock/mira-vale',
+          initial_file: null,
+          tokens: {},
+        }};
+      },
+      async listTree(_path, _showInternal) {
+        return { status: 'ok', data: MOCK_TREE };
+      },
+      async parseFrontmatter(_filePath) {
+        return { status: 'ok', data: {
+          frontmatter: { title: ARTICLE.title, date: ARTICLE.date },
+          body: ARTICLE.body,
+          has_frontmatter: true,
+        }};
+      },
+      async saveEditorContent(_filePath, _frontmatter, _body, _expectedHash) {
+        return { status: 'ok', data: { status: 'saved', hash: '' } };
+      },
+      async resolveUrlForFile(filePath) {
+        return { status: 'ok', data: filePath.replace('/mock/mira-vale', '').replace('.md', '') || '/' };
+      },
+      async getFileInfo(_filePath) {
+        return { status: 'ok', data: { size: '2048', modified: '2026-06-01T10:00:00Z', width: null, height: null } };
+      },
+      async editorResolveReferences(targets, _fromFile) {
+        const data = targets.map(t => ({
+          target: t.text, is_embed: t.is_embed,
+          kind: { kind: 'not-found' }, resolved: null,
+          url: null, anchor: null, resolved_path: null,
+          message: null, candidates: [],
+        }));
+        return { status: 'ok', data };
+      },
+      async editorResolveAsset(_pathStr, _filePath) {
+        return { status: 'ok', data: null };
+      },
+      async computeHeadingState(_absPath, frontmatter, _body) {
+        const fm = (frontmatter && typeof frontmatter === 'object' && !Array.isArray(frontmatter))
+          ? frontmatter : {};
+        const title = typeof fm.title === 'string' ? fm.title : null;
+        return { status: 'ok', data: {
+          visible: title !== null, text: title,
+          source: title !== null ? 'Title' : 'Filename',
+        }};
+      },
+      async getSchema() { return { status: 'ok', data: MOCK_SCHEMA }; },
+      async getProjectPath() { return { status: 'ok', data: '/mock/mira-vale' }; },
+
+      // ── Composer-specific commands ───────────────────────────────────────
+      async getArticleEmailDefaults(_projectPath, _articleId) {
+        return { status: 'ok', data: {
+          title: ARTICLE.title,
+          preview: ARTICLE.preview,
+          site_email_local_part: ARTICLE.local,
+        }};
+      },
+      async readProjectFile(_relativePath) {
+        return { status: 'ok', data: ARTICLE.body };
+      },
+      async emailDraftGetOrSeed(_projectPath, _articleId) {
+        // The real command splits the article in Rust and never returns its frontmatter.
+        // `window.__published` stands for the post as the site last published it,
+        // which the real command seeds from when the file has been edited since.
+        const published = window.__published;
+        return { status: 'ok', data: {
+          subject: published?.subject ?? ARTICLE.title,
+          preview: published?.preview ?? ARTICLE.preview,
+          body: published?.body ?? ARTICLE.body.replace(/^---\n[\s\S]*?\n---\n+/, ''),
+          left_out: window.__draftLeftOut || [],
+        }};
+      },
+      async getIdentity() {
+        return { status: 'ok', data: { email: 'mira@example.com' } };
+      },
+      async emailSiteLangs(_projectPath) {
+        return { status: 'ok', data: MOCK_EMAIL_AUDIENCES };
+      },
+      async emailListSubscribers(_projectPath) {
+        return { status: 'ok', data: MOCK_SUBSCRIBERS };
+      },
+      async emailDraftSave(_projectPath, _articleId, _subject, _preview, _body, leftOut) {
+        window.__saved = { leftOut };
+        return { status: 'ok', data: null };
+      },
+      async emailSendTest(args) {
+        window.__sent = { kind: 'test', args };
+        return { status: 'ok', data: { recipient_count: 1 } };
+      },
+      async emailSendDraft(args) {
+        // Stub: nothing is sent. The request is recorded for the gate to read.
+        window.__sent = { kind: 'send', args };
+        return { status: 'ok', data: { recipient_count: 5, send_id: 'harness', deduped: false } };
+      },
+      async closeActionPanel() {
+        console.log('[harness] closeActionPanel called');
+        return { status: 'ok', data: null };
+      },
+      // Catch-all: any unmocked command returns a graceful error
+    };
+
+    // Expose the proxy so __mocks__/bindings-composer.ts can read it.
+    window.__composerHarnessCommands = commands;
+
+    // Signal harness boot complete.
+    window.__composerHarness = { commands, subscribers: MOCK_SUBSCRIBERS, audiences: MOCK_EMAIL_AUDIENCES };
+  </script>
+
+  <!-- The desktop's slot fills, as editor.html loads them (imported, not src=: the
+       harness root is editor/); editor-main.ts is the real module; Vite aliases
+       redirect all mocks -->
+  <script type="module">import "../platform/desktop-host.ts";</script>
+  <script type="module" src="editor-main.ts"></script>
+</body>
+</html>

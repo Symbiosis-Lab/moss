@@ -7,6 +7,8 @@
  *   data-source-line="N"     body markdown line where the block starts
  *   data-source-end="M"      beside it, the block's last line when it spans several
  *   data-source-file="path"  site-relative file that owns the element
+ *   data-source-host="N"     on a block written in another file and embedded
+ *                            here: the page's line of that embed
  *   data-source-none         template chrome, stops the walk; reported as
  *                            `{ kind: 'none' }` when nothing nearer was found
  *
@@ -17,13 +19,19 @@
  * from the nearest data-source-file ancestor. They differ on purpose: the
  * single pick prefers a frontmatter field over a nearer line, and the list
  * stops at chrome.
+ *
+ * An element belongs to the file of its nearest data-source-file ancestor,
+ * else to the previewed page; `fileOf`, `linesOf` and `queryIn` are the one
+ * place that rule is read.
  */
 
+type Placed = { path?: string; element?: string; hostLine?: number };
+
 export type SourceTarget =
-  | { kind: 'frontmatter'; field: string; path?: string; element?: string }
-  | { kind: 'body-range'; startLine: number; endLine: number; path?: string; element?: string }
-  | { kind: 'body-line'; line: number; endLine?: number; path?: string; element?: string }
-  | { kind: 'page'; path: string; element?: string }
+  | ({ kind: 'frontmatter'; field: string } & Placed)
+  | ({ kind: 'body-range'; startLine: number; endLine: number } & Placed)
+  | ({ kind: 'body-line'; line: number; endLine?: number } & Placed)
+  | ({ kind: 'page'; path: string } & Placed)
   | { kind: 'none' };
 
 /** A target that names a place in a file. */
@@ -31,9 +39,47 @@ type Located = Exclude<SourceTarget, { kind: 'none' }>;
 
 export const ANNOTATED = '[data-source-fm],[data-source-range],[data-source-line],[data-source-file],[data-source-none]';
 
+const LINED = '[data-source-line],[data-source-range]';
+
+/** The site-relative file an element was written in; null for the previewed page's own. */
+export function fileOf(el: Element): string | null {
+  return el.closest('[data-source-file]')?.getAttribute('data-source-file') ?? null;
+}
+
 function pathOf(el: Element): { path?: string } {
-  const path = el.closest('[data-source-file]')?.getAttribute('data-source-file');
-  return path == null ? {} : { path };
+  const path = fileOf(el);
+  return path === null ? {} : { path };
+}
+
+/** The line an annotated element was rendered from (a range reports its first), or 0. */
+export function getSourceLine(el: Element): number {
+  const line = el.getAttribute('data-source-line') ?? el.getAttribute('data-source-range')?.split('-')[0];
+  return parseInt(line ?? '', 10) || 0;
+}
+
+/** The page's line of the embed an element came in through, or 0 for the page's own. */
+function hostLine(el: Element): number {
+  return parseInt(el.closest('[data-source-host]')?.getAttribute('data-source-host') ?? '', 10) || 0;
+}
+
+/**
+ * Every annotated block in `file`'s lines, in document order, with its line
+ * there. `null` is the previewed page: its own blocks, and each block embedded
+ * from another file at the line of its embed.
+ */
+export function linesOf(root: ParentNode, file: string | null): { el: Element; line: number }[] {
+  const out: { el: Element; line: number }[] = [];
+  for (const el of root.querySelectorAll(LINED)) {
+    const line = fileOf(el) === file ? getSourceLine(el) : file === null ? hostLine(el) : 0;
+    if (line > 0) out.push({ el, line });
+  }
+  return out;
+}
+
+/** The first element matching `selector` that was written in `file` (null: the page). */
+export function queryIn(root: ParentNode, selector: string, file: string | null): Element | null {
+  for (const el of root.querySelectorAll(selector)) if (fileOf(el) === file) return el;
+  return null;
 }
 
 function bodyRange(node: Element): Located | null {
@@ -73,19 +119,33 @@ export function targetOnNode(node: Element): Located | null {
   return file !== null ? { kind: 'page', path: file } : null;
 }
 
+/**
+ * The one target a click, double click or selection names. A block embedded
+ * from another file also carries `hostLine`, the page's line of its embed.
+ */
 export function resolveSourceTarget(el: Element | null): SourceTarget | null {
   if (!el) return null;
+  const target = pick(el);
+  if (!target || target.kind === 'none') return target;
+  const host = hostLine(el);
+  return host ? { ...target, hostLine: host } : target;
+}
 
-  const fm = el.closest('[data-source-fm]');
+function pick(el: Element): SourceTarget | null {
+  // Nothing outside the nearest owning file speaks for it: a card in a listing is its page's, not the listing field's.
+  const owner = el.closest('[data-source-file]');
+  const within = (found: Element | null) => (found && (!owner || owner.contains(found)) ? found : null);
+
+  const fm = within(el.closest('[data-source-fm]'));
   if (fm) return { kind: 'frontmatter', field: fm.getAttribute('data-source-fm')!, ...pathOf(fm) };
 
   // Nearest wins: a line inside a grid column or a hero is that line, not its container.
-  const body = el.closest('[data-source-range],[data-source-line]');
+  const body = within(el.closest(LINED));
   if (body) return body.hasAttribute('data-source-range') ? bodyRange(body) : bodyLine(body);
 
   if (el.closest('[data-source-none]')) return { kind: 'none' };
 
-  return null;
+  return owner ? { kind: 'page', path: owner.getAttribute('data-source-file')! } : null;
 }
 
 export function resolveSourceTargets(el: Element | null): SourceTarget[] {
@@ -109,15 +169,41 @@ function themeSheet(): CSSStyleSheet | null {
   return Array.from(document.styleSheets).find((s) => !!s.href && THEME_SHEET_PATH.test(new URL(s.href).pathname)) ?? null;
 }
 
+export type StyleProperty = 'colour' | 'background' | 'font';
+
+/** A theme rule that styles an element: what its colour, background or font declaration is drawn with. */
+export interface ThemeRule {
+  selector: string;
+  /** The first of colour, background and font the rule declares; null when it declares none. */
+  property: StyleProperty | null;
+  /** The custom property that declaration reads, `--moss-color-text`. */
+  token: string | null;
+}
+
+const DECLARATIONS: [string, StyleProperty][] = [
+  ['color', 'colour'], ['background-color', 'background'], ['background', 'background'], ['font-family', 'font'], ['font', 'font'],
+];
+
+function declaration(style: CSSStyleDeclaration): Pick<ThemeRule, 'property' | 'token'> {
+  for (const [name, property] of DECLARATIONS) {
+    const value = style.getPropertyValue(name);
+    if (value) return { property, token: /var\(\s*(--[\w-]+)/.exec(value)?.[1] ?? null };
+  }
+  return { property: null, token: null };
+}
+
 /**
- * Style-rule selectors in sheet order, descending into @layer / @media /
- * @supports. A style rule is checked first: under CSS nesting it has
- * `cssRules` too, and its nested selectors are relative to it.
+ * Style rules in sheet order, one per selector of a list, descending into
+ * @layer / @media / @supports. A style rule is checked first: under CSS
+ * nesting it has `cssRules` too, and its nested selectors are relative to it.
  */
-function collectSelectors(rules: CSSRuleList, out: string[]): string[] {
+function collectRules(rules: CSSRuleList, out: ThemeRule[]): ThemeRule[] {
   for (const rule of Array.from(rules)) {
-    if ("selectorText" in rule) out.push(...splitSelectorList((rule as CSSStyleRule).selectorText));
-    else if ("cssRules" in rule) collectSelectors((rule as CSSGroupingRule).cssRules, out);
+    if ("selectorText" in rule) {
+      const { selectorText, style } = rule as CSSStyleRule;
+      const found = declaration(style);
+      for (const selector of splitSelectorList(selectorText)) out.push({ selector, ...found });
+    } else if ("cssRules" in rule) collectRules((rule as CSSGroupingRule).cssRules, out);
   }
   return out;
 }
@@ -148,27 +234,39 @@ function matchesSafely(el: Element, selector: string): boolean {
 }
 
 /**
- * The theme-sheet selectors that style what was clicked: walking up from `el`
- * (stopping before body), the first element that any rule matches wins, and
- * its matching selectors are returned in sheet order, at most three. The
- * nearest element is the one that was clicked, so an outer rule that only
- * matches an ancestor is left out.
+ * The theme rules that style what was clicked: walking up from `el` (stopping
+ * before body), the first element that any rule matches wins, and its matching
+ * rules are returned in sheet order, at most three, one per selector (a later
+ * rule only fills in what an earlier one with the same selector declares none
+ * of). The nearest element is the one that was clicked, so an outer rule that
+ * only matches an ancestor is left out.
  */
-export function themeSelectors(el: Element | null, sheet = themeSheet()): string[] {
+export function themeRules(el: Element | null, sheet = themeSheet()): ThemeRule[] {
   if (!el || !sheet) return [];
-  let selectors: string[];
+  let rules: ThemeRule[];
   try {
-    selectors = collectSelectors(sheet.cssRules, []);
+    rules = collectRules(sheet.cssRules, []);
   } catch {
     return [];
   }
   for (let node: Element | null = el; node && node.tagName !== "BODY"; node = node.parentElement) {
-    const matched = selectors.filter((sel) => matchesSafely(node, sel));
-    if (matched.length > 0) {
-      return Array.from(new Set(matched)).slice(0, MAX_THEME_SELECTORS);
+    const matched = new Map<string, ThemeRule>();
+    for (const rule of rules) {
+      if (matchesSafely(node, rule.selector) && !matched.get(rule.selector)?.property) matched.set(rule.selector, rule);
     }
+    if (matched.size > 0) return Array.from(matched.values()).slice(0, MAX_THEME_SELECTORS);
   }
   return [];
+}
+
+/** Where an element's style comes from: the token its colour or font reads, else the rule. */
+export interface StyleOrigin { selector: string; token?: string }
+
+export function styleOrigin(el: Element | null, sheet?: CSSStyleSheet | null): StyleOrigin | null {
+  const rules = themeRules(el, sheet);
+  const drawn = rules.find((r) => r.token);
+  if (drawn) return { selector: drawn.selector, token: drawn.token! };
+  return rules[0] ? { selector: rules[0].selector } : null;
 }
 
 /**

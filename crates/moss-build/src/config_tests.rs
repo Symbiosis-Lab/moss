@@ -87,6 +87,29 @@ fn a_malformed_config_is_an_error_not_an_empty_one() {
 }
 
 #[test]
+fn non_ascii_config_parse_errors_keep_the_diagnostic_and_suggest_quotes() {
+    for (line, invalid, valid) in [
+        (3, "[site]\nlang = \"zh-hant\"\n[fields.階段]\ntype = \"text\"", "[site]\nlang = \"zh-hant\"\n[fields.\"階段\"]\ntype = \"text\""),
+        (2, "[fields]\n階段 = \"text\"", "[fields]\n\"階段\" = \"text\""),
+        (2, "[site]\ntitle = 階段", "[site]\ntitle = \"階段\""),
+    ] {
+        let parser_error = toml::from_str::<toml::Table>(invalid).unwrap_err();
+        let error = ConfigFile::parse(invalid).unwrap_err();
+        assert!(error.starts_with(&format!("Failed to parse config.toml: {parser_error}")), "{error}");
+        assert!(error.contains(&format!("line {line},")), "{error}");
+        assert!(error.contains("in quotes, for example [fields.\"階段\"]."), "{error}");
+        assert!(ConfigFile::parse(valid).is_ok(), "{valid}");
+    }
+}
+
+#[test]
+fn ascii_config_parse_errors_keep_the_diagnostic_without_a_quote_hint() {
+    let config = "[site]\ntitle = ]";
+    let parser_error = toml::from_str::<toml::Table>(config).unwrap_err();
+    assert_eq!(ConfigFile::parse(config).unwrap_err(), format!("Failed to parse config.toml: {parser_error}"));
+}
+
+#[test]
 fn a_malformed_build_knob_reads_as_absent_rather_than_failing() {
     // `keep_generations` and `prune_orphaned_images` are knobs, not gates:
     // whatever the user typed, the build has a default and must still run.
@@ -388,8 +411,8 @@ fn field_decls_url_text_is_per_language_and_only_a_url_takes_it() {
 #[test]
 fn core_config_shapes_match_build_and_preserve_written_navigation_order() {
     for text in [
-        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, weight = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
-        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.weight = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
+        "site = { lang = 'de' }\nterms = { zebra = { fields = ['jury'], nav = true, order = -2 }, people = { fields = ['editor'], nav = true, title = { de = 'Leute' }, count = false, cards = true } }",
+        "site.lang = 'de'\nterms.zebra.fields = ['jury']\nterms.zebra.nav = true\nterms.zebra.order = -2\nterms.people.fields = ['editor']\nterms.people.nav = true\nterms.people.title.de = 'Leute'\nterms.people.count = false\nterms.people.cards = true",
         "[site]\nlang = 'de'\n[terms.zebra]\nfields = ['jury']\nnav = true\nweight = -2\n[terms.people]\nfields = ['editor']\nnav = true\ncount = false\ncards = true\n[terms.people.title]\nde = 'Leute'\n[[plugins]]\nname = 'first'\n[[plugins]]\nname = 'second'",
     ] {
         let cfg = ConfigFile::parse(text).unwrap();
@@ -461,7 +484,7 @@ fn a_site_that_turned_heading_anchors_off_stays_off_without_a_warning() {
     let config = ConfigFile::parse("[site]\nheading_anchors = false\n").unwrap();
     assert_eq!(config.site_bool("heading_anchors"), Some(false));
     assert!(config.unknown_site_keys().is_empty(), "{:?}", config.unknown_site_keys());
-    assert_eq!(crate::config::site_settings::site_settings().iter().filter(|s| s.name == "heading_anchors").count(), 1, "describe lists it");
+    assert_eq!(crate::config::site_settings::SITE_SETTINGS.iter().filter(|s| s.name == "heading_anchors").count(), 1, "describe lists it");
 }
 
 #[test]
@@ -502,4 +525,35 @@ fn the_email_channel_names_its_newsletter_service() {
     assert!(service("[channels.email]\nprovider = 3\n").unwrap().is_err());
     let err = service("[channels.email]\nprovider = \"a/b\"\n").unwrap().unwrap_err();
     assert!(err.contains("must be a name"), "{err}");
+}
+
+#[test]
+fn a_name_list_a_kind_reads_takes_only_a_label_and_its_label_becomes_the_role() {
+    let kinds = "[terms.gefoerdert]\nfields = [\"foerderer\", \"partner\"]\n";
+    let config = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = {{ de = \"Gefördert von\" }}\n")).unwrap();
+    let (decls, problems) = config.field_decls();
+    assert!(problems.is_empty() && decls.is_empty(), "a type-less name list is no field declaration and no problem: {decls:?} {problems:?}");
+    let (labels, _) = config.field_labels(&config.terms_kinds());
+    assert_eq!(labels["foerderer"], vec![("de".to_string(), "Gefördert von".to_string())]);
+
+    let unlisted = ConfigFile::parse(&format!("{kinds}\n[fields.foerderr]\nlabel = \"x\"\n")).unwrap();
+    let (_, problems) = unlisted.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderr] has no type")), "a typo stays visible: {problems:?}");
+    assert!(unlisted.field_labels(&unlisted.terms_kinds()).0.is_empty());
+
+    let placed = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = \"Gefördert von\"\nplace = \"facts\"\n")).unwrap();
+    let (decls, problems) = placed.field_decls();
+    assert!(decls.is_empty(), "the kind draws the names; a place would draw them twice: {decls:?}");
+    assert!(problems.iter().any(|p| p.contains("[fields.foerderer]") && p.contains("takes only label")), "got: {problems:?}");
+}
+
+#[test]
+fn a_refused_tables_label_never_reaches_a_role() {
+    let config = ConfigFile::parse("[terms.people]\nfields = [\"author\", \"editor\"]\n\n[fields.editor]\nlabel = \"Herausgeberin\"\n").unwrap();
+    let (_, problems) = config.field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.editor] is a moss field")), "got: {problems:?}");
+    assert!(config.field_labels(&config.terms_kinds()).0.is_empty());
+    let kinds = crate::build::terms::term_kinds(&config, "en");
+    let people = kinds.iter().find(|k| k.key == "people").unwrap();
+    assert_eq!(moss_core::terms::lines::term_role_label(people, crate::i18n::Language::En, "editor"), "Editor");
 }

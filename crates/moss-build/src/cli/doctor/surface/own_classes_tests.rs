@@ -96,11 +96,11 @@ fn an_escaped_class_is_read_whole() {
 }
 
 #[test]
-fn nested_rules_are_not_read() {
+fn a_class_in_a_nested_rule_is_listed_at_its_own_line() {
     let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), ".moss/theme/style.css", ".outer-one { &.inner-one { x: 1 } }\n");
-    let names: Vec<String> = audit(dir.path()).own_classes.into_iter().map(|c| c.class).collect();
-    assert_eq!(names, vec!["outer-one"]);
+    write(dir.path(), ".moss/theme/style.css", ".outer-one {\n  &.inner-one { x: 1 }\n}\n");
+    let own: Vec<(String, usize)> = audit(dir.path()).own_classes.into_iter().map(|c| (c.class, c.defined.1)).collect();
+    assert_eq!(own, vec![("inner-one".to_string(), 2), ("outer-one".to_string(), 1)]);
 }
 
 #[test]

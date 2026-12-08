@@ -319,13 +319,11 @@ impl ObjectStore {
         let dest = self.blob_path(oid);
         let source_size = fs::metadata(source).map(|m| m.len()).unwrap_or(0);
 
-        // Reuse validated local bytes. validate_blob removes a downloaded
-        // empty blob before re-storing.
+        // Reuse local bytes that match their name.
         // Best-effort: a probe that cannot tell (permission, not-a-directory,
         // an undownloaded shard) reads as absent and falls through to the
         // write, which handles its own directory failures and reports them.
         if dest.exists() && !crate::build::icloud::is_still_in_the_cloud(&dest)
-            && self.validate_blob(oid, source_size).is_ok()
             && Self::hash_file_once(&dest).is_ok_and(|hash| hash == oid)
         {
             return Ok(());
@@ -419,42 +417,6 @@ impl ObjectStore {
     /// placeholder; `find_cached_output()` would serve those as cache hits.
     pub fn get_path(&self, oid: &str) -> Option<PathBuf> {
         self.ready_blob(oid)
-    }
-
-    /// Validate a stored blob's size against the expected source size.
-    ///
-    /// If the source was non-empty but the blob is a downloaded 0-byte stub, it
-    /// is removed so that [`store_file`](Self::store_file) can write fresh
-    /// content, and an `Err` is returned. A blob the cloud holds is present, not
-    /// corrupt: its key is its hash, so it is the same bytes on every machine,
-    /// and validation never removes it. A store with no site writes it again
-    /// under the same hash.
-    ///
-    /// This is the single place where blob integrity is checked and
-    /// self-healing happens. Called by `store_file` (idempotency check).
-    ///
-    /// A blob that cannot be CHECKED is not removed: an I/O error other than a
-    /// positive `NotFound` says nothing about the bytes, and deleting on it
-    /// takes a healthy blob every other build still links.
-    pub fn validate_blob(&self, oid: &str, source_size: u64) -> Result<(), String> {
-        use crate::build::io_utils::Presence;
-        if source_size == 0 {
-            return Ok(());
-        }
-        let path = self.blob_path(oid);
-        if crate::build::icloud::is_still_in_the_cloud(&path) {
-            return Ok(());
-        }
-        match crate::build::io_utils::probe_path(&path) {
-            Presence::Present => Ok(()),
-            Presence::Unverified(e) => Err(format!("Unverifiable blob {}: {}", oid, e)),
-            Presence::Absent | Presence::Evicted => {
-                log::info!("[CAS] unusable blob detected, removing: {}", oid);
-                // allow:unlink an unusable blob under cache/objects, not staging
-                let _ = fs::remove_file(&path);
-                Err(format!("Unusable blob: {}", oid))
-            }
-        }
     }
 
     /// Copy a cached blob to a target path.
@@ -658,10 +620,6 @@ pub struct TransformEntry {
     /// Stored as opaque JSON so any transform can define its own config
     /// shape.
     pub params: serde_json::Value,
-    /// Today's params under which this entry, made with `params`, was last
-    /// found to fit, so a later build serves it without measuring it again.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kept_for: Option<serde_json::Value>,
 }
 
 /// A validator revision and the size of the blob it accepted.
@@ -777,25 +735,6 @@ impl TransformCache {
         self.put_sync(record)
     }
 
-    /// Remove a transform record for the given source OID.
-    ///
-    /// Used to evict corrupt or invalid cached outputs so the next build
-    /// re-runs the transform.
-    pub fn remove(&self, source_oid: &str) -> Result<(), String> {
-        if let Some(result) = self.remove_owned(source_oid) {
-            return match result? {
-                Merged::Written | Merged::Kept => Ok(()),
-                Merged::PendingOptionalCache => Err("optional record deletion is pending".into()),
-            };
-        }
-        let path = self.record_path(source_oid);
-        match fs::remove_file(&path) { // allow:unlink explicit invalid-record eviction under cache/transforms
-            Ok(()) => Ok(()),
-            Err(error) if crate::build::icloud::is_definitely_absent(&path, &error) => Ok(()),
-            Err(error) => Err(format!("Failed to remove {}: {}", path.display(), error)),
-        }
-    }
-
     /// Look up a cached transform output.
     ///
     /// This is the main query entry point. It performs a **4-way check**
@@ -861,9 +800,8 @@ impl TransformCache {
     }
 
     /// [`find_cached_entry`](Self::find_cached_entry) under [`kept_entry`](Self::kept_entry)'s rule.
-    /// An entry kept from another recipe has the verdict recorded on it, so
-    /// only a kind whose need the source and `current_params` fully fix may
-    /// look up through here (pictures: the bound and rung width are keyed).
+    /// The keep is measured on every call and never written to the record:
+    /// in a synced folder a write is an upload on every computer.
     pub fn find_kept_entry(
         &self,
         source_oid: &str,
@@ -873,15 +811,7 @@ impl TransformCache {
         fit: Fit<'_>,
     ) -> Option<TransformEntry> {
         let record = self.get_with(source_oid, mode)?;
-        let entry = self.kept_entry(&record, transform, current_params, fit)?;
-        if entry.params != *current_params && entry.kept_for.as_ref() != Some(current_params) {
-            let _ = self.merge(source_oid, record.source_size, mode, |r| {
-                if let Some(e) = r.transforms.get_mut(transform).filter(|e| e.oid == entry.oid) {
-                    e.kept_for = Some(current_params.clone());
-                }
-            });
-        }
-        Some(entry)
+        self.kept_entry(&record, transform, current_params, fit)
     }
 
     /// Compute the path where a transform record is stored on disk, under the
@@ -1585,21 +1515,6 @@ pub struct GcResult {
 static LAST_GC: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, (std::time::Instant, usize)>>> =
     std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
-/// Move a source copy out of the synced store into this machine's. False when
-/// the synced copy should be dropped instead: this machine already holds one,
-/// or the synced copy is still in the cloud. A move that fails keeps it in place.
-fn move_into(blob: &Path, local_objects_dir: &Path, oid: &str) -> bool {
-    let local = ObjectStore::blob_path_in(local_objects_dir, oid);
-    if local.is_file() || crate::build::icloud::is_still_in_the_cloud(blob) {
-        return false;
-    }
-    if local.parent().is_some_and(|dir| crate::build::io_utils::create_output_dir_all(dir).is_ok()) {
-        // allow:unlink moves a blob between the site's two CAS stores, never under staging
-        crate::build::io_utils::move_across_volumes(blob, &local, |from, to| fs::rename(from, to)); // allow:raw_write moves a CAS blob between this site's two stores
-    }
-    true
-}
-
 fn record_gc(objects_dir: &Path, objects_removed: usize) {
     if let Ok(mut map) = LAST_GC.lock() {
         map.insert(objects_dir.to_path_buf(), (std::time::Instant::now(), objects_removed));
@@ -1613,41 +1528,45 @@ fn last_gc_summary(objects_dir: &Path) -> String {
     }
 }
 
-/// Run mark-and-sweep garbage collection on the cache.
+/// Mark-and-sweep over this computer's store.
+///
+/// The synced store is read for what it marks and never swept: every computer
+/// that opens the folder writes it, so a file nothing here names may be another
+/// computer's, its record not yet synced. It only grows.
 ///
 /// The whole mark phase runs before anything is deleted:
 ///
 /// 0. **Load the HashIndex** to determine the source OIDs live on this machine.
-/// 1. **Mark transform records**: every record contributes its output OIDs. A
-///    record whose source is not live here is condemned only once it is older
-///    than [`RECORD_TTL`]: the cache is shared by every machine that opens the
-///    folder, and a source this machine never scanned is live on the one that
-///    stored the record. This machine cannot tell, so until then it keeps it.
+/// 1. **Mark transform records**, synced and local: every record contributes its
+///    output OIDs, except one whose source is not live here and that is older
+///    than [`RECORD_TTL`], and a slot record the last slot pass did not use.
+///    Such a record is condemned when it is in this computer's store.
 /// 2. **Mark `hashes.json`**'s file hashes.
 ///
-/// Then the sweep deletes the condemned records and every blob no mark reached.
+/// Then the sweep deletes the condemned records and every local blob no mark
+/// reached.
 ///
 /// Every mark input must be READABLE. A missing `hashes.json` is an answer
 /// (nothing live from it); a missing index is one only when `hashes.json` is
 /// missing too. An index, record, shard directory or
 /// `hashes.json` that exists and cannot be read or parsed is not, because it
 /// marks less and so deletes more — one unreadable `hash-index.json` makes
-/// every blob garbage. Any such error aborts with nothing deleted.
+/// every blob garbage. Any such error aborts with nothing deleted. A bad record
+/// in the synced store is the exception and marks nothing: what it named here is
+/// made again.
 ///
 /// ## Arguments
 ///
-/// - `mp` — names the stores (`cache_objects`, `cache_transforms`, and this
-///   machine's `cache_local_objects`, `cache_local_transforms`) and the two
-///   per-machine mark inputs (`cache_hash_index`, `hashes`).
+/// - `mp` — names this machine's store (`cache_local_objects`,
+///   `cache_local_transforms`), the synced records (`cache_transforms`) and the
+///   two per-machine mark inputs (`cache_hash_index`, `hashes`).
 ///
 /// `_token` proves no build or detached encode of this folder holds a cache
 /// lease (`lifecycle::try_begin_cache_gc`): a writer stores its blobs and
 /// transform records before the hash index that marks them live is saved, so a
 /// sweep beside one deletes what it just wrote.
 pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifecycle::CacheGcToken) -> Result<GcResult, String> {
-    let objects_dir = mp.cache_objects();
-    let local_objects_dir = mp.cache_local_objects();
-    let transforms_dir = mp.cache_transforms();
+    let objects_dir = mp.cache_local_objects();
     let hash_index_path = mp.cache_hash_index();
     let hashes_path = mp.hashes();
     let unreadable = |input: &Path, e: std::io::Error| format!("{} unreadable ({})", input.display(), e);
@@ -1668,19 +1587,15 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
         .map(|e| e.content_hash.as_str())
         .collect();
 
-    // Mark transform records. A live record's outputs are live in
-    // both stores. A source oid is live only in `local-objects/`, even when it
-    // is also an output (a video kept as its web file): a copy in the synced
-    // store is moved to this machine's store, or dropped if one is there.
-    let mut source_oids: std::collections::HashSet<String> =
+    // Mark transform records: a live record's source and outputs are live.
+    let mut referenced_oids: std::collections::HashSet<String> =
         live_source_oids.iter().map(|oid| (*oid).to_string()).collect();
-    let mut referenced_oids: std::collections::HashSet<String> = std::collections::HashSet::new();
     for generation in read_dir_strict(&mp.generations_dir()).map_err(|error| unreadable(&mp.generations_dir(), error))? {
         let path = mp.generation_dir(&generation);
         if !fs::metadata(&path).map_err(|error| unreadable(&path, error))?.is_dir() { continue; }
         if let Some(receipt) = crate::build::manifest::preview_originals::Originals::read(&mp.generations_dir(), &generation)
             .map_err(|error| format!("original identities unreadable: {error}"))? {
-            source_oids.extend(receipt.images.into_values().map(|original| original.oid));
+            referenced_oids.extend(receipt.images.into_values().map(|original| original.oid));
         }
     }
     let page_sources_path = mp.cache_page_sources();
@@ -1689,10 +1604,10 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
     let mut shard_dirs: Vec<PathBuf> = Vec::new();
     // <records>/ab/cd/<source_oid>.json, in the synced store and this machine's.
     let mut first_shards = Vec::new();
-    for records_dir in [transforms_dir.clone(), mp.cache_local_transforms()] {
-        first_shards.extend(read_dir_strict(&records_dir).map_err(|e| unreadable(&records_dir, e))?.into_iter().map(|name| records_dir.join(name)));
+    for (records_dir, is_local) in [(mp.cache_transforms(), false), (mp.cache_local_transforms(), true)] {
+        first_shards.extend(read_dir_strict(&records_dir).map_err(|e| unreadable(&records_dir, e))?.into_iter().map(|name| (records_dir.join(name), is_local)));
     }
-    for p1 in first_shards {
+    for (p1, is_local) in first_shards {
         if !p1.is_dir() {
             continue;
         }
@@ -1701,33 +1616,51 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
             if !p2.is_dir() {
                 continue;
             }
-            for file_path in shard_records(&p2, &mut shard_dirs).map_err(|e| unreadable(&p2, e))? {
+            let mut below = Vec::new();
+            for file_path in shard_records(&p2, &mut below).map_err(|e| unreadable(&p2, e))? {
                 let Some(source_oid) = file_path.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".json")) else {
                     continue; // not a transform record
                 };
-                if crate::nested_roots::is_sync_copy(source_oid) || (!live_source_oids.contains(source_oid) && older_than(&file_path, RECORD_TTL)) {
-                    condemned_records.push(file_path);
+                // Lookup opens the exact name, so a sync client's copy marks nothing.
+                if crate::nested_roots::is_sync_copy(source_oid) {
                     continue;
                 }
-                let data = fs::read_to_string(&file_path).map_err(|e| unreadable(&file_path, e))?;
-                let record = serde_json::from_str::<TransformRecord>(&data).map_err(|e| {
-                    unreadable(&file_path, std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-                })?;
+                if !live_source_oids.contains(source_oid) && older_than(&file_path, RECORD_TTL) {
+                    condemned_records.extend(is_local.then_some(file_path));
+                    continue;
+                }
+                let read = fs::read_to_string(&file_path).and_then(|data| {
+                    serde_json::from_str::<TransformRecord>(&data).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+                });
+                let record = match read {
+                    Ok(record) => record,
+                    Err(e) if is_local => return Err(unreadable(&file_path, e)),
+                    // Nothing removes a bad synced record, so stopping at one would end every sweep here.
+                    Err(e) => {
+                        log::info!("cache GC: {}; it marks nothing", unreadable(&file_path, e));
+                        continue;
+                    }
+                };
                 // A slot record is keyed on rendered bytes no later build may produce again;
                 // once the site has moved on from them the record is dead, at any age.
                 if page_sources.as_ref().is_some_and(|live| {
                     page_sources::is_slot_record(&record) && !live.contains(&record.source_oid)
                 }) {
-                    condemned_records.push(file_path);
+                    condemned_records.extend(is_local.then_some(file_path));
                     continue;
                 }
                 // A surviving record keeps everything it names.
-                source_oids.insert(record.source_oid);
+                referenced_oids.insert(record.source_oid);
                 referenced_oids.extend(record.transforms.into_values().map(|entry| entry.oid));
             }
-            shard_dirs.push(p2);
+            below.push(p2);
+            if is_local {
+                shard_dirs.extend(below);
+            }
         }
-        shard_dirs.push(p1);
+        if is_local {
+            shard_dirs.push(p1);
+        }
     }
 
     // Mark the output hashes `hashes.json` names (they may be blobs).
@@ -1748,70 +1681,48 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
     // `remove_dir` succeeds only on an empty one), then unreferenced blobs.
     let mut transforms_removed: usize = 0;
     for record in &condemned_records {
-        // allow:unlink cache/objects and cache/transforms, not staging
+        // allow:unlink this computer's store, not staging
         if fs::remove_file(record).is_ok() {
             transforms_removed += 1;
         }
     }
     for dir in &shard_dirs {
-        // allow:unlink cache/objects and cache/transforms, not staging
+        // allow:unlink this computer's store, not staging
         let _ = fs::remove_dir(dir);
     }
 
     let mut objects_removed: usize = 0;
     let mut bytes_freed: u64 = 0;
 
-    // The synced store is swept first, so a source copy moved out of it is
-    // live when the local store is swept.
-    for (objects_dir, is_local) in [(&objects_dir, false), (&local_objects_dir, true)] {
-        if !objects_dir.is_dir() {
+    // Walk the sharded directory: local-objects/ab/cd/<full_hash>
+    for prefix1 in read_dir_entries(&objects_dir) {
+        let p1 = objects_dir.join(&prefix1);
+        if !p1.is_dir() {
             continue;
         }
-        // Walk the sharded directory: objects/ab/cd/<full_hash>
-        for prefix1 in read_dir_entries(&objects_dir) {
-            let p1 = objects_dir.join(&prefix1);
-            if !p1.is_dir() {
+        for prefix2 in read_dir_entries(&p1) {
+            let p2 = p1.join(&prefix2);
+            if !p2.is_dir() {
                 continue;
             }
-            for prefix2 in read_dir_entries(&p1) {
-                let p2 = p1.join(&prefix2);
-                if !p2.is_dir() {
+            for filename in read_dir_entries(&p2) {
+                let file_path = p2.join(&filename);
+                // The filename IS the OID (no extension); a `.pending.*` is a write in flight.
+                if !file_path.is_file() || filename.contains(".pending.") || referenced_oids.contains(filename.as_str()) {
                     continue;
                 }
-                for filename in read_dir_entries(&p2) {
-                    let file_path = p2.join(&filename);
-                    if !file_path.is_file() {
-                        continue;
-                    }
-                    // Skip temp files (.pending.*)
-                    if filename.contains(".pending.") {
-                        continue;
-                    }
-                    // The filename IS the OID (no extension)
-                    let is_source = source_oids.contains(filename.as_str());
-                    if is_source && !is_local && move_into(&file_path, &local_objects_dir, &filename) {
-                        continue;
-                    }
-                    let live = if is_local { is_source || referenced_oids.contains(filename.as_str()) }
-                        else { !is_source && referenced_oids.contains(filename.as_str()) };
-                    if !live {
-                        // Unreferenced blob — delete it
-                        let file_size = fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
-                        // allow:unlink cache/objects and cache/transforms, not staging
-                        if fs::remove_file(&file_path).is_ok() {
-                            objects_removed += 1;
-                            bytes_freed += file_size;
-                        }
-                    }
+                let file_size = fs::metadata(&file_path).map(|m| m.len()).unwrap_or(0);
+                // allow:unlink this computer's store, not staging
+                if fs::remove_file(&file_path).is_ok() {
+                    objects_removed += 1;
+                    bytes_freed += file_size;
                 }
-                // Clean up empty prefix2 directories
-                // allow:unlink cache/objects and cache/transforms, not staging
-                let _ = fs::remove_dir(&p2);
             }
-            // Clean up empty prefix1 directories
-            // allow:unlink cache/objects and cache/transforms, not staging
-            let _ = fs::remove_dir(&p1);
+            // allow:unlink an emptied shard of this computer's store
+            let _ = fs::remove_dir(&p2);
         }
+        // allow:unlink an emptied shard of this computer's store
+        let _ = fs::remove_dir(&p1);
     }
 
     record_gc(&objects_dir, objects_removed);
@@ -1822,11 +1733,10 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
     })
 }
 
-/// How long a transform record nothing on this machine references is kept
-/// before GC condemns it. Ninety days bounds the cost of another machine's
-/// record being condemned here — one regeneration per record per quarter,
-/// paid on that machine — without letting records for deleted sources live
-/// forever.
+/// How long a transform record nothing on this machine references keeps
+/// what it names before GC drops it. Ninety days bounds the cost of dropping one
+/// still wanted, one regeneration per record per quarter, without letting
+/// records for deleted sources keep their blobs forever.
 pub(crate) const RECORD_TTL: std::time::Duration = std::time::Duration::from_secs(90 * 24 * 60 * 60);
 
 /// Whether `path` was last written more than `ttl` ago. An unreadable or
@@ -1889,3 +1799,6 @@ fn read_dir_entries(dir: &Path) -> Vec<String> {
 #[cfg(test)]
 #[path = "cache_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod shared_sweep_tests;

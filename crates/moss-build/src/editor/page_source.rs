@@ -155,6 +155,10 @@ fn page_on_disk(
     }
     let served_at = |rel: &str| expected_url(rel, root_name, dir_overrides).map(|at| at.trim_matches('/').to_string());
     let layer_sources = crate::config::map_layers::declared_sources(folder_path);
+    // Only a file named on its own matters to a page path, and those roots come from the config alone.
+    let passthrough = crate::build::site_config::get_build_passthrough(&folder_path.to_string_lossy()).unwrap_or_default();
+    let roots = moss_core::source_edit::policy::compute_passthrough_roots(&[], &passthrough);
+    let is_page = |rel: &str| moss_core::source_edit::policy::is_site_page(rel, &roots);
     // Depth first in name order, so two names served at one address always give the same answer.
     let mut folders = vec![String::new()];
     while let Some(folder) = folders.pop() {
@@ -174,7 +178,7 @@ fn page_on_disk(
                 continue;
             }
             if !is_dir {
-                if moss_core::source_edit::policy::is_page_path(Path::new(&name)) && served_at(&rel).as_deref() == Some(asked) {
+                if is_page(&rel) && served_at(&rel).as_deref() == Some(asked) {
                     return Ok(Some(folder_path.join(rel).to_string_lossy().into_owned()));
                 }
                 continue;
@@ -221,6 +225,27 @@ pub struct PageInfo {
     pub url_path: String,
     /// Its `<title>`, or a name made from its path when it has none.
     pub title: String,
+}
+
+/// A page as the preview serves it: the address it is at, and its HTML.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct BuiltPage {
+    pub url: String,
+    pub html: String,
+}
+
+/// The page at `url_path` (as the resolvers answer it, `/posts/a/`) of the build in `served_dir`, at its address under
+/// `origin`. `None` when there is no such file, or it is outside `served_dir`, a symlink out included.
+pub fn built_page(served_dir: &Path, origin: &str, url_path: &str) -> Option<BuiltPage> {
+    let rel = url_path.trim_start_matches('/');
+    let file = if rel.is_empty() || rel.ends_with('/') { format!("{rel}index.html") } else { rel.to_string() };
+    let file = served_dir.join(file).canonicalize().ok()?;
+    if !file.starts_with(served_dir.canonicalize().ok()?) {
+        return None;
+    }
+    let mut url = url::Url::parse(origin).ok()?;
+    url.set_path(url_path);
+    Some(BuiltPage { url: url.into(), html: std::fs::read_to_string(file).ok()? })
 }
 
 /// Every HTML page under `served_dir`, sorted by path. The caller passes the
@@ -469,6 +494,16 @@ mod tests {
         assert!(!r.is_article && !r.is_dir && r.source_path.is_some());
     }
 
+    /// A markdown file the config names in passthrough is published as itself,
+    /// so its would-be address opens no page.
+    #[test]
+    fn a_markdown_file_named_in_passthrough_is_no_page_at_its_address() {
+        let dir = vault(&[], &[], &["start.md", "notes.md"]);
+        std::fs::write(MossPaths::new(dir.path()).config(), "schema_version = 6\n\n[build]\npassthrough = [\"start.md\"]\n").unwrap();
+        assert!(resolve_page_source("notes/", dir.path()).unwrap().source_path.is_some(), "another page still resolves");
+        assert_eq!(resolve_page_source("start/", dir.path()).unwrap().source_path, None);
+    }
+
     #[test]
     fn an_unknown_url_has_no_source() {
         let dir = vault(&[], &[], &[]);
@@ -514,15 +549,11 @@ mod tests {
         use super::*;
         use crate::editor::resolve::takeover::TakeoverKind;
 
-        fn slashed(s: &str) -> String {
-            s.replace('\\', "/")
-        }
-
         /// The (dir, display) a `FolderHome` takeover would write its home into.
         fn folder_home(ps: &PageSource) -> Option<(String, String)> {
             let t = ps.takeover.as_ref()?;
             assert_eq!(t.kind, TakeoverKind::FolderHome);
-            Some((slashed(&t.files.last()?.dir), t.display.clone()))
+            Some((moss_core::slug::normalize_separators(&t.files.last()?.dir), t.display.clone()))
         }
 
         fn write_map(dir: &Path, map: serde_json::Value) {
@@ -586,7 +617,7 @@ mod tests {
             let r = resolve_page_source("open-shelf/", dir.path()).unwrap();
             assert_eq!(r.source_path, None);
             assert!(r.is_dir);
-            let want = format!("{}/Open Shelf", slashed(&dir.path().to_string_lossy()));
+            let want = format!("{}/Open Shelf", moss_core::slug::slashed(dir.path()));
             assert_eq!(folder_home(&r), Some((want, "Open Shelf".into())));
         }
 
@@ -602,7 +633,7 @@ mod tests {
             );
             let r = resolve_page_source("photos/", dir.path()).unwrap();
             assert!(r.is_dir);
-            let want = format!("{}/写真", slashed(&dir.path().to_string_lossy()));
+            let want = format!("{}/写真", moss_core::slug::slashed(dir.path()));
             assert_eq!(folder_home(&r), Some((want, "写真".into())));
         }
 

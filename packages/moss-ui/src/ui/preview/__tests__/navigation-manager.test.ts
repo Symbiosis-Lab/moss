@@ -652,7 +652,7 @@ describe("URL autocomplete integration", () => {
 /**
  * Tests for NavigationManager.reset() functionality.
  *
- * When switching between website folders (e.g., yi-website → guo-website),
+ * When switching between website folders (e.g., garden-site → harbor-site),
  * the navigation history must be cleared to prevent stale state.
  *
  * BUG FIX: Previously, when switching folders:
@@ -1024,11 +1024,11 @@ describe("NavigationManager.morph()", () => {
     const p = navManager.morph();
     window.dispatchEvent(
       new MessageEvent("message", { source: iframe.contentWindow,
-        data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied", title: "奥林匹克国家公园" },
+        data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied", title: "北岸灯塔国家公园" },
       }),
     );
     await expect(p).resolves.toBe("applied");
-    expect(pill.textContent).toBe("奥林匹克国家公园");
+    expect(pill.textContent).toBe("北岸灯塔国家公园");
   });
 
   test("applyMorphedTitle is a no-op for an empty or unchanged title", () => {
@@ -1820,14 +1820,14 @@ describe("folder switching flow", () => {
   }
 
   test("switching folders clears old history and initializes with new URL", () => {
-    // Old folder: guo-website
+    // Old folder: harbor-site
     const oldHistory = createNavigationHistory();
     oldHistory._setInitialUrl("http://localhost:8080/");
-    oldHistory._onNewNavigation("http://localhost:8080/posts/guo-post.html");
+    oldHistory._onNewNavigation("http://localhost:8080/posts/harbor-post.html");
     expect(oldHistory.length()).toBe(2);
-    expect(oldHistory.getCurrentUrl()).toBe("http://localhost:8080/posts/guo-post.html");
+    expect(oldHistory.getCurrentUrl()).toBe("http://localhost:8080/posts/harbor-post.html");
 
-    // Switch to: yi-website
+    // Switch to: garden-site
     const newHistory = simulateFolderSwitch(oldHistory, "http://localhost:8080/?_t=12345");
 
     // New folder should have fresh history
@@ -1847,11 +1847,11 @@ describe("folder switching flow", () => {
     const newHistory = simulateFolderSwitch(oldHistory, "http://localhost:8080/");
 
     // Navigate in new folder
-    newHistory._onNewNavigation("http://localhost:8080/yi-post.html");
+    newHistory._onNewNavigation("http://localhost:8080/garden-post.html");
 
     expect(newHistory.length()).toBe(2);
     expect(newHistory.canGoBack()).toBe(true);
-    expect(newHistory.getCurrentUrl()).toBe("http://localhost:8080/yi-post.html");
+    expect(newHistory.getCurrentUrl()).toBe("http://localhost:8080/garden-post.html");
   });
 });
 

@@ -413,7 +413,7 @@ mod tests {
         site_publishes_multiple_languages(docs, &site_lang_roots(docs, site_lang), site_lang)
     }
 
-    // The 刘兆永的网站 shape: one root, no translations anywhere, but an article
+    // The Chinese-only site shape: one root, no translations anywhere, but an article
     // whose prose detects as a different language than site.lang. Monolingual —
     // the switcher's root fallback must stay off.
     #[test]

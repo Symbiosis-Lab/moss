@@ -16,6 +16,11 @@
 //! A folder listing writes its markup only when it has entries, and `when:`
 //! and drafts decide that on the day of the build. A rule that matches nothing
 //! but whose every missing class is a listing class is reported apart too.
+//!
+//! A rule on a card part that also names where the card sits
+//! (`.moss-grid .moss-card-title`) styles the cards of one route and misses
+//! the same part drawn by another. Such a rule is reported with how many of
+//! the part's elements it reaches.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -23,7 +28,7 @@ use std::path::Path;
 use scraper::{Html, Selector};
 
 use crate::build::folder_embed::listing_markup::is_listing_name;
-use crate::build::theme_lint::{split_top_level, strip_comments, style_rules, syntax_chars};
+use moss_core::css::{compound_classes, compounds, ident_end, Compound, split_top_level, strip_comments, style_rules, syntax_chars};
 use crate::cli::describe::css_query::mentions;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,11 +51,26 @@ impl UnmatchedRule {
     }
 }
 
+/// A card rule that reaches some of the elements it styles but not all,
+/// because it also names something outside the card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartialReach {
+    pub path: String,
+    pub line: usize,
+    /// The one selector of the rule's list that falls short.
+    pub selector: String,
+    pub reached: usize,
+    /// The elements the selector matches once what sits outside the card is dropped.
+    pub carried: usize,
+    /// Site-relative path of the first page with an element it misses.
+    pub first_missed: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThemeRules {
     /// No built page to match against.
     NoBuild,
-    Checked { pages: usize, unmatched: Vec<UnmatchedRule> },
+    Checked { pages: usize, unmatched: Vec<UnmatchedRule>, partial: Vec<PartialReach> },
 }
 
 /// At-rule blocks whose inner preludes are not selectors (a declaration
@@ -80,54 +100,60 @@ struct Pending {
     negated: Vec<String>,
 }
 
+/// A card rule's selector beside its form from the card inward, with the
+/// counts so far.
+struct Reach {
+    found: PartialReach,
+    full: Selector,
+    from_card: Selector,
+}
+
 /// Check every theme stylesheet against the pages built into `site`.
 pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
     let mut pending: Vec<Pending> = Vec::new();
+    let mut reach: Vec<Reach> = Vec::new();
     for (path, css) in sheets {
         for rule in style_rules(css) {
             let not_selectors = |c: &&str| NOT_SELECTOR_BLOCKS.iter().any(|b| c.to_ascii_lowercase().contains(b));
             if rule.conditions.iter().any(|c| not_selectors(c)) {
                 continue;
             }
-            let selector = strip_comments(rule.prelude).split_whitespace().collect::<Vec<_>>().join(" ");
+            let selector = strip_comments(&rule.prelude).split_whitespace().collect::<Vec<_>>().join(" ");
             let mut statics = Vec::new();
             let mut names_in = Vec::new();
             let mut negated = Vec::new();
             let mut unknown = false;
+            let line = css[..rule.start].matches('\n').count() + 1;
             for one in split_top_level(&selector, ',') {
-                match static_form(one).and_then(|s| Selector::parse(&s).ok()) {
-                    Some(parsed) => statics.push(parsed),
-                    None => unknown = true,
+                let parse = |s: &str| static_form(s).and_then(|s| Selector::parse(&s).ok());
+                let Some(full) = parse(one) else {
+                    unknown = true;
+                    continue;
+                };
+                if let Some(from_card) = from_card(one).as_deref().and_then(parse) {
+                    let found = PartialReach { path: path.clone(), line, selector: one.to_string(), reached: 0, carried: 0, first_missed: String::new() };
+                    reach.push(Reach { found, full: full.clone(), from_card });
                 }
+                statics.push(full);
                 negated.extend(not_groups(one).into_iter().filter(|g| g.to_ascii_lowercase().contains(":has(")).flat_map(names));
                 names_in.extend(names(&without_not(one)));
             }
             if unknown || statics.is_empty() {
                 continue;
             }
-            pending.push(Pending { path: path.clone(), line: css[..rule.start].matches('\n').count() + 1, selector, statics, names: names_in, negated });
+            pending.push(Pending { path: path.clone(), line, selector, statics, names: names_in, negated });
         }
     }
 
     let inline_script = Selector::parse("script:not([src]):not([type]), script[type=module]:not([src]), script[type=\"text/javascript\"]:not([src])").expect("static selector");
-    let redirect = Selector::parse("meta[http-equiv=refresh i]").expect("static selector");
     let mut pages = 0usize;
     let mut scripts: BTreeSet<String> = BTreeSet::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let every_element = Selector::parse("*").expect("static selector");
-    let walk = walkdir::WalkDir::new(site).follow_links(true).into_iter().filter_entry(|e| e.depth() == 0 || e.file_name() != "_moss");
-    for entry in walk.filter_map(Result::ok) {
-        if !entry.file_type().is_file() {
-            continue;
-        }
-        let ext = entry.path().extension().and_then(|x| x.to_str());
-        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-        match ext {
+    for entry in site_files(site) {
+        match entry.path().extension().and_then(|x| x.to_str()) {
             Some("html" | "htm") => {
-                let page = Html::parse_document(&text);
-                if page.select(&redirect).next().is_some() {
-                    continue;
-                }
+                let Some(page) = built_page(&entry) else { continue };
                 pages += 1;
                 scripts.extend(page.select(&inline_script).map(|s| s.text().collect::<String>()));
                 for el in page.select(&every_element) {
@@ -137,10 +163,16 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
                     seen.extend(el.attrs().map(|(k, _)| format!("[{k}")));
                 }
                 pending.retain(|rule| !rule.statics.iter().any(|s| page.select(s).next().is_some()));
+                for r in &mut reach {
+                    let (carried, reached) = (page.select(&r.from_card).count(), page.select(&r.full).count());
+                    if reached < carried && r.found.first_missed.is_empty() {
+                        r.found.first_missed = moss_core::slug::slashed(entry.path().strip_prefix(site).unwrap_or(entry.path()));
+                    }
+                    r.found.carried += carried;
+                    r.found.reached += reached;
+                }
             }
-            Some("js" | "mjs") => {
-                scripts.insert(text);
-            }
+            Some("js" | "mjs") => scripts.extend(std::fs::read_to_string(entry.path())),
             _ => {}
         }
     }
@@ -175,7 +207,39 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
             UnmatchedRule { path: rule.path, line: rule.line, selector: rule.selector, scripted, listing }
         })
         .collect();
-    ThemeRules::Checked { pages, unmatched }
+    let partial = reach.into_iter().map(|r| r.found).filter(|f| 0 < f.reached && f.reached < f.carried).collect();
+    ThemeRules::Checked { pages, unmatched, partial }
+}
+
+/// `selector` from its first compound that names a card class, when its
+/// subject is a card or a card part and something outside the card precedes
+/// it: `.moss-card .moss-card-title` for `.moss-grid .moss-card .moss-card-title`.
+fn from_card(selector: &str) -> Option<String> {
+    let selector = selector.trim();
+    let parts = compounds(selector);
+    let is_card = |part: &Compound| compound_classes(part.text).iter().any(|c| c == "moss-card" || c.starts_with("moss-card-"));
+    let first = parts.iter().position(is_card)?;
+    (is_card(parts.last()?) && first > 0).then(|| selector.get(parts[first].start..).unwrap_or_default().to_string())
+}
+
+/// Every file of a built site outside `_moss/`, where moss keeps its own assets.
+pub(super) fn site_files(site: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
+    walkdir::WalkDir::new(site)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || e.file_name() != "_moss")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file())
+}
+
+/// A built page, parsed, or `None` for another file or a redirect stub.
+pub(super) fn built_page(entry: &walkdir::DirEntry) -> Option<Html> {
+    static REDIRECT: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| Selector::parse("meta[http-equiv=refresh i]").expect("static selector"));
+    if !matches!(entry.path().extension().and_then(|x| x.to_str()), Some("html" | "htm")) {
+        return None;
+    }
+    let page = Html::parse_document(&std::fs::read_to_string(entry.path()).ok()?);
+    page.select(&REDIRECT).next().is_none().then_some(page)
 }
 
 /// Whether a script names `name`, counting `data-foo-bar` as `dataset.fooBar`.
@@ -200,19 +264,11 @@ fn script_mentions(scripts: &str, name: &str) -> bool {
 }
 
 /// Where the identifier starting at `chars[from]` ends.
-fn ident_end(chars: &[char], from: usize) -> usize {
-    let mut end = from;
-    while end < chars.len() && (chars[end].is_alphanumeric() || chars[end] == '-' || chars[end] == '_') {
-        end += 1;
-    }
-    end
-}
-
 /// `selector` with its pseudo-elements and state pseudo-classes removed, so
 /// it matches whatever element the rule could ever style. A compound left
 /// empty becomes `*`. `None` when a state sits inside a functional
 /// pseudo-class (`:not(:hover)`), whose stripped form would match differently.
-fn static_form(selector: &str) -> Option<String> {
+pub(super) fn static_form(selector: &str) -> Option<String> {
     let chars: Vec<char> = selector.chars().collect();
     let mut cut: Vec<(usize, usize)> = Vec::new();
     let mut nested_state = false;

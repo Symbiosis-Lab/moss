@@ -1,0 +1,8 @@
+{
+  "name": "test-deploy-plugin",
+  "version": "1.0.0",
+  "description": "Test deploy plugin: records the context it was handed instead of publishing",
+  "capabilities": ["deploy"],
+  "entry": "main.js",
+  "global_name": "TestDeployPlugin"
+}

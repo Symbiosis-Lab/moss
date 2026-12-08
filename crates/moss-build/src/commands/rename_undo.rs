@@ -88,3 +88,7 @@ impl RenameUndoStore {
         self.entries.lock().unwrap_or_else(|p| p.into_inner()).clear();
     }
 }
+
+#[cfg(test)]
+#[path = "rename_undo_tests.rs"]
+mod rename_undo_tests;

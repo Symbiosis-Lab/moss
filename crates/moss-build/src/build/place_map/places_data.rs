@@ -41,6 +41,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 
+use super::geometry::{circular_longitude_bounds, ProjectedPoint};
 use super::{PlaceMapContext, PlaceMapRenderContext, ResolvedPlace};
 use crate::build::assets::paths::compute_content_hash;
 use crate::build::context::BuildContext;
@@ -66,7 +67,7 @@ struct WorkEntry {
     url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     date: Option<String>,
-    /// The page's `weight:`, the author's own order for a listing. The card row sorts by it before falling back to date.
+    /// The page's `order:` (named `weight` on the wire the script reads), the author's own order for a listing. The card row sorts by it before falling back to date.
     #[serde(skip_serializing_if = "Option::is_none")]
     weight: Option<i32>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -107,6 +108,9 @@ struct PlaceEntry {
     lat: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lng: Option<f64>,
+    /// A region's outline as west, south, east, north: what its scope opens on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bounds: Option<[f64; 4]>,
 }
 
 /// Root-relative, pretty-URL form of a page's `url_path` — the same
@@ -279,9 +283,36 @@ fn fold_ancestors(
                 precision,
                 lat,
                 lng,
+                bounds: None,
             },
         );
         queue.push(parent_key);
+    }
+}
+
+/// Give each region the site's shapes outline its bounds. One that crosses the
+/// antimeridian gets none, since west would lie east of east.
+fn fold_bounds(places: &mut BTreeMap<String, PlaceEntry>, context: &PlaceMapRenderContext) {
+    let regions: Vec<(String, [f64; 4])> = places
+        .values()
+        .filter(|place| place.precision == Some(Precision::Region))
+        .filter_map(|region| {
+            let located: Vec<ProjectedPoint> = places
+                .values()
+                .filter(|place| context.lies_under(&place.name, &region.id))
+                .filter_map(|place| ProjectedPoint::new(place.lng?, place.lat?))
+                .collect();
+            let outline = context.region_outline(&region.name, &located).ok()??;
+            let (center, span) = circular_longitude_bounds(&outline);
+            let (west, east) = (center - span / 2.0, center + span / 2.0);
+            let south = outline.iter().map(|p| p.latitude).fold(90.0, f64::min);
+            let north = outline.iter().map(|p| p.latitude).fold(-90.0, f64::max);
+            (west >= -180.0 && east <= 180.0)
+                .then(|| (region.id.clone(), [west, south, east, north].map(|v| (v * 100.0).round() / 100.0)))
+        })
+        .collect();
+    for (id, bounds) in regions {
+        places.get_mut(&id).expect("read from places").bounds = Some(bounds);
     }
 }
 
@@ -356,7 +387,7 @@ fn build_entry(
         title: home.title.clone(),
         url: page_url(&home.url_path),
         date: home.date.clone(),
-        weight: home.weight,
+        weight: home.order,
         // Byline is authored as inline markdown (often a linked author
         // name, `[Name](/people/name/)`) for the page's own credit line;
         // the explorer's compact card reads it as plain text, never HTML.
@@ -415,6 +446,7 @@ pub fn emit_places_data(
                     precision: Some(place.precision),
                     lat: Some(lat),
                     lng: Some(lng),
+                    bounds: None,
                 }
             });
         }
@@ -458,6 +490,7 @@ pub fn emit_places_data(
 
     entries.sort_by(|a, b| a.id.cmp(&b.id));
     fold_ancestors(&mut places, parents, gazetteer, namespace);
+    fold_bounds(&mut places, context);
     let places: Vec<PlaceEntry> = places.into_values().collect();
 
     let data = PlacesData { works: entries, places };
@@ -579,7 +612,7 @@ mod tests {
     fn context_from_gazetteer_toml(toml_str: &str) -> PlaceMapRenderContext {
         let table: toml::value::Table = toml::from_str(toml_str).unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind {
+        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -598,7 +631,7 @@ mod tests {
     /// links — Japan itself has no row, the roll-up-only case `parent_id`
     /// must still surface.
     fn parents() -> BTreeMap<String, String> {
-        let mut kinds = vec![crate::build::terms::TermKind {
+        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],
@@ -670,11 +703,11 @@ mod tests {
         assert!(work.get("cover").is_none(), "{json}");
     }
 
-    /// A page's `weight:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
+    /// A page's `order:` reaches the wire so the card row can follow the author's order, and is absent when the page has none.
     #[test]
     fn weight_serializes_when_set_and_is_absent_otherwise() {
         let mut weighted = standalone("posts/kyoto-report.md", "posts/kyoto-report/", "Kyoto Report", &["Kyoto"]);
-        weighted.weight = Some(7);
+        weighted.order = Some(7);
         let plain = standalone("posts/nara-diary.md", "posts/nara-diary/", "Nara Diary", &["Nara"]);
         let json = emit_places_data(&[weighted, plain], &context(gazetteer()), true, &HashMap::new());
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -692,7 +725,7 @@ mod tests {
     #[test]
     fn byline_and_description_markdown_links_are_reduced_to_plain_text() {
         let mut work = home("works/kyoto-walk/kyoto-walk.md", "works/kyoto-walk/", "Kyoto Walk", &["Kyoto"]);
-        work.byline = vec!["[黃毛](/people/黃毛/)".to_string(), "editor: [蘇美智](/people/蘇美智/)".to_string()];
+        work.byline = vec!["[阿潮](/people/阿潮/)".to_string(), "editor: [蘇映川](/people/蘇映川/)".to_string()];
         work.description = Some("See [this report](/posts/other/) for more.".to_string());
         let docs = vec![work];
 
@@ -702,7 +735,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let w = &parsed["works"][0];
         let byline: Vec<&str> = w["byline"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(byline, vec!["黃毛", "editor: 蘇美智"], "{json}");
+        assert_eq!(byline, vec!["阿潮", "editor: 蘇映川"], "{json}");
         assert_eq!(w["description"], "See this report for more.", "{json}");
     }
 
@@ -839,6 +872,24 @@ mod tests {
         assert_eq!(japan["lng"], 138.0, "{json}");
     }
 
+    #[test]
+    fn a_region_carries_its_outlines_bounds_and_a_town_does_not() {
+        let toml = "[\"Deutschland\"]\nprecision = \"country\"\n\n[\"Sachsen\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n\n[\"Leipzig\"]\nlat = 51.34\nlng = 12.37\nprecision = \"city\"\nparent = \"Sachsen\"\n";
+        let docs = vec![standalone("a.md", "a/", "A", &["Leipzig"])];
+        let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shapes");
+        let (shapes, problems) = super::super::shapes::load(&site, &["germany-states.geojson".to_string()]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let context = context_from_gazetteer_toml(toml).with_region_shapes(shapes);
+        let json = emit_places_data(&docs, &context, true, &HashMap::new());
+        let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let place = |id: &str| parsed["places"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap().clone();
+        let bounds: Vec<f64> = serde_json::from_value(place("places/sachsen")["bounds"].clone()).unwrap();
+        let [west, south, east, north] = bounds[..] else { panic!("{bounds:?}") };
+        assert!((11.8..12.0).contains(&west) && (50.1..50.3).contains(&south), "{bounds:?}");
+        assert!((14.9..15.2).contains(&east) && (51.6..51.8).contains(&north), "{bounds:?}");
+        assert!(place("places/leipzig").get("bounds").is_none() && place("places/deutschland").get("bounds").is_none(), "{json}");
+    }
+
     /// `fold_ancestors` itself, directly: `attach_parents`'s own
     /// `break_cycles` already fixes a cycle in `parents` before this ever
     /// runs (the function's own doc), but this pins the walk's OWN
@@ -860,6 +911,7 @@ mod tests {
                 precision: None,
                 lat: None,
                 lng: None,
+                bounds: None,
             },
         );
         let mut cyclic_parents = BTreeMap::new();

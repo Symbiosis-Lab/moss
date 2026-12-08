@@ -156,6 +156,7 @@ pub(crate) fn render_hero_html_typed(
     source_line: Option<usize>,
     dominant_color: Option<&str>,
     lang: crate::i18n::Language,
+    passages: Option<&moss_core::i18n::passage::PassageMarks>,
 ) -> String {
     use crate::build::media::cover::html_escape;
 
@@ -571,7 +572,8 @@ pub(crate) fn render_hero_html_typed(
         // loads with priority beside the background; each of several such pictures does.
         let hooks = moss_core::ast::DefaultHooks::hero_words(media_assets)
             .eager_image(!closing)
-            .with_strings(crate::i18n::hook_strings(lang));
+            .with_strings(crate::i18n::hook_strings(lang))
+            .with_passages(passages);
         moss_core::ast::render::render_blocks_with_meta(
             &hooks,
             &mut html_content,
@@ -614,7 +616,7 @@ mod tests {
             caption: caption_inlines("封面：河灣渡口老市場清晨開市前的剪影（拍攝：陳遠山）"),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             html.contains(r#"</section><p class="moss-hero-caption">封面：河灣渡口老市場清晨開市前的剪影（拍攝：陳遠山）</p>"#),
             "caption must follow the section, outside it: {html}"
@@ -633,7 +635,7 @@ mod tests {
             max_height: moss_core::media::MaxHeight::parse("clamp(420px,50vw,680px)"),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, Some("#334455"), crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, Some("#334455"), crate::i18n::Language::En, None);
         assert!(
             html.contains(r#" data-cover-color style="--item-cover-color: #334455; --moss-hero-max-height: clamp(420px, 50vw, 680px)""#),
             "one style attribute: {html}"
@@ -660,7 +662,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             html.contains(
                 r#"<p class="moss-hero-caption">Photo by <a target="_blank" rel="noopener" href="https://example.com">A. Photographer</a></p>"#
@@ -679,7 +681,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-slides="3""#), "got: {html}");
         assert_eq!(html.matches(r#"<div class="moss-hero-slides">"#).count(), 1, "got: {html}");
         assert_eq!(html.matches(r#"<div class="moss-hero-slide">"#).count(), 3, "got: {html}");
@@ -698,7 +700,7 @@ mod tests {
             header: None,
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             html.contains(r#"<div class="moss-hero-captions" aria-live="polite"><p class="moss-hero-caption" data-slide="0"><em>Title</em> · Studio · 2024</p><p class="moss-hero-caption" data-slide="2">Second</p></div>"#),
             "got: {html}"
@@ -715,7 +717,7 @@ mod tests {
             extra_images: vec![moss_core::ast::Url::resolved("b.jpg", moss_core::ast::UrlKind::Asset)],
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("moss-hero-captions"), "got: {html}");
         assert!(!html.contains("data-slide="), "got: {html}");
         assert!(html.contains(r#"<div class="moss-hero-slide">"#), "got: {html}");
@@ -731,7 +733,7 @@ mod tests {
                 classes: classes.to_string(),
                 ..Default::default()
             };
-            render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En)
+            render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None)
         };
         assert!(render("").contains(" data-overlay"));
         assert!(!render("plate").contains("data-overlay"));
@@ -746,7 +748,7 @@ mod tests {
             header: None,
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(" data-sequence>"), "got: {html}");
         assert!(!html.contains("data-slides"), "got: {html}");
         assert!(!html.contains("animation"), "got: {html}");
@@ -766,7 +768,7 @@ mod tests {
             extra_images: vec![moss_core::ast::Url::resolved("b.mp4", moss_core::ast::UrlKind::Asset)],
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("loop"), "got: {html}");
         assert_eq!(html.matches(" autoplay").count(), 1, "got: {html}");
         assert!(html.contains(r#"muted playsinline preload="none""#), "got: {html}");
@@ -784,7 +786,7 @@ mod tests {
             header: None,
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#" data-slides="3""#), "got: {html}");
         assert!(html.contains(r#"<div class="moss-hero-slide" data-slide="0">"#), "got: {html}");
         assert!(html.contains(r#"<p class="moss-hero-caption" data-slide="2">Three</p>"#), "got: {html}");
@@ -797,7 +799,7 @@ mod tests {
             extra_images: vec![moss_core::ast::Url::resolved("b.jpg", moss_core::ast::UrlKind::Asset)],
             ..Default::default()
         };
-        let render = |args, lang| render_hero_html_typed(args, None, None, None, lang);
+        let render = |args, lang| render_hero_html_typed(args, None, None, None, lang, None);
         let html = render(&multi, crate::i18n::Language::En);
         assert!(
             html.contains(r#"<label class="moss-hero-pause"><input type="checkbox" aria-label="Pause the changing pictures">"#),
@@ -824,7 +826,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-slides="3""#), "got: {html}");
         assert_eq!(html.matches("<video").count(), 2, "got: {html}");
         assert_eq!(html.matches("autoplay muted loop playsinline").count(), 2, "got: {html}");
@@ -841,7 +843,7 @@ mod tests {
             image: Some(moss_core::ast::Url::resolved("a.jpg", moss_core::ast::UrlKind::Asset)),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-slides"), "got: {html}");
         assert!(!html.contains("moss-hero-slide"), "got: {html}");
         assert!(!html.contains("data-captioned"), "got: {html}");
@@ -871,7 +873,7 @@ mod tests {
             width: Some("screen".to_string()),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             html.contains(r#"data-width="screen""#),
             "got: {html}"
@@ -882,7 +884,7 @@ mod tests {
     #[test]
     fn render_hero_html_typed_default_omits_data_width() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             !html.contains("data-width"),
             "default should omit data-width, got: {html}"
@@ -898,14 +900,14 @@ mod tests {
             classes: "plate".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-fit="plate""#), "got: {html}");
     }
 
     #[test]
     fn render_hero_html_typed_default_omits_data_fit() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-fit"), "got: {html}");
     }
 
@@ -917,7 +919,7 @@ mod tests {
             classes: "landing plate".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-fit="plate""#), "got: {html}");
         assert!(html.contains("landing"), "raw class list still passes through: {html}");
     }
@@ -975,12 +977,12 @@ mod tests {
     #[test]
     fn a_picture_in_an_opening_heros_words_loads_with_priority() {
         let (lookup, args) = hero_with_a_photo_in_its_words("");
-        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None);
         let words = &html[html.find("moss-hero-content").expect("the hero has words")..];
         assert!(words.contains(r#"loading="eager" fetchpriority="high""#), "got: {words}");
 
         let (lookup, args) = hero_with_a_photo_in_its_words("moss-hero-closing");
-        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None);
         let words = &html[html.find("moss-hero-content").expect("the hero has words")..];
         assert!(words.contains(r#"loading="lazy""#), "got: {words}");
         assert!(!html.contains("fetchpriority"), "got: {html}");
@@ -993,7 +995,7 @@ mod tests {
     #[test]
     fn hero_overlay_embed_keeps_img_style_through_the_synth_path() {
         let (lookup, args) = hero_with_a_photo_in_its_words("");
-        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None);
         assert!(
             html.contains("<picture"),
             "a primed snapshot must take the synth path, not the bare fallback; got: {html}"
@@ -1026,7 +1028,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             !html.contains("moss-heading-anchor"),
             "hero heading must not carry a permalink anchor; got: {html}"
@@ -1048,7 +1050,7 @@ mod tests {
             }
         });
         let args = HeroShortcode { overlay: doc.blocks, ..Default::default() };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert_eq!(html.matches(r#"<p class="moss-hero-actions">"#).count(), 1, "{html}");
         let row = &html[html.find("moss-hero-actions").unwrap()..];
         assert!(row.contains("Visit") && row.contains("Write") && !row.contains("Notes"), "{html}");
@@ -1057,7 +1059,7 @@ mod tests {
     #[test]
     fn render_hero_html_typed_emits_source_range_when_source_line_given() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, Some(5), None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, Some(5), None, crate::i18n::Language::En, None);
         assert!(
             html.contains(r#"data-source-range="5-5""#),
             "hero with source_line=Some(5) and no fence length should emit a point range, got: {html}"
@@ -1066,7 +1068,7 @@ mod tests {
             source: moss_core::ast::ShortcodeSource { extra_lines: 5, fragments: vec![] },
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, Some(2), None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, Some(2), None, crate::i18n::Language::En, None);
         assert!(
             html.contains(r#"data-source-range="2-7""#),
             "hero range runs from the opening fence to the closing fence, got: {html}"
@@ -1076,7 +1078,7 @@ mod tests {
     #[test]
     fn render_hero_html_typed_omits_source_range_when_none() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(
             !html.contains("data-source-range"),
             "hero with source_line=None should not emit data-source-range, got: {html}"
@@ -1092,7 +1094,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, Some("hsla(212, 14%, 29%, 1)"), crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, Some("hsla(212, 14%, 29%, 1)"), crate::i18n::Language::En, None);
         assert!(html.contains("data-cover-color"), "section must carry data-cover-color, got: {html}");
         assert!(
             html.contains("--item-cover-color: hsla(212, 14%, 29%, 1)"),
@@ -1105,7 +1107,7 @@ mod tests {
     #[test]
     fn render_hero_no_css_vars_when_no_dominant_color() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("--item-cover-color"), "got: {html}");
         assert!(!html.contains("data-cover-color"), "got: {html}");
     }
@@ -1143,7 +1145,7 @@ mod tests {
             })),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-hero-tone"), "got: {html}");
     }
 
@@ -1179,7 +1181,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En)
+        render_hero_html_typed(&args, Some(&lookup), None, None, crate::i18n::Language::En, None)
     }
 
     #[test]
@@ -1188,7 +1190,7 @@ mod tests {
             mobile: Some("overlay".to_string()),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-mobile="overlay""#), "got: {html}");
     }
 
@@ -1198,7 +1200,7 @@ mod tests {
             mobile: Some("overlay".to_string()),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, Some("hsla(0, 50%, 20%, 1)"), crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, Some("hsla(0, 50%, 20%, 1)"), crate::i18n::Language::En, None);
         assert!(!html.contains("--item-cover-color"), "overlay must suppress cover color var, got: {html}");
         assert!(!html.contains("data-cover-color"), "overlay must suppress data attr, got: {html}");
     }
@@ -1206,7 +1208,7 @@ mod tests {
     #[test]
     fn render_hero_default_omits_data_mobile() {
         let args = moss_core::ast::HeroShortcode::default();
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-mobile"), "got: {html}");
     }
 
@@ -1216,7 +1218,7 @@ mod tests {
             header: Some("over".to_string()),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-header="over""#), "got: {html}");
     }
 
@@ -1230,7 +1232,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-align="end""#), "got: {html}");
     }
 
@@ -1243,7 +1245,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-align"), "got: {html}");
     }
 
@@ -1257,7 +1259,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(html.contains(r#"data-align="center""#), "got: {html}");
     }
 
@@ -1271,7 +1273,7 @@ mod tests {
             overlay_text: "Text".to_string(),
             ..Default::default()
         };
-        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En);
+        let html = render_hero_html_typed(&args, None, None, None, crate::i18n::Language::En, None);
         assert!(!html.contains("data-align"), "got: {html}");
     }
 
@@ -1284,7 +1286,7 @@ mod tests {
     }
 
     fn hero_html(args: &moss_core::ast::HeroShortcode, lookup: &crate::build::media::dimensions::MediaDimensionLookup) -> String {
-        render_hero_html_typed(args, Some(lookup), None, None, crate::i18n::Language::En)
+        render_hero_html_typed(args, Some(lookup), None, None, crate::i18n::Language::En, None)
     }
 
     fn media(href: &str) -> moss_core::ast::Url {

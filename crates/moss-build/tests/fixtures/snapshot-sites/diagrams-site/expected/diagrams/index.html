@@ -41,7 +41,7 @@
     
     
     <script>var t=null;try{t=localStorage.getItem("moss-theme")}catch(e){}document.documentElement.setAttribute("data-theme",t||((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light"));</script>
-    <link rel="stylesheet" href="/_moss/style.ef25a813f7a4fe3d.css">
+    <link rel="stylesheet" href="/_moss/style.4fce975f94740b53.css">
     
 </head>
 <body data-path="/diagrams/"><a class="moss-skip-link" data-pagefind-ignore href="#main-content">Skip to content</a>
@@ -71,17 +71,17 @@
 </div>
 </div>
 <p>A broken diagram keeps its source:</p>
-<figure class="moss-diagram moss-diagram-error"><figcaption class="moss-diagram-message">This diagram could not be drawn: line 3: syntax error near “B --&gt;”.</figcaption><pre tabindex="0"><code class="language-mermaid">flowchart TD
+<figure class="moss-diagram moss-diagram-error"><figcaption class="moss-diagram-message">This diagram could not be drawn: line 3: syntax error near “B --&gt;”.</figcaption><div class="moss-code"><pre tabindex="0"><code class="language-mermaid">flowchart TD
   A --&gt; B
   B --&gt;
-</code></pre></figure>
+</code></pre></div></figure>
 <p>Labels and links that try to inject markup:</p>
 <figure class="moss-diagram" data-diagram="ca16f4488a2e1017" tabindex="0"><div class="moss-diagram-wide" style="--diagram-w:199px;--diagram-min:136.8px"><svg aria-label="Flowchart" xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 199 64" width="199" height="64" style="--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg);--_r:var(--pele-radius,4px);--_fm:var(--pele-font-mono,monospace);font:16px sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,sans-serif)" fill="var(--_fg)" role="graphics-document document" aria-roledescription="flowchart"><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_A_B_0"><path d="M94.67,32L135.67,32"/><path class="pele-marker" d="M142.67,32L134.67,35.36L134.67,28.64Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rect clickable" data-id="A" transform="translate(51.34,32)"><rect x="-43.34" y="-24" width="86.67" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="5.6" text-anchor="middle">alert(1)</text></g><g class="pele-node pele-shape-rect clickable" data-id="B" transform="translate(166.67,32)"><a href="https://example.com/safe" rel="noopener"><rect x="-24" y="-24" width="48" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" text-anchor="middle" xml:space="preserve"><tspan x="0" y="5.6"> </tspan></text></a></g></g></svg></div></figure>
 <p>Obsidian note links: one names a page, one names nothing:</p>
 <figure class="moss-diagram" data-diagram="143dd85f84d1efea" tabindex="0"><div class="moss-diagram-wide" style="--diagram-w:269px;--diagram-min:184.9px"><svg aria-label="Flowchart" xmlns="http://www.w3.org/2000/svg" class="pele pele-flowchart" viewBox="0 0 269 64" width="269" height="64" style="--_bg:var(--pele-bg,#fff);--_fg:var(--pele-fg,#1f1f1f);--_m:var(--pele-muted,#6e6e6e);--_l:var(--pele-line,#1f1f1f);--_s:var(--pele-surface,#f3f3f3);--_a:var(--pele-surface-alt,#e6e6e6);--_b:var(--pele-border,#8a8a8a);--_c:var(--pele-accent,#5b7bd5);color:var(--_fg);--_r:var(--pele-radius,4px);--_fm:var(--pele-font-mono,monospace);font:16px sans-serif;letter-spacing:normal;word-spacing:normal;text-transform:none;direction:ltr;font-family:var(--pele-font,sans-serif)" fill="var(--_fg)" role="graphics-document document" aria-roledescription="flowchart"><g class="pele-edges" fill="none" stroke="var(--_l)" stroke-linecap="round"><g class="pele-edge" data-id="L_H_M_0"><path d="M82.24,32L123.24,32"/><path class="pele-marker" d="M130.24,32L122.24,35.36L122.24,28.64Z" fill="var(--_l)" stroke="none"/></g></g><g class="pele-nodes"><g class="pele-node pele-shape-rect internal-link" data-id="H" transform="translate(45.12,32)"><rect x="-37.12" y="-24" width="74.24" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><a class="internal-link" href="../" rel="noopener" data-href="index"><text class="pele-label" x="0" y="5.6" text-anchor="middle">index</text></a></g><g class="pele-node pele-shape-rect internal-link" data-id="M" transform="translate(195.38,32)"><rect x="-65.14" y="-24" width="130.27" height="48" fill="var(--_s)" stroke="var(--_b)" style="rx:var(--_r)"/><text class="pele-label" x="0" y="5.6" text-anchor="middle">No such note</text></g></g></svg></div></figure>
 <p>An ordinary code block is untouched:</p>
-<pre tabindex="0"><code class="language-rust">fn main() {}
-</code></pre>
+<div class="moss-code"><pre tabindex="0"><code class="language-rust">fn main() {}
+</code></pre></div>
 
             
         </article>
@@ -98,10 +98,11 @@
         </a>
     </div>
 
-    <script src="/_moss/js/theme.18167beaad443bd1.js"></script>
-    <script src="/_moss/js/preview.0355dab2d231ccb4.js"></script>
-    <script src="/_moss/js/heading-anchor.5575c94ff5c45b79.js"></script>
-    <script src="/_moss/js/math-copy.a0631cefced34dd8.js"></script>
+    <script src="/_moss/js/theme.bcbc748edd0726be.js"></script>
+    <script src="/_moss/js/preview.c3fab5c528f7468c.js"></script>
+    <script src="/_moss/js/heading-anchor.4838bf23b1c5f770.js"></script>
+    <script src="/_moss/js/math-copy.617a96ac9057567c.js"></script>
+    <script src="/_moss/js/code-copy.93518d1fe1a55786.js"></script>
     
 </body>
 </html>

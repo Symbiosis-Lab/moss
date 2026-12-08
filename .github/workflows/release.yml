@@ -1,47 +1,863 @@
-# Publishes moss-core (crates.io) and moss-api, moss-syntax, and moss (npm)
-# once open/ is a repo root — plugins never move to open/, so obsidian-moss
-# is not among these; its release lives in its own tag-triggered workflow
-# (release-obsidian-moss.yml), independent of the `release: published` event
-# this file reacts to. Lifted from release.yml's `release-plz-release`
-# (release.yml:957-979) and `changesets-release` (release.yml:989-1014)
-# verbatim except the trigger: today both fire on
-# `repository_dispatch: moss-release-published`, sent cross-repo by
-# moss-releases' announce-release.yml. After the flip, the repo that
-# publishes the GitHub Release *is* the repo that hosts the crates and
-# packages — there is no cross-repo hop left to make, so both fire directly
-# on `release: types: [published]` here, with `workflow_dispatch` kept for a
-# manual re-run with the same `publish` input.
+# Builds, signs and publishes a moss release, then ships its registries.
+#
+# A release is cut by merging the release pull request to `main`: every build
+# leg runs, and create-release, the one job that runs after all of them, tags
+# the commit and leaves a DRAFT release with the installers, the command-line
+# binaries, latest.json and SHA256SUMS. A failed leg leaves no tag and no
+# release. Publishing the draft (a person's act) fires `release: published`,
+# which publishes moss-core to crates.io and the npm packages here, and
+# announce-release.yml tells npm and Homebrew.
+#
+# The version is `[workspace.package] version` in Cargo.toml, the one source
+# for the app and the CLI. Nothing rewrites it during a release.
+#
+# A release candidate proves signing before the real cut: push a tag
+# `vX.Y.Z-rc.N` on the commit to test, then
+#
+#   gh workflow run release.yml --ref vX.Y.Z-rc.N
+#
+# It builds version X.Y.Z, signs and notarizes it like a release, and leaves a
+# draft PRERELEASE without latest.json, so installed apps are never offered it.
+#
+# A dry run builds every leg unsigned, on any branch, and uploads the files a
+# release would publish as a run artifact, with no tag and no release:
+#
+#   gh workflow run release.yml --ref develop -f dry_run=true [-f legs=windows]
+#
+# Signing secrets live in the `release` environment, which admits only `main`
+# and `v*` tags and waits for a maintainer's approval; a dry run does not use
+# it. The registry token lives in `registry`, which must admit `develop` (the
+# default branch, where `schedule` runs) with no reviewer, so any workflow
+# change that lands on develop can use that token.
+#
+# The app's build.rs downloads the registry releases build-config.toml pins, so
+# every job that compiles the app needs github.com. Those are release files,
+# not API calls: no token, and no hourly request limit.
 
 name: Release
 
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Which manual step to run'
+        description: 'none = build a release (or a dry run); npm / crates-io = re-run that publish step only'
         required: false
         default: none
         type: choice
         options: [none, npm, crates-io]
+      dry_run:
+        description: 'Build unsigned and upload the release files as a run artifact: no tag, no release'
+        required: false
+        default: false
+        type: boolean
+      # Fewer than all legs skips create-release, so no partial release.
+      legs:
+        description: 'all, or a comma list without spaces of linux-cli, macos, linux-desktop, windows'
+        required: false
+        default: all
+        type: string
+  # Daily: move the registry's starter pin when it has fallen behind the
+  # latest release.
+  schedule:
+    - cron: '17 6 * * *'
 
 permissions:
   contents: read
 
+env:
+  APP: crates/moss-desktop
+
 jobs:
-  # Runs first on every release; see release-notes-guard.yml.
+  # Decides once what this run is, so a bad version or tag fails in seconds
+  # rather than after a 12-minute macOS build.
+  prepare:
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == 'none')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.kind.outputs.version }}
+      tag: ${{ steps.kind.outputs.tag }}
+      prerelease: ${{ steps.kind.outputs.prerelease }}
+      dry_run: ${{ steps.kind.outputs.dry_run }}
+      tauri_cli: ${{ steps.kind.outputs.tauri_cli }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Version, tag and kind of run
+        id: kind
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          VERSION=$(awk '/^\[workspace\.package\]/{s=1;next} /^\[/{s=0} s && /^version *=/{gsub(/.*= *"|".*/,""); print; exit}' Cargo.toml)
+          [ -n "$VERSION" ] || { echo "::error::Cargo.toml has no [workspace.package] version"; exit 1; }
+          # The CLI that bundles and signs is the one package.json pins, which the
+          # Windows installer template is forked from.
+          TAURI_CLI=$(jq -re '.devDependencies["@tauri-apps/cli"]' package.json)
+          TAG="v$VERSION"
+          PRERELEASE=false
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            case "$GITHUB_REF_NAME" in
+              "v$VERSION") ;;
+              "v$VERSION"-rc.[0-9]*) TAG="$GITHUB_REF_NAME"; PRERELEASE=true ;;
+              *) echo "::error::tag $GITHUB_REF_NAME is not v$VERSION or v$VERSION-rc.N"; exit 1 ;;
+            esac
+          fi
+          if [ "$DRY_RUN" != true ]; then
+            case "$VERSION" in *-*) echo "::error::$VERSION is a development version; set the release version before cutting"; exit 1 ;; esac
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && [ "$(git rev-parse "$TAG^{commit}")" != "$GITHUB_SHA" ]; then
+              echo "::error::tag $TAG exists at another commit: bump the version or delete the stale tag"
+              exit 1
+            fi
+          fi
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "prerelease=$PRERELEASE"
+            echo "dry_run=${DRY_RUN:-false}"
+            echo "tauri_cli=$TAURI_CLI"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # Every route this release newly calls must already answer on production.
+      - name: Production has every route this release uses
+        run: node scripts/check-seta-routes.mjs
+
+  # The command-line binaries a coding agent installs: static musl, cross-linked
+  # by zig, so no glibc floor, no window system, and arm64 from this one runner.
+  build-linux-cli:
+    needs: prepare
+    if: inputs.legs == '' || inputs.legs == 'all' || contains(format(',{0},', inputs.legs), ',linux-cli,')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: 0.17.1
+
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-zigbuild
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-cli-release-optimized
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      - name: Build the CLIs
+        run: |
+          bash scripts/build-cli-release-asset.sh linux-x86_64
+          bash scripts/build-cli-release-asset.sh linux-aarch64
+
+      # build-cli-release-asset.sh refuses a binary that is not static.
+      - name: They run with no display and report this version
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          BIN=./moss-linux-x86_64
+          mkdir -p /tmp/smoke && echo 'Hello.' > /tmp/smoke/Home.md
+          env -u DISPLAY -u WAYLAND_DISPLAY $BIN guide --list >/dev/null
+          out=$(env -u DISPLAY -u WAYLAND_DISPLAY $BIN build /tmp/smoke --no-plugins --json | jq -r .output)
+          test -f "$out/index.html" || { echo "::error::headless build produced no HTML"; exit 1; }
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user
+          for run in "$BIN" "qemu-aarch64 ./moss-linux-aarch64"; do
+            ACTUAL=$($run --version)
+            [ "$ACTUAL" = "moss $VERSION" ] || { echo "::error::$run --version printed '$ACTUAL', expected 'moss $VERSION'"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-linux-cli
+          path: |
+            moss-linux-x86_64
+            moss-linux-aarch64
+          retention-days: 1
+          if-no-files-found: error
+
+  build-macos:
+    needs: prepare
+    if: inputs.legs == '' || inputs.legs == 'all' || contains(format(',{0},', inputs.legs), ',macos,')
+    runs-on: macos-latest
+    environment: ${{ needs.prepare.outputs.dry_run != 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+      APP_DIR: target/universal-apple-darwin/release-optimized/bundle/macos
+      DMG_DIR: target/universal-apple-darwin/release-optimized/bundle/dmg
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      # A lapsed Apple agreement fails notarizing with a 403 after the build;
+      # asking first makes that cost seconds.
+      - name: Apple's notary service accepts this team
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          [ -n "$APPLE_ID" ] || exit 0
+          xcrun notarytool history --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" >/dev/null
+
+      - name: Import the Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            [ "$DRY_RUN" = true ] || { echo "::error::APPLE_CERTIFICATE is not set: a release cannot ship unsigned"; exit 1; }
+            echo "CODE_SIGNING_ENABLED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 32)
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep "Developer ID Application" | head -1 | sed 's/.*"\(.*\)".*/\1/')
+          {
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "KEYCHAIN_PATH=$KEYCHAIN_PATH"
+            echo "CODE_SIGNING_ENABLED=true"
+          } >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      # package.json's CLI on every leg: `signer sign --app-version` needs 2.12.
+      - run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
+
+      - run: pnpm run frontend:build
+
+      # The updater bundle is made and signed by hand below: tauri cannot read
+      # the key's empty password from the environment.
+      - name: Configure the bundle
+        run: |
+          set -euo pipefail
+          CONF="$APP/tauri.conf.json"
+          FILTER='.bundle.createUpdaterArtifacts = false'
+          [ "$CODE_SIGNING_ENABLED" = true ] && FILTER="$FILTER | .bundle.macOS = {entitlements: \"entitlements.plist\", hardenedRuntime: true}"
+          jq "$FILTER" "$CONF" > "$CONF.tmp" && mv "$CONF.tmp" "$CONF"
+          jq '.bundle' "$CONF"
+
+      - name: Build the app (universal)
+        env:
+          # Bakes crash reporting on; only release builds carry it.
+          MOSS_RELEASE_BUILD: "1"
+          MOSS_SETA_URL: https://api.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
+        run: tauri build --target universal-apple-darwin -- --profile release-optimized
+
+      - name: Verify the app bundle
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -1)
+          [ -n "$APP_PATH" ] || { echo "::error::no .app bundle in $APP_DIR"; exit 1; }
+          # The zh .lproj carries the localized app name and service item.
+          node scripts/check-macos-localization.mjs "$APP_PATH"
+          # build.rs links with -no_exported_symbols; an export table is
+          # about 10 MB per slice that nothing reads.
+          for ARCH in x86_64 arm64; do
+            if xcrun dyld_info -arch "$ARCH" -exports "$APP_PATH/Contents/MacOS/moss" | grep -q '^ *0x'; then
+              echo "::error::moss ($ARCH) exports symbols"; exit 1
+            fi
+          done
+
+      - name: Notarize the app and the disk image
+        if: env.CODE_SIGNING_ENABLED == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          notarize() {
+            xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
+          }
+          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -1)
+          zip -r "$RUNNER_TEMP/moss-notarize.zip" "$APP_PATH"
+          notarize "$RUNNER_TEMP/moss-notarize.zip"
+          xcrun stapler staple "$APP_PATH"
+          rm -f "$RUNNER_TEMP/moss-notarize.zip"
+
+          DMG_PATH=$(find "$DMG_DIR" -maxdepth 1 -name "*.dmg" | head -1)
+          [ -n "$DMG_PATH" ] || exit 0
+          # tauri made the disk image before the app was stapled, so the app
+          # inside it has no ticket, and Gatekeeper would need an online lookup
+          # for an app copied out of it. Rebuild the image from the stapled app.
+          DMG_RW="$RUNNER_TEMP/moss-rw.dmg"
+          DMG_MNT="$RUNNER_TEMP/moss-dmg-mnt"
+          mkdir -p "$DMG_MNT"
+          hdiutil convert "$DMG_PATH" -format UDRW -o "$DMG_RW"
+          # `-size +32m` is refused on this GPT image; grow by sectors instead.
+          CUR_SECTORS=$(hdiutil resize -limits "$DMG_RW" | awk '{print $2}')
+          hdiutil resize -sectors $((CUR_SECTORS + 65536)) "$DMG_RW"
+          hdiutil attach "$DMG_RW" -mountpoint "$DMG_MNT" -nobrowse -noverify -noautoopen
+          trap 'hdiutil detach "$DMG_MNT" -force >/dev/null 2>&1 || true' EXIT
+          xcrun stapler staple "$DMG_MNT/moss.app"
+          xcrun stapler validate "$DMG_MNT/moss.app"
+          hdiutil detach "$DMG_MNT"
+          trap - EXIT
+          rm -f "$DMG_PATH"
+          hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -o "$DMG_PATH"
+          rm -f "$DMG_RW"
+          notarize "$DMG_PATH"
+          xcrun stapler staple "$DMG_PATH"
+
+          # Gatekeeper's verdict from a machine that has never seen these
+          # cdhashes. Reported, not enforced.
+          GK_MNT="$RUNNER_TEMP/moss-gk-mnt"
+          mkdir -p "$GK_MNT"
+          hdiutil attach "$DMG_PATH" -readonly -mountpoint "$GK_MNT" -nobrowse -noverify -noautoopen
+          { echo "### Gatekeeper on the runner"; echo '```'; spctl -a -vv -t exec "$GK_MNT/moss.app" 2>&1 || true; echo '```'; } \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          hdiutil detach "$GK_MNT" -force >/dev/null 2>&1 || true
+
+      # The universal update bundle is about twice what either architecture
+      # needs, so each architecture also gets a thinned one. The universal one
+      # still ships: clients up to 0.11.7 read only the darwin-universal key.
+      - name: Thin the app per architecture
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -1)
+          for ARCH in arm64 x86_64; do
+            THIN="$RUNNER_TEMP/thin-$ARCH"
+            rm -rf "$THIN" && mkdir -p "$THIN"
+            # ditto keeps symlinks, permissions and extended attributes.
+            ditto "$APP_PATH" "$THIN/moss.app"
+            BIN="$THIN/moss.app/Contents/MacOS/moss"
+            lipo "$BIN" -thin "$ARCH" -output "$BIN.thin" && mv "$BIN.thin" "$BIN"
+            lipo -info "$BIN"
+          done
+
+      - name: Sign and notarize the thinned apps
+        if: env.CODE_SIGNING_ENABLED == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          for ARCH in arm64 x86_64; do
+            THIN_APP="$RUNNER_TEMP/thin-$ARCH/moss.app"
+            # Thinning changed only the main binary, so only the outer seal is
+            # broken; nested code keeps tauri's signature. --deep --strict
+            # proves the re-sign is whole.
+            codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
+              --entitlements "$APP/entitlements.plist" --timestamp "$THIN_APP"
+            codesign --verify --deep --strict "$THIN_APP"
+            (cd "$RUNNER_TEMP/thin-$ARCH" && zip -r "$RUNNER_TEMP/moss-$ARCH.zip" moss.app)
+            xcrun notarytool submit "$RUNNER_TEMP/moss-$ARCH.zip" --apple-id "$APPLE_ID" \
+              --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
+            xcrun stapler staple "$THIN_APP"
+            rm -f "$RUNNER_TEMP/moss-$ARCH.zip"
+          done
+
+      - name: Make and sign the update bundles
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -1)
+          tar -czf "$APP_DIR/moss.app.tar.gz" -C "$APP_DIR" "$(basename "$APP_PATH")"
+          tar -czf "$APP_DIR/moss-aarch64.app.tar.gz" -C "$RUNNER_TEMP/thin-arm64" moss.app
+          tar -czf "$APP_DIR/moss-x86_64.app.tar.gz" -C "$RUNNER_TEMP/thin-x86_64" moss.app
+          bash scripts/sign-update.sh "$APP_DIR"/moss.app.tar.gz "$APP_DIR"/moss-aarch64.app.tar.gz "$APP_DIR"/moss-x86_64.app.tar.gz
+
+      # The command-line binary, built from the same commit as the app.
+      - name: Build the CLI (universal)
+        run: bash scripts/build-cli-release-asset.sh darwin-universal
+
+      - name: The CLI reports this version and links no WebKit
+        run: |
+          set -euo pipefail
+          ACTUAL=$(./moss-darwin-universal --version)
+          [ "$ACTUAL" = "moss $VERSION" ] || { echo "::error::--version printed '$ACTUAL', expected 'moss $VERSION'"; exit 1; }
+          ./moss-darwin-universal guide --list >/dev/null
+          if otool -L moss-darwin-universal | grep -qi 'webkit\|gtk'; then
+            echo "::error::moss-darwin-universal links WebKit/GTK"; exit 1
+          fi
+
+      - name: Sign and notarize the CLI
+        if: env.CODE_SIGNING_ENABLED == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --options runtime \
+            --entitlements "$APP/entitlements.plist" --timestamp moss-darwin-universal
+          zip moss-darwin-universal.zip moss-darwin-universal
+          xcrun notarytool submit moss-darwin-universal.zip --apple-id "$APPLE_ID" \
+            --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --timeout 30m
+          rm -f moss-darwin-universal.zip
+
+      # The top-level file keeps download-artifact's layout rooted at the
+      # workspace rather than collapsed to the leaf directory.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-macos-release
+          path: |
+            ${{ env.DMG_DIR }}/*.dmg
+            ${{ env.APP_DIR }}/*.app.tar.gz
+            ${{ env.APP_DIR }}/*.app.tar.gz.sig
+            moss-darwin-universal
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Remove the signing keychain
+        if: always() && env.CODE_SIGNING_ENABLED == 'true'
+        run: security delete-keychain "$KEYCHAIN_PATH" || true
+
+  # A .deb and an AppImage. ubuntu-22.04 is the oldest runner with
+  # webkit2gtk-4.1, so its glibc is the floor: Ubuntu 22.04+, Debian 12+,
+  # Fedora 36+. The updater reads linux-x86_64-deb or linux-x86_64-appimage by
+  # how moss was installed.
+  build-linux-desktop:
+    needs: prepare
+    if: inputs.legs == '' || inputs.legs == 'all' || contains(format(',{0},', inputs.legs), ',linux-desktop,')
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    environment: ${{ needs.prepare.outputs.dry_run != 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Install the WebKitGTK build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libxdo-dev patchelf xdg-utils
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: linux-desktop-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      - run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
+
+      - run: pnpm run frontend:build
+
+      # The standard runner's 16 GB is not enough to link the app with full
+      # parallelism, so one job and swap.
+      - name: Give the compiler swap
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo fallocate -l 8G /swap-build
+          sudo chmod 600 /swap-build
+          sudo mkswap /swap-build
+          sudo swapon /swap-build
+
+      - name: Build the .deb and the AppImage
+        env:
+          CARGO_BUILD_JOBS: "1"
+          TAURI_LINUX_AYATANA_APPINDICATOR: "true"
+          MOSS_RELEASE_BUILD: "1"
+          MOSS_SETA_URL: https://api.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
+        run: tauri build --bundles deb,appimage --config '{"bundle":{"createUpdaterArtifacts":false}}' -- --profile release-optimized
+
+      # Debian ships only the ayatana tray library; a .deb that depends on
+      # libappindicator3-1 does not install there.
+      - name: Install the .deb and run it
+        run: |
+          set -euo pipefail
+          DEB=$(echo target/release-optimized/bundle/deb/moss_*_amd64.deb)
+          DEPENDS=$(dpkg-deb --field "$DEB" Depends)
+          echo "Depends: $DEPENDS"
+          if grep -qw 'libappindicator3-1' <<<"$DEPENDS"; then
+            echo "::error::the .deb depends on libappindicator3-1, which Debian does not ship"; exit 1
+          fi
+          sudo apt-get install -y "./$DEB"
+          ACTUAL=$(env -u DISPLAY -u WAYLAND_DISPLAY moss --version)
+          [ "$ACTUAL" = "moss $VERSION" ] || { echo "::error::--version printed '$ACTUAL'"; exit 1; }
+
+      - name: Sign the update artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+        run: bash scripts/sign-update.sh target/release-optimized/bundle/deb/moss_*_amd64.deb target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-linux-desktop-release
+          path: |
+            target/release-optimized/bundle/deb/moss_*_amd64.deb
+            target/release-optimized/bundle/deb/moss_*_amd64.deb.sig
+            target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
+            target/release-optimized/bundle/appimage/moss_*_amd64.AppImage.sig
+          retention-days: 1
+          if-no-files-found: error
+
+  # The NSIS installer and the bare CLI. With the AZURE_ARTIFACT_SIGNING_*
+  # variables set on the `release` environment, both are signed through Azure
+  # Artifact Signing with OIDC, so no Azure client secret is stored.
+  build-windows:
+    needs: prepare
+    if: inputs.legs == '' || inputs.legs == 'all' || contains(format(',{0},', inputs.legs), ',windows,')
+    runs-on: windows-2025
+    timeout-minutes: 150
+    environment: ${{ needs.prepare.outputs.dry_run != 'true' && 'release' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+      ARTIFACT_SIGNING_ENDPOINT: ${{ vars.AZURE_ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ vars.AZURE_ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ vars.AZURE_ARTIFACT_SIGNING_PROFILE }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Authenticode signing is configured
+        if: env.ARTIFACT_SIGNING_PROFILE == ''
+        shell: bash
+        run: echo "::warning::AZURE_ARTIFACT_SIGNING_PROFILE is not set, so the installer and CLI carry no Authenticode signature (the updater signature is separate and required)"
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: windows-release
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          SKIP_RUST_INSTALL: 1
+
+      - shell: bash
+        run: pnpm add -g "@tauri-apps/cli@${{ needs.prepare.outputs.tauri_cli }}"
+
+      - run: pnpm run frontend:build
+
+      - name: Compile the app
+        shell: bash
+        env:
+          MOSS_RELEASE_BUILD: "1"
+          MOSS_SETA_URL: https://api.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
+        run: tauri build --no-bundle -- --profile release-optimized
+
+      - name: Build the CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-cli-release-asset.sh windows-x86_64
+          ACTUAL=$(./moss-windows-x86_64.exe --version)
+          [ "$ACTUAL" = "moss $VERSION" ] || { echo "::error::--version printed '$ACTUAL'"; exit 1; }
+
+      - name: Sign in to Azure for Artifact Signing
+        if: env.ARTIFACT_SIGNING_PROFILE != ''
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Get the signing service's token
+        if: env.ARTIFACT_SIGNING_PROFILE != ''
+        shell: bash
+        run: az account get-access-token --resource https://codesigning.azure.net --output none
+
+      - name: Install the Artifact Signing module
+        if: env.ARTIFACT_SIGNING_PROFILE != ''
+        shell: pwsh
+        run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Force -Repository PSGallery
+
+      # The app was compiled above, so the bundler only packages and signs it.
+      - name: Bundle the installer
+        shell: bash
+        env:
+          MOSS_RELEASE_BUILD: "1"
+          MOSS_SETA_URL: https://api.mosspub.com
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY_PROD }}
+        run: |
+          set -euo pipefail
+          OVERLAY='{"build":{"beforeBuildCommand":""},"bundle":{"createUpdaterArtifacts":false}}'
+          if [ -n "$ARTIFACT_SIGNING_PROFILE" ]; then
+            SIGN=$(cygpath -w "$PWD/$APP/windows/sign.ps1")
+            OVERLAY=$(jq -c --arg s "$SIGN" '.bundle.windows.signCommand = {cmd: "pwsh", args: ["-NoProfile", "-NonInteractive", "-File", $s, "%1"]}' <<< "$OVERLAY")
+          fi
+          tauri build --bundles nsis --config "$OVERLAY" -- --profile release-optimized
+
+      - name: Sign the CLI
+        if: env.ARTIFACT_SIGNING_PROFILE != ''
+        shell: pwsh
+        run: ./${{ env.APP }}/windows/sign.ps1 moss-windows-x86_64.exe
+
+      - name: Check the Authenticode signatures
+        if: env.ARTIFACT_SIGNING_PROFILE != ''
+        shell: pwsh
+        run: |
+          $files = @('target/release-optimized/moss.exe', 'moss-windows-x86_64.exe') + (Get-ChildItem target/release-optimized/bundle/nsis/moss_*_x64-setup.exe).FullName
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature -FilePath $f
+            "$($s.Status)  $f  $($s.SignerCertificate.Subject)" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+            if ($s.Status -ne 'Valid') { throw "$f is $($s.Status)" }
+          }
+
+      - name: Sign the update artifact
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+        run: bash scripts/sign-update.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moss-windows-release
+          path: |
+            target/release-optimized/bundle/nsis/moss_*_x64-setup.exe
+            target/release-optimized/bundle/nsis/moss_*_x64-setup.exe.sig
+            moss-windows-x86_64.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  # The one job that tags and publishes, and only after every leg is green,
+  # so a failed run leaves no tag and no partial release.
+  create-release:
+    needs: [prepare, build-linux-cli, build-macos, build-windows, build-linux-desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+      DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
+      APP_DIR: target/universal-apple-darwin/release-optimized/bundle/macos
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+
+      # A candidate carries the notes of the version it builds.
+      - name: Assemble the release body
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          notes=".github/release-notes/v$VERSION.md"
+          node scripts/release-notes-check.mjs check "$notes" "v$VERSION"
+          { cat "$notes"; echo; cat .github/release-download.md; } > "$RUNNER_TEMP/BODY.md"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: moss-*
+          merge-multiple: true
+
+      # An artifact is rooted at its files' common folder: the macOS and
+      # Windows ones carry a top-level binary, so theirs keep `target/`; the
+      # Linux desktop one arrives as `deb/` and `appimage/`.
+      - name: Every leg's files arrived
+        run: |
+          set -euo pipefail
+          one() { [ -f "$1" ] || { echo "::error::no $1 among the legs' files"; exit 1; }; echo "$1"; }
+          {
+            echo "DMG=$(one target/universal-apple-darwin/release-optimized/bundle/dmg/*.dmg)"
+            echo "SETUP_EXE=$(one target/release-optimized/bundle/nsis/moss_*_x64-setup.exe)"
+            echo "DEB=$(one deb/moss_*_amd64.deb)"
+            echo "APPIMAGE=$(one appimage/moss_*_amd64.AppImage)"
+          } | tee -a "$GITHUB_ENV"
+
+      # Every published file is staged under the name a person sees on the
+      # releases page, with no version in it, so /releases/latest/download/<name>
+      # keeps working. The .sig files are not published: latest.json carries
+      # each signature.
+      - name: Stage the release files under their published names
+        run: |
+          set -euo pipefail
+          stage() {
+            [ -f "$1" ] || { echo "::error::missing release file $1"; exit 1; }
+            cp "$1" "release/$2"
+          }
+          mkdir release
+          stage "$DMG" moss.dmg
+          stage "$SETUP_EXE" moss-windows-setup.exe
+          stage "$APPIMAGE" moss-linux.AppImage
+          stage "$DEB" moss-linux.deb
+          stage moss-darwin-universal moss-cli-mac
+          stage moss-linux-x86_64 moss-cli-linux-x86_64
+          stage moss-linux-aarch64 moss-cli-linux-aarch64
+          stage moss-windows-x86_64.exe moss-cli-windows-x86_64.exe
+          stage "$APP_DIR/moss.app.tar.gz" update-mac.app.tar.gz
+          stage "$APP_DIR/moss-aarch64.app.tar.gz" update-mac-apple-silicon.app.tar.gz
+          stage "$APP_DIR/moss-x86_64.app.tar.gz" update-mac-intel.app.tar.gz
+
+      # The manifest installed apps poll. darwin-universal stays forever:
+      # clients up to 0.11.7 read nothing else. Linux has one key per
+      # installer, so a .deb install is never offered an AppImage. Windows and Linux
+      # take the plain installer files: the app's updater is built without `zip`, so
+      # a .zip or .tar.gz there would stop every installed app from updating.
+      - name: Write the update manifest (latest.json)
+        run: |
+          set -euo pipefail
+          SIGS=("$APP_DIR/moss.app.tar.gz.sig" "$APP_DIR/moss-aarch64.app.tar.gz.sig" "$APP_DIR/moss-x86_64.app.tar.gz.sig" "$SETUP_EXE.sig" "$DEB.sig" "$APPIMAGE.sig")
+          for F in "${SIGS[@]}"; do
+            [ -f "$F" ] && continue
+            if [ "$DRY_RUN" = true ]; then echo "unsigned dry run: no latest.json"; exit 0; fi
+            echo "::error::missing updater signature $F: a release cannot ship without latest.json"; exit 1
+          done
+          PUB_DATE=$(git log -1 --format=%cI "$GITHUB_SHA" | sed 's/+00:00/Z/')
+          BASE_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          jq -n --arg version "$VERSION" --arg notes "See release notes on GitHub" --arg pub_date "$PUB_DATE" \
+            --arg sig_universal "$(cat "${SIGS[0]}")" --arg url_universal "$BASE_URL/update-mac.app.tar.gz" \
+            --arg sig_aarch64 "$(cat "${SIGS[1]}")" --arg url_aarch64 "$BASE_URL/update-mac-apple-silicon.app.tar.gz" \
+            --arg sig_x86_64 "$(cat "${SIGS[2]}")" --arg url_x86_64 "$BASE_URL/update-mac-intel.app.tar.gz" \
+            --arg sig_win "$(cat "${SIGS[3]}")" --arg url_win "$BASE_URL/moss-windows-setup.exe" \
+            --arg sig_deb "$(cat "${SIGS[4]}")" --arg url_deb "$BASE_URL/moss-linux.deb" \
+            --arg sig_appimage "$(cat "${SIGS[5]}")" --arg url_appimage "$BASE_URL/moss-linux.AppImage" \
+            '{version: $version, notes: $notes, pub_date: $pub_date, platforms: {
+                "darwin-universal": {signature: $sig_universal, url: $url_universal},
+                "darwin-aarch64": {signature: $sig_aarch64, url: $url_aarch64},
+                "darwin-x86_64": {signature: $sig_x86_64, url: $url_x86_64},
+                "windows-x86_64-nsis": {signature: $sig_win, url: $url_win},
+                "linux-x86_64-deb": {signature: $sig_deb, url: $url_deb},
+                "linux-x86_64-appimage": {signature: $sig_appimage, url: $url_appimage}
+              }}' > "$RUNNER_TEMP/latest.json"
+          # Every URL must name a staged file, or an app is offered a 404.
+          jq -r '.platforms[].url' "$RUNNER_TEMP/latest.json" | while read -r URL; do
+            [ -f "release/${URL##*/}" ] || { echo "::error::latest.json names ${URL##*/}, which is not staged"; exit 1; }
+          done
+          cat "$RUNNER_TEMP/latest.json"
+          # A candidate's manifest proves its signatures but is never
+          # published: installed apps must not be offered it.
+          if [ "$PRERELEASE" = true ]; then
+            echo "prerelease $TAG: latest.json is not uploaded to the release"
+          else
+            cp "$RUNNER_TEMP/latest.json" release/latest.json
+          fi
+
+      # Over the files a person or script downloads, by bare name, so
+      # `shasum -a 256 -c SHA256SUMS` works from any folder holding them. The CLI
+      # names are the ones the installers and the npm wrapper download; a name
+      # with no staged file fails here.
+      - name: Write SHA256SUMS
+        working-directory: release
+        run: |
+          set -euo pipefail
+          jq -er '.assets[]' ../scripts/cli-release-assets.json \
+            | xargs shasum -a 256 moss.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Tag the commit
+        if: env.DRY_RUN != 'true'
+        run: |
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Create the draft release
+        if: env.DRY_RUN != 'true'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          body_path: ${{ runner.temp }}/BODY.md
+          files: release/*
+          draft: true
+          prerelease: ${{ env.PRERELEASE == 'true' }}
+
+      - name: Keep the dry run's files
+        if: env.DRY_RUN == 'true' || env.PRERELEASE == 'true'
+        run: cp "$RUNNER_TEMP/latest.json" release/ 2>/dev/null || true
+
+      - if: env.DRY_RUN == 'true' || env.PRERELEASE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-files
+          path: release/
+          retention-days: 7
+          if-no-files-found: error
+
+  # Runs first on every published release; see release-notes-guard.yml.
   notes-guard:
+    if: github.event_name == 'release'
     uses: ./.github/workflows/release-notes-guard.yml
     permissions:
       contents: write
 
-  # Only an app release (vX.Y.Z) is a moss version; any other release (the video tool moss downloads, a plugin) publishes nothing.
+  # Publishing the draft of an app release (vX.Y.Z, not a candidate) ships
+  # moss-core to crates.io and the npm packages. Both tools publish only the
+  # versions the registry lacks, so a re-run changes nothing.
   release-plz-release:
     needs: notes-guard
     if: >-
-      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'crates-io')
+      always() && needs.notes-guard.result != 'failure' && (
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == 'crates-io'))
     concurrency:
       group: release-plz
       cancel-in-progress: false
@@ -49,18 +865,15 @@ jobs:
     environment: crates-io
     permissions:
       contents: write
-      pull-requests: read   # release-plz looks up PR-of-commit for changelog enrichment
+      pull-requests: read   # release-plz reads each commit's pull request for the changelog
     steps:
-      # `release: published` checks out the tag by default, which leaves HEAD
-      # detached with no upstream — release-plz's `release` command needs to
-      # resolve the current branch (`git rev-parse @{upstream}`) to push tags,
-      # so pin a real branch checkout instead.
-      - uses: actions/checkout@v4
+      # release-plz pushes tags from a branch; a tag checkout is detached.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: main
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: release-plz/action@v0.5.129
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: release-plz/action@064f4d1e36c843611ddf013be726beaa4ad804db # v0.5.129
         with:
           command: release
         env:
@@ -70,8 +883,9 @@ jobs:
   changesets-release:
     needs: notes-guard
     if: >-
-      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')) ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.publish == 'npm')
+      always() && needs.notes-guard.result != 'failure' && (
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == 'npm'))
     concurrency:
       group: changesets
       cancel-in-progress: false
@@ -79,25 +893,95 @@ jobs:
     environment: npm
     permissions:
       contents: write
-      # npm Trusted Publishing: npm exchanges this OIDC token for a publish
-      # credential, so there is no NPM_TOKEN (2026-10-01; the token it replaced
-      # failed with EOTP). npm trusts this workflow by file name — renaming
-      # release.yml breaks publishing until the trusted publisher on npmjs.com
-      # is updated to match.
+      # npm Trusted Publishing exchanges this OIDC token for a publish
+      # credential. npm trusts this workflow by file name: renaming release.yml
+      # breaks publishing until the trusted publisher on npmjs.com matches.
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v3
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      # pnpm publish packs, then hands the upload to `npm publish`. Trusted
-      # Publishing requires Node 22.14+ and npm 11.5.1+.
+      # Trusted Publishing needs Node 22.14+ and npm 11.5.1+.
       - run: npm install -g npm@^11.5.1
       - run: pnpm install --frozen-lockfile
       - run: pnpm changeset publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "false"
+
+  # Starter previews in the registry are built with a pinned moss; this moves
+  # the pin to the newest published release.
+  starter-pin:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish == 'npm')
+    concurrency:
+      group: starter-pin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    environment: registry
+    env:
+      REGISTRY: Symbiosis-Lab/moss-registry
+      GH_TOKEN: ${{ secrets.MIRROR_PUSH_TOKEN }}
+    steps:
+      - name: Compare the pin with the newest published release
+        id: gate
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          latest="${latest#v}"
+          pinned=$(gh api "repos/$REGISTRY/contents/starters/moss.json" --jq .content | base64 --decode | jq -r .version)
+          newest=$(printf '%s\n%s\n' "$latest" "$pinned" | sort -V | tail -1)
+          if [ "$latest" = "$pinned" ] || [ "$newest" != "$latest" ]; then
+            echo "registry pins $pinned, newest release is $latest: nothing to do"
+            echo "behind=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "behind=true" >> "$GITHUB_OUTPUT"
+            echo "version=$latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hash the release's Linux binary
+        id: hash
+        if: steps.gate.outputs.behind == 'true'
+        env:
+          V: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release download "v$V" --repo "$GITHUB_REPOSITORY" -p moss-cli-linux-x86_64 -p SHA256SUMS -D /tmp/moss-rel
+          got=$(sha256sum /tmp/moss-rel/moss-cli-linux-x86_64 | cut -d' ' -f1)
+          want=$(awk '$2 == "moss-cli-linux-x86_64" { print $1 }' /tmp/moss-rel/SHA256SUMS)
+          [ "$got" = "$want" ] || { echo "::error::moss-cli-linux-x86_64 of v$V hashes to $got, but SHA256SUMS says $want"; exit 1; }
+          echo "sha256=$got" >> "$GITHUB_OUTPUT"
+
+      - name: Open a pin pull request on the registry
+        if: steps.gate.outputs.behind == 'true'
+        env:
+          V: ${{ steps.gate.outputs.version }}
+          SHA256: ${{ steps.hash.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          git config --global user.name  "moss release bot"
+          git config --global user.email "noreply@mosspub.com"
+          # shellcheck disable=SC2016 # git expands $GH_TOKEN when it runs the helper
+          git config --global credential.helper '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f'
+          url="https://github.com/$REGISTRY.git"
+          rm -rf /tmp/registry
+          git clone --quiet --depth 1 "$url" /tmp/registry
+          cd /tmp/registry
+          jq -n --arg v "$V" --arg s "$SHA256" '{version: $v, sha256: $s}' > starters/moss.json
+          branch=pin/moss
+          git checkout --quiet -B "$branch"
+          git commit --quiet -am "Build starter previews with moss $V"
+          git push --force --quiet "$url" "HEAD:refs/heads/$branch"
+          pr=$(gh pr list --repo "$REGISTRY" --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            gh pr create --repo "$REGISTRY" --base main --head "$branch" \
+              --title "Build starter previews with moss $V" \
+              --body "moss $V is published. This moves \`starters/moss.json\` to it, with the sha256 of its Linux command-line binary, checked against the release's \`SHA256SUMS\`. Starters already released keep their previews; the next version of each starter is built with this moss."
+          else
+            gh pr edit "$pr" --repo "$REGISTRY" --title "Build starter previews with moss $V"
+          fi

@@ -190,6 +190,14 @@ pub async fn resolve_url_for_file(
     crate::editor::resolve::links::resolve_url_for_file_inner(&rel, root, &host.served_dir())
 }
 
+/// The page built from `filePath` as the preview serves it now; `None` while nothing serves or has built it.
+pub async fn built_page(host: &dyn CommandHost, a: FileArgs) -> Result<Option<crate::editor::page_source::BuiltPage>, String> {
+    let (root, rel) = site_relative(host, &a.file_path)?;
+    let served = host.served_dir();
+    let Some(url) = crate::editor::resolve::links::resolve_url_for_file_inner(&rel, root, &served)? else { return Ok(None) };
+    Ok(host.preview_origin().and_then(|origin| crate::editor::page_source::built_page(&served, &origin, &url)))
+}
+
 /// The open folder's last preflight. A request about any other folder is
 /// refused, so no caller reads another folder's evidence from the
 /// process-wide record, and a caller keying answers by folder is never handed
@@ -239,7 +247,7 @@ pub struct AttachmentDirArgs {
 pub async fn resolve_attachment_dir(host: &dyn CommandHost, a: AttachmentDirArgs) -> Result<String, String> {
     resolve(host, &a.page_relative_path)?;
     let raw = crate::build::site_config::load_attachment_folder(&lossy(host.root()));
-    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &a.page_relative_path.as_written().replace('\\', "/")))
+    Ok(moss_core::attachment::attachment_dir_for_page(&raw, &moss_core::slug::normalize_separators(a.page_relative_path.as_written())))
 }
 
 #[derive(serde::Deserialize, specta::Type)]
@@ -328,8 +336,8 @@ pub struct AssetRefForPathArgs {
 pub async fn asset_ref_for_path(
     host: &dyn CommandHost,
     a: AssetRefForPathArgs,
-) -> Result<crate::editor::completions::WikilinkCompletion, String> {
-    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page)
+) -> Result<crate::editor::completions::PickedRef, String> {
+    crate::editor::completions::asset_ref_in(host.root(), &a.abs_path, &a.from_page, host.scope())
 }
 
 /// Every folder name in the site, for a field whose value names a section.

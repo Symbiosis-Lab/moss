@@ -1,0 +1,361 @@
+/**
+ * PublishPreflightModal — the report shell shown when a completed build found
+ * unresolved asset occurrences. This module owns presentation only: the
+ * future publish gate and projection store supply rows, and the future editor
+ * bridge consumes `onOpenAtLine`.
+ *
+ * `RemovedAddressModal` below is the second pre-publish gate's report. Both
+ * are uses of `PreflightReportModal`, which owns the skeleton (title, optional
+ * body, rows, actions) and the focus rule; each supplies its words, rows and footer
+ * buttons. When the build would take offline a page the
+ * author did not remove, or would open a members-only address to everyone,
+ * the publish waits for an answer — keep it working (a redirect) or for
+ * members, or accept the change here. Cancel changes nothing; "Publish
+ * anyway" records the acceptance and lets the publish that was started
+ * continue. The caller owns both effects; this module owns words and layout.
+ */
+
+import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
+import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval } from '../../platform/fs';
+import { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
+
+export type { ReferenceOccurrence, PublishPreflightProjection } from '../../platform/fs';
+export { PublishPreflightStore, primePublishPreflight } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
+
+/** What a pre-publish report says, in the order it is laid out. */
+interface PreflightReport {
+  title: string;
+  body?: string;
+  rowsLabel: string;
+  rows: HTMLLIElement[];
+  actions: HTMLButtonElement[];
+}
+
+/** The shared skeleton of a pre-publish report; a use supplies the content. */
+abstract class PreflightReportModal extends BaseModal {
+  private title: HTMLHeadingElement | null = null;
+
+  constructor() {
+    super();
+    this.container.classList.add('moss-modal--confirm', 'moss-modal--publish-preflight');
+  }
+
+  protected abstract report(): PreflightReport;
+
+  renderContent(): HTMLElement {
+    const report = this.report();
+    const root = document.createElement('div');
+    root.className = 'moss-publish-preflight moss-stack';
+
+    this.title = document.createElement('h2');
+    this.title.className = 'moss-modal-title';
+    this.title.tabIndex = -1;
+    this.title.textContent = report.title;
+
+    const rows = document.createElement('ul');
+    rows.className = 'moss-publish-preflight-rows';
+    rows.setAttribute('aria-label', report.rowsLabel);
+    rows.append(...report.rows);
+
+    const actions = document.createElement('div');
+    actions.className = 'moss-modal-actions';
+    actions.append(...report.actions);
+
+    root.append(this.title);
+    if (report.body) {
+      const body = document.createElement('p');
+      body.className = 'moss-modal-body moss-text--muted';
+      body.textContent = report.body;
+      root.append(body);
+    }
+    root.append(rows, actions);
+    return root;
+  }
+
+  protected initialFocus(): HTMLElement | null {
+    return this.title;
+  }
+
+  /** The second section's title, when one report carries two. */
+  protected heading(text: string): HTMLLIElement {
+    const item = document.createElement('li');
+    item.className = 'moss-text--muted';
+    item.textContent = text;
+    return item;
+  }
+}
+
+export interface PublishPreflightOpenRequest {
+  path: string;
+  buildGeneration: number;
+  /** Absent for a draft link, which has no recorded revision to check. */
+  sourceRevision?: string;
+  sourceSpan?: ReferenceOccurrence['source_span'];
+}
+
+export interface PublishPreflightModalOptions {
+  projection: PublishPreflightProjection;
+  /** Required navigation intent; the shell owns opening the editor. */
+  onOpenAtLine: (request: PublishPreflightOpenRequest) => void;
+}
+
+export class PublishPreflightModal extends PreflightReportModal {
+  constructor(private readonly options: PublishPreflightModalOptions) {
+    super();
+  }
+
+  protected report(): PreflightReport {
+    const missing = this.options.projection.missing_references;
+    const drafts = this.options.projection.drafts_linked ?? [];
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'moss-btn moss-btn-primary';
+    close.dataset.action = 'close';
+    close.textContent = t('publish_preflight.close');
+    close.addEventListener('click', () => this.close());
+    // Missing files lead; each class that is present adds its title and guidance.
+    const classes: { title: string; guidance: string; rows: HTMLLIElement[] }[] = [];
+    const add = (rows: HTMLLIElement[], title: string, guidance: string): void => {
+      if (rows.length) classes.push({ title, guidance, rows });
+    };
+    const count = (n: number) => ({ count: n });
+    add(
+      missing.map((occurrence) => this.row(occurrence)),
+      t(missing.length === 1 ? 'publish_preflight.title_one' : 'publish_preflight.title_many', count(missing.length)),
+      t('publish_preflight.guidance'),
+    );
+    const written = drafts.filter((link) => !link.empty);
+    add(
+      written.map((occurrence) => this.draftRow(occurrence)),
+      t(written.length === 1 ? 'publish_preflight.draft_title_one' : 'publish_preflight.draft_title_many', count(written.length)),
+      t('publish_preflight.draft_guidance'),
+    );
+    const empty = drafts.filter((link) => link.empty);
+    add(
+      empty.map((occurrence) => this.draftRow(occurrence)),
+      t(empty.length === 1 ? 'publish_preflight.empty_title_one' : 'publish_preflight.empty_title_many', count(empty.length)),
+      t('publish_preflight.empty_guidance'),
+    );
+    return {
+      title: classes[0]?.title ?? '',
+      body: classes.map((c) => c.guidance).join(' '),
+      rowsLabel: t('publish_preflight.rows_aria'),
+      rows: classes.flatMap((c, i) => (i === 0 ? c.rows : [this.heading(c.title), ...c.rows])),
+      actions: [close],
+    };
+  }
+
+  /** A link to a draft or an empty page: the same row as a missing reference, minus the revision
+   *  evidence the editor would check, and with no line when none was found. */
+  private draftRow(occurrence: DraftLinkOccurrence): HTMLLIElement {
+    return buildOccurrenceRow(occurrence.reference, occurrence.source_path, occurrence.line, () => {
+      this.close();
+      this.options.onOpenAtLine({ path: occurrence.source_path, buildGeneration: this.options.projection.build_generation });
+    });
+  }
+
+  private row(occurrence: ReferenceOccurrence): HTMLLIElement {
+    return buildOccurrenceRow(occurrence.reference, occurrence.source_path, occurrence.source_span.line, () => {
+      this.close();
+      this.options.onOpenAtLine(occurrenceOpenRequest(occurrence, this.options.projection.build_generation));
+    });
+  }
+}
+
+export function occurrenceOpenRequest(occurrence: ReferenceOccurrence, buildGeneration: number): PublishPreflightOpenRequest {
+  return { path: occurrence.source_path, buildGeneration, sourceRevision: occurrence.source_revision, sourceSpan: occurrence.source_span };
+}
+
+/**
+ * One reference a page holds: what it says, the page and line, and Open at
+ * that line. `open` runs after the click; a caller in a dialog closes it first,
+ * since the editor is another webview and the dialog's focus trap would
+ * otherwise own focus while it opens.
+ */
+export function buildOccurrenceRow(referenceText: string, sourcePath: string, lineNumber: number | null, open: () => void): HTMLLIElement {
+  const row = document.createElement('li');
+  row.className = 'moss-publish-preflight-row';
+
+  const reference = document.createElement('code');
+  reference.className = 'moss-publish-preflight-reference';
+  reference.textContent = referenceText;
+  row.appendChild(reference);
+
+  const source = document.createElement('div');
+  source.className = 'moss-publish-preflight-source';
+  const path = document.createElement('span');
+  path.className = 'moss-publish-preflight-path';
+  path.textContent = sourcePath;
+  // The full path only while the row cuts it short.
+  path.addEventListener('pointerenter', () => {
+    if (path.scrollWidth - path.clientWidth > 1) path.dataset.tooltip = sourcePath;
+    else delete path.dataset.tooltip;
+  });
+  source.appendChild(path);
+  if (lineNumber !== null) {
+    const line = document.createElement('span');
+    line.textContent = t('publish_preflight.line', { line: lineNumber });
+    source.appendChild(line);
+  }
+  row.appendChild(source);
+
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'moss-link--subtle moss-publish-preflight-open';
+  button.dataset.action = 'open-at-line';
+  button.textContent = lineNumber === null ? t('publish_preflight.open') : t('publish_preflight.open_at_line', { line: lineNumber });
+  button.addEventListener('click', open);
+  row.appendChild(button);
+  return row;
+}
+
+export async function refreshAndOpenPublishPreflight(
+  store: PublishPreflightStore<PublishPreflightProjection>,
+  folder: string,
+  onOpenAtLine: (request: PublishPreflightOpenRequest) => void,
+): Promise<boolean> {
+  return openPublishPreflightIfBroken(await store.refresh(folder), onOpenAtLine);
+}
+
+/**
+ * Present a completed broken projection.
+ * The event payload is deliberately complete even though the editor currently
+ * only opens the file; its exact selection/revision behavior lands next.
+ */
+export function openPublishPreflightIfBroken(
+  projection: PublishPreflightProjection | null,
+  onOpenAtLine: (request: PublishPreflightOpenRequest) => void,
+): boolean {
+  if (!projection?.missing_references.length && !projection?.drafts_linked?.length) return false;
+  new PublishPreflightModal({
+    projection,
+    onOpenAtLine,
+  }).open();
+  return true;
+}
+
+/** The host of the site's address, or `''` when it is unknown or unparsable. */
+export function hostOf(siteUrl: string | null | undefined): string {
+  if (!siteUrl) return '';
+  try {
+    return new URL(siteUrl.includes('://') ? siteUrl : `https://${siteUrl}`).host;
+  } catch {
+    return '';
+  }
+}
+
+/** Opened addresses become public; lost pages go offline. */
+type RemovalSection = 'opened' | 'lost';
+
+/** Which section a removal goes in, and its row's words (an opened row's
+ *  title already says them). No default: a new cause fails typecheck here
+ *  until it has both. */
+function described(cause: PendingRemoval['cause']): { section: RemovalSection; text: string | null } {
+  switch (cause.kind) {
+    case 'opened': return { section: 'opened', text: null };
+    case 'moved': return { section: 'lost', text: t('removed_addresses.cause_moved', { to: cause.to }) };
+    case 'still_in_folder': return { section: 'lost', text: t('removed_addresses.cause_in_folder') };
+    case 'generated': return { section: 'lost', text: t('removed_addresses.cause_generated') };
+  }
+}
+
+function sectionWords(section: RemovalSection, count: number): { title: string; body?: string; rowsLabel: string } {
+  const one = count === 1;
+  return section === 'opened'
+    ? {
+      title: t(one ? 'removed_addresses.opened_title_one' : 'removed_addresses.opened_title_many', { count }),
+      body: t(one ? 'removed_addresses.opened_body_one' : 'removed_addresses.opened_body_many'),
+      rowsLabel: t('removed_addresses.opened_rows_aria'),
+    }
+    : {
+      title: t(one ? 'removed_addresses.title_one' : 'removed_addresses.title_many', { count }),
+      rowsLabel: t('removed_addresses.rows_aria'),
+    };
+}
+
+export interface RemovedAddressModalOptions {
+  /** The engine's pending removals, as `get_pending_removals` returned them. */
+  removals: PendingRemoval[];
+  /** The site's host (`www.example.com`), or `''` to print bare addresses. */
+  host: string;
+  /** Record the acceptance of exactly the rows shown; `true` closes the modal
+   *  and continues the publish. */
+  onAccept: (paths: string[]) => Promise<boolean>;
+}
+
+export class RemovedAddressModal extends PreflightReportModal {
+  private accepting = false;
+
+  constructor(private readonly options: RemovedAddressModalOptions) {
+    super();
+  }
+
+  /** Escape and a backdrop click are Cancel, except while the acceptance is
+   *  being recorded: closing then would still let the publish fire. */
+  protected dismissable(): boolean {
+    return !this.accepting;
+  }
+
+  protected report(): PreflightReport {
+    const { removals, host } = this.options;
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'moss-btn moss-btn-secondary';
+    cancel.dataset.action = 'cancel';
+    cancel.textContent = t('removed_addresses.cancel');
+    cancel.addEventListener('click', () => this.close());
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'moss-btn moss-btn-primary';
+    accept.dataset.action = 'publish-anyway';
+    accept.textContent = t('removed_addresses.publish_anyway');
+    accept.addEventListener('click', () => {
+      this.accepting = true;
+      accept.disabled = cancel.disabled = true;
+      void this.options.onAccept(removals.map((r) => r.path)).then((accepted) => {
+        this.accepting = false;
+        // A failed record leaves the modal up for another try, rather than
+        // publishing something the engine will still refuse.
+        if (accepted) this.close();
+        else accept.disabled = cancel.disabled = false;
+      });
+    });
+    const rows: Record<RemovalSection, HTMLLIElement[]> = { opened: [], lost: [] };
+    for (const removal of removals) {
+      const { section, text } = described(removal.cause);
+      rows[section].push(this.row(removal, host, text));
+    }
+    // Opened leads, as in `moss deploy`'s refusal; each section counts only its own rows.
+    const [first, second] = (['opened', 'lost'] as const)
+      .filter((section) => rows[section].length)
+      .map((section) => ({ ...sectionWords(section, rows[section].length), rows: rows[section] }));
+    return {
+      title: first.title,
+      body: first.body,
+      rowsLabel: second ? `${first.rowsLabel} · ${second.rowsLabel}` : first.rowsLabel,
+      rows: second ? [...first.rows, this.heading(second.title), ...second.rows] : first.rows,
+      actions: [cancel, accept],
+    };
+  }
+
+  private row(removal: PendingRemoval, host: string, causeText: string | null): HTMLLIElement {
+    const row = document.createElement('li');
+    row.className = 'moss-publish-preflight-row';
+
+    const reference = document.createElement('code');
+    reference.className = 'moss-publish-preflight-reference';
+    reference.textContent = `${host}${removal.address}`;
+    row.appendChild(reference);
+    if (causeText === null) return row;
+
+    const cause = document.createElement('div');
+    cause.className = 'moss-publish-preflight-source';
+    const text = document.createElement('span');
+    text.className = 'moss-publish-preflight-cause';
+    text.textContent = causeText;
+    cause.appendChild(text);
+    row.appendChild(cause);
+    return row;
+  }
+}

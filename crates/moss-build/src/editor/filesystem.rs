@@ -18,7 +18,7 @@ use directory::list_directory_counted;
 // ── Public types ──────────────────────────────────────────────────────────
 
 pub use moss_core::source_edit::{EditorFileInfo, DirEntry, TreeNode, SpecialFileKind};
-pub use moss_core::source_edit::tree::{cmp_dir_entry, cmp_entry_fields, sort_tree_nodes, compute_folder_recency};
+pub use moss_core::source_edit::tree::{cmp_dir_entry, cmp_entry_fields, sort_facts, TreeSortFacts};
 
 // Re-export so downstream modules and tests can reference DateSource via
 // editor::filesystem::DateSource — single source of truth lives in moss-core.
@@ -131,7 +131,7 @@ pub fn walk_source_files(dir: &str, project_path: &str, visit: &mut dyn FnMut(&D
         }
         let rel = std::path::Path::new(&entry.path)
             .strip_prefix(project_path)
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .map(moss_core::slug::slashed)
             .unwrap_or_else(|_| entry.name.clone());
         visit(&entry, &rel);
     }
@@ -156,7 +156,7 @@ pub fn list_tree_inner(
 /// The walk with a memo ([`PublishDateMemo::with_folder`] lends one).
 ///
 /// Reads each `.md` file's first 4 KB once per (path, mtime) pair, caches
-/// the resolved publish date, and feeds the result into the five-zone sort.
+/// the facts the listing sort reads, and hands them to the core's tree.
 pub fn list_tree_inner_cached(
     path: &str,
     project_path: &str,
@@ -189,22 +189,23 @@ fn tree_listing(
 ) -> Result<(Vec<moss_core::source_edit::ListingEntry>, moss_core::source_edit::TreeOptions), crate::build::cloud_readiness::storage::Unavailable> {
     let root = crate::vault_root::VaultRoot::resolve(project_path);
     let directory = crate::vault_root::VaultRoot::resolve(path);
-    let relative = directory.path().strip_prefix(root.path()).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let relative = directory.path().strip_prefix(root.path()).map(moss_core::slug::slashed).unwrap_or_default();
     let options = moss_core::source_edit::TreeOptions {
         root_name: root.name().to_string(),
         path_prefix: project_path.to_string(),
         directory: relative.clone(), show_internal,
-        page_settings_dirs: crate::build::scan::classify::page_settings_dirs(project_path),
-        passthrough: Vec::new(),
+        page_settings_dirs: Default::default(),
+        passthrough: crate::build::site_config::get_build_passthrough(project_path).unwrap_or_default(),
     };
     let mut listing = Vec::new();
-    collect_tree_listing(path, project_path, &relative, show_internal, cache, &mut listing)?;
+    collect_tree_listing(path, project_path, root.name(), &relative, show_internal, cache, &mut listing)?;
     Ok((listing, options))
 }
 
 fn collect_tree_listing(
     path: &str,
     project_path: &str,
+    root_name: &str,
     relative: &str,
     show_internal: bool,
     cache: &PublishDateCacheView<'_>,
@@ -217,35 +218,32 @@ fn collect_tree_listing(
         path: relative.to_string(), is_dir: true, size: metadata.as_ref().map_or(0, |m| m.len()),
         modified: metadata.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()),
         file_id: metadata.as_ref().and_then(extract_file_id),
-        frontmatter: None, resolved_date: None, hidden,
+        frontmatter: None, facts: None, hidden,
     });
     for (entry, size) in entries {
         let rel = if relative.is_empty() { entry.name.clone() } else { format!("{relative}/{}", entry.name) };
         if entry.is_dir {
-            collect_tree_listing(&entry.path, project_path, &rel, show_internal, cache, listing)?;
+            collect_tree_listing(&entry.path, project_path, root_name, &rel, show_internal, cache, listing)?;
         } else {
-            let resolved_date = moss_core::source_edit::policy::is_page_path(std::path::Path::new(&entry.name)).then(|| resolve_md_date(&entry, cache));
+            let facts = moss_core::source_edit::policy::is_page_path(std::path::Path::new(&entry.name)).then(|| page_sort_facts(&entry, &rel, root_name, cache));
             listing.push(ListingEntry {
                 path: rel, is_dir: false,
                 size,
-                modified: entry.modified, file_id: entry.file_id, frontmatter: None, resolved_date, hidden: 0,
+                modified: entry.modified, file_id: entry.file_id, frontmatter: None, facts, hidden: 0,
             });
         }
     }
     Ok(())
 }
 
-/// Resolve an md file's publish date AND its `home: true` frontmatter marker
-/// from one cached 4 KB frontmatter read. Returns
-/// `(publish_date, date_source, home_marker)`.
-///
-/// Both are read via `read_frontmatter_only` → `frontmatter_map`, which covers
-/// both frontmatter dialects — so the tree flag now agrees with the build's
-/// `file_has_home_marker` instead of missing simplified frontmatter.
-fn resolve_md_date(
+/// The listing-sort facts of a page and its `home: true` marker, from one
+/// cached 4 KB frontmatter read, in either frontmatter dialect.
+fn page_sort_facts(
     entry: &DirEntry,
+    relative: &str,
+    root_name: &str,
     cache: &PublishDateCacheView<'_>,
-) -> (Option<String>, DateSource, bool) {
+) -> TreeSortFacts {
     let path = std::path::PathBuf::from(&entry.path);
     let mtime_secs = entry.modified.map(|m| m as u64).unwrap_or(0);
     let key = (path.clone(), mtime_secs);
@@ -273,22 +271,22 @@ fn resolve_md_date(
     // asking here would fire one request per evicted file per refresh — the
     // exact flood the cap exists to prevent, and unordered besides. The
     // supervisor sweeps the same vault; these files are already its business.
-    let (frontmatter, cacheable) = if crate::build::icloud::is_evicted(&path) {
-        (Default::default(), false)
+    let (prefix, cacheable) = if crate::build::icloud::is_evicted(&path) {
+        (String::new(), false)
     } else {
-        match read_frontmatter_only(&path) {
+        match read_prefix_text(&path) {
             Ok(fm) => (fm, true),
             // The stat misses pre-Sonoma `.name.icloud` stubs and an eviction
             // landing between the two calls.
             Err(e) if crate::build::icloud::is_offline_not_absent(&path, &e) => {
-                (Default::default(), false)
+                (String::new(), false)
             }
             // A deleted or unreadable file is not coming back on its own; the
             // fallback answer is the right one and worth caching.
-            Err(_) => (Default::default(), true),
+            Err(_) => (String::new(), true),
         }
     };
-    let resolved = moss_core::source_edit::tree::resolve_md_date(&entry.name, entry.modified, &frontmatter);
+    let resolved = sort_facts(relative, root_name, &prefix);
 
     if cacheable {
         let mut guard = cache.lock().expect("publish-date cache poisoned");
@@ -318,16 +316,21 @@ pub(crate) fn first_free(path: &std::path::Path, claimed: impl Fn(&std::path::Pa
 
 // ── Frontmatter helper for tree construction ──────────────────────────────
 
+/// The core's bounded frontmatter prefix of a file, as text.
+fn read_prefix_text(path: &std::path::Path) -> std::io::Result<String> {
+    use std::io::Read;
+    use moss_core::source_edit::tree::{prefix_text, FRONTMATTER_PREFIX_BYTES};
+    let file = std::fs::File::open(path)?;
+    let mut buf = Vec::with_capacity(FRONTMATTER_PREFIX_BYTES);
+    file.take(FRONTMATTER_PREFIX_BYTES as u64).read_to_end(&mut buf)?;
+    Ok(prefix_text(&buf))
+}
+
 /// Read and parse the core's bounded frontmatter prefix for tree construction.
 pub fn read_frontmatter_only(
     path: &std::path::Path,
 ) -> std::io::Result<std::collections::HashMap<String, serde_yaml::Value>> {
-    use std::io::Read;
-    use moss_core::source_edit::tree::{frontmatter_from_prefix, FRONTMATTER_PREFIX_BYTES};
-    let file = std::fs::File::open(path)?;
-    let mut buf = Vec::with_capacity(FRONTMATTER_PREFIX_BYTES);
-    file.take(FRONTMATTER_PREFIX_BYTES as u64).read_to_end(&mut buf)?;
-    Ok(frontmatter_from_prefix(&buf))
+    read_prefix_text(path).map(|text| moss_core::frontmatter::frontmatter_map(&text))
 }
 
 // ── Publish-date resolution ────────────────────────────────────────────────
@@ -483,8 +486,8 @@ mod tests {
         assert_eq!(post.publish_date, Some("2025-11-15".to_string()));
         assert_eq!(post.date_source, DateSource::Frontmatter);
 
-        assert!(undated.publish_date.is_some());
-        assert_eq!(undated.date_source, DateSource::Ctime);
+        assert_eq!(undated.publish_date, None);
+        assert_eq!(undated.date_source, DateSource::None);
 
         assert_eq!(image.publish_date, None);
         assert_eq!(image.date_source, DateSource::None);
@@ -504,7 +507,7 @@ mod tests {
         // Same cache view across both calls — same project root.
         let mut entries: std::collections::HashMap<
             (std::path::PathBuf, u64),
-            (Option<String>, DateSource, bool),
+            TreeSortFacts,
         > = std::collections::HashMap::new();
 
         // First call: parses file, populates cache.
@@ -607,13 +610,14 @@ mod tests {
         for f in [
             "index.md", "index.html", "AGENTS.md", "footer.md", "404.md", "welcome-email.md", "about.md",
             "fr/index.md", "fr/index.html", "fr/footer.md", "docs/footer.md", "docs/index.md", "docs/index.html",
+            "lab/index.md", "lab/index.html",
             ".moss/footer.md",
         ] {
             let path = proj.join(f);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "# x").unwrap();
         }
-        std::fs::write(proj.join(".moss/config.toml"), "[build]\npassthrough = [\"index.html\", \"fr/index.html\"]\n").unwrap();
+        std::fs::write(proj.join(".moss/config.toml"), "[build]\npassthrough = [\"index.html\", \"fr/index.html\", \"!lab\"]\n").unwrap();
 
         let tree = list_named_project(&proj);
         fn collect(node: &TreeNode, root: &str, out: &mut Vec<(String, SpecialFileKind)>) {
@@ -633,6 +637,7 @@ mod tests {
             vec![
                 ("404.md".to_string(), NotFound),
                 ("AGENTS.md".to_string(), AgentInstructions),
+                ("docs/index.md".to_string(), PageSettings),
                 ("footer.md".to_string(), Footer),
                 ("fr/footer.md".to_string(), Footer),
                 ("fr/index.md".to_string(), PageSettings),
@@ -772,7 +777,7 @@ mod tests {
         // detect_root_home_source (commands.rs) — the root editor surface
         // deliberately shows the "create home page" CTA instead of silently
         // adopting a random article as the SITE home, and the tree's
-        // "Create home file" context item must agree with it. A marker,
+        // "Create home page" context item must agree with it. A marker,
         // index stem, or self-named note at the root still elects (covered
         // by the other is_home_* tests).
         let dir = tempfile::tempdir().unwrap();
@@ -791,7 +796,7 @@ mod tests {
     fn is_home_flags_lang_suffixed_index() {
         // A lang-suffixed index (`index.zh-hans.md`, election priority 2) is
         // the folder's home — the old frontend mirror gave it rank 1 (≠ 0)
-        // and wrongly offered "Create home file" for such folders.
+        // and wrongly offered "Create home page" for such folders.
         let dir = tempfile::tempdir().unwrap();
         let proj = dir.path().join("docs");
         std::fs::create_dir(&proj).unwrap();
@@ -912,13 +917,13 @@ mod listing_parity_tests {
             let raw: Vec<_> = walkdir::WalkDir::new(dir.path()).into_iter().map(|entry| {
                 let entry = entry.unwrap();
                 let meta = entry.metadata().unwrap();
-                let relative = entry.path().strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
+                let relative = moss_core::slug::slashed(entry.path().strip_prefix(dir.path()).unwrap());
                 moss_core::source_edit::ListingEntry {
                     path: relative, is_dir: meta.is_dir(), size: meta.len(),
                     modified: meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()),
                     file_id: extract_file_id(&meta),
                     frontmatter: (!meta.is_dir()).then(|| std::fs::read_to_string(entry.path()).unwrap()),
-                    resolved_date: None, hidden: 0,
+                    facts: None, hidden: 0,
                 }
             }).collect();
             let byte_options = moss_core::source_edit::TreeOptions {
@@ -929,7 +934,7 @@ mod listing_parity_tests {
             let from_bytes = moss_core::source_edit::build_tree_root(&raw, &byte_options);
             assert_eq!(serde_json::to_value(&desktop).unwrap(), serde_json::to_value(&from_bytes).unwrap());
             let names: Vec<_> = desktop.children.as_ref().unwrap().iter().map(|c| c.name.as_str()).collect();
-            assert_eq!(&names[..5], ["chosen.md", "index.md", "dated.md", "2024-01-01-post.md", "plain.md"]);
+            assert_eq!(&names[..4], ["chosen.md", "dated.md", "2024-01-01-post.md", "notes"]);
         }
     }
 }

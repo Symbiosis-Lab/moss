@@ -13,7 +13,6 @@ function imageEnv(requestUrl: string, width = 800, rung_widths: number[] = [], o
     } as any,
     url: null, anchor: null, resolved_path: null,
     message: null, candidates: [],
-    folder: null,
   };
 }
 

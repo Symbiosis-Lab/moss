@@ -2,7 +2,7 @@
 // thing to do about it; it offers quitting only for providers that are apps.
 import { describe, it, expect, afterEach } from "vitest";
 import { setLocale } from "../../../i18n";
-import { stalledLines } from "../cloud-wait";
+import { cloudWaitSpec, stalledLines } from "../cloud-wait";
 
 describe("stalledLines", () => {
   afterEach(() => setLocale("en"));
@@ -32,5 +32,17 @@ describe("stalledLines", () => {
       title: "Google 云端硬盘 没有发送文件。",
       hint: "退出 Google 云端硬盘，然后重新打开。",
     });
+  });
+});
+
+// The tip names a Finder menu item that exists, so a provider without a row
+// gets no tip at all.
+describe("cloudWaitSpec tip", () => {
+  afterEach(() => setLocale("en"));
+
+  it("tells a Nextcloud user which menu item keeps the folder downloaded", () => {
+    const { tip } = cloudWaitSpec(3, 10, false, { id: "nextcloud", label: "Nextcloud" });
+    expect(tip).toContain("Always Keep Downloaded");
+    expect(tip).toContain("Nextcloud");
   });
 });

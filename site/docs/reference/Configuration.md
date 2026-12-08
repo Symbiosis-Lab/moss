@@ -1,13 +1,13 @@
 ---
 title: Configuration
 url: configuration
-weight: 28
+order: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Command line]]"]
 ---
 
-A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place. A site with no settings needs no file at all.
+A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place.
 
 ```toml
 min_moss_version = "0.15.28"
@@ -21,7 +21,7 @@ search = true
 "/old-post/" = "/writings/new-post/"
 ```
 
-moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem; in the other tables it is ignored without a word, so check the spelling against this page.
+moss reads the file on every build. A misspelt key in `[site]` gets a note naming the key it probably meant, and one in `[fields]`, `[map]`, `[members]` or `[services.booking]` is reported as a problem, and in `[members]` and `[services.booking]` it is an error; in the other tables it is ignored without a word.
 
 ## The top of the file
 
@@ -44,15 +44,16 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
 | `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
+| `children_count` | string | unset | What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by \|, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it. |
 | `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
 | `color_scheme` | string | `auto` | Colour scheme: "auto" follows the reader's saved choice or OS preference; "light" and "dark" fix the palette and omit the theme toggle, keeping search and language controls. |
 | `comments` | bool | unset | false hides comments on every page; true shows them on pages that do not set `comments:` themselves. Unset follows each page's plugin default. |
 | `content_width` | string | unset | Width preset of the reading column, "wide", "full", or "screen" (the full column, with every top-level grid and band as wide as the window). A page's own `content_width:` overrides it. |
 | `credit` | string | unset | The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false. |
 | `embeddable_on` | string[] | unset | Other sites that may show this one in an `<iframe>`, as origins, e.g. `["https://example.org"]`; at most 10. Sent with each publish to mosspub.com hosting, which otherwise lets only the site itself frame its pages. A value that is not a list of origins stops the publish. |
-| `floating_nav` | bool | `false` | Show the floating contents bar (on scroll-up) and, on wide screens, the contents ruler in the left margin, on every page whose sections are worth listing: at least two sections each holding 80 words of paragraphs, quotes or list items. A page of headings over cards and short link lists gets none. `contents: pictures` brings them on its own page without this. |
+| `floating_nav` | bool | `false` | Let readers move around the site from a page's path (`breadcrumb: true` on the home page): pressing a folder's word opens the folder's pages, and the path comes back as a bar on scroll-up, on every page that has one. Where the page's sections are worth listing (at least two, each holding 80 words of paragraphs, quotes or list items) the bar also opens them, and on wide screens they stand in the left margin. `contents: pictures` brings both on its own page without this. |
 | `hard_line_breaks` | bool | `true` | A single line break in Markdown renders as a line break, as in Obsidian. false restores CommonMark's soft wrap. |
-| `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. `true` is the default and adds none: a heading carries the mark when its id is named (`## Setup {#setup}`) or its page has at least two sections of 80 words. Heading ids are written either way. |
+| `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. By default every section heading carries it; a `:::grid` cell's heading only when its id is named (`### Setup {#setup}`). Heading ids are written either way. |
 | `header` | string | `brand` | Header layout: "brand" shows the site name first; "nav" shows the link list first, opening with a Home link. |
 | `header_scroll` | string | `static` | Whether the header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays; "hide" stays, slides out of view once the reader scrolls down past it and slides back on any scroll up. Without JavaScript or under reduced motion "hide" is "sticky". Ignored when `header` is "none". |
 | `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
@@ -68,9 +69,42 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `search_engines` | bool | unset | Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`. |
 | `series_position` | bool | `true` | Show where a page sits in its series ("2 of 4") under previous and next. false leaves the arrows and the series link. |
 | `share_cover` | string | `auto` | Which picture a page's link preview shows when its cover is not landscape. "auto" shares a landscape cover as it is and a portrait or square one inside moss's generated card. "as-is" shares a page's own cover, or its first usable body picture, whatever its shape; only a page with no picture gets the generated card. Any other value stops the build. |
+| `sharing_cards` | bool | `true` | Draw a card for the link preview of a page with no picture, and of one whose cover is not landscape. false draws no card: a page with a picture shares it whatever its shape, a page with none shares no picture, and the next publish removes the cards already online. |
 | `typesetting` | string | unset | "vertical" sets the text in vertical columns, for CJK sites. Unset is horizontal. |
 | `url` | string | unset | The address the site is published at, path included when it is served under one: "https://example.org/" or "https://example.edu/~alice/". Canonical links, feeds and the sitemap start with it, and every link the site makes is put under its path. Replaces `domain`, which is still read when `url` is absent. |
 <!-- auto:end:site-settings -->
+
+### Search and AI switches
+
+`search_engines`, `ai_answers` and `ai_training` are the same switches as **Search & AI** in the app:
+
+```toml
+[site]
+search_engines = true
+ai_answers = true
+ai_training = false
+```
+
+- `ai_training = false` asks eight training crawlers, among them GPTBot, ClaudeBot and Google-Extended, not to read the site in `robots.txt`, adds `noai, noimageai` to every page, and reserves text and data mining in `/.well-known/tdmrep.json`.
+- `search_engines = false` adds `noindex` to every page, drops the sitemap line from `robots.txt`, and asks the AI search crawlers, such as OAI-SearchBot and PerplexityBot, to stay away. Google and Bing are never blocked, because they have to read a page to see its `noindex`.
+- `ai_answers = false` asks assistants such as ChatGPT-User and Claude-User not to fetch pages, and stops publishing `llms.txt`.
+
+A site that sets none of the three gets only the `robots.txt` request against training. Setting any one of them turns on the full set: the page tags and `tdmrep.json` too. `ai_policy` sets all three together (`"standard"`, `"unrestricted"`, `"restricted"`); a switch set on its own wins over it.
+
+### Search box
+
+`search = true` gives every page a search box at the next build (off by default; the app's **Search box** switch in Site settings writes it). The search runs in the visitor's browser. It finds every published page; Chinese text is split into words; the members-only part of a page and the not-found page are left out; a site that asks search engines to stay away keeps its own search whole.
+
+### Domain
+
+The domain is `[site] url`, kept in the folder so it moves with the site; `moss domain link` writes it. A domain bought in moss can be moved to another of the owner's sites from the app's **Domain** box.
+
+| DNS host | Status | How |
+|---|---|---|
+| moss | Built in | Buy the domain in moss: nothing to set |
+| Any DNS host | Any service | Add the records moss shows |
+
+If a purchase takes longer than a few minutes, moss keeps trying, even after the connection drops. moss sets the records and gets the certificate for a domain bought through it; for a domain you own, it shows the records to add and checks them.
 
 ## Redirects, terms, forms and readers
 
@@ -112,8 +146,10 @@ fields = ["author", "editor"]
 - `line`: true draws the kind's names on a page as links, one line per field, false draws none. Defaults to true for a place-typed kind and false for any other.
 - `cards`: true shows the kind's names on listing cards.
 - `nav`: true adds the kind's root page to the nav bar.
-- `weight`: an integer placing the kind's nav entry among the pages by weight.
+- `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
+- `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
+- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.
 
 ### `[services.forms]`
 
@@ -138,7 +174,7 @@ join = "open"
 ```
 
 - `join` is open (default) or invite. Invalid values stop the build.
-- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Written to /.moss-email/sender.json on the moss host only, never to members.json.
+- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Kept beside the build output, never in it, and sent to moss alone; never in members.json.
 - Members pages publish only the preview before <!--members-only-->; without a marker no body is public. Paid pages remain restricted.
 
 ### `[services.booking]`
@@ -180,11 +216,117 @@ Each part of the site that talks to an outside service has a `[services.<part>]`
 | `[services.email]` | `provider` (`"buttondown"`) and `api_key`. |
 | `[services.<plugin>]` | A plugin's own site settings, with the keys its manifest declares under `contributes.site_settings` ([[Plugin reference]]). |
 
-`moss provider connect` and `disconnect` write these for you. Each service's own page says what it does, starting with [[Subscribers]].
+`moss provider connect` and `disconnect` write these for you.
+
+## Providers
+
+Each part of a site can be served by moss, by another service, or by a plugin. "Built in" means nothing to set on a site published with moss.
+
+### Hosting
+
+| Host | Status | What it takes |
+|---|---|---|
+| moss | Built in | An email address |
+| GitHub Pages | Plugin | A GitHub account |
+| IPFS | Plugin | A Pinata account, or your own IPFS node |
+| OnionPress | Plugin | Nothing: the site gets a `.onion` address on the Tor network |
+| Your own server | Built in | A server you can reach over SSH or SFTP |
+| Any other host | Any service | Upload the folder `moss build` writes |
+
+The host is chosen under **Deployment** in the site's settings, or by `[hooks] deploy`:
+
+```toml
+[hooks]
+deploy = "github"   # or "ipfs", "onionpress"; leave it out to publish with moss
+```
+
+Your own server is set with `moss publish <folder> --to deploy@example.com:/var/www/html`, which writes `[deploy.server]` and `deploy = "server"`.
+
+The next publish goes to the new host; the old host keeps the last copy sent to it until taken down there. For GitHub Pages, the gear button at the right edge of the window opens the site's settings, and **+** under the tabs adds the host: moss shows a code to enter on GitHub to sign in, creates the repository if it does not exist, turns on Pages and pushes the built site. On any other host, the subscribe box, visit counts and members-only pages don't work, and forms need a service of their own.
+
+### Analytics
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| GoatCounter | Any service | Your GoatCounter address |
+| Another analytics script | Any service | The script's address |
+
+```toml
+[services.analytics]
+provider = "goatcounter"
+script = "https://yoursite.goatcounter.com/count"
+```
+
+For another service, `script` alone adds its script to every page, which works for a script that needs only its address. A site hosted by moss is counted without any setting; a site published elsewhere is counted only with a `script` or an analytics plugin. Visits already in the folder stay, and a new service counts from the day of the switch.
+
+### Comments
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| Your own Artalk server | Any service | Its address |
+
+```toml
+[services.comments]
+enabled = true
+```
+
+Comments are off until enabled. On a site published with moss, moss runs them, and each build or publish brings in the comments that have arrived. To use your own [Artalk](https://artalk.js.org/) server on any host, add its address:
+
+```toml
+[services.comments]
+enabled = true
+server_url = "https://comments.example.com"
+```
+
+### Forms
+
+A form needs no setting when the folder has a site on moss's service. To send entries to another service, give its address; each form posts to that address followed by `/` and the form's name (see `[services.forms]` above). Without a site on moss's service a form shows only once an endpoint is set. `enabled = false` turns every form off.
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| Any form service | Any service | The address it takes entries at |
+
+### Subscribers
+
+| Provider | Status | What it takes |
+|---|---|---|
+| moss | Built in | Nothing to set |
+| A list from Substack, Kit or Ghost | Coming soon | The export file from that service |
+| Another newsletter service | Any service | A link to its own sign-up page |
+
+The newsletter sends from sites published with moss; a site on another host cannot send from moss yet. A sign-up page elsewhere is a link on the site, in a button block if wanted; that service keeps the list and nothing of it comes back to the folder. People added with **+ Add** get no confirmation email. On a site in several languages the language is picked first, so each reader hears from the site in theirs. Replies to a letter go to the email in settings (**Reply-to**, `[members] reply_to`).
+
+### Members-only pages
+
+Anyone can subscribe and read, unless `join = "invite"`: then only readers already on the list, added or imported, can open members-only pages.
+
+```toml
+[members]
+join = "invite"
+```
+
+Members-only pages need a host that checks who is subscribed, so they work on sites published with moss; on another host everyone sees the public version. If a publish would open a page that was members-only to everyone, moss asks first.
+
+### Channels
+
+Copies link back on their own. `link_back = false` under `[syndication]`, or under `[channels.<name>]` for one network, leaves the link off.
+
+| Network | Status |
+|---|---|
+| Email to your subscribers | Built in |
+| Bluesky | Plugin |
+| Mastodon | Plugin |
+| X | Plugin |
+| LinkedIn | Plugin |
+| Threads | Plugin |
+| Matters | Plugin |
 
 ## `[channels.<id>]`
 
-One table per channel, the networks each post is copied to ([[Channels]]). The table being there is what turns the channel on; it can be empty.
+One table per channel, the networks each post is copied to (see Channels under Providers). The table being there is what turns the channel on; it can be empty.
 
 | Key | Meaning |
 |---|---|
@@ -194,7 +336,7 @@ One table per channel, the networks each post is copied to ([[Channels]]). The t
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings]]).
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). Quote non-ASCII names in TOML, as in `[fields."階段"]`. In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 
 | Key | Meaning |
 |---|---|
@@ -204,8 +346,25 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | `label` | The name shown beside the value; a string, or a table with one per language. |
 | `text` | For a `url`, the link's text. |
 | `in` | The folders whose pages take the field. |
-| `card` | `true` also shows it on the page's card in listings. Not on a `group`. |
+| `card` | `true` also shows it on the page's card in listings. Not on a `group`. A `url` with `text` is drawn there as its own link (`.moss-card-action`). |
+| `until` | For a `url` with `card = true` and `text`, a `date` field: the card's link is gone after that day. |
 | `pictures` | With `place = "end"`, how many pictures each linked page shows, 1 to 12. |
+
+What a page writes for each type, and what plugins receive:
+
+| Type | A page writes | Plugins receive |
+|---|---|---|
+| `text` | any text | the text |
+| `number` | `48.1` | the number |
+| `date` | `1930-10-12`, `1930-10` or `1930`; `1923?` uncertain, `~1930` approximate, `1930%` both | `{ value, precision, qualifier }` |
+| `url` | `https://…` or `/path/` | the address |
+| `choice` | one of the values in `of` | `{ value, label }`, the label in the page's language |
+| `period` | `1927/1933` or `1927–1933`, `1927/..` for an open end, or one date | `{ start, end, open, text }`, each date as `{ value, precision, qualifier }`; `open` is true only for an interval with no end |
+| `count` | `1,250 flats` | `{ number, noun, text }`, or `{ text }` when the value is not a number followed by a noun |
+| `page`, `pages` | `"[[Page name]]"` or `"[[Page name\|text]]"`, or an `https://` address for a page elsewhere | `{ target, alias? }` per page of the site, `{ url }` per address |
+| `group` | no value of its own: it names other fields in `of` and is drawn as one element (see below) | nothing; a page that writes a value for it gets a warning |
+
+Quote a page link in frontmatter, since unquoted `[[…]]` reads as a nested list.
 
 moss's own page settings can't be declared again, apart from `description`, `publisher` and `tagline`, which take a `place` and a `label`.
 
@@ -297,7 +456,9 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 | Key | Meaning |
 |---|---|
 | `[build] passthrough` | Paths copied into the site as they are, such as a folder of HTML; a leading `!` leaves one out. |
-| `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2. |
+| `[build] guest` | Folders anyone may write in, such as a shared cloud folder: `guest = ["Gifts/New"]`. A page there is its name, its text and its http and https links, and stays out of search engines; a folder inside one publishes only when it is named too. |
+| `[build] plain` | Folders whose pages hold text, links and pictures only: `plain = ["Gifts"]`. They are the site's own otherwise, with index pages and a place in search engines. |
+| `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2; on a disk that cannot copy files cheaply, 2. |
 | `[build] prune_orphaned_images` | `false` keeps processed pictures no page uses any more. |
 | `[history] enabled` | `false` stops each publish from saving a version in `.moss/history/`. |
 | `[editor] attachment_folder` | The folder, inside the site, where pictures you paste into the editor go. Unset, they go beside the page. |
@@ -306,20 +467,20 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 
 | Key | Meaning |
 |---|---|
-| `deploy` | Where `moss deploy` publishes: `"moss"`, `"server"` (your own server over SSH, which `moss deploy --to` sets up) or the name of a deploy plugin ([[Hosting]]). |
+| `deploy` | Where `moss publish` sends the site: `"moss"`, `"server"` (your own server over SSH, which `moss publish --to` sets up) or the name of a deploy plugin (see Hosting under Providers). |
 | `process` | The plugins whose `process` hook runs before each build, in order. |
 
 ## Written by moss
 
 Some tables are kept by moss commands. Leave them to the command:
 
-- `[deploy]` and `[deploy.server]`: written by `moss deploy`.
+- `[deploy]` and `[deploy.server]`: written by `moss publish`.
 - `[site] url`: written by `moss domain link`.
 - `environment`: written by `moss env`.
 - `[channels.email] provider` and the `[services.*]` providers: written by `moss provider connect`.
 - `[redirects]`: `moss import` adds lines for the old addresses of the pages it brings in, and keeps the ones you wrote.
 
-A plugin's own settings used to live in `[plugins.<name>]`. moss still reads that table for a plugin whose folder has no `config.json` or `config.toml`, and never shows it to plugins.
+`[plugins.<name>]` is read for a plugin whose folder has no `config.json` or `config.toml`, and is never shown to plugins.
 
 ## What plugins see
 

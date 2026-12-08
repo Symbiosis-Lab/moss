@@ -528,17 +528,9 @@ pub(crate) fn retarget_root_relative(
         if text_ref == old_root_rel {
             return Some(new_root_rel.to_string());
         }
-        let old_no_ext = Path::new(old_root_rel)
-            .with_extension("")
-            .to_string_lossy()
-            .replace('\\', "/");
+        let old_no_ext = moss_core::slug::slashed(&Path::new(old_root_rel).with_extension(""));
         if text_ref == old_no_ext {
-            return Some(
-                Path::new(new_root_rel)
-                    .with_extension("")
-                    .to_string_lossy()
-                    .replace('\\', "/"),
-            );
+            return Some(moss_core::slug::slashed(&Path::new(new_root_rel).with_extension("")));
         }
         return None;
     }

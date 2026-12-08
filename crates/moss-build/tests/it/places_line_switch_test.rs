@@ -208,3 +208,23 @@ fn a_page_titled_with_its_place_gets_no_line_but_its_card_still_names_the_place(
     assert!(!article.contains("moss-place-line"), "the line would only repeat the title: {article}");
     assert!(listing.contains("moss-card-meta") && listing.contains("Report"), "card meta must still name the place: {listing}");
 }
+
+#[test]
+fn a_place_kinds_shapes_file_frames_its_region_pages() {
+    let region_map = |shapes: &str| {
+        let tmp = std::env::temp_dir().join(format!("moss_region_shapes_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let _cleanup = Cleanup(tmp.clone());
+        write(&tmp, ".moss/config.toml", &format!("schema_version = 6\n\n[site]\nlang = \"en\"\n\n[terms.places]\ntype = \"place\"\nfields = [\"location\"]\n{shapes}"));
+        write(&tmp, ".moss/places.toml", "[\"Deutschland\"]\nprecision = \"country\"\n\n[\"Sachsen\"]\nprecision = \"region\"\nparent = \"Deutschland\"\n\n[\"Leipzig\"]\nlat = 51.34\nlng = 12.37\nprecision = \"city\"\nparent = \"Sachsen\"\n");
+        let states = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/shapes/germany-states.geojson")).unwrap();
+        write(&tmp, "maps/states.geojson", &states);
+        write(&tmp, "index.md", "---\ntitle: Home\n---\n\nHi.\n");
+        write(&tmp, "posts/report.md", "---\ntitle: Field report\nlocation: Leipzig\n---\n\nText.\n");
+        let result = crate::site::build_full(&tmp.to_string_lossy());
+        assert!(result.is_ok(), "build failed: {result:?}");
+        let html = read_page(&MossPaths::new(&tmp).staging_dir(), "places/sachsen/index.html");
+        html.split("<figure class=\"moss-place-map\"").nth(1).expect("the region page draws a map").split("</svg>").next().unwrap().to_string()
+    };
+    assert_ne!(region_map("shapes = \"maps/states.geojson\"\n"), region_map(""), "Sachsen is framed on its outline, not on its one town");
+}

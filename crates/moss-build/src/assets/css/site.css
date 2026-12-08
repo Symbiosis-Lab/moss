@@ -671,11 +671,19 @@ article h6 {
 }
 
 /* Section permalink anchors (moss-heading-anchor), trailing a body heading.
-   The mark's space is always reserved and only opacity changes, so revealing
-   it never moves a line; the word joiner keeps it on the last word's line. */
+   The link is empty and its line has no height, so a heading wraps and stands
+   as it would with no mark. The glyph is drawn after the last letter, in the
+   page's gutter where the line is full, and its size is capped to fit there.
+   The build puts the link in one box with the heading's last run of text, so a
+   theme's flex or grid heading gains no item by it. */
 .moss-heading-anchor {
+  --_start: min(0.35em - 8px, var(--moss-container-padding) - 24px);
   position: relative;
-  margin-inline-start: 0.3em;
+  /* How far the glyph and its target reach past the heading's end:
+     heading-anchor.js compares it with the gutter. */
+  scroll-margin-inline-end: max(4px + 0.7em, 24px + var(--_start));
+  font-size: min(0.8em, (var(--moss-container-padding) - 4px) / 0.7);
+  line-height: 0;
   font-weight: 400;
   color: color-mix(in oklch, var(--moss-color-text-secondary) 45%, var(--moss-color-bg));
   text-decoration: none;
@@ -687,18 +695,54 @@ article h6 {
   user-select: none;
 }
 .moss-heading-anchor::after {
-  content: "\2060#";
-  font-size: 0.8em;
+  content: "#";
+  position: absolute;
+  inset-block-start: calc(50% - 0.6em);
+  inset-inline-start: calc(100% + 4px);
+  inline-size: 0.7em;
+  line-height: 1.2;
 }
-/* A 24px target centred on the glyph, whatever the heading's size. */
+/* A 24px target centred on the glyph, or ending with the gutter where that is
+   narrower. */
 .moss-heading-anchor::before {
   content: "";
   position: absolute;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
+  inset-block-start: calc(50% - 12px);
+  inset-inline-start: calc(100% + var(--_start));
   inline-size: 24px;
   block-size: 24px;
-  translate: -50% -50%;
+}
+/* Chromium breaks before an empty inline link where balanced text fills its
+   line to the pixel, so the link is a box: without width, and on the text's
+   baseline by the target's own line. After a year range wider than the column
+   a box would take a line of its own, and so it would in Chromium after a
+   closing mark narrowed to fit its line; there the link stays inline. */
+.moss-heading-anchor:where(:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end])) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  contain: inline-size;
+}
+.moss-heading-anchor:where(:not(.moss-nobreak + .moss-heading-anchor, [data-wide-end]))::before {
+  content: "\200b";
+  position: static;
+  flex: none;
+  margin-block: -12px;
+  margin-inline: var(--_start) calc(-24px - var(--_start));
+  line-height: 24px;
+}
+/* After an author's element the link is the heading's own child, an item with
+   a gap where a theme lays the heading out with flex or grid, so it waits for
+   heading-anchor.js to say it fits. Any link goes where the gutter is too
+   narrow for it. */
+:is(h1, h2, h3, h4, h5, h6) > .moss-heading-anchor:not([data-fits="yes"]),
+.moss-heading-anchor[data-fits="no"] {
+  display: none;
+}
+/* The id a heading had before: only a place to land, so out of the flow. */
+:is(h1, h2, h3, h4, h5, h6) > span[id]:first-child:empty {
+  position: absolute;
+  place-self: start;
 }
 :is(h1, h2, h3, h4, h5, h6):hover .moss-heading-anchor,
 .moss-heading-anchor:hover,
@@ -711,12 +755,24 @@ article h6 {
     opacity: 0.4;
   }
 }
+/* The link has no width, so its ring goes round the glyph. */
 .moss-heading-anchor:focus-visible {
+  outline: none;
+}
+.moss-heading-anchor:focus-visible::after {
+  outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: 2px;
 }
 .moss-heading-anchor:hover,
 .moss-heading-anchor:focus-visible {
   color: var(--moss-color-accent-hover);
+}
+/* heading-anchor.js sets this on the press. */
+.moss-heading-anchor[data-copied] {
+  opacity: 1;
+}
+.moss-heading-anchor[data-copied]::after {
+  content: "✓";
 }
 /* scroll-padding-top on the root scroll container covers EVERY fragment
    target in one declaration — headings, footnote markers, footnote endnote
@@ -991,8 +1047,9 @@ main {
 /* `[site] header = "none"`: with no header band the page's first element would
    sit at the window's top edge. Give it the space the header's own top padding
    would have, below any notch. A page that opens with a hero keeps its picture
-   at the edge. A `chrome: none` page has no header either. */
-:is(body:has(> .moss-nav-island[data-header="none"]), body[data-chrome="none"]):not(:has(> .moss-hero)) > main {
+   at the edge. The controls are loose at the top only where there is no
+   header: a headerless site, a `chrome: none` page. */
+body:has(> .nav-icons):not(:has(> .moss-hero)) > main {
   padding-block-start: calc(var(--moss-space-lg) + env(safe-area-inset-top, 0px));
 }
 
@@ -1810,6 +1867,18 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 }
 .moss-subscribe-form[data-state="error"] .moss-subscribe-status__icon {
   color: var(--moss-error, #c85450);
+}
+
+/* --- confirm: the mailed link opened this page; one line and the button, the
+   questions of a longer form included. Through loading and an error too. --- */
+.moss-subscribe-form[data-confirm] > :not(.moss-btn-slot, .moss-subscribe-status) { display: none; }
+.moss-subscribe-form[data-confirm] .moss-subscribe-status {
+  order: -1;
+  flex: 1;
+  min-inline-size: 0;
+  margin-block-start: 0;
+  opacity: 1;
+  transform: none;
 }
 
 /* Reduced motion jump-cuts to end states. The spinner
@@ -2645,7 +2714,7 @@ body > header .site-name {
   white-space: nowrap;
 }
 
-.breadcrumb-segment:hover {
+.breadcrumb-segment:is(:hover, [aria-expanded="true"], [aria-busy="true"]) {
   color: var(--moss-color-text);
 }
 
@@ -2654,7 +2723,7 @@ body > header .site-name {
   font-weight: 500;
 }
 
-/* Phone (≤ 32rem): a deep trail — 河灣 · 週刊 / 評選 / 小說組 / 第二屆 /
+/* Phone (≤ 32rem): a deep trail — 河灣 · 週刊 / 年鑑 / 小說組 / 第二屆 /
    雨季裡的一封信… — has no room left for a 5-character parent segment once
    the site name and four separators have taken their
    share, so the floor drops to 3em and the separators tighten. Everything else
@@ -2858,6 +2927,11 @@ body > header .site-name {
   opacity: 0;
 }
 
+/* Its panel opens where the pill stands. */
+[data-tooltip][aria-expanded="true"]::after {
+  opacity: 0;
+}
+
 /* Placed by hint-place.ts: on hover/focus entry it measures the pill and the
    host and sets `--moss-hint-x` so the pill always lands inside the viewport,
    whatever the host's position and however long the hint. Every hint host is
@@ -2910,8 +2984,8 @@ body > header .site-name {
   flex-wrap: wrap;
   /* A line shorter than the box (the phone band holds a trail masthead's rows at the toggles' height) centres in it, level with the toggles. */
   align-content: center;
-  --moss-nav-link-gap: clamp(var(--moss-space-sm), 2vw, var(--moss-space-md));
-  gap: var(--moss-space-xs) var(--moss-nav-link-gap);
+  --_nav-link-gap: clamp(var(--moss-space-sm), 2vw, var(--moss-space-md));
+  gap: var(--moss-space-xs) var(--moss-nav-link-gap, var(--_nav-link-gap));
 }
 
 .nav-links a,
@@ -3158,7 +3232,7 @@ body > header .site-name {
   }
 
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) .nav-links > .nav-logo-strut {
-    margin-inline-end: calc(-1 * var(--moss-nav-link-gap));
+    margin-inline-end: calc(-1 * var(--moss-nav-link-gap, var(--_nav-link-gap)));
   }
 
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) .nav-links > .nav-logo-strut::before {
@@ -3524,12 +3598,14 @@ body > header .site-name {
 .moss-event-status {
   font-weight: 600;
 }
-.moss-event-link {
+.moss-event-link,
+.moss-card-action {
   color: inherit;
   text-decoration: none;
   border-bottom: 1px solid var(--moss-border-light);
 }
-.moss-event-link:hover {
+.moss-event-link:hover,
+.moss-card-action:hover {
   border-bottom-color: currentColor;
 }
 
@@ -4127,6 +4203,10 @@ body {
 }
 
 .moss-nav-island {
+  --moss-nav-island-measure: calc(
+    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
+    - 2 * var(--moss-container-padding)
+  );
   display: none;
   position: fixed;
   inset-inline: 0;
@@ -4134,6 +4214,8 @@ body {
   z-index: 100;
   padding-top: var(--moss-space-sm);
   padding-inline: var(--moss-container-padding);
+  /* Fixed, so outside the body's own inset, which moves the column. */
+  padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
   pointer-events: none;
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
@@ -4188,10 +4270,7 @@ body {
   /* Containing block for the progress rule and the two menus. Without it they
      resolve against the fixed wrapper and span the whole viewport. */
   position: relative;
-  max-inline-size: calc(
-    min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))
-    - 2 * var(--moss-container-padding)
-  );
+  max-inline-size: var(--moss-nav-island-measure);
   margin-inline: auto;
   display: flex;
   align-items: center;
@@ -4407,9 +4486,10 @@ body {
      closing picture, the top-of-page controls covering the opening;
    - anywhere else they are fixed in the slot the bar keeps free at its end.
    Both places are worked out from the bar's and the ruler's own geometry
-   tokens (on `body`), never retyped. A `chrome: none` page has the controls
-   with no island, so only in the first place. */
-:is(.moss-nav-island[data-header="none"] + .nav-icons, body[data-chrome="none"] > .nav-icons) {
+   tokens (on `body`), never retyped. A `chrome: none` page, or a headerless
+   home page with no bar, has the controls with no island, so only in the
+   first place. */
+body > .nav-icons {
   position: absolute;
   z-index: 100;
   --_top: calc(
@@ -4419,9 +4499,9 @@ body {
   --_end: calc(
     max(
       var(--moss-container-padding),
-      (100% - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
+      (100% - var(--moss-sidenote-inset, 0px) - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
     )
-    + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
+    + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
   );
   inset-block-start: var(--_top);
   inset-inline-end: var(--_end);
@@ -4538,11 +4618,12 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-menu {
   position: absolute;
   top: calc(100% + 6px);
-  z-index: 2;
+  z-index: 50; /* over the page's own controls, as .moss-nav-sub is */
   min-width: 12rem;
   max-width: min(22rem, 78vw);
   max-height: 60vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border: 1px solid var(--moss-border-light);
   border-radius: 10px;
@@ -4591,6 +4672,60 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 .moss-breadcrumb-more:focus-visible {
   outline: 2px solid var(--moss-color-ui-accent);
   outline-offset: -2px;
+}
+
+/* A folder's pages (path-menu.ts): its own page, then its listing, and under
+   each folder among them that folder's listing. The columns are on the list,
+   not the panel, because a scrolling box with columns scrolls sideways.
+   allow:runtime-token --moss-path-columns set on the panel by path-menu.ts,
+   the number of folders with rows, up to four. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) > ul {
+  columns: var(--moss-path-columns, 1) 11rem;
+  column-gap: 5px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li {
+  margin: 0;
+  break-inside: avoid;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a {
+  padding-inline-start: 30px;
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current] {
+  color: var(--moss-color-text);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  inline-size: 8px;
+  block-size: 2px;
+  margin-block-start: -1px;
+  background: var(--moss-color-ui-accent);
+}
+
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a[aria-current]::before {
+  inset-inline-start: 18px;
+}
+
+/* As wide as its columns, and no wider than the bar it hangs off. */
+:is(.moss-nav-island-menu, .moss-breadcrumb-menu):has(ul ul) {
+  width: calc(var(--moss-path-columns) * 14rem);
+  max-width: 100%;
+}
+
+.moss-nav-island-menu:has(ul ul) {
+  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-nav-island-measure));
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its
@@ -5064,13 +5199,16 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
    Shared Prefix-Link Pattern
    Used by moss-card (minimal variant) and moss-series-nav for consistent styling:
    - Flexbox with baseline alignment
-   - Prefix (date/arrow) stays fixed, doesn't wrap
+   - Prefix (date/arrow) keeps its width beside the title, and wraps only on a line of its own
    - Title wraps independently
    - Only title changes color on hover
    ========================================================================== */
 
+/* A prefix longer than half the line (an event's weekday, date, time and
+   place) puts the title on a line of its own. */
 .moss-prefix-link {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.5em;
   /* No rest-state underline (defeated the "underline only title on hover"
@@ -5079,7 +5217,6 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 }
 
 .moss-prefix-link-prefix {
-  flex-shrink: 0;
   color: var(--moss-color-muted);
 }
 
@@ -5090,6 +5227,12 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 
 .moss-prefix-link-title {
   color: var(--moss-color-text);
+  min-inline-size: 0;
+}
+
+/* The title claims half the line, so it is never squeezed to a letter a line. */
+.moss-prefix-link > :is(.moss-prefix-link-title, .moss-prefix-link-text) {
+  flex: 1 1 50%;
 }
 
 /* Only a row that links somewhere reacts; a row with no page stays still. */
@@ -5104,7 +5247,6 @@ body[data-contents="pictures"] [data-island-menu="sections"] a[data-pic] {
 }
 
 .moss-prefix-link-suffix {
-  flex-shrink: 0;
   color: var(--moss-color-muted);
   font-size: 0.875em;
 }
@@ -5248,6 +5390,12 @@ article .moss-cards[data-layout="minimal"] .moss-card a,
   margin-block-start: 0;
 }
 
+/* A list carries no space below itself, so text after it takes the space
+   prose leaves above one. */
+.moss-cards-container:has(> .moss-cards[data-layout="list"]) + p {
+  margin-block-start: var(--moss-space-2xl);
+}
+
 .latest-list {
   list-style: none;
   padding: 0;
@@ -5300,14 +5448,16 @@ article {
    are not justified. Structured components also opt out explicitly — see
    .review-colophon-details in review.css, and the card/grid opt-out below.
 
-   What this CANNOT do is tell Chinese text from English text: `lang` is emitted
-   on <html> only, never on individual paragraphs, so CSS has no way to ask what
-   language a given run is written in. An English paragraph in the body of a
-   Chinese page is therefore justified along with everything else. That is
-   tolerable at the article measure (38em, where the stretch per space is tiny)
-   and NOT tolerable in a card or grid cell, which is why those opt out. */
-html[lang^="zh"] article :is(p, li, blockquote) {
+   Prose holding inline code is left ragged: a run that cannot break drops to
+   the next line and justification spreads the rest of its line over wide gaps. */
+html[lang^="zh"] article :is(p, li, blockquote):not(:where(:has(code:not(pre code)))) {
   text-align: justify;
+}
+
+/* A passage in another language, and one holding a web or e-mail address, have
+   the same trouble. moss marks both, the first with its `lang`. */
+html[lang^="zh"] article :is(p, li, blockquote):where(:not(:lang(zh)), [data-address]) {
+  text-align: start;
 }
 
 /* Card and grid cells opt back out of justification. A cell is a couple of
@@ -5315,7 +5465,7 @@ html[lang^="zh"] article :is(p, li, blockquote) {
    even on a Chinese page — justified across that measure, English opens
    whitespace rivers. Written as a separate rule rather than a `:not()` on the
    rule above, because the exclusions are ancestors: the extra class puts this
-   at (0,2,1) against (0,1,2), so it wins wherever it applies. The `:is()` sits
+   at (0,2,1) against (0,1,3), so it wins wherever it applies. The `:is()` sits
    after a class, never straight after `html[lang^="zh"]` — see the heading
    note below for why that position is unsafe. */
 html[lang^="zh"] .moss-cards-container :is(p, li, blockquote),
@@ -5965,6 +6115,12 @@ article.container > [data-width] {
   inline-size: min(var(--moss-escape, 100%), 100cqi);
   max-inline-size: none;
   margin-inline: calc((100% - min(var(--moss-escape, 100%), 100cqi)) / 2);
+}
+
+/* A band wider than the column reaches into the margin where notes hang, and
+ * nothing can sit beside it, so it starts below every float above it. */
+article.container > :is([data-width="wide"], [data-width="page"], [data-width="screen"]):not(.moss-align-left, .moss-align-right) {
+  clear: both;
 }
 
 /* A full-width band reaches the window's edge, not `main`'s: body's
@@ -6622,7 +6778,7 @@ article a:where(:not(.moss-btn)):focus {
 @media (width < 48rem), (pointer: coarse) {
   .nav-links {
     row-gap: var(--moss-space-lg);
-    --moss-nav-link-gap: 19px;
+    --_nav-link-gap: 19px;
   }
 
   .nav-links a {
@@ -6842,13 +6998,6 @@ article a:where(:not(.moss-btn)):focus {
   background-color: var(--moss-color-surface);
 }
 
-.collection-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--moss-space-md);
-}
-
 .collection-name {
   font-size: var(--moss-size-lg);
   font-weight: 500;
@@ -6972,14 +7121,10 @@ article a:where(:not(.moss-btn)):focus {
   transition: color 0.15s ease;
 }
 
-/* The lift's shadow now comes from one place, `var(--moss-elevation-1)`,
-   which carries its own dark-mode value — so cancelling it here needs no
-   dark-mode-scoped twin. The selector still has to be long enough to
-   outrank the grid-shape hover rule on specificity rather than on source
-   order — otherwise hovering an index label paints a shadow around a box
-   that is not drawn. What replaces the lift is the accent every other card
-   shape already uses for the same signal: chrome is gone, the affordance
-   is not. */
+/* Cancels the grid card's hover lift (card-decoration.css), which comes
+   later in source, so this selector must outrank it on specificity: else
+   hovering an index label shadows a box that is not drawn. The accent every
+   other card shape uses takes the lift's place. */
 .moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card:where(:hover, :focus-visible) {
   transform: none;
   box-shadow: none;
@@ -6989,7 +7134,7 @@ article a:where(:not(.moss-btn)):focus {
   color: var(--moss-color-accent);
 }
 
-.moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card-content {
+.moss-cards[data-layout="grid"][data-list-axis]:not([data-list-has-covers]):not(:has(.moss-card-description)) .moss-card-body {
   min-block-size: 0;
   padding: 0;
   background: none;
@@ -7071,18 +7216,12 @@ article a:where(:not(.moss-btn)):focus {
      which overrides CSS-Grid's default `stretch` and lets resolved `:::grid`
      cards size to their own content — ragged rows when titles differ in
      length. `align-self` restores per-cell stretch; the card's internal
-     `.moss-card-content { flex: 1 1 auto }` then equalizes the band. No-op on
+     `.moss-card-body { flex: 1 1 auto }` then equalizes the band. No-op on
      the listing grid (already stretch). */
   align-self: stretch;
   border-radius: 6px;
   overflow: hidden;
   background: var(--moss-color-surface);
-}
-
-.moss-cards[data-layout="grid"] .moss-card:where(a, :has(a)):hover,
-.moss-grid > .moss-card:where(a, :has(a)):hover {
-  transform: translateY(-2px);
-  box-shadow: var(--moss-elevation-1);
 }
 
 /* The media track belongs to the ROW, not to a shim inside each card.
@@ -7141,7 +7280,7 @@ article a:where(:not(.moss-btn)):focus {
     align-self: start;
   }
 
-  .moss-cards[data-layout="grid"] .moss-card-content {
+  .moss-cards[data-layout="grid"] .moss-card-body {
     grid-row: 2;
   }
 }
@@ -7198,22 +7337,12 @@ article a:where(:not(.moss-btn)):focus {
   }
 
   .moss-cards[data-layout="grid"] .moss-card-cover,
-  .moss-cards[data-layout="grid"] .moss-card-content {
+  .moss-cards[data-layout="grid"] .moss-card-body {
     grid-row: auto;
     align-self: auto;
   }
 }
 
-/* Linkblog cards (`.moss-card[data-linkblog]`) are `<div>` rather than
- * `<a>` so the kicker can host a `<a>★</a>` archive link inside it
- * (HTML forbids nested anchors). Title + cover + description each
- * carry their own anchor to the canonical URL. Hover lift mirrors
- * ordinary cards. */
-.moss-cards[data-layout="grid"] .moss-card[data-linkblog]:hover,
-.moss-grid > .moss-card[data-linkblog]:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--moss-elevation-1);
-}
 .moss-card-title-link,
 .moss-card-cover-link,
 .moss-card-description-link {
@@ -7243,7 +7372,7 @@ article a:where(:not(.moss-btn)):focus {
   position: relative;
   aspect-ratio: var(--moss-card-cover-ratio, 4 / 3);
   overflow: hidden;
-  background-color: var(--moss-color-surface);
+  background-color: var(--moss-picture-ground, var(--moss-color-surface));
 }
 
 /* Cover media sit in the box's flow and fill it. A ratio set on the box crops
@@ -7327,7 +7456,7 @@ article a:where(:not(.moss-btn)):focus {
   line-height: 1.35;
 }
 
-.moss-card-content {
+:where(.moss-card[data-shape="grid"]) .moss-card-body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -7339,7 +7468,6 @@ article a:where(:not(.moss-btn)):focus {
      space lands at the bottom because justify-content is flex-start. */
   flex: 1 1 auto;
   padding: var(--moss-space-sm);
-  background: var(--moss-color-surface);
   gap: 0.3rem;
   min-block-size: 5rem;
   /* Logical: the seam the -1px closes is the one against the cover, which is
@@ -7373,9 +7501,9 @@ article a:where(:not(.moss-btn)):focus {
   display: none;
 }
 
-/* Event card with `tickets:` or `online:` (see child_list::event_card_links):
- * the title is the one link, stretched over the whole card by its ::after, and
- * the card's own Tickets and Online links sit above that stretch. */
+/* A card with its own actions (tickets, online, a url field with `text`; see
+ * render::cards::card_links): the title is the one link, stretched over the
+ * whole card by its ::after, and the actions sit above that stretch. */
 .moss-card:has(.moss-card-link) {
   position: relative;
 }
@@ -7392,8 +7520,7 @@ article a:where(:not(.moss-btn)):focus {
   outline: 2px solid var(--moss-color-accent);
   outline-offset: -2px;
 }
-.moss-card .moss-event-tickets,
-.moss-card .moss-event-online {
+.moss-card .moss-card-action {
   position: relative;
   z-index: 1;
 }
@@ -7422,18 +7549,6 @@ article a:where(:not(.moss-btn)):focus {
 .moss-card-permalink:focus-visible {
   opacity: 1;
   color: var(--moss-color-accent);
-}
-
-/* Cover color background: applied when parent card carries a dominant color
-   extracted from its cover image. The Rust emitter sets --item-cover-color on
-   the outer <a class="moss-card"> and reads it only as the fallback: the
-   public --moss-cover-color wins whenever a theme sets it, which an inline
-   --moss-cover-color could never allow (inline beats every stylesheet rule).
-   allow:runtime-token --item-cover-color set inline beside data-cover-color by
-   build/render/grid_cells.rs — the selector is gated on the same attribute. */
-[data-cover-color] .moss-card-content {
-    background: var(--moss-cover-color, var(--item-cover-color));
-    color: var(--moss-cover-ink, #fff);
 }
 
 /* Child summary — full-width text-dominant summary for children lists.
@@ -7500,7 +7615,7 @@ span.moss-embed-missing {
   color: var(--moss-color-accent);
 }
 
-.moss-card-body {
+:where(.moss-card[data-shape="list"]) .moss-card-body {
   flex: 1;
   min-inline-size: 0;
 }
@@ -7542,15 +7657,6 @@ span.moss-embed-missing {
   margin-block-end: 0.3em;
 }
 
-/* Every line on a cover band is set in the full cover ink — white, or the
-   theme's --moss-cover-ink. The band is darkened only until full ink reaches
-   4.5:1, so any fade of it falls short. After the list layout's muted lines,
-   which it must beat at the same specificity. */
-[data-cover-color] .moss-card-content :is(.moss-card-title, .moss-card-meta, .moss-card-kicker, .moss-card-description) {
-  color: var(--moss-cover-ink, #fff);
-  opacity: 1;
-}
-
 /* The page's subtitle under a card's or row's title: quieter and smaller than
    the title, on its own line. */
 .moss-card-subtitle {
@@ -7578,11 +7684,6 @@ span.moss-embed-missing {
   color: var(--moss-color-muted);
   vertical-align: 0.15em;
   white-space: nowrap;
-}
-
-[data-cover-color] .moss-card-content .moss-lang-mark {
-  color: inherit;
-  border-color: currentColor;
 }
 
 /* A row with a subtitle stacks it under the title; the prefix stays beside both. */
@@ -7932,6 +8033,40 @@ span.moss-embed-missing {
   .moss-cards[data-lead] > .moss-card:not(:first-child) { border: 0; padding-block: var(--moss-space-sm) 0; }
   .moss-cards[data-lead] > .moss-card:not(:first-child) .moss-card-description { -webkit-line-clamp: 3; }
 }
+
+/* Poster (`style:poster`): the grid, with each cover filling its card and the
+   words over its lower edge. Cards take their own height, not the shared
+   subgrid rows, so a covered card is all picture; the scrim replaces a
+   cover-colour band. A card with no picture (empty, quote or missing cover)
+   stays a plain grid card. The scrim
+   reaches 0.6 black where the words start, which keeps white words above
+   4.5:1 over an all-white picture. */
+.moss-cards[data-poster] { grid-auto-rows: auto; }
+.moss-cards[data-poster] > .moss-card { display: block; grid-row: auto; }
+/* A covered card keeps its picture's height, so a taller plain card beside it
+   never pushes the words off the picture. */
+.moss-cards[data-poster] > .moss-card:has(> .moss-card-cover:not(.moss-card-no-cover, [data-cover])) { position: relative; align-self: start; }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 3 / 4); }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body {
+  position: absolute;
+  inset: auto 0 0;
+  min-block-size: 0;
+  margin: 0;
+  padding: 2.5rem var(--moss-space-sm) var(--moss-space-sm);
+  background: var(--moss-poster-scrim, linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8)));
+}
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body :is(.moss-card-title, .moss-card-subtitle, .moss-card-meta, .moss-card-kicker, .moss-card-description, .moss-card-action) {
+  color: var(--moss-poster-ink, #fff);
+  opacity: 1;
+}
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body .moss-card-action { border-color: currentColor; }
+.moss-cards[data-poster] > .moss-card > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) + .moss-card-body .moss-lang-mark {
+  color: inherit;
+  border-color: currentColor;
+}
+/* One poster is a banner across the listing, not one column of many. */
+.moss-cards[data-poster]:has(> .moss-card:only-child) { grid-template-columns: 1fr; }
+.moss-cards[data-poster] > .moss-card:only-child > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 16 / 9); }
 
 /* External grid-cell links render through the same `.moss-card` shell an
  * internal page card uses (see `.moss-grid .moss-card` above) — the owner's
@@ -9381,6 +9516,32 @@ body > footer.container:has(> .moss-hero-closing) {
   margin-bottom: var(--moss-space-xs); /* 8px — zeroed by the card-foot reset above */
 }
 
+/* One cell per row at every width is a list: a cell that opens with an
+   uncaptioned picture and has words after it sets the picture beside them. A
+   captioned picture is a `figure` and stays above, and a grid of two or more
+   columns stays cards, also when a phone stacks them. The cell measures itself:
+   a narrow one keeps a small picture and lets long words run on beneath it. */
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) {
+  container-type: inline-size;
+  display: flow-root;
+}
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+  float: inline-start;
+  inline-size: min(var(--moss-grid-beside, 9rem), 5.5rem);
+  margin-inline-end: var(--moss-space-md);
+}
+.moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :nth-child(2) {
+  margin-block-start: 0;
+}
+@container (width > 34rem) {
+  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > p:first-child {
+    inline-size: var(--moss-grid-beside, 9rem);
+  }
+  .moss-grid[data-columns="1"]:not([data-columns-mid], [data-rows], [data-scroll], [data-collage]) > .moss-grid-card:not([data-kind]):has(> p:first-child > picture):has(> :nth-child(2)) > :not(:first-child) {
+    margin-inline-start: calc(var(--moss-grid-beside, 9rem) + var(--moss-space-md));
+  }
+}
+
 /* LINK-card inner text — cards are navigational, not inline text links, so
    strip the underline and use a subtle hover instead of the article link
    style. SCOPED to `[data-kind="link"]`: that attribute marks a cell whose
@@ -9502,7 +9663,7 @@ a.moss-grid-card:hover {
   /* A collection card has two parts, its cover and its content, as in a
      listing's grid. */
   .moss-grid[data-rows="equal"] > .moss-card .moss-card-cover { grid-row: 1; align-self: start; }
-  .moss-grid[data-rows="equal"] > .moss-card .moss-card-content { grid-row: 2; }
+  .moss-grid[data-rows="equal"] > .moss-card:where([data-shape="grid"]) .moss-card-body { grid-row: 2; }
 }
 
 /* Collage (`:::grid {collage}`, 3 to 9 cells). The first cell is the lead: one
@@ -9590,7 +9751,7 @@ a.moss-grid-card:hover {
 .moss-grid[data-collage] .moss-grid-card img[data-fit="contain"] {
   box-sizing: border-box;
   padding: 0.75rem;
-  background-color: var(--moss-color-surface);
+  background-color: var(--moss-picture-ground, var(--moss-color-surface));
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .moss-grid[data-collage] .moss-grid-card img { transition: transform 0.3s ease-out; }
@@ -9908,6 +10069,15 @@ a.moss-grid-card:hover {
    overflow axes together, including the vertical transpose, and remove
    scroll-only padding so it matches a plain grid. */
 @media (width >= 48rem) {
+  /* A row of the article that overflows widens into the page gutter by its
+     last gap and the peek, so the track above gives its cards a plain grid's
+     width for the same N. Capped at the gutter of a centred column (100% is
+     the column here), less the margin notes' reserve; a narrower gutter only
+     narrows the cards. */
+  article > .moss-grid[data-scroll][data-columns]:not([data-fits]) {
+    margin-inline-end: calc(-1 * min(var(--moss-grid-scroll-peek, 2.5rem) + var(--moss-space-md), max(0px, (100vw - 100%) / 2 - var(--moss-sidenote-reserve, 0px))));
+    scroll-padding-inline-end: var(--moss-grid-scroll-peek, 2.5rem);
+  }
   .moss-grid[data-scroll][data-fits] {
     grid-auto-flow: row;
     overflow: visible;
@@ -10237,9 +10407,8 @@ a.moss-grid-card:hover {
 
 /* ==========================================================================
    13. Series Navigation (Article Page)
-   Unified clickable cards:
-     Row 1: [← Prev Title]  [Next Title →] (unified clickable cards, side by side)
-     Row 2: Collection Name (centered link)
+   One line: [← Prev Title]  Collection Name  [Next Title →]; on a phone the
+   collection takes a line of its own
    ========================================================================== */
 
 /* Series-nav placement (`{post_article}` template token in article.html):
@@ -10256,17 +10425,22 @@ a.moss-grid-card:hover {
    above (when preceded by `.moss-comments`) and `space-md` below before
    content — mirroring footer's above/below rhythm. */
 .moss-series-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) minmax(0, 1fr);
+  grid-auto-flow: dense;  /* the collection, last in the markup, returns to the links' row */
+  gap: var(--moss-space-md);
   max-inline-size: var(--moss-content-width);
   margin-block: var(--moss-space-xl) 0;
   margin-inline: auto;
   padding: 0 var(--moss-container-padding);
+  font-size: var(--moss-size-sm);
+  line-height: 1.4;
   text-autospace: normal;
 }
 .moss-series-nav::before {
   content: "";
-  display: block;
+  grid-column: 1 / -1;
   border-block-start: 1px solid var(--moss-border-light);
-  margin-block-end: var(--moss-space-md);
 }
 
 /* When comments precede series-nav, the comment toggle hugs this divider —
@@ -10286,33 +10460,38 @@ main.has-sidebar > .moss-series-nav {
   order: 4;
 }
 
-/* Row 1: Navigation cards - always side by side */
+/* The span acts only where a theme gives the row a box again: its links then
+   keep the full line, above the collection. */
 .moss-series-nav-links {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--moss-space-sm);  /* Small gap between titles */
+  display: contents;
+  grid-column: 1 / -1;
 }
 
-/* Navigation link - flexbox keeps arrow fixed, title wraps */
+/* The arrow keeps its place while the title wraps. */
 .moss-series-nav-link {
   display: flex;
   align-items: baseline;
   gap: var(--moss-space-xs);
-  width: 50%;
-  font-size: var(--moss-size-sm);
-  line-height: 1.4;
   color: var(--moss-color-muted);
   text-decoration: none;  /* Override article a default */
 }
 
-/* Next link: flex-end to align arrow to right edge */
+.moss-series-nav-prev {
+  grid-column: 1;
+}
+
+/* -2 is the last column, however many a theme's own grid has. */
 .moss-series-nav-next {
+  grid-column: -2;
   justify-content: flex-end;
-  text-align: right;
+  text-align: end;
 }
 
 .moss-series-nav-arrow {
   flex-shrink: 0;
+}
+.moss-series-nav-arrow:dir(rtl) {
+  transform: scaleX(-1);
 }
 
 /* Hover: only underline the title, not the arrow */
@@ -10320,43 +10499,38 @@ main.has-sidebar > .moss-series-nav {
   text-decoration: underline;
 }
 
-/* Empty placeholder to maintain layout */
 .moss-series-nav-link.empty {
   visibility: hidden;
 }
 
-/* Row 2: Collection link centered (below nav links) */
 .moss-series-nav-collection-row {
+  display: grid;
+  grid-column: 2;
+  align-content: start;
+  justify-items: center;
+  gap: var(--moss-space-xs);
   text-align: center;
-  margin-top: var(--moss-space-md);
 }
 
 .moss-series-nav-collection {
   color: var(--moss-color-text-secondary);  /* Darker than muted for differentiation */
-  font-size: var(--moss-size-sm);
   text-decoration: underline;
 }
 
 /* "2 of 3" — quieter than the collection link it follows, on its own line so a
    long collection title does not push it off the row. */
 .moss-series-nav-position {
-  display: block;
-  margin-top: var(--moss-space-xs);
   color: var(--moss-color-muted);
   font-size: var(--moss-size-xs);
 }
 
-/* Dark mode */
-.dark .moss-series-nav {
-  border-color: var(--moss-border-light);
-}
-
-/* Mobile: keep same layout, just ensure touch targets */
+/* A phone's line is too short for three: the collection goes below. */
 @media (max-width: 600px) {
-  .collection-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--moss-space-xs);
+  .moss-series-nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .moss-series-nav-collection-row {
+    grid-column: 1 / -1;
   }
 }
 

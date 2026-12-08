@@ -1,6 +1,6 @@
 ---
 title: 写作
-weight: 2
-description: "直接输入，或按 / 插入标题、图片和其他区块。画、视频、歌曲、扫描件、notebook：拖进文件夹就行。"
+order: 2
+description: "直接打字，点页边的 + 插入图片、列表和区块。图画、视频、歌曲、扫描件和 Jupyter 笔记本，拖进来就行。"
 series: true
 ---

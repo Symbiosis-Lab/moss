@@ -3,8 +3,8 @@
 
 /**
  * The recovery affordance for an advisory, expressed as data (no rendering
- * logic on the model — the frontend maps each variant to a control). Per
- * §12b R1 there is intentionally **no** `display` field.
+ * logic on the model — the frontend maps each variant to a control). There
+ * is intentionally **no** `display` field.
  */
 export type Action = 
 /**
@@ -49,9 +49,9 @@ label: string } } |
  * the panel clears the lot at build-start; this one describes an *act*,
  * which a rebuild does not answer and cannot repeat. So an `Acknowledge`
  * advisory is sticky: it survives the build-start clear and leaves only
- * by being acknowledged. Without that, a notice asking her to check
- * something disappears the moment she saves a file — possibly before she
- * has read it, and with no way to bring it back (2026-08-30).
+ * by being acknowledged. Without that, a notice asking the
+ * author to check something disappears the moment they save a file — possibly
+ * before they have read it, and with no way to bring it back.
  */
 { Acknowledge: { 
 /**
@@ -191,8 +191,8 @@ action: Action }
 
 /**
  * The quantity a Job reports on success: "142 pages", "3 posts". Present iff
- * the run reached `Done` (§4 invariant #4). The renderer formats `count` +
- * `noun`; never a pre-baked string (Hickey §3).
+ * the run reached `Done`. The renderer formats `count` + `noun`; never a
+ * pre-baked string, so the frontend owns wording and plurals.
  */
 export type Amount = { count: number; noun: string }
 
@@ -208,9 +208,10 @@ export type AppLanguage = "en" | "de" | "zh_hans" | "zh_hant"
  */
 export type AppOp = 
 /**
- * Move/relocate a file to resolve the advisory.
+ * Publish a page held back as a drive's copy as a page of its own; `args`
+ * is `{"copy": <source path>, "original": <source path>}`.
  */
-"MoveFile" | 
+"PublishCopyAsPage" | 
 /**
  * Open the billing/subscription surface.
  */
@@ -230,7 +231,7 @@ export type AppOp =
 
 /**
  * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+ * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
  */
 export type AppliesWhen = 
 /**
@@ -240,7 +241,11 @@ export type AppliesWhen =
 /**
  * The page's frontmatter sets this other field to a non-empty value.
  */
-{ set: string }
+{ set: string } | 
+/**
+ * The page is in this folder, one of [`crate::fields::folders_of`] its path.
+ */
+{ in: string }
 
 export type AssetProvenance = "literal" | "bare-fuzzy" | "separator-fallback" | "case-mismatch"
 
@@ -268,7 +273,7 @@ export type AssetRefForPathArgs = { absPath: string; fromPage: string }
  * srcset cache-bust (the same swap `AssetReady` drives), turning an LQIP
  * placeholder into the real variant WITHOUT a full page reload.
  * 
- * Why this exists (2026-07-02): the watch refresh-diff runs on a pre-
+ * Why this exists: the watch refresh-diff runs on a pre-
  * background snapshot that can never contain the freshly-encoded `.webp`, so
  * dragging an image into the editor left the preview showing the placeholder
  * until a manual reload. This event fires from the one place that holds the
@@ -358,6 +363,11 @@ export type BuildComplete = { videos_converted: number; total_time_ms: number;
 skipped_symlinks: number }
 
 /**
+ * A page as the preview serves it: the address it is at, and its HTML.
+ */
+export type BuiltPage = { url: string; html: string }
+
+/**
  * The resting answer to "what will publishing do?".
  */
 export type ChangeSet = { 
@@ -435,6 +445,16 @@ export type CreateFilesArgs = { files: NewFile[] }
 
 export type CreateFolderArgs = { parentDir: string; name: string }
 
+export type CreateForPageArgs = { page: VaultPath; kind: NewKind; 
+/**
+ * The page's file name, or the folder's name.
+ */
+name: string; frontmatter?: { [key in string]: JsonValue }; 
+/**
+ * Where in the page's text on disk the reference replaces what is there.
+ */
+slot?: ReferenceSlot | null }
+
 export type CreateTemplateArgs = { sourcePath: VaultPath; name: string; 
 /**
  * The tree's own verdict that the source is a folder's home file.
@@ -446,6 +466,20 @@ isHome: boolean;
 translations: ([string, VaultPath])[] | null }
 
 export type CreateTranslationArgs = { sourceAbs: VaultPath; lang: string }
+
+export type CreatedPage = { 
+/**
+ * Project-relative path of the page made (a folder's own page for a folder).
+ */
+path: string; 
+/**
+ * What to write to reach it from the page the person is on.
+ */
+reference: string; 
+/**
+ * The page's move to its new folder, if it had to become one, and the one undo for everything done.
+ */
+summary: RenameRefsSummary }
 
 /**
  * moss asking for one credential again, on a plugin's behalf.
@@ -490,6 +524,21 @@ detail: string | null }
  * can treat them differently.
  */
 export type DateSource = "frontmatter" | "filename_prefix" | "ctime" | "none"
+
+export type DeclareFieldArgs = { 
+/**
+ * The words the person typed; the field's key is made from them.
+ */
+name: string; 
+/**
+ * A declared field `type`: `text`, `number`, `date`, `url`, `page` and the others that need no `of`.
+ */
+kind: string }
+
+/**
+ * The declared field's key, and the schema with it, which the editor takes in place of the one it opened with.
+ */
+export type DeclaredField = { key: string; schema: ContentSchema }
 
 /**
  * One way to reach the published site.
@@ -701,7 +750,11 @@ root_name: string | null;
  * nothing about that folder is a site — and emitting `project_path` for it
  * would be a lie the preview and deploy paths would act on.
  */
-editor_root: string | null }
+editor_root: string | null; 
+/**
+ * The build's token table by group, as `moss describe` lists it: what a theme's token widget offers for a token the file does not declare.
+ */
+tokens: { [key in string]: TokenEntry[] } }
 
 /**
  * The wire shape every host's editor reads: [`Diagnostic`] with an
@@ -830,12 +883,7 @@ message: string | null;
 /**
  * For Ambiguous: all candidate paths.
  */
-candidates: string[]; 
-/**
- * For FolderListing embeds: what the last build listed. None for every
- * other kind, and for a folder the article map does not know.
- */
-folder: FolderEmbedInfo | null }
+candidates: string[] }
 
 /**
  * Result of editor-side shortcode scanning.
@@ -931,6 +979,11 @@ format?: string | null;
  */
 enum_values?: string[] | null; 
 /**
+ * What an editor shows for a value in `enum_values`: value → language tag
+ * → label. A value without an entry is shown as it is.
+ */
+enum_labels?: { [key in string]: { [key in string]: string } } | null; 
+/**
  * Item definition for array fields.
  */
 items?: JsonValue | null; 
@@ -951,6 +1004,10 @@ description?: string | null;
  * falls back to using the field key.
  */
 label?: string | null; 
+/**
+ * The site's own label for a field it declares: language tag → label.
+ */
+labels?: { [key in string]: string } | null; 
 /**
  * i18n key for the chip bar label, resolved by the TypeScript registry.
  * `None` when no key is registered (frontend falls back to field name).
@@ -1150,30 +1207,6 @@ stubs_missing: number; skipped: SkippedDerivedFile[]; failed: FailedDerivedFile[
  */
 export type FolderDerivationChoice = { show: string } | "keep"
 
-/**
- * What the LAST BUILD listed under a folder, read from the build's URL map.
- * Attached to `FolderListing` embeds so the editor's card can state what will
- * be listed and how, without reimplementing the build's selection.
- * 
- * The fidelity limits of the underlying derivation are documented on
- * [`super::urls::FolderFacts`]; the editor renders these
- * counts as a bare number and makes no prose claim about build output.
- */
-export type FolderEmbedInfo = { 
-/**
- * Title of the folder's index page. None when there is no index source or
- * it cannot be read.
- */
-title: string | null; 
-/**
- * Pages listed at `depth:direct` (articles + sub-folder index pages).
- */
-direct_child_count: number; 
-/**
- * Pages listed at `depth:all` (articles only, at any depth).
- */
-descendant_count: number }
-
 export type FolderPathArgs = { folderPath: VaultPath }
 
 /**
@@ -1348,7 +1381,7 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * every seal and once more when a deploy discovers there is no local
  * record to classify against.
  * 
- * On the bus rather than a `Channel<T>` (ownership row 21's chooser)
+ * On the bus rather than a `Channel<T>`
  * because it has several independent subscribers — the publish button's
  * composition ring, its tooltip, the progress panel, and later the globe
  * badge — which are three renderings of ONE change set. It is also a
@@ -1382,7 +1415,12 @@ export type MossEvent = { kind: "BackgroundProgress"; payload: BackgroundProgres
  * 0 when no panel is visible). divider.ts `applyPreviewTiling` is the
  * frontend sink.
  */
-{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | { kind: "OpenSettingsModal" } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
+{ kind: "PreviewTiling"; payload: { tiled: boolean; inset: number } } | 
+/**
+ * Opens the folder's Settings; `section` names the one to show, such as
+ * `email` for Subscribers.
+ */
+{ kind: "OpenSettingsModal"; payload: { section: string | null } } | { kind: "FullscreenChanged"; payload: { is_fullscreen: boolean } } | 
 /**
  * Fires at the START of a native fullscreen ENTER/EXIT transition (macOS
  * NSWindowWillEnter/ExitFullScreen), before macOS reveals/hides the traffic
@@ -1466,7 +1504,7 @@ paths: string[] } } |
  * editor webview never reaches the main webview's listener, so a
  * `CustomEvent` would silently no-op.
  * `app.emit_to("main", …)` is the supported cross-webview path.
- * See project memory: "NEVER use `app.emit()` broadcast".
+ * Never use `app.emit()` broadcast.
  */
 { kind: "OpenPluginsView"; payload: { 
 /**
@@ -1493,8 +1531,6 @@ folder_path: string } } |
  * On receipt the shell HIDES the browser-panel webview (exposing the shell
  * region) and renders the failure overlay.  Retry re-shows the webview and
  * triggers a reload.  Routed via `emit_to("main", …)` — NOT broadcast.
- * 
- * Design: C3.
  */
 { kind: "LoginBrowserFailed"; payload: { reason: LoginFailureReason } } | 
 /**
@@ -1503,13 +1539,6 @@ folder_path: string } } |
  * Routed via `emit_to("main", …)` — NOT broadcast.
  */
 { kind: "SignInClosing"; payload: { panel: number } } | 
-/**
- * A plugin whose process hook needs its account has none bound for this
- * folder, and the person has not dismissed the prompt. Emitted before
- * the process hooks run; the app shell opens that plugin's login once
- * per folder and plugin.
- */
-{ kind: "PluginNeedsConnection"; payload: { project_path: string; plugin: string } } | 
 /**
  * The app UI language changed at runtime (live switch, no restart).
  * 
@@ -1543,16 +1572,15 @@ folder_path: string } } |
 /**
  * The nested-site guard is scanning the folder the user just opened —
  * the threshold screen's checking narration. Emitted once before a scan
- * starts (the bounded walk is synchronous and reports no live count
- * yet), and only when a preview webview exists to render it. `token`
+ * starts, and only when a preview webview exists to render it. `token`
  * names the guard pass; the frontend ignores events older than the
  * newest pass it has seen. Routed via `emit_to("preview", …)` — NOT
  * broadcast.
  */
-{ kind: "ThresholdChecking"; payload: { token: number; dirs_visited: number } } | 
+{ kind: "ThresholdChecking"; payload: { token: number } } | 
 /**
- * The guard's one question (nested-site threshold screen, cases
- * (a)/(b)/(d)). The transport acks receipt
+ * The guard's one question, on the screen a folder inside or around a
+ * site opens with. The transport acks receipt
  * (`acknowledge_threshold_prompt`) and the guard then awaits exactly
  * one `submit_threshold_decision` quoting the prompt's token; a closed
  * window resolves the wait to Cancel, and an un-acked prompt falls back
@@ -1581,8 +1609,7 @@ folder_path: string } } |
  */
 { kind: "CredentialRequest"; payload: CredentialRequest } | 
 /**
- * The open folder's health verdicts, surfaced (phase 3 of the
- * watcher-reliability design). Re-judged by the folder's sweep every
+ * The open folder's health verdicts, surfaced. Re-judged by the folder's sweep every
  * tick (~2s) and emitted on TRANSITIONS ONLY — a healthy folder is
  * silent, and both flags going quiet is itself a transition, so the
  * surfaces always hear the all-clear.
@@ -1601,8 +1628,7 @@ folder_path: string } } |
 { kind: "FolderHealthChanged"; payload: { folder: string; unavailable: boolean; degraded: boolean } } | 
 /**
  * Windows only: the invisible `HTMAXBUTTON` Snap Layouts overlay
- * (`platform/windows/snap_overlay.rs`, Tasks 6-7 of the windows custom
- * caption design) was entered
+ * (`platform/windows/snap_overlay.rs`) was entered
  * or left. The overlay covers the HTML maximize button and answers
  * non-client hit-testing itself, so ordinary CSS `:hover` never fires on
  * that button; this is the substitute signal. `hovering: true` on
@@ -1625,7 +1651,12 @@ folder_path: string } } |
  * webview, since the picker and the preview frame live in different
  * ones; each keeps the row with the higher `rev`.
  */
-{ kind: "StarterState"; payload: StarterStateRow }
+{ kind: "StarterState"; payload: StarterStateRow } | 
+/**
+ * The app's preview-features setting as just saved, to every webview:
+ * the editing instruments and pointing follow it.
+ */
+{ kind: "PreviewFeatures"; payload: { on: boolean } }
 
 export type MoveEntriesArgs = { paths: VaultPath[]; targetDir: VaultPath }
 
@@ -1671,6 +1702,8 @@ dirs_visited: number }
  */
 export type NewFile = { dir: string; name: string; frontmatter: { [key in string]: JsonValue } }
 
+export type NewKind = "page" | "folder"
+
 /**
  * A command that takes no arguments. Extra keys a caller sends are ignored.
  */
@@ -1704,6 +1737,22 @@ export type PageComments = {
 comments: PageComment[] }
 
 /**
+ * Where a new entry for a page goes.
+ */
+export type PageDestination = { 
+/**
+ * Project-relative folder the entry lands in; empty is the site folder.
+ */
+dir: string; 
+/**
+ * The page is not its folder's own page: it moves into `dir` first,
+ * keeping its file name.
+ */
+becomes_folder: boolean }
+
+export type PageDestinationArgs = { page: VaultPath }
+
+/**
  * What the last build knows about one source file, for an editor's add list:
  * where the page sits, which decides the fields that apply, and the value the
  * build gave each field the file leaves out.
@@ -1712,7 +1761,17 @@ export type PageFacts = {
 /**
  * `None` for a slot, which is not a page.
  */
-position: PagePosition | null; auto: { [key in string]: JsonValue } }
+position: PagePosition | null; auto: { [key in string]: JsonValue }; 
+/**
+ * [`InventoryEntry::unread`]: a field set here shows as doing nothing,
+ * and one left out is not offered.
+ */
+unread: string[]; 
+/**
+ * The page's [`folders_of`](moss_core::fields::folders_of), which decide
+ * the fields declared `in` a folder. Known from its path, built or not.
+ */
+folders: string[] }
 
 /**
  * One page of the served build.
@@ -1833,9 +1892,9 @@ export type PageVerb =
 "restyled"
 
 /**
- * One page row's own post-landing reachability verdict — task 4-6's
- * per-URL burst judges each row by what its own kind promises (design
- * §4a): Added wants the new URL live with matching bytes, Moved wants the
+ * One page row's own post-landing reachability verdict — the per-URL burst
+ * judges each row by what its own kind promises: Added wants the new URL
+ * live with matching bytes, Moved wants the
  * old URL still serving the redirect stub, Removed wants the old URL gone.
  * `path` always echoes the row's own `PublishReceiptPage.path` (the URL
  * the receipt already shows for it), never the URL that was actually
@@ -1869,15 +1928,16 @@ fade_after_ms: number | null;
  */
 started_at_ms: number; 
 /**
- * The Job's past-tense verb for the receipt header (Step 3 R2).
+ * The Job's past-tense verb for the receipt header.
  */
 verb: Verb | null; 
 /**
- * The success quantity (R2); present iff terminal `Succeeded` (#4).
+ * The success quantity; present iff terminal `Succeeded`, since only a
+ * finished run has a count to report.
  */
 amount: Amount | null; 
 /**
- * The frozen terminal span in millis (R-a) — the receipt's elapsed,
+ * The frozen terminal span in millis — the receipt's elapsed,
  * NOT the live-ticking `started_at_ms`. `None` until terminal.
  */
 elapsed_ms: number | null; 
@@ -1930,6 +1990,12 @@ still_arriving?: boolean }
 export type PathArgs = { path: VaultPath }
 
 export type PathsArgs = { paths: VaultPath[] }
+
+/**
+ * A file picked or dropped: the row a field or link takes, and the whole
+ * embed a page takes.
+ */
+export type PickedRef = { row: WikilinkCompletion; embed: string }
 
 /**
  * One entry being renamed or moved, project-relative to both sides.
@@ -2009,6 +2075,16 @@ is_empty: boolean | null;
  */
 reloads?: boolean | null }
 
+export type PublishCopyArgs = { 
+/**
+ * Site-relative source path of the page held back as a drive's copy.
+ */
+copy: string; 
+/**
+ * Site-relative source path of the page it copies.
+ */
+original: string }
+
 /**
  * The completed build's publish-time evidence, replaced atomically per
  * folder. An absent projection means no build in this process has answered;
@@ -2037,8 +2113,7 @@ remote_pictures?: ReferenceOccurrence[] }
 
 /**
  * The single record a finished publish hands to the frontend, replacing
- * the `deploy_success_toast`/`announce_deploy_success` pair (step 2 of the
- * publish-receipt plan).
+ * the `deploy_success_toast`/`announce_deploy_success` pair.
  * `generation_id` joins the receipt to the publish-history record
  * so the two never grow a second, competing "what did I just publish"
  * answer.
@@ -2067,7 +2142,7 @@ hidden_rows: number }
 
 /**
  * The custom domain this publish is reachable under, when one is
- * configured and folded in (step 6). `None` otherwise.
+ * configured and folded in. `None` otherwise.
  */
 export type PublishReceiptDomain = { host: string; confirmed: boolean }
 
@@ -2076,21 +2151,20 @@ export type PublishReceiptDomain = { host: string; confirmed: boolean }
  * from `PublishVerdictState` (the live-updating toast/panel state machine):
  * this is a snapshot taken once, at receipt-build time — a moss-hosted
  * publish starts at `Checking` (`PublishReceipt::from_moss_push`) and the
- * frontend patches it in place from the `PublishVerdict` event task 3b's
- * burst emits once the check settles (task 3c). `Unverifiable`
- * is the only value a non-moss target (or a target step 3 never wires) ever
- * carries.
+ * frontend patches it in place from the `PublishVerdict` event the
+ * verification burst emits once the check settles. `Unverifiable` is the
+ * only value a target with no verification burst ever carries.
  */
 export type PublishReceiptLive = "unverifiable" | "checking" | "live" | "unreachable_here" | "offline" | "incomplete"
 
 /**
  * The armed-article newsletter send this publish carries, when the
- * frontend patched one on (step 5). `None` when no article is armed.
+ * frontend patched one on. `None` when no article is armed.
  */
 export type PublishReceiptNewsletter = { armed: boolean; subscribers: number }
 
 /**
- * One row of the receipt's page list. Empty until step 4 backfills it —
+ * One row of the receipt's page list. Empty until backfilled —
  * see `PublishReceipt::from_moss_push`.
  */
 export type PublishReceiptPage = { kind: PublishReceiptPageKind; title: string; path: string; old_path: string | null }
@@ -2101,8 +2175,8 @@ export type PublishReceiptPage = { kind: PublishReceiptPageKind; title: string; 
 export type PublishReceiptPageKind = "added" | "moved" | "removed"
 
 /**
- * File-count summary of what a push moved. `pages_*` stay `0` until step 4
- * of the publish-receipt plan backfills them from the change summary.
+ * File-count summary of what a push moved. `pages_*` stay `0` until
+ * they are backfilled from the change summary.
  */
 export type PublishReceiptUploaded = { files_uploaded: number; files_removed: number; pages_added: number; pages_updated: number; pages_moved: number; pages_removed: number }
 
@@ -2110,8 +2184,8 @@ export type PublishReceiptUploaded = { files_uploaded: number; files_removed: nu
  * Where a publish landed. `Other` covers a plugin target moss has no
  * dedicated case for yet — rendered as label + value, never dropped.
  * 
- * `Deserialize` joined the derive at task 5.4: `get_publish_verdict` grew a
- * `target` parameter so the email composer (a separate webview) can ask for
+ * `Deserialize` is derived because `get_publish_verdict` takes a `target`
+ * parameter, so the email composer (a separate webview) can ask for
  * the moss-hosting verdict specifically, instead of always reading the
  * OnionPress supervisor slot — every other use of this type is still
  * outbound-only (it rides `PublishVerdict`/`PublishReceipt` to the
@@ -2129,9 +2203,8 @@ export type PublishVerdict = {
 /**
  * Which publish this verdict is about — `handlePublishVerdict`
  * (`deploy-handler.ts`) dispatches on this instead of reading `state`
- * values as an implicit target signal (task 3e; `PublishVerdict` had no
- * target at all until this field, so a moss-hosted `live`/`checking`
- * fell into OnionPress's branches by default).
+ * values as an implicit target signal: without it, a moss-hosted
+ * `live`/`checking` would fall into OnionPress's branches by default.
  */
 target: PublishTarget; 
 /**
@@ -2164,8 +2237,8 @@ http_code: string | null;
  */
 bootstrap_pct: number | null; 
 /**
- * Per-URL verdicts for the page rows the receipt shows (task 4-6,
- * design §4a extended to page rows), verified in the same burst once
+ * Per-URL verdicts for the page rows the receipt shows, verified in the
+ * same burst once
  * the control probe confirms this generation. Always empty for
  * OnionPress — the per-URL burst is moss-hosting only — and for a
  * moss-hosted verdict whose control probe never confirmed (`Offline`,
@@ -2262,6 +2335,12 @@ reference: string;
 source_span: SourceSpan }
 
 /**
+ * Where the reference goes in the page the person is on: a byte range of the
+ * text on disk, replaced by the reference.
+ */
+export type ReferenceSlot = { from: number; to: number }
+
+/**
  * Why a public address that was live is not in this build.
  */
 export type RemovalReason = 
@@ -2274,6 +2353,11 @@ export type RemovalReason =
  * published, an author's act like deleting it.
  */
 "withheld" | 
+/**
+ * The page's source is a cloud drive's copy of the page beside it, held
+ * back until the author answers: her own file, like `Withheld`.
+ */
+"held_copy" | 
 /**
  * Anything else: a page whose source still exists but whose address
  * changed or that is no longer published, or an HTML file whose bytes
@@ -2392,8 +2476,8 @@ export type RestoreMode =
 "as_copy"
 
 /**
- * [`restore_version`]'s answer, unified across the page and site forms (design
- * rule 4, "best-effort with an honest count"): a page restore reports itself
+ * [`restore_version`]'s answer, unified across the page and site forms, with
+ * an honest count of what came back: a page restore reports itself
  * as a one-entry `restored`/`failed`, matching the shape a site restore's
  * [`HistoryStore::restore_site`] already returns. `undo_id` is the pre-restore
  * backup record's id, when one was actually written — `save_before_restore`
@@ -2781,14 +2865,14 @@ export type StarterState =
  */
 export type StarterStateRow = { id: string; rev: number; state: StarterState; 
 /**
- * "Use this starter" is copying this starter into a folder: its source
+ * "Use this starter folder" is copying it into a folder: its source
  * download's progress, `done == total` while it unpacks. Kept apart from
  * `state`, which goes on saying what the preview is doing.
  */
 applying: StarterProgress | null }
 
 /**
- * Amendment 2's guess, wire form: which side the decision layer believes is
+ * The guess on the wire: which side the decision layer believes is
  * the real site. `Nested` names the candidate by absolute path (the wire has
  * no index vocabulary — the screen keys cards by path).
  */
@@ -2895,24 +2979,25 @@ export type TaskState = { state: "running"; fraction: number | null; message: st
  * link, accept device pairing). Distinct from Running because the
  * system is idle and the user has work to do elsewhere.
  * 
- * `action` (Step 3 R3, typed) is the recovery affordance the Awaiting
+ * `action` (typed) is the recovery affordance the Awaiting
  * renderer paints next to the directive. `Action::None` is a bare
  * cancel; `InApp`/`Command`/`Link` carry a labelled recovery control.
  */
 { state: "awaiting"; directive: string; action: Action } | 
 /**
  * Terminal: success. `receipt` is the human-readable result ("Saved",
- * "Imported 12 files"); `advisories` carry done-with-advisories
- * (invariant #2). Empty `advisories` = non-surfacing success (#6).
+ * "Imported 12 files"); `advisories` carry a success that still has
+ * something to say. Empty `advisories` is a success that surfaces nothing.
  */
 { state: "succeeded"; receipt: string | null; advisories?: Advisory[] } | 
 /**
- * Terminal: failure. `advisory` is the root cause (invariant #3) — it
+ * Terminal: failure. `advisory` is the root cause — it
  * carries everything the renderer and toast subscriber need: `what` (the
  * human message, formerly `error`), `severity` (a `Blocking` advisory is
  * the unrecoverable case that fires the toast — formerly `recoverable:
  * false`), `scope`, and the recovery `action`. There is no separate
- * `error`/`recoverable` field: every failure IS an advisory (design §9).
+ * `error`/`recoverable` field: every failure is an advisory, so one renderer
+ * and one toast path handle all of them.
  */
 { state: "failed"; advisory: Advisory } | 
 /**
@@ -2922,7 +3007,7 @@ export type TaskState = { state: "running"; fraction: number | null; message: st
 
 /**
  * Which renderer subscribes to this task, of the four UI
- * surfaces. `Receipt` was merged into `Inline` per round-3 review —
+ * surfaces. `Receipt` was merged into `Inline` —
  * the behavior split is the per-task `fade_after` field, not a separate
  * tone variant.
  */
@@ -2999,7 +3084,7 @@ suggestion: SuggestedSite | null }
 
 /**
  * Which question the screen asks — see `seam.ts` for the two cases'
- * semantics ('unowned' = rows 4/5, 'owned' = the case-(d) double vault).
+ * semantics ('unowned' = no `.moss` here, 'owned' = a double vault).
  */
 export type ThresholdPromptKind = "unowned" | "owned"
 
@@ -3050,18 +3135,17 @@ url: string }
 /**
  * Payload for `MossEvent::ShowToast` (and `ShowToastUpdate`, with non-null `id`).
  * 
- * Step 3 §12b R1: **a toast is an Advisory rendered ephemerally** — there is no
+ * **A toast is an Advisory rendered ephemerally** — there is no
  * private toast severity enum. The visual tier derives from the shared
  * [`Severity`](crate::advisory::Severity) value (`ShippedDegraded`→info,
  * `NeedsAction`→warning, `Blocking`→error). A pure confirmation ("Sent",
- * "Site is live!") is NOT an advisory — it is the design's `Ack`; set
+ * "Site is live!") is NOT an advisory — it is an `Ack`; set
  * `ack: true` and the frontend renders it success-styled via `showAck`.
  * 
  * Fields mirror `ToastAdvisory` + the options bag in
- * the desktop app's toast manager. Per architecture decision 9:
- * `Option<T>` serializes as
- * `T | null` required, not `T?` optional. The TS listener accepts `null` the
- * same as `undefined`.
+ * the desktop app's toast manager. `Option<T>` serializes as `T | null`
+ * required, not `T?` optional, so every field is present in the payload. The
+ * TS listener accepts `null` the same as `undefined`.
  */
 export type ToastPayload = { 
 /**
@@ -3138,6 +3222,33 @@ progress?: number | null;
 user_initiated?: boolean }
 
 /**
+ * A single design token entry. Serialized as `moss describe` lists it and as the editor's boot payload carries it.
+ */
+export type TokenEntry = { 
+/**
+ * CSS variable name without leading `--` (e.g. `moss-color-accent`).
+ */
+name: string; 
+/**
+ * CSS value as a string (e.g. `#2d5a2d`, `1.125rem`, `var(--moss-content-width)`).
+ * When `$value` is an object with `"light"` and `"dark"` keys, this holds the light value.
+ */
+value: string; 
+/**
+ * Dark-mode CSS value. `None` when `$value` is a plain string (light-only token).
+ * `Some(...)` when `$value` is `{ "light": "...", "dark": "..." }`.
+ */
+dark_value?: string | null; 
+/**
+ * Optional W3C `$type` hint (color, dimension, fontFamily, number).
+ */
+type?: string | null; 
+/**
+ * Optional human-readable description.
+ */
+description?: string | null }
+
+/**
  * One other language's place for a page's version.
  */
 export type TranslationSlot = { lang: string; 
@@ -3159,17 +3270,13 @@ export type TreeNode = { name: string; path: string; is_dir: boolean;
  */
 modified: number | null; 
 /**
- * Resolved publish date as `YYYY-MM-DD`, or `None`.
- * 
- * For markdown files: from frontmatter `date` field, filename `YYYY-MM-DD-…`
- * prefix, or ctime fallback. For folders: max recency over descendants per
- * the spec (see `compute_folder_recency`). Always `None` for non-md files.
+ * The date a listing sorts the page by (`date:`, an event's start, or a
+ * date stamp on the file name), or `None`. A folder carries its home
+ * page's. Never read from the file's mtime.
  */
 publish_date: string | null; 
 /**
- * Provenance of `publish_date`. Drives sort-zone classification:
- * `Frontmatter` and `FilenamePrefix` are explicit (dated-md zone);
- * `Ctime` is implicit (undated-md zone). For folders, always `None`.
+ * Where a page's `publish_date` came from. Always `DateSource::None` for folders.
  */
 date_source: DateSource; 
 /**
@@ -3223,9 +3330,9 @@ export type VaultTerms = { kinds: { [key in string]: KindTerms } }
 /**
  * The past-tense outcome a Job reports: "Built", "Published", "Deployed",
  * "Connected", "Sent", "Synced", "Prepared", or a plugin-supplied verb.
- * A `Verb(String)` newtype (§12b R2) — core constants below, open tail for
- * plugins — never a closed per-producer enum. moss normalizes plugin verbs
- * (R13): a plugin proposes the word, moss owns capitalization/length/glyphs.
+ * A `Verb(String)` newtype — core constants below, open tail for
+ * plugins — never a closed per-producer enum. moss normalizes plugin verbs:
+ * a plugin proposes the word, moss owns capitalization/length/glyphs.
  */
 export type Verb = string
 
@@ -3233,12 +3340,13 @@ export type Verb = string
  * [`read_version`]'s answer. `kept: false` means the bytes at this version
  * were never stored (over the size ceiling, cloud-evicted at publish time,
  * or otherwise unreadable) — the panel shows "not kept" and disables
- * Restore, never a fabricated body. `kept: true, text: None` is a kept
+ * Restore, never a fabricated body. `unreadable` with it means a copy is kept
+ * and does not give that version's bytes: damaged, or still arriving. `kept: true, text: None` is a kept
  * binary entry (a media file): moss never ships raw bytes over a command
  * for a history read, only the fact that they exist. A symlink entry's
  * stored bytes are its target string, which decodes as ordinary text.
  */
-export type VersionContent = { kept: boolean; text: string | null }
+export type VersionContent = { kept: boolean; unreadable: boolean; text: string | null }
 
 /**
  * [`list_versions`]'s answer. Without a `version`, `rows` is the scope's
@@ -3250,8 +3358,8 @@ export type VersionContent = { kept: boolean; text: string | null }
 export type VersionList = { rows: VersionRow[]; 
 /**
  * The row id whose `generation_id` matches the deploy baseline live for
- * this project's current target — never the newest row (design rule 7:
- * "Live" is the baseline's own record, and history's write can lag it).
+ * this project's current target — never the newest row:
+ * "Live" is the baseline's own record, and history's write can lag it.
  */
 live_id: string | null; has_multiple_targets: boolean; 
 /**
@@ -3381,6 +3489,7 @@ export type EngineCommands = {
 	page_facts: { args: FileArgs; out: PageFacts };
 	page_comments: { args: FileArgs; out: PageComments };
 	resolve_url_for_file: { args: FileArgs; out: string | null };
+	built_page: { args: FileArgs; out: BuiltPage | null };
 	validate_content: { args: FileArgs; out: EditorDiagnostic[] };
 	get_publish_preflight: { args: FolderArgs; out: PublishPreflightProjection | null };
 	list_vault_terms: { args: NoArgs; out: VaultTerms };
@@ -3392,9 +3501,10 @@ export type EngineCommands = {
 	resolve_page_source: { args: PageSourceArgs; out: PageSource };
 	editor_reference_card: { args: ReferenceCardArgs; out: ReferenceCardInfo };
 	wikilink_completions: { args: WikilinkCompletionsArgs; out: WikilinkCompletion[] };
-	asset_ref_for_path: { args: AssetRefForPathArgs; out: WikilinkCompletion };
+	asset_ref_for_path: { args: AssetRefForPathArgs; out: PickedRef };
 	list_section_folders: { args: NoArgs; out: string[] };
 	resolve_url_for_folder: { args: FolderPathArgs; out: string | null };
+	page_destination: { args: PageDestinationArgs; out: PageDestination };
 	resolve_expected_url_for_file: { args: FileArgs; out: string | null };
 	resolve_asset_url_for_file: { args: FileArgs; out: string | null };
 	get_all_pages: { args: NoArgs; out: PageInfo[] };
@@ -3409,6 +3519,7 @@ export type EngineCommands = {
 	delete_entries: { args: PathsArgs; out: null };
 	duplicate_entry: { args: PathArgs; out: string };
 	rename_entry_with_refs: { args: RenameArgs; out: RenameRefsSummary };
+	create_for_page: { args: CreateForPageArgs; out: CreatedPage };
 	move_entries: { args: MoveEntriesArgs; out: RenameRefsSummary };
 	scan_references_for_delete: { args: PathsArgs; out: FileReferenceHit[] };
 	clean_references_and_delete: { args: PathsArgs; out: null };
@@ -3419,6 +3530,8 @@ export type EngineCommands = {
 	write_editor_file_binary: { args: WriteEditorFileBinaryArgs; out: null };
 	expand_derived: { args: ExpandDerivedArgs; out: ExpandedDerived };
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
+	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
+	publish_copy_as_page: { args: PublishCopyArgs; out: null };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3444,6 +3557,7 @@ export const ENGINE_TIER = {
 	page_facts: "session_read",
 	page_comments: "session_read",
 	resolve_url_for_file: "session_read",
+	built_page: "session_read",
 	validate_content: "session_read",
 	get_publish_preflight: "session_read",
 	list_vault_terms: "session_read",
@@ -3458,6 +3572,7 @@ export const ENGINE_TIER = {
 	asset_ref_for_path: "session_read",
 	list_section_folders: "session_read",
 	resolve_url_for_folder: "session_read",
+	page_destination: "session_read",
 	resolve_expected_url_for_file: "session_read",
 	resolve_asset_url_for_file: "session_read",
 	get_all_pages: "session_read",
@@ -3472,6 +3587,7 @@ export const ENGINE_TIER = {
 	delete_entries: "write",
 	duplicate_entry: "write",
 	rename_entry_with_refs: "write",
+	create_for_page: "write",
 	move_entries: "write",
 	scan_references_for_delete: "write",
 	clean_references_and_delete: "write",
@@ -3482,6 +3598,8 @@ export const ENGINE_TIER = {
 	write_editor_file_binary: "write",
 	expand_derived: "write",
 	set_folder_derivation: "write",
+	declare_field: "write",
+	publish_copy_as_page: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3507,6 +3625,7 @@ export type EngineParams = {
 	page_facts: [filePath: VaultPath];
 	page_comments: [filePath: VaultPath];
 	resolve_url_for_file: [filePath: VaultPath];
+	built_page: [filePath: VaultPath];
 	validate_content: [filePath: VaultPath];
 	get_publish_preflight: [folderPath: string];
 	list_vault_terms: [];
@@ -3521,6 +3640,7 @@ export type EngineParams = {
 	asset_ref_for_path: [absPath: string, fromPage: string];
 	list_section_folders: [];
 	resolve_url_for_folder: [folderPath: VaultPath];
+	page_destination: [page: VaultPath];
 	resolve_expected_url_for_file: [filePath: VaultPath];
 	resolve_asset_url_for_file: [filePath: VaultPath];
 	get_all_pages: [];
@@ -3535,6 +3655,7 @@ export type EngineParams = {
 	delete_entries: [paths: VaultPath[]];
 	duplicate_entry: [path: VaultPath];
 	rename_entry_with_refs: [oldPath: VaultPath, newPath: VaultPath];
+	create_for_page: [page: VaultPath, kind: NewKind, name: string, frontmatter?: { [key in string]: JsonValue }, slot?: ReferenceSlot | null];
 	move_entries: [paths: VaultPath[], targetDir: VaultPath];
 	scan_references_for_delete: [paths: VaultPath[]];
 	clean_references_and_delete: [paths: VaultPath[]];
@@ -3545,6 +3666,8 @@ export type EngineParams = {
 	write_editor_file_binary: [relativePath: VaultPath, dataBase64: string];
 	expand_derived: [pagePath: VaultPath, content: string];
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
+	declare_field: [name: string, kind: string];
+	publish_copy_as_page: [copy: string, original: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3568,6 +3691,7 @@ export const ENGINE_PARAMS = {
 	page_facts: ["filePath"],
 	page_comments: ["filePath"],
 	resolve_url_for_file: ["filePath"],
+	built_page: ["filePath"],
 	validate_content: ["filePath"],
 	get_publish_preflight: ["folderPath"],
 	list_vault_terms: [],
@@ -3582,6 +3706,7 @@ export const ENGINE_PARAMS = {
 	asset_ref_for_path: ["absPath", "fromPage"],
 	list_section_folders: [],
 	resolve_url_for_folder: ["folderPath"],
+	page_destination: ["page"],
 	resolve_expected_url_for_file: ["filePath"],
 	resolve_asset_url_for_file: ["filePath"],
 	get_all_pages: [],
@@ -3596,6 +3721,7 @@ export const ENGINE_PARAMS = {
 	delete_entries: ["paths"],
 	duplicate_entry: ["path"],
 	rename_entry_with_refs: ["oldPath", "newPath"],
+	create_for_page: ["page", "kind", "name", "frontmatter", "slot"],
 	move_entries: ["paths", "targetDir"],
 	scan_references_for_delete: ["paths"],
 	clean_references_and_delete: ["paths"],
@@ -3606,6 +3732,8 @@ export const ENGINE_PARAMS = {
 	write_editor_file_binary: ["relativePath", "dataBase64"],
 	expand_derived: ["pagePath", "content"],
 	set_folder_derivation: ["folder", "choice"],
+	declare_field: ["name", "kind"],
+	publish_copy_as_page: ["copy", "original"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

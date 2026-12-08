@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::io::Write as _;
+use std::sync::atomic::Ordering;
 
 use bytes::Bytes;
 use reqwest::Method;
@@ -19,6 +20,12 @@ use serde::Deserialize;
 use super::client::{MossSetaClient, SetaError};
 use crate::build::manifest::change_set::PublishedSnapshot;
 use super::upload_policy::{manifest_request_timeout, UPLOAD_REQUEST_TIMEOUT};
+
+/// `MossSetaClient::deploy_gzip`: no deploy answer has said `Accept-Encoding:
+/// gzip` (RFC 7694) yet, one has, or the host answered 415 to a gzip body.
+pub(super) const GZIP_UNKNOWN: u8 = 0;
+pub(super) const GZIP_ACCEPTED: u8 = 1;
+pub(super) const GZIP_REFUSED: u8 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -94,7 +101,7 @@ fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, al
         json["allow_removal"] = serde_json::json!(true);
     }
     if let Some(base) = base {
-        json["base"] = serde_json::json!({ "generation_id": base.generation_id, "published_at": base.published_at });
+        json["base"] = serde_json::json!({ "generation_id": base.live_generation_id(), "published_at": base.published_at });
     }
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gz.write_all(json.to_string().as_bytes()).and_then(|()| gz.finish()).map_err(|e| SetaError::Io(e.to_string()))
@@ -116,7 +123,7 @@ impl MossSetaClient {
         let path = format!("/api/sites/{}/deploys", urlencoding::encode(site_id));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, files.len(), body.len());
         let timeout = manifest_request_timeout(body.len() as u64);
-        self.post_deploy("open deploy", &path, content_type, body.into(), timeout).await
+        self.post_deploy("open deploy", &path, content_type, body.into(), None, timeout).await
     }
 
     /// Sends `parts` (entry, bytes) into an open deploy. The answer is live when
@@ -126,17 +133,27 @@ impl MossSetaClient {
         let (content_type, body) = multipart(&named);
         let path = format!("/api/sites/{}/deploys/{}/files", urlencoding::encode(site_id), urlencoding::encode(deploy));
         log::debug!(target: "seta", "POST {}{} ({} files, {} bytes)", self.base_url, path, parts.len(), body.len());
-        self.post_deploy("send to deploy", &path, content_type, body.into(), UPLOAD_REQUEST_TIMEOUT).await
+        if self.deploy_gzip.load(Ordering::Relaxed) == GZIP_ACCEPTED {
+            let mut gz = flate2::write::GzEncoder::new(Vec::with_capacity(body.len() / 3), flate2::Compression::default());
+            let packed = gz.write_all(&body).and_then(|()| gz.finish()).map_err(|e| SetaError::Io(e.to_string()))?;
+            match self.post_deploy("send to deploy", &path, content_type.clone(), packed.into(), Some("gzip"), UPLOAD_REQUEST_TIMEOUT).await {
+                Err(SetaError::Api { status: 415, .. }) => self.deploy_gzip.store(GZIP_REFUSED, Ordering::Relaxed),
+                answer => return answer,
+            }
+        }
+        self.post_deploy("send to deploy", &path, content_type, body.into(), None, UPLOAD_REQUEST_TIMEOUT).await
     }
 
     /// Commits a deploy no send saw complete: its last piece went chunked or
     /// as a link.
     pub async fn commit_deploy(&self, site_id: &str, deploy: &str) -> Result<DeployAnswer, SetaError> {
         let path = format!("/api/sites/{}/deploys/{}/commit", urlencoding::encode(site_id), urlencoding::encode(deploy));
-        self.post_deploy("commit deploy", &path, String::new(), Bytes::new(), UPLOAD_REQUEST_TIMEOUT).await
+        self.post_deploy("commit deploy", &path, String::new(), Bytes::new(), None, UPLOAD_REQUEST_TIMEOUT).await
     }
 
-    async fn post_deploy(&self, what: &str, path: &str, content_type: String, body: Bytes, timeout: std::time::Duration) -> Result<DeployAnswer, SetaError> {
+    /// A 415 to a `Content-Encoding` body is `SetaError::Api { status: 415 }`,
+    /// whatever its body says, so the send can go again plain.
+    async fn post_deploy(&self, what: &str, path: &str, content_type: String, body: Bytes, encoding: Option<&str>, timeout: std::time::Duration) -> Result<DeployAnswer, SetaError> {
         let budget = super::client::RetryBudget::new();
         let (path, body, content_type) = (path, &body, content_type.as_str());
         let response = super::client::retry_transient(what, &budget, || async move {
@@ -144,13 +161,24 @@ impl MossSetaClient {
             if !content_type.is_empty() {
                 request = request.header("Content-Type", content_type);
             }
+            if let Some(encoding) = encoding {
+                request = request.header("Content-Encoding", encoding);
+            }
             let response = self.send(request).await?;
+            if encoding.is_some() && response.status() == reqwest::StatusCode::UNSUPPORTED_MEDIA_TYPE {
+                return Err(SetaError::Api { status: 415, message: format!("{what}: the host does not read an encoded body") });
+            }
             if !response.status().is_success() {
                 return Err(SetaError::from_failed_response(response).await);
             }
             Ok(response)
         })
         .await?;
+        let accepts_gzip = response.headers().get_all("accept-encoding").iter()
+            .filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|coding| coding.trim().eq_ignore_ascii_case("gzip"));
+        if accepts_gzip {
+            let _ = self.deploy_gzip.compare_exchange(GZIP_UNKNOWN, GZIP_ACCEPTED, Ordering::Relaxed, Ordering::Relaxed);
+        }
         response.json().await.map_err(|e| SetaError::Parse(e.to_string()))
     }
 }

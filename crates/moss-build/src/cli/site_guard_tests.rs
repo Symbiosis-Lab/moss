@@ -39,9 +39,10 @@ fn a_large_folder_with_a_complete_root_listing_is_offered_set_up() {
 }
 
 #[test]
-fn a_complete_scan_with_one_unpublished_site_still_offers_it() {
-    assert_eq!(plan_unowned_open(&report(vec![site(Some(false))], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: true });
-    assert_eq!(plan_unowned_open(&report(vec![site(Some(true))], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: false });
+fn a_folder_with_a_site_below_is_never_offered_as_a_site() {
+    for published in [Some(false), Some(true), None] {
+        assert_eq!(plan_unowned_open(&report(vec![site(published)], false), Listing::Settled), UnownedPlan::Confirm { offer_create_anyway: false });
+    }
     assert_eq!(plan_unowned_open(&report(vec![], false), Listing::Settled), UnownedPlan::Proceed);
 }
 
@@ -65,7 +66,7 @@ fn a_site_whose_moss_was_set_aside_is_never_proceeded_on() {
     assert!(!report.truncated);
     assert_eq!(plan_unowned_open(&report, Listing::Settled), UnownedPlan::HealCopy { copy: ".moss.removed-20261030".into() });
     let folder = tmp.path().to_string_lossy();
-    assert!(cli_refusal_message(&report, Listing::Settled, &folder, "history")
+    assert!(cli_refusal_message(&report, Listing::Settled, &folder, "versions")
         .contains(&format!("mv \"{folder}/.moss.removed-20261030\" \"{folder}/.moss\"")));
     assert!(!tmp.path().join(".moss").exists(), "planning writes nothing");
 }
@@ -199,7 +200,7 @@ fn the_command_line_puts_the_copy_back_and_a_reading_command_does_not() {
     std::fs::create_dir_all(tmp.path().join(".moss 2/cache")).unwrap();
     std::fs::create_dir_all(tmp.path().join("pages")).unwrap();
     let folder = tmp.path().to_string_lossy();
-    let refusal = guard_cli_open_in(&folder, "history", None).unwrap_err();
+    let refusal = guard_cli_open_in(&folder, "versions", None).unwrap_err();
     assert!(refusal.contains("mv "), "{refusal}");
     assert!(!tmp.path().join(".moss").exists());
     guard_cli_open_in(&folder, "build", None).unwrap();

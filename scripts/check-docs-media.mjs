@@ -158,7 +158,7 @@ const VIDEO_SHAPE_TOLERANCE = 0.02;
 // Console errors/failed requests unrelated to media are still recorded in the
 // raw report above, but they are not this script's concern and would
 // otherwise make it red for a reason that has nothing to do with images,
-// video, or iframes. The harvested demo documents make no `/__moss/` request,
+// video, or iframes. The demo documents make no `/__moss/` request,
 // so no failed request of that kind is expected here.
 const isMediaRelated = (text) => /\.(gif|png|jpe?g|webp|mp4|webm|mov)\b|\/ui\/|\/assets\/(animations|guides)\//i.test(text);
 

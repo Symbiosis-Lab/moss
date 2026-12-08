@@ -227,7 +227,7 @@ fn render_child_wraps_an_event_place_in_its_own_span() {
 #[test]
 fn render_child_event_row_with_only_online_links_title_and_carries_its_online_link() {
     let props = ChildItemProps {
-        online: Some("https://example.test/live".to_string()),
+        actions: vec![CardAction { href: "https://example.test/live".into(), kind: CardActionKind::Online }],
         title: "Spring Gala".to_string(),
         url: Some("spring-gala.html".to_string()),
         date_raw: Some("2026-11-01".to_string()),
@@ -236,7 +236,7 @@ fn render_child_event_row_with_only_online_links_title_and_carries_its_online_li
     let html = render_child(&props, crate::i18n::Language::En, None);
     assert!(html.contains(r#"<a class="moss-card-link" href="spring-gala.html">Spring Gala</a>"#), "{html}");
     assert!(
-        html.contains(r#"<a class="moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
+        html.contains(r#"<a class="moss-card-action moss-event-link moss-event-online" href="https://example.test/live">Online<span class="visually-hidden"> for Spring Gala</span></a>"#),
         "{html}"
     );
     assert_eq!(max_anchor_depth(&html), 1, "{html}");
@@ -288,7 +288,7 @@ fn test_render_child_folder_without_description() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::ZhHans, None);
-    assert!(html.contains(r#"<div class="moss-card">"#));
+    assert!(html.contains(r#"<div class="moss-card" data-shape="minimal">"#));
     assert!(html.contains(r#"<span class="moss-prefix-link-title">Tutorials</span>"#));
     // Count should be in the prefix slot
     assert!(html.contains(r#"<span class="moss-prefix-link-prefix">4 篇</span>"#));
@@ -309,7 +309,7 @@ fn test_render_child_folder_with_description() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::ZhHans, None);
-    assert!(html.contains(r#"<div class="moss-card moss-folder-item">"#));
+    assert!(html.contains(r#"<div class="moss-card moss-folder-item" data-shape="minimal">"#));
     // Title on the link
     assert!(html.contains(r#"<span class="moss-prefix-link-title">Tutorials</span>"#));
     // Count as suffix on title line
@@ -342,7 +342,7 @@ fn test_render_child_article_no_date() {
         ..Default::default()
     };
     let html = render_child(&props, crate::i18n::Language::ZhHans, None);
-    assert!(html.contains(r#"<div class="moss-card">"#));
+    assert!(html.contains(r#"<div class="moss-card" data-shape="minimal">"#));
     assert!(html.contains(r#"<span class="moss-prefix-link-title">Dateless Article</span>"#));
     assert!(!html.contains(r#"class="moss-prefix-link-prefix date">"#));
     assert!(!html.contains("moss-prefix-link-prefix"));
@@ -437,7 +437,7 @@ fn with_place_ignores_a_blank_place() {
 
 fn event_row_props(tickets: Option<&str>) -> ChildItemProps {
     ChildItemProps {
-        tickets: tickets.map(str::to_string),
+        actions: tickets.map(|href| CardAction { href: href.into(), kind: CardActionKind::Tickets }).into_iter().collect(),
         title: "Spring Gala".to_string(),
         url: Some("spring-gala.html".to_string()),
         date_display: Some("2026 · 11".to_string()),
@@ -451,10 +451,10 @@ fn event_row_with_tickets_links_title_and_carries_its_own_tickets_link() {
     let html = render_child(&props, Language::En, None);
     assert_eq!(
         html,
-        r#"<div class="moss-card"><div class="moss-prefix-link"><span class="moss-prefix-link-prefix date">2026 · 11</span><span class="moss-prefix-link-title"><a class="moss-card-link" href="spring-gala.html">Spring Gala</a></span><a class="moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a></div></div>"#
+        r#"<div class="moss-card" data-shape="minimal"><div class="moss-prefix-link"><span class="moss-prefix-link-prefix date">2026 · 11</span><span class="moss-prefix-link-title"><a class="moss-card-link" href="spring-gala.html">Spring Gala</a></span><a class="moss-card-action moss-event-link moss-event-tickets" href="https://example.test/tickets">Tickets<span class="visually-hidden"> for Spring Gala</span></a></div></div>"#
     );
     let title_at = html.find(r#"<a class="moss-card-link""#).unwrap();
-    let tickets_at = html.find(r#"<a class="moss-event-link moss-event-tickets""#).unwrap();
+    let tickets_at = html.find(r#"<a class="moss-card-action moss-event-link moss-event-tickets""#).unwrap();
     assert!(title_at < tickets_at, "got: {html}");
     assert_eq!(max_anchor_depth(&html), 1, "got: {html}");
 }
@@ -465,6 +465,6 @@ fn event_row_without_tickets_keeps_its_whole_row_anchor() {
     let html = render_child(&props, Language::En, None);
     assert_eq!(
         html,
-        r#"<div class="moss-card"><a href="spring-gala.html" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">2026 · 11</span><span class="moss-prefix-link-title">Spring Gala</span></a></div>"#
+        r#"<div class="moss-card" data-shape="minimal"><a href="spring-gala.html" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">2026 · 11</span><span class="moss-prefix-link-title">Spring Gala</span></a></div>"#
     );
 }

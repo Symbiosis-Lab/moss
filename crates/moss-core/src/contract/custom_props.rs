@@ -31,10 +31,9 @@
 /// is set *on a component or a scope* to change that component.
 ///
 /// The distinction matters because it is the whole theming API in practice.
-/// Audited 2026-08-03: the two most heavily customized moss sites (a large live
-/// site, a literary-award site) overrode **zero** design tokens between them
+/// In an audit, two heavily customized sites overrode **zero** design tokens between them
 /// and set six of these. None was discoverable — not in `moss describe --json`,
-/// not in any published doc — so the large live site hand-fought the hero
+/// not in any published doc — so one of them hand-fought the hero
 /// height caps that `--moss-hero-max-height` exists to lift, across three
 /// selectors and a 12-line comment.
 pub struct CustomProp {
@@ -80,12 +79,21 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp { name: "--moss-country-fill-6", owner: "moss-country-map", default: "mixed between fill-low and fill-high", description: "Overrides the colour of level 6 (counting from the lowest) on a country map." },
     CustomProp { name: "--moss-country-fill-7", owner: "moss-country-map", default: "mixed between fill-low and fill-high", description: "Overrides the colour of level 7 (counting from the lowest) on a country map." },
 
+    CustomProp { name: "--moss-bar-fill-1", owner: "moss-bars", default: "the accent", description: "Colour of segment 1 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-2", owner: "moss-bars", default: "the accent mixed 70% into the background", description: "Colour of segment 2 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-3", owner: "moss-bars", default: "the accent mixed 50% into the background", description: "Colour of segment 3 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-4", owner: "moss-bars", default: "the accent mixed 36% into the background", description: "Colour of segment 4 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-5", owner: "moss-bars", default: "the accent mixed 25% into the background", description: "Colour of segment 5 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-6", owner: "moss-bars", default: "the accent mixed 16% into the background", description: "Colour of segment 6 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+    CustomProp { name: "--moss-bar-fill-7", owner: "moss-bars", default: "the accent mixed 9% into the background", description: "Colour of segment 7 of a `style:bars` bar and its key, counting from the first value of `by:`." },
+
     CustomProp {
         name: "--moss-title-size",
         owner: "moss-article-title",
         default: "an article's title: --moss-read-title (40px); a folder's title: 2rem, and no more than that on a phone",
         description: "Font size of a page's title and a folder's title, at every width: set it once (a length, or `clamp()`) and the defaults no longer apply. Without it a folder's title is 2rem from 48rem up and follows the reading size below that, capped at 2rem so a phone's title is never larger than a desktop's.",
     },
+    CustomProp { name: "--moss-hero-image", owner: ":root", default: "unset (no picture hero, before it loads, or with scripts off)", description: "Set by the script on `<html>` once the opening hero's picture has loaded: `url()` of the file the browser chose from its srcset. A theme that paints the hero a second time (a ground behind the page) uses `background-image: var(--moss-hero-image, none)` over a `background-color`, and the picture downloads once. Read-only for a theme; moss's own stylesheet does not read it." },
     CustomProp {
         name: "--moss-hero-max-height",
         owner: "moss-hero",
@@ -150,7 +158,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-hero-panel-bg",
         owner: "moss-hero-content",
         default: "rgba(20, 16, 12, 0.82)",
-        description: "Backing panel behind overlay text in both overlaid hero layouts (desktop, and mobile under `mobile=overlay`), so the text stays legible wherever a drawn line, lettering or a face in the photo falls under it. moss does not set this itself: it publishes a per-render panel colour as `--item-hero-panel-bg`, tinted from the image's own scan-cached dominant colour (`color_extract::panel_background`) and engineered so the panel's WCAG contrast against the overlay text holds even in the worst case of its own translucency — composited over pure black or pure white, which bounds every actual pixel underneath. This token, when a theme sets it (on `:root` or `.moss-hero`), takes precedence over that computed colour. The flat default here only applies when neither exists (no media manifest). A pale ('light'-toned) hero reads this against a different literal fallback, `rgba(250, 248, 244, 0.82)` — same property, the other side of the dark/light text split `--moss-hero-tone-color` makes.",
+        description: "Colour of the panel behind a hero's words where they lie on the picture (on a wide screen, and on a phone under `mobile=overlay`), so the text stays legible over any part of the photo. Unset, moss takes the panel's colour from the picture's own main colour, dense enough that the text on it keeps its contrast. A value set on `:root` or `.moss-hero` wins over that colour. The default here applies only when moss could not read the picture's colour; on a pale hero it is `rgba(250, 248, 244, 0.82)`.",
     },
     CustomProp {
         name: "--moss-hero-panel-feather",
@@ -180,7 +188,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-hero-mobile-band",
         owner: "moss-hero",
         default: "min(45vb, 320px)",
-        description: "Under `mobile=overlay`, the height of image reserved above the text panel on a narrow viewport. Without a floor here the panel could grow tall enough (a heading plus a long paragraph and a link) to cover the whole hero, leaving no picture at all — a photo the words sit on, not one they erase. Raise it for a subject that needs more room to read, or lower it toward `0px` for a short caption where the default reserve would look like wasted space.",
+        description: "Under `mobile=overlay`, the height of picture kept clear above the words on a phone, so that long words never cover the whole picture. Raise it for a subject that needs more room, or lower it toward `0px` for a short caption.",
     },
     CustomProp {
         name: "--moss-header-scroll-duration",
@@ -216,11 +224,11 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-nav-island-display",
         owner: "moss-nav-island",
         default: "block",
-        description: "Forces the floating nav island off from CSS, media queries included — the page then behaves as it did before this feature shipped: the masthead scrolls away and nothing replaces it. Not the main switch: the island is opt-in and ships off, so `[site].floating_nav = true` (the Settings → Services toggle) is what turns it on in the first place, and this property is for a theme that wants it off at some widths and not others. Appearance is otherwise tuned through the island's contract-registered classes; its measure already tracks `--moss-nav-width`/`--moss-content-width`, so widening the nav widens the island with it.",
+        description: "`none` takes the floating nav island away, at some widths only when set inside a media query; the header then scrolls away and nothing replaces it. The island is off unless `[site].floating_nav = true`, so this is for a site that has it on. The island is as wide as the header's row, `--moss-nav-width`.",
     },
     CustomProp {
         name: "--moss-controls-display",
-        owner: "nav-icons",
+        owner: ".nav-icons",
         default: "flex",
         description: "`none` takes away the controls (search, language links, theme toggle) that stand loose at the top of a `chrome: none` page or a site with no header, and the room the title's first line keeps for them: `body[data-chrome=\"none\"] { --moss-controls-display: none; }`. Hiding `.nav-icons` itself leaves that room empty.",
     },
@@ -228,7 +236,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-sidenote-reserve",
         owner: "body",
         default: "0px",
-        description: "Width of the right-hand gutter reserved for margin sidenotes. It is the note column's measure, not how far the page moves: core derives `--moss-sidenote-inset` from it in site.css and pads <body> by that, so the page gives up only the width the window is short of fitting the gutter — nothing at all from about 1316px up, where a centred column already has margin enough — and every centred block moves half of what it gives up. The sidenotes stylesheet (shipped only on sites with footnotes) sets the reserve at wide viewports to a measured clamp, on every page except the front page, full-width pages and sidebar pages — those keep the bottom-sheet presentation at any width. A theme can override the clamp to widen or narrow the note column, and the shift follows it; setting it on a site without footnotes reserves a gutter nothing fills.",
+        description: "Width of the gutter kept on the right for margin sidenotes, which is the width of the note column. The page gives up only what the window is short of fitting it: nothing from about 1316px up, where a centred column has margin enough. On a site with footnotes moss sets it on a wide screen, on every page except the front page, full-width pages and sidebar pages, where notes open from the bottom of the window at any width. Set it to widen or narrow the note column. On a site without footnotes it keeps a gutter nothing fills.",
     },
     CustomProp {
         name: "--moss-eyebrow-separator",
@@ -246,19 +254,25 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-hint-x",
         owner: "[data-tooltip]",
         default: "0px",
-        description: "Horizontal offset of a hover hint's pill from its host's start edge. Written per-element at runtime by theme.js (hint-place.ts), which measures the pill on hover/focus entry and clamps it into the viewport so a hint can never crop at a screen edge. Not a theme hook: a hand-set value is overwritten on the next hover.",
+        description: "How far a hover hint is moved from the start edge of its button so that it stays inside the window. moss's script sets it on each hover or focus. Not a theme hook: a hand-set value is overwritten on the next hover.",
+    },
+    CustomProp {
+        name: "--moss-path-columns",
+        owner: ".moss-breadcrumb-menu",
+        default: "1",
+        description: "How many columns a folder's panel has at most: the number of folders with pages among its rows, up to four. moss's script sets it on each open, in the header and in the floating bar. Not a theme hook: a hand-set value is overwritten on the next open.",
     },
     CustomProp {
         name: "--moss-hint-max-w",
         owner: "[data-tooltip]",
         default: "calc(100vw - 24px)",
-        description: "Widest a hover hint's pill may get before it wraps. Written per-element at runtime by theme.js (hint-place.ts) alongside `--moss-hint-x`, because the CSS fallback's `100vw` counts the scrollbar gutter as usable space and no CSS length can subtract it. Not a theme hook: a hand-set value is overwritten on the next hover.",
+        description: "The widest a hover hint may be before its text wraps. moss's script sets it on each hover or focus, from the window's width without the scrollbar. Not a theme hook: a hand-set value is overwritten on the next hover.",
     },
     CustomProp {
         name: "--moss-grid-ratio",
         owner: "moss-grid",
         default: "repeat(N, minmax(0, 1fr))",
-        description: "Track widths for a `:::grid`, as a `grid-template-columns` value. moss sets it on the element when the author writes a ratio (`:::grid 2 1:2` → `minmax(0, 1fr) minmax(0, 2fr)`: one part for the first column, two for the second); the fallback is the even split for whatever `data-columns` says, and a ratio-less grid with no `data-columns` falls back to `initial`. It is a property rather than an inline `grid-template-columns` on purpose: an inline declaration beats every stylesheet rule, so a theme rule could never override it if it arrived inline. A theme setting this custom property by hand overrides the author's ratio at every width, same as any other cascade value.",
+        description: "Column widths of a `:::grid`, as a `grid-template-columns` value. moss sets it from the ratio the author writes: `:::grid 2 1:2` gives `minmax(0, 1fr) minmax(0, 2fr)`. Without a ratio the columns are even. A theme that sets it replaces the author's ratio at every width.",
     },
     CustomProp {
         name: "--moss-gallery-row-height",
@@ -375,6 +389,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Face of a quote cell's words (`figure.moss-quote`). Unset, the body face, whose stack already carries the CJK faces, so a quote in Chinese needs no markup.",
     },
     CustomProp {
+        name: "--moss-grid-beside",
+        owner: "moss-grid-card",
+        default: "9rem",
+        description: "Width of the picture beside the words in a `:::grid 1` cell that opens with an uncaptioned picture; at most 5.5rem in a cell of 34rem or narrower. A theme that sets `display` on such a cell turns the picture's float off and also resets `margin-inline-start` on the cell's other parts.",
+    },
+    CustomProp {
         name: "--moss-grid-image-ratio",
         owner: "moss-grid-card",
         default: "1 / 1",
@@ -426,13 +446,19 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-card-cover-ratio",
         owner: "moss-card-cover",
         default: "4 / 3",
-        description: "Aspect ratio of card cover images. Same reasoning as `--moss-grid-image-ratio`, for the cards of a folder listing rather than the cells of a `:::grid`. `auto` gives each picture cover its own shape, uncropped, for a collection of pictures of different shapes; a video or iframe cover needs a ratio. `aspect-ratio` has no logical spelling, so vertical typesetting overrides this to the transposed `3 / 4` in `site/vertical.css` rather than expressing the ratio once.",
+        description: "Aspect ratio of the cover pictures in a folder listing, as `--moss-grid-image-ratio` is for a `:::grid`. Set it to the pictures' own ratio when their edges carry meaning. `auto` gives each picture cover its own shape, uncropped; a video or iframe cover needs a ratio. On a page set in vertical type the default is `3 / 4`.",
     },
     CustomProp {
         name: "--moss-card-cover-fit",
         owner: "moss-card-cover",
         default: "cover",
         description: "`object-fit` for card covers. `contain` for artwork whose edges carry meaning; `cover` stays right for photography.",
+    },
+    CustomProp {
+        name: "--moss-picture-ground",
+        owner: "moss-card-cover",
+        default: "var(--moss-color-surface)",
+        description: "The colour behind a picture that does not fill its box: a card cover fitted with `contain` or `auto`, a card's empty cover slot, and a collage picture shown whole. One setting gives every such picture the same ground.",
     },
     CustomProp {
         name: "--moss-card-pictures-ratio",
@@ -450,13 +476,13 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-marquee-speed",
         owner: "moss-marquee-track",
         default: "60",
-        description: "How fast a marquee strip (`motion:marquee`, `:::gallery marquee`) slides, in pixels per second, as a bare number. marquee.js divides one set's width by it to set `--moss-marquee-duration`, so a long strip and a short one move at the same pace.",
+        description: "How fast a marquee strip (`motion:marquee`, `:::gallery marquee`) slides, in pixels per second, as a bare number. A long strip and a short one move at the same pace.",
     },
     CustomProp {
         name: "--moss-marquee-duration",
         owner: "moss-marquee-track",
         default: "40s",
-        description: "Time one loop of a marquee takes. Set by marquee.js on each strip from its width and `--moss-marquee-speed`; set `--moss-marquee-speed` instead of this.",
+        description: "The time one loop of a marquee takes. moss's script sets it on each strip from its width and `--moss-marquee-speed`; set `--moss-marquee-speed` instead of this.",
     },
     CustomProp {
         name: "--moss-marquee-hover",
@@ -499,6 +525,18 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         owner: "moss-card",
         default: "#fff",
         description: "Text colour on a card's tinted content band (title, and the kicker, meta and description derived from it at 75%, 70% and 85% opacity), and on the text block of a hero stacked below its image on a phone. Pairs with `--moss-cover-color`: `--moss-cover-color: transparent; --moss-cover-ink: var(--moss-color-text)` gives plain cards on the page background with readable text and no class selectors. Set it on `:root`, or on `.moss-card` for one scope.",
+    },
+    CustomProp {
+        name: "--moss-poster-scrim",
+        owner: "moss-cards",
+        default: "linear-gradient(rgb(0 0 0 / 0), rgb(0 0 0 / 0.6) 2.5rem, rgb(0 0 0 / 0.8))",
+        description: "The shade under a poster card's words (`style:poster`), drawn over the lower edge of its picture so the words stay readable over any picture. Set it on `.moss-cards[data-poster]`.",
+    },
+    CustomProp {
+        name: "--moss-poster-ink",
+        owner: "moss-cards",
+        default: "#fff",
+        description: "The colour of a poster card's words (`style:poster`) over its picture. Change it together with `--moss-poster-scrim`, keeping 4.5:1 between them.",
     },
     CustomProp {
         name: "--moss-header-bg",
@@ -570,7 +608,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-sheet-away",
         owner: "moss-footnotes-lifted",
         default: "1",
-        description: "How far the lifted footnote sheet sits from its docked position (1 = away, 0 = docked). Written per-element at runtime by sidenotes.ts as the sheet scrolls back into its slot, and removed on dismiss. Not a theme hook: a hand-set value is overwritten on the next scroll frame.",
+        description: "How far the lifted footnote sheet is from its place at the end of the page: 1 is away, 0 is in place. moss's script sets it as the page scrolls and removes it when the sheet closes. Not a theme hook: a hand-set value is overwritten.",
     },
     CustomProp {
         name: "--moss-nav-toggle-size",
@@ -579,14 +617,20 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button.",
     },
     CustomProp {
+        name: "--moss-nav-link-gap",
+        owner: ".nav-links",
+        default: "var(--_nav-link-gap)",
+        description: "Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced.",
+    },
+    CustomProp {
         name: "--moss-nav-phone",
         owner: ".nav-content",
         default: "unset",
-        description: "`1` in the header's phone band (wider than 20rem, narrower than 48rem), unset elsewhere: tells nav-split.ts it may try the tightened one-row header there. Not a theme hook.",
+        description: "`1` where the header is wider than 20rem and narrower than 48rem, unset elsewhere: there moss first tries to keep the header on one row by drawing its gaps in. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-width",
-        owner: "main-nav",
+        owner: ".main-nav",
         default: "var(--moss-content-width)",
         description: "Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment.",
     },
@@ -600,13 +644,13 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-success",
         owner: "moss-input-feedback",
         default: "#10b981",
-        description: "Colour of a success message under a form field. Deliberately not a token: it is one accent moss does not want to spend a site-wide variable on.",
+        description: "Colour of a success message under a form field.",
     },
     CustomProp {
         name: "--moss-error",
         owner: "moss-input-feedback",
         default: "#c85450",
-        description: "Colour of an error message under a form field, and of comment-thread error states.",
+        description: "Colour of an error message under a form field, and of comment-thread error states. The message of a one-line subscribe form does not read it; colour `.moss-subscribe-form .moss-form__status` in the theme.",
     },
     CustomProp {
         name: "--moss-radius-md",
@@ -648,7 +692,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-place-marker",
         owner: "moss-places-marker",
         default: "#2d5a2d",
-        description: "Fill colour of an explorer marker's own dot, its cluster-count badge, and a bloomed ring's legs/dots. `.moss-place-map` already sets this to `var(--moss-color-accent, #2d5a2d)` for the static map's own pins (precision_rank's marker colour); the explorer's own JS-positioned markers read the same property, so recolouring one recolours both.",
+        description: "Colour of the places explorer's markers: the dots, the counts on clusters, and the ring a cluster opens into. A static place map's dots take it too, so one value recolours both.",
     },
     CustomProp {
         name: "--moss-place-map-ar",
@@ -660,25 +704,25 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-place-focus",
         owner: "moss-place-map",
         default: "#1b4fd8",
-        description: "The ring that shows around a linked dot of a static place map while it has keyboard focus; `.moss/` themes set it to keep 3:1 against their land tones.",
+        description: "Colour of the ring around a linked dot of a static place map while it has keyboard focus. Keep at least 3:1 against the land.",
     },
     CustomProp {
         name: "--moss-place-marker-casing",
         owner: "moss-places-marker",
         default: "#ffffff",
-        description: "The ring/border colour around a marker's dot and a cluster badge — set to the page background so a dense cluster of markers still reads as separate dots rather than a solid blob.",
+        description: "Colour of the ring around a marker's dot and a group's badge. The page background by default, so that markers close together still read as separate dots.",
     },
     CustomProp {
         name: "--moss-place-water",
         owner: "moss-places-viewport",
         default: "#dbe7ea",
-        description: "First-paint background of the explorer's own pannable viewport, before the inlined world SVG's own identically-coloured water layer has loaded — never itself set independently of `.moss-place-map`'s own `--moss-place-water`, which already carries the site's light/dark values.",
+        description: "Colour of the water behind the places explorer until its map has loaded. `.moss-place-map` already carries the site's light and dark values.",
     },
     CustomProp {
         name: "--moss-place-tile-opacity",
         owner: "moss-places-tiles",
         default: "0",
-        description: "Cross-fade opacity of the explorer's regional tile layer. Written per-frame by tiles.ts's `TileLayer.render` as the camera crosses the fade band short of the world layer's own detail ceiling — 0 outside the band, where `render` also clears every tile element from the DOM, so the property and the content agree. Not a theme hook: a hand-set value is overwritten on the next camera settle.",
+        description: "How far the places explorer's regional map detail has faded in over the world map. The script sets it from the zoom. Not a theme hook: a hand-set value is overwritten.",
     },
     CustomProp {
         name: "--moss-place-world-detail",
@@ -696,7 +740,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-place-river-scale",
         owner: "[data-map-layer=\"rivers\"]",
         default: "1",
-        description: "Scale applied to a river path's own baked stroke-width (`--river-w`, set once per path by raster.ts's `splitMapSvg`), so rivers keep a constant on-screen width as `applyCamera` zooms the world layer instead of thickening with it. Not a theme hook: a hand-set value is overwritten on the next camera settle.",
+        description: "Scale on the width of the rivers in the places explorer, so that they stay equally thin at every zoom. The script sets it. Not a theme hook: a hand-set value is overwritten.",
     },
     CustomProp {
         name: "--moss-section-color",
@@ -726,7 +770,7 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-sidenote-inset",
         owner: "body",
         default: "0px",
-        description: "How far the page gives up on the right for the sidenote gutter, derived by site.css from `--moss-sidenote-reserve` and applied as `<body>` padding. The places explorer's full-width figure adds it back so the map still reaches the window's edge. Not a theme hook: set `--moss-sidenote-reserve` instead.",
+        description: "How much width the page gives up on the right for the sidenote gutter, worked out from `--moss-sidenote-reserve` and applied as `<body>` padding. The places explorer's full-width figure adds it back, so the map still reaches the window's edge. Not a theme hook: set `--moss-sidenote-reserve` instead.",
     },
     CustomProp {
         name: "--moss-nav-island-edge",
@@ -756,13 +800,13 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-nav-island-controls",
         owner: "body",
         default: "2.25rem",
-        description: "How wide the headerless island's controls (`.nav-icons`) are in a row: the slot the bar keeps free at its end for them, and the room the page title's first line keeps for them at the top. Measured and written by the site runtime (nav-island.ts) on layout. Not a theme hook.",
+        description: "How wide the controls (`.nav-icons`) of a page with no header are in a row: the slot the floating bar keeps free at its end for them, and the room the first line of the page title keeps for them at the top. Measured and set by moss's script. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-title-line",
         owner: "body",
         default: "unset",
-        description: "Where the centre of the page title's first line is, in px from the top of the headerless island's controls' containing block: at the top of the page the controls (`.nav-icons`) stand centred on it. Measured and written by the site runtime (nav-island.ts); unset on a page with no title, which keeps the bar's place. Not a theme hook.",
+        description: "Where the centre of the page title's first line is, in px, on a page with no header: at the top of the page the controls (`.nav-icons`) stand centred on it. Measured and set by moss's script; unset on a page with no title. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-island-controls-guess",
@@ -792,13 +836,13 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-contents-lane",
         owner: "body",
         default: "unset",
-        description: "The lane kept free for the contents list on a page with `contents: pictures`, from the window's left edge to a gutter before the text: `--moss-contents-inset` plus twice `--moss-contents-pad` plus `--moss-contents-row` plus `--moss-contents-gutter` (96px), set only where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, and unset everywhere else. Where it is set the page column narrows to `min(column, --moss-page-inline - 2 * lane)`, and, when the list also fits the window's height, the list is up and the floating bar stays away (the island's `data-ruler` is `on` or `lane`); the site runtime reads only whether it is set. The list's invisible hit strips end a gutter short of it. Not a theme hook.",
+        description: "The room kept free at the window's left edge for the contents list on a page with `contents: pictures`. Set only on a window at least 64rem wide with a mouse or trackpad, on a horizontal, left-to-right page; the page's column narrows to leave it free. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-page-inline",
         owner: "main > *",
         default: "100vw",
-        description: "`main`'s width, as a registered length (`@property`), computed where `main`'s children set it so a block inside a nested size container reads the page's width and not its container's. Outside `main` it is 100vw. Not a theme hook.",
+        description: "The width of `main`, set by moss; outside `main` it is 100vw. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-contents-column",
@@ -834,13 +878,13 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         name: "--moss-contents-ink",
         owner: ".moss-contents-ruler-label",
         default: "1",
-        description: "How near an open row of a `contents: pictures` ruler is to the focus, from 0 to 1, written on its link: its name's ink runs from a floor that keeps every name legible at 0 to full at 1. Set by the site runtime (contents-lens.ts) while the list is open. Not a theme hook.",
+        description: "How near an open row of a `contents: pictures` list is to the focused one, from 0 to 1, set on its link: the name's ink runs from a floor that keeps every name legible at 0 to full at 1. moss's script sets it while the list is open. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-place-figure-top",
         owner: "article.container > figure[data-moss-places-explorer]",
         default: "0px",
-        description: "The explorer root figure's own rendered top offset in px — the header's rendered height, a layout measurement CSS cannot take on its own. Written by map.ts's `syncFigureOffset` at mount and on resize so the figure's `block-size` can subtract it, filling the viewport below the header exactly instead of reaching a header's worth past it. Not a theme hook: a hand-set value is overwritten on the next resize.",
+        description: "The places explorer's distance from the top of the page in px, which is the header's height, so that the map fills the window below the header exactly. Measured and set by moss's script, again on resize. Not a theme hook: a hand-set value is overwritten.",
     },
 ];
 

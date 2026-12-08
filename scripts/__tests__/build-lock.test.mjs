@@ -60,3 +60,19 @@ test('a lock released without a result is taken by the waiter', () => {
   };
   assert.deepEqual(takeOrAwait(lock, ready, fast), { held: true });
 });
+
+test('a result published before the waiter takes the freed lock is returned, not built again', () => {
+  const lock = lockWith(process.pid);
+  let published = null;
+  // The holder publishes and releases right after the waiter last looked.
+  const ready = () => {
+    const seen = published;
+    if (!seen) {
+      published = '/built';
+      fs.rmSync(lock, { recursive: true, force: true });
+    }
+    return seen;
+  };
+  assert.deepEqual(takeOrAwait(lock, ready, fast), { held: false, value: '/built' });
+  assert.ok(!fs.existsSync(lock), 'the lock is free again');
+});

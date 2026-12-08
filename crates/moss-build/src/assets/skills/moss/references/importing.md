@@ -1,6 +1,6 @@
 # Converting an existing site into moss
 
-Read `moss guide` (the overview) first: it holds the task recipes this reference does not repeat.
+Read `moss guide` first: it holds the rules every task shares.
 
 ## From a URL — `moss import`
 
@@ -52,6 +52,34 @@ A single saved page — a `.mhtml`/`.mht` web-archive or a plain `.html` file �
   `moss import http://localhost:8000/ <folder> --recursive`, then do the cleanup
   steps above.
 
+## A collection from a spreadsheet
+
+For a folder of items with a metadata file (pictures plus a CSV, as an archive or library hands it over). Never edit the CSV, the pictures or the source note; a script that writes pages runs from outside the site folder, since every file left in the folder is published.
+
+1. **One page per row**, in a folder of its own (`photographs/<slug>.md`). Its body is one picture line embedding the file where it already is: `![Title|](../images/x.jpg)` (the trailing `|` keeps the title as alt text without repeating it as a caption).
+2. **Every other column into frontmatter**, header unchanged as the key, value exactly as the CSV has it. A name for readers goes in the field's `label`, never in the key. Prefix a header that is a moss key with another meaning (`url` becomes `source_url`; `moss describe --json | jq '.frontmatter'` lists them).
+3. **Dates.** `date:` must be a calendar date (`1938`, `1938-05`, `1938-05-18`). If any row's date is not, put every row's value, as written, in one declared text field (`catalogue_date`).
+4. **Facts.** In `.moss/config.toml`, declare each column a visitor should see as a field with `place = "facts"`: every column whose values differ between rows, the identifiers, and the rights statement (even when every row has the same one; a collection for the general public shows it as the picture's one-line credit instead). Leave out the columns already used elsewhere: the file column is the picture line, and the title column is the page's `title:`.
+5. **Credit and link back.** Declare the item-link column `type = "url"` with `text = "<the credit line the source asks for>"`.
+6. **The creator, once.** If one creator made every item, set `author:` in `cascade:` on the items folder's home page (each page is cited to them) and show the name with a declared field set in the same `cascade:` (`photographer`, `place = "facts"`). `[site] author` is this edition's maker, not the items' creator.
+7. **Citable, when its readers cite.** For a catalogue that researchers will cite, set `archival = true` under `[site]`: every page shows its edition and a citation, and the source travels with the site. For a collection made for the general public, an exhibition rather than a catalogue, leave it off: an edition line and a citation on every page serve a citing scholar, not a visitor (`moss guide import-and-redesign`, step 4: every element earns its place for its audience). (2026-11-05: a public-domain exhibition built from this recipe showed an edition line, a citation and a licence paragraph on every page, and its owner asked whether a visitor cared; none of it served one.) The site's name is the home page's `title:`; `moss describe --json | jq .site_settings` lists every `[site]` setting. Until the site has an address, the build prints one note that citations name no address; leave it, since it clears once `[site] url` is set to an https address.
+8. **Browse.** Make the browse column a term kind (`[terms.boroughs] fields = ["borough"]`, with `count = "{n} photograph|{n} photographs"` so its cards name what they count): every value gets its own page (`/boroughs/brooklyn/`) listing its items. The home page is the way in, not the whole collection: a sentence on what the collection is, a few highlights, and the index. For the highlights, choose 3 to 9 items as a `:::grid {collage}`, one from each value where you can and the best known as the lead, each cell a picture linking to its page with its credit on the next line, title in bold, and a `+++` line between cells:
+
+   ```
+   :::grid {collage}
+   [![Flatiron building|contain](images/flatiron.jpg)](/photographs/flatiron/)
+   *__Flatiron building__ · Manhattan*
+   +++
+   [![Brooklyn Bridge|contain](images/bridge.jpg)](/photographs/bridge/)
+   *__Brooklyn Bridge__ · Brooklyn*
+   :::
+   ```
+
+   Each index card below already shows one picture of its value as its cover, so pick highlights the cards do not show (build once and look). Say in your report which you chose and why. Then embed the index once, `![[/boroughs/|style:grid]]`, and set `children: false` (otherwise every item is listed again below) and `content_width: wide`. Never list every item on the home page. Since the home page already shows the boroughs, leave the kind out of the nav: no `nav = true`.
+9. **Pictures whole.** For prints that must not be cropped, set `--moss-card-cover-ratio: auto` in `.moss/theme/style.css` under `:root`: each card's cover takes its own picture's shape, uncropped, and the titles of a grid row still line up. It is for pictures: a video or an embedded page has no shape of its own until it loads, so give a listing of those a ratio. For one uniform box instead, keep an `aspect-ratio` value (the default is `4 / 3`, upright prints suit `4 / 5`) and set `--moss-card-cover-fit: contain`, which shows the whole picture inside the box with bands where the shapes differ. Give the pictures folder an `index.md` with `listed: false`. Each card with a picture cover also carries that picture's width over its height as `--item-cover-ratio` in its `style` (`3 / 2`), so a theme can size by it with no script: a row of covers at one height and their own widths is `.moss-cards { display: flex; }` with `.moss-card { display: block; flex: calc(var(--item-cover-ratio, 1)) 1 0; min-inline-size: 0; }`. The `display: block` is needed whenever a theme lays `.moss-cards` out as anything but moss's grid, because a card's cover and text are rows of that grid and collapse without it.
+10. **The source note** becomes a page by adding frontmatter above its unchanged text.
+11. `moss build --strict`, then read every warning and note.
+
 ## From Ghost — an export folder or All data zip
 
 ```
@@ -83,6 +111,17 @@ The address alone brings every published page as visitors see it, including page
 Given the export alone, moss crawls the site it names first, then reads the file; `--export` adds an export to the address you give. A page the crawl wrote keeps its body and gains the export's fields it lacks; a page the crawl could not see is written from the export's stored text. The export's menu becomes the nav bar when the site's home page shows none. If the site cannot be reached, every page is written from the export and the report says so. Drafts, private, scheduled and password-protected items get `draft: true`. Authors are written by display name only, never by login or email address. Comments are counted in the report, not imported. The report is in `.moss/data/import/report.md`.
 
 moss reads exports up to 128 MB. For a larger site, export one content type at a time (Posts, Pages, Media) and import each file.
+
+## From a table — one page per row
+
+```
+moss import projects.csv my-site/projects
+moss import "https://docs.google.com/spreadsheets/d/<id>/export?format=csv" my-site/projects --title Name --key ID
+```
+
+A CSV or TSV file, or a spreadsheet's CSV export address, becomes one markdown page per row in the folder you name. The first row is the header. The title comes from the first column, or from the column `--title` names, and every other column becomes a field under its name in lower case, with spaces as `_` (`Start date` → `start_date`). An empty cell writes nothing. A column the site declares keeps its type: a name list a `[terms]` kind reads splits on `;`, and a value that does not fit a declared type is written as given and named in the report. The report also gives the `[fields.<name>]` line for each column the site does not declare yet. Two rows with the same title become two pages, the second named `<title> 2.md`.
+
+Import the table again after editing it, and each page is updated in place: the table's columns replace the page's values for them, and the page's text stays as you wrote it. Pages are matched by `--key`, a column of unique values (default the title), through each page's `origin:`, which holds the table's address or, for a file, its name. A row no longer in the table is named in the report and its page is kept. Turning a column into places (a town to `location:`) is the site's own step; moss does not guess places.
 
 ## From platforms that block crawling
 

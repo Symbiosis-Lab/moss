@@ -12,7 +12,7 @@
 //! made, and a driver that interleaved its resolution with its work could not
 //! be entered twice. Below
 //! [`run_plugin_deploy_inner`] there is one plugin publish in moss, and the
-//! only difference between clicking Publish and typing `moss deploy` is which
+//! only difference between clicking Publish and typing `moss publish` is which
 //! preamble got the folder built.
 //!
 //! **What this route does NOT do.** It brings no stack up. The app preflights
@@ -75,7 +75,7 @@ pub fn report_for(result: &DeployResult) -> Result<DeployReport, String> {
             // publish this command can report: stdout is the site address and
             // there is no address. The app's own body treats the same case as
             // success-with-nothing-to-record, which is the right answer for a
-            // toast and the wrong one for `$(moss deploy .)`.
+            // toast and the wrong one for `$(moss publish .)`.
             None => Err("the deploy plugin reported success but named no published address"
                 .to_string()),
         },
@@ -169,7 +169,7 @@ pub struct PluginDeployContext<'a> {
 /// The gates every route that uploads a sealed build passes, after the build
 /// and before any byte moves. Here, not in each caller, because "after the
 /// build, before any bytes move" is where both binaries meet: the app's
-/// publish arrives with a seal a watcher made, `moss deploy` with the one it
+/// publish arrives with a seal a watcher made, `moss publish` with the one it
 /// just made, and without a sealed manifest there is no generation to check
 /// `current` against. The seal's materialize phase is debounced, so `current`
 /// can lag the manifest; `settle` materializes it first.
@@ -210,7 +210,7 @@ pub async fn run_plugin_deploy_inner(
     cx: &PluginDeployContext<'_>,
 ) -> Result<DeployResult, String> {
     let folder_str = cx.folder.to_string_lossy().to_string();
-    // The door guard is here, not in `with_publish_guard`: `moss deploy`'s
+    // The door guard is here, not in `with_publish_guard`: `moss publish`'s
     // plugin route reaches this function without that guard, which only the
     // app's long-lived process needs.
     let sealed = sealed_for_upload(cx.folder, cx.sealed).await?;
@@ -234,10 +234,11 @@ pub async fn run_plugin_deploy_inner(
 
     drop(manifest_phase);
 
+    let plugin = crate::build::site_config::current_deploy_plugin(&folder_str);
     // GitHub Pages on a project repo serves the site from a subpath, where
     // moss's absolute paths (`/style.css`, `/article/`) 404.
     if refuses_subpath_pages(
-        crate::build::site_config::current_deploy_plugin(&folder_str).as_deref(),
+        plugin.as_deref(),
         domain.as_deref(),
         get_git_origin(&folder_str).ok().as_deref(),
     ) {
@@ -263,7 +264,7 @@ pub async fn run_plugin_deploy_inner(
     //
     // The app's supervisor restarts a stack it judges un-served, and a
     // terminal publish is invisible to it: the lease it used to consult lived
-    // in the app's own memory, so `moss deploy` had nothing to write to and a
+    // in the app's own memory, so `moss publish` had nothing to write to and a
     // moss window left open would bounce the stack mid-upload. The lease is a
     // file now, so this one line covers the route that could not reach it.
     onionpress_publish_lease(&folder_str);
@@ -306,7 +307,7 @@ pub async fn run_plugin_deploy_inner(
                     // reachability verification is part of the publish and a
                     // restart during it costs the user the verdict.
                     onionpress_publish_lease(&folder_str);
-                    record_landing(cx, sealed, &folder_str, deployment).await;
+                    record_landing(cx, sealed, &folder_str, plugin.as_deref().unwrap_or(&deployment.method), deployment).await;
                 }
             }
             DeployResult::Completed { result: hook_result }
@@ -364,11 +365,12 @@ async fn record_landing(
     cx: &PluginDeployContext<'_>,
     sealed: &SealedManifest,
     folder_str: &str,
+    plugin: &str,
     deployment: &crate::plugins::types::DeploymentInfo,
 ) {
     // The plugin's own canonical URL (e.g. an OnionPress onion address), so
     // the next build bakes it into canonical/OG/RSS instead of localhost.
-    crate::deploy::landed::record_publish_landed(cx.folder, sealed, deployment, Some(deployment.url.clone()), cx.ports).await;
+    crate::deploy::landed::record_publish_landed(cx.folder, sealed, plugin, deployment, Some(deployment.url.clone()), cx.ports).await;
 
     // The bytes are live; what is left is redirects/analytics/DNS.
     cx.sink.stage(
@@ -386,7 +388,7 @@ async fn record_landing(
 /// The files a deploy plugin is handed. Its host serves every file it is
 /// given to everyone, so no members-only version is among them.
 pub(crate) fn plugin_site_files(sealed: &crate::build::manifest::SealedManifest) -> Vec<String> {
-    let mut site_files: Vec<String> = crate::build::emit::members::public_files(&sealed.files()).into_keys().collect();
+    let mut site_files: Vec<String> = crate::build::emit::members::without_gated(&sealed.files()).into_keys().collect();
     site_files.sort();
     site_files
 }

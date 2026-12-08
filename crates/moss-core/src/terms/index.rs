@@ -12,7 +12,7 @@ pub use derive::{derive_index, Derived, PageTerms};
 pub struct TermSite {
     /// Display name — the first-seen original-case form of the term.
     pub display: String,
-    /// Pretty URL key of the claiming page (`about/ma/`; `` for the home
+    /// Pretty URL key of the claiming page (`about/jo/`; `` for the home
     /// page), when a real page claims this term. `None` ⇒ the term page is
     /// generated at the pseudo-folder key. Persisted as-is in the article
     /// map, so the editor reads the claim instead of re-deriving it.
@@ -42,7 +42,7 @@ pub struct TermIndex {
     /// Term key → that term's listing split by field, computed once so a
     /// claiming page and a generated term page cannot disagree about which
     /// field a member came through.
-    sections_by_term: BTreeMap<String, Vec<(Option<String>, Vec<String>)>>,
+    sections_by_term: BTreeMap<String, Vec<super::lines::TermSection>>,
     /// Term key → its direct children's `(display, url, count)`, where
     /// `count` is the number of distinct member URLs across the child's own
     /// `members_by_field` entries (not a raw sum over fields, which would
@@ -70,7 +70,7 @@ pub struct TermNavEntry {
     /// The edition's root page key (`partners`, `de/partners`).
     pub root: String,
     pub label: String,
-    pub weight: Option<i32>,
+    pub order: Option<i32>,
     /// The edition's tree, `""` for the default edition.
     pub edition: String,
 }
@@ -136,7 +136,7 @@ impl TermIndex {
 
     /// This term's listing split by field, in `kind.fields` order with a
     /// trailing unlabelled group.
-    pub fn sections(&self, term_key: &str) -> Option<&[(Option<String>, Vec<String>)]> {
+    pub fn sections(&self, term_key: &str) -> Option<&[super::lines::TermSection]> {
         self.sections_by_term.get(term_key).map(Vec::as_slice)
     }
 
@@ -166,10 +166,10 @@ impl TermIndex {
     /// in that edition (`TermKind::title_in`).
     pub fn nav_entries(&self, nav: &[(String, Option<i32>)]) -> Vec<TermNavEntry> {
         let mut out = Vec::new();
-        for (ns, weight) in nav {
+        for (ns, order) in nav {
             for root in self.roots.iter().filter(|root| self.kinds[root.kind].key == *ns) {
                 let label = self.kinds[root.kind].title_in(&root.edition);
-                out.push(TermNavEntry { root: root.key.clone(), label, weight: *weight, edition: root.edition.clone() });
+                out.push(TermNavEntry { root: root.key.clone(), label, order: *order, edition: root.edition.clone() });
             }
         }
         out

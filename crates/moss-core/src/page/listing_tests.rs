@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{keep, select, ListingScope, ListingSite};
+use super::{keep, select, KeepFilter, ListingScope, ListingSite, Where};
 use crate::page::site_page::{site_pages, PageFacts};
 use crate::page::SiteBundle;
 
@@ -28,7 +28,7 @@ fn a_when_filter_keeps_events_by_whether_they_have_ended() {
     ]);
     let picked = select(&ListingScope { folder: "events", ..Default::default() }, &site, ListingSite::default());
     let kept = |when| {
-        let mut got = sources(&keep(picked.clone(), None, false, when, NOW, |_| false));
+        let mut got = sources(&keep(picked.clone(), None, KeepFilter { when, ..Default::default() }, NOW, |_| false, |_, _| Vec::new()));
         got.sort();
         got
     };
@@ -36,6 +36,37 @@ fn a_when_filter_keeps_events_by_whether_they_have_ended() {
     // An empty `start:` is an event waiting for its date: not yet past.
     assert_eq!(kept(Some("past")), ["events/notes.md", "events/over.md"]);
     assert_eq!(kept(None), ["events/notes.md", "events/over.md", "events/soon.md", "events/undated.md"]);
+}
+
+#[test]
+fn where_keeps_pages_whose_field_holds_the_value_one_item_of_a_list_enough() {
+    let site = pages(&[("p/index.md", "# P\n"), ("p/a.md", "# A\n"), ("p/b.md", "# B\n"), ("p/c.md", "# C\n")]);
+    let picked = select(&ListingScope { folder: "p", ..Default::default() }, &site, ListingSite::default());
+    let values = |p: &PageFacts, field: &str| -> Vec<String> {
+        let src = p.source_path.as_deref().unwrap_or("");
+        let list: &[&str] = match (src, field) {
+            ("p/a.md", "status") => &["Funded"],
+            ("p/a.md", "region") => &["North", "East"],
+            ("p/b.md", "status") => &[" Funded "],
+            ("p/b.md", "region") => &["West"],
+            ("p/c.md", "status") => &["Open"],
+            _ => &[],
+        };
+        list.iter().map(|s| s.to_string()).collect()
+    };
+    let kept = |wheres: &[Where]| {
+        let mut got = sources(&keep(picked.clone(), None, KeepFilter { wheres, ..Default::default() }, NOW, |_| false, values));
+        got.sort();
+        got
+    };
+    let w = |t: &str| Where::parse(t).unwrap();
+    assert_eq!(kept(&[w("status=Funded")]), ["p/a.md", "p/b.md"]);
+    assert_eq!(kept(&[w("region=East")]), ["p/a.md"]);
+    assert_eq!(kept(&[w("status=Funded"), w("region=West")]), ["p/b.md"]);
+    assert_eq!(kept(&[w("status=funded")]), ["p/a.md", "p/b.md"], "case is ignored, as in term names");
+    assert!(kept(&[w("status=Fund")]).is_empty(), "a value matches whole, not by prefix");
+    assert_eq!(Where::parse("status"), None);
+    assert_eq!(Where::parse("=x"), None);
 }
 
 #[test]

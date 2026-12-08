@@ -1,0 +1,4 @@
+/* Finder 右鍵「服務」選單項。鍵 = Info.plist 中 NSMenuItem 的 default 文字；
+   值 = macOS 顯示的本地化標籤（Apple QA1605）。中文介面用「預覽網站」。
+   鍵必須與 Info.plist 同步修改：鍵不符不會報錯，只會顯示英文原鍵。 */
+"Preview Website" = "預覽網站";

@@ -154,6 +154,7 @@ for (const width of WIDTHS) {
         folded.length === 0,
       );
       if (folded.length > 0) {
+        await page.locator('.moss-nav-island-more').click();
         const menuRows = await page.$$eval('[data-island-menu="levels"] a', (rows) =>
           rows.map((r) => (r.textContent ?? '').trim()),
         );

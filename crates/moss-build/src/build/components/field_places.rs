@@ -198,7 +198,7 @@ pub fn end_for_page(doc: &ParsedDocument, all_docs: &[ParsedDocument], cards: &E
             props.title = headline.clone();
         }
         // A hand-picked card names no date: the axis that says nothing about one.
-        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Weight);
+        let html = moss_core::render::cards::summary::render_with_sort(&props, doc.lang, cards.typesetting, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(cards.media_lookup) }, moss_core::sort::SortAxis::Order);
         Some((html, props.is_collection()))
     };
     end_html(&doc.placed_fields, doc.lang, &card)
@@ -222,7 +222,7 @@ fn end_html(placed: &[Placed], lang: Language, card: &dyn Fn(&FieldDecl, &PageLi
                     String::new()
                 } else {
                     let holds = crate::build::components::ListHolds::of(collections);
-                    crate::build::components::cards_container("list", false, false, &Default::default(), moss_core::sort::SortAxis::Weight, holds, &cards.join("\n")) + "\n"
+                    crate::build::components::cards_container("list", crate::build::components::ListVariant::Plain, false, &Default::default(), crate::build::components::ListFacts { axis: moss_core::sort::SortAxis::Order, holds, folder: None, has_covers: false }, &cards.join("\n")) + "\n"
                 };
                 let links = if outside.is_empty() { String::new() } else { format!("<ul class=\"moss-field-end-links\">{}</ul>\n", outside.concat()) };
                 format!("<section class=\"moss-field-end\" data-field=\"{}\">\n<h2 class=\"moss-field-end-label\">{label}</h2>\n{list}{links}</section>\n", html_escape(&decl.name))
@@ -330,19 +330,22 @@ fn subtitle_line(field: &str, html: &str) -> String {
 }
 
 /// Appends, to each page's card extras, the declared fields with `card = true` that the page has a value for.
-/// Never a link (a text value keeps only inline emphasis): a card is already one link. `decls` is in declaration order, which is the drawing order.
+/// Never a link (a text value keeps only inline emphasis): a card is already one link. A url field with `text`
+/// is the exception, drawn beside the card as its own action ([`FieldDecl::card_action`]) and kept in `card_actions`.
+/// `decls` is in declaration order, which is the drawing order.
 pub fn set_card_fields(documents: &mut [ParsedDocument], decls: &[FieldDecl], typesetting: Option<&str>) {
     let cards: Vec<&FieldDecl> = decls.iter().filter(|d| d.card).collect();
     if cards.is_empty() {
         return;
     }
     for doc in documents.iter_mut() {
+        doc.card_actions = cards.iter().filter_map(|d| card_action(d, &doc.declared, doc.lang)).collect();
         let fields: Vec<String> = cards
             .iter()
             .filter_map(|d| {
-                let v = doc.declared.get(&d.name)?;
+                let v = doc.declared.get(&d.name).filter(|v| d.card_action(v).is_none())?;
                 let name = html_escape(&d.name);
-                let text = text_html(d, v, doc.lang, typesetting).unwrap_or_else(|| html_escape(&card_text(d, v, doc.lang, typesetting)));
+                let text = text_html(d, v, doc.lang, typesetting).unwrap_or_else(|| html_escape(&card_text(v, doc.lang, typesetting)));
                 // A choice's `data-value` is the slug of its key, as on a placed choice and a term credit; any other value is its own text without markup.
                 let value = match v {
                     TypedValue::Choice { value, .. } => html_escape(&moss_core::terms::term_slug(value)),
@@ -360,10 +363,20 @@ pub fn set_card_fields(documents: &mut [ParsedDocument], decls: &[FieldDecl], ty
     }
 }
 
-/// A value as a card reads it: the page's own text, with a url as its link text and a page link as its name.
-fn card_text(decl: &FieldDecl, v: &TypedValue, lang: Language, typesetting: Option<&str>) -> String {
+/// A page's `card_action` field as its link, with the day its `until` field names.
+fn card_action(d: &FieldDecl, values: &BTreeMap<String, TypedValue>, lang: Language) -> Option<(moss_core::page::card::CardAction, Option<String>)> {
+    let href = d.card_action(values.get(&d.name)?)?;
+    let text = d.text_for(lang.as_bcp47_attr())?.to_string();
+    let until = d.until.as_ref().and_then(|u| match values.get(u)? {
+        TypedValue::Date(day) => Some(day.value().to_string()),
+        _ => None,
+    });
+    Some((moss_core::page::card::CardAction { href: href.trim().to_string(), kind: moss_core::page::card::CardActionKind::Field(text) }, until))
+}
+
+/// A value as a card reads it: the page's own text, with a page link as its name.
+fn card_text(v: &TypedValue, lang: Language, typesetting: Option<&str>) -> String {
     match v {
-        TypedValue::Url(u) => decl.text_for(lang.as_bcp47_attr()).filter(|t| !t.is_empty()).unwrap_or(u).to_string(),
         TypedValue::Page(p) => link_name(p).to_string(),
         TypedValue::Pages(pages) => pages.iter().map(link_name).collect::<Vec<_>>().join(", "),
         other => value_text(other, lang, typesetting),

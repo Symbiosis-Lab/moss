@@ -80,7 +80,7 @@ pub(crate) fn should_request(folder: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(folder) else {
         return false;
     };
-    let rel = moss_core::slug::normalize_separators(&rel.to_string_lossy());
+    let rel = moss_core::slug::slashed(rel);
     if rel.starts_with(".moss/") {
         return crate::moss_paths::is_materialized_rel(&rel);
     }
@@ -124,7 +124,7 @@ pub(crate) fn drift_eligible(folder: &Path, path: &Path, watchable: bool) -> boo
     let Ok(rel) = path.strip_prefix(folder) else {
         return false;
     };
-    let rel = moss_core::slug::normalize_separators(&rel.to_string_lossy());
+    let rel = moss_core::slug::slashed(rel);
     if rel == ".moss" || rel.starts_with(".moss/") {
         return false;
     }
@@ -208,7 +208,7 @@ pub(crate) fn walk_with_error(
         let rel = e
             .path()
             .strip_prefix(folder)
-            .map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy()))
+            .map(moss_core::slug::slashed)
             .unwrap_or_default();
         if !should_descend(&rel, &e.file_name().to_string_lossy()) {
             return false;
@@ -257,7 +257,7 @@ pub(crate) fn walk_with_error(
         if let Some(cursor) = skipping_until {
             let rel = path
                 .strip_prefix(folder)
-                .map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy()))
+                .map(moss_core::slug::slashed)
                 .unwrap_or_default();
             if rel == cursor {
                 skipping_until = None;
@@ -269,7 +269,7 @@ pub(crate) fn walk_with_error(
         last_processed = path
             .strip_prefix(folder)
             .ok()
-            .map(|r| moss_core::slug::normalize_separators(&r.to_string_lossy()));
+            .map(moss_core::slug::slashed);
         // The pre-Sonoma stub form carries the real name; everything
         // downstream has to see that name rather than `.name.icloud`.
         let real = crate::build::icloud::icloud_stub_target(path);

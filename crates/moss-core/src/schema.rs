@@ -9,7 +9,7 @@
 //! Tauri command boundary.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::schema_fields::{BuiltinField, When, BUILTIN_FIELDS};
 
@@ -71,6 +71,10 @@ pub struct FieldDefinition {
     /// Allowed values for select/enum fields.
     #[serde(default)]
     pub enum_values: Option<Vec<String>>,
+    /// What an editor shows for a value in `enum_values`: value → language tag
+    /// → label. A value without an entry is shown as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enum_labels: Option<BTreeMap<String, BTreeMap<String, String>>>,
     /// Item definition for array fields.
     #[serde(default)]
     #[cfg_attr(feature = "specta", specta(type = Option<serde_json::Value>))]
@@ -90,6 +94,9 @@ pub struct FieldDefinition {
     /// falls back to using the field key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The site's own label for a field it declares: language tag → label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub labels: Option<BTreeMap<String, String>>,
     /// i18n key for the chip bar label, resolved by the TypeScript registry.
     /// `None` when no key is registered (frontend falls back to field name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -136,7 +143,7 @@ pub enum PagePosition {
 }
 
 /// One condition under which a field takes effect.
-/// Serialized as `{"position": "folder"}` or `{"set": "start"}`.
+/// Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "lowercase")]
@@ -145,6 +152,32 @@ pub enum AppliesWhen {
     Position(PagePosition),
     /// The page's frontmatter sets this other field to a non-empty value.
     Set(String),
+    /// The page is in this folder, one of [`crate::fields::folders_of`] its path.
+    In(String),
+}
+
+impl AppliesWhen {
+    /// Whether the condition holds on a page at `position` in `folders`
+    /// ([`crate::fields::folders_of`] its path) whose own frontmatter is
+    /// `values`. A field set to `false`, null or empty text is not set:
+    /// `children: false` lists nothing. Folders not known yet rule nothing out.
+    pub fn holds(&self, position: PagePosition, folders: &[&str], values: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+        match self {
+            Self::Position(p) => *p == position,
+            Self::In(folder) => folders.is_empty() || folders.contains(&folder.as_str()),
+            Self::Set(field) => match values.get(field) {
+                None | Some(serde_json::Value::Null | serde_json::Value::Bool(false)) => false,
+                Some(serde_json::Value::String(text)) => !text.is_empty(),
+                Some(_) => true,
+            },
+        }
+    }
+
+    /// Whether a field with these conditions takes effect there: any holds,
+    /// and a field with none applies everywhere.
+    pub fn any_holds(when: Option<&[Self]>, position: PagePosition, folders: &[&str], values: &std::collections::BTreeMap<String, serde_json::Value>) -> bool {
+        when.is_none_or(|when| when.iter().any(|c| c.holds(position, folders, values)))
+    }
 }
 
 /// Supported field types.
@@ -242,10 +275,12 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
             default: None,
             format: None,
             enum_values: None,
+            enum_labels: None,
             items: None,
             one_of: None,
             description: None,
             label: None,
+            labels: None,
             label_key: None,
             score: 0,
             source: None,
@@ -275,6 +310,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
         default,
         format: bf.format.map(|s| s.to_string()),
         enum_values,
+        enum_labels: None,
         items,
         one_of,
         description: if bf.description.is_empty() {
@@ -283,6 +319,7 @@ fn materialize_field(bf: &BuiltinField) -> FieldDefinition {
             Some(bf.description.to_string())
         },
         label: bf.label.map(|s| s.to_string()),
+        labels: None,
         label_key: if bf.label_key.is_empty() { None } else { Some(bf.label_key.to_string()) },
         score: bf.score,
         source: None,
@@ -329,12 +366,14 @@ pub struct PluginSchema<'a> {
 }
 
 /// The effective schema for a site: the built-in fields; each site-declared
-/// name-list field typed like `author`; plugin fields, additive only (a
+/// name-list field typed like `author`; its `[fields.<name>]` declarations
+/// ([`crate::fields::FieldDecl::definition`]); plugin fields, additive only (a
 /// built-in or an earlier plugin keeps a name it already has); and the
 /// listing-style ids plugins contribute as `children_style` values.
 /// Returns the schema and one message per ignored redefinition.
 pub fn compose_schema(
     declared_name_lists: &[String],
+    declared_fields: &[(String, FieldDefinition)],
     plugins: &[PluginSchema<'_>],
     listing_styles: &[String],
 ) -> (ContentSchema, Vec<String>) {
@@ -345,6 +384,10 @@ pub fn compose_schema(
         for name in declared_name_lists {
             fields.entry(name.clone()).or_insert_with(|| author.clone());
         }
+    }
+    // A site's own declaration comes before any plugin's, and never replaces a built-in redeclared only for its place.
+    for (name, def) in declared_fields {
+        fields.entry(name.clone()).or_insert_with(|| def.clone());
     }
     let mut plugins: Vec<_> = plugins.iter().collect();
     plugins.sort_by(|a, b| a.name.cmp(b.name));
@@ -367,6 +410,42 @@ pub fn compose_schema(
     (schema, ignored)
 }
 
+impl crate::fields::FieldDecl {
+    /// What an editor offers for this declaration, on the widgets moss already has; `None` for a group, which holds no value.
+    pub fn definition(&self) -> Option<FieldDefinition> {
+        use crate::fields::FieldKind;
+        let (field_type, widget, format) = match self.kind {
+            FieldKind::Group => return None,
+            FieldKind::Number => (FieldType::Number, Widget::NumberInput, None),
+            FieldKind::Date => (FieldType::String, Widget::DatePicker, Some("date".to_string())),
+            FieldKind::Choice => (FieldType::String, Widget::Select, None),
+            FieldKind::Page => (FieldType::String, Widget::WikilinkPicker, None),
+            FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
+            FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
+        };
+        Some(FieldDefinition {
+            field_type,
+            widget: Some(widget),
+            required: false,
+            default: None,
+            format,
+            enum_values: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| c.value.clone()).collect()),
+            enum_labels: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
+            items: None,
+            one_of: None,
+            description: None,
+            label: Some(self.label_for("en")),
+            labels: (!self.label.is_empty()).then(|| self.label.iter().cloned().collect()),
+            label_key: None,
+            score: 0,
+            source: None,
+            group: None,
+            file_kinds: None,
+            applies_when: crate::fields::scope_folders(&self.scope).map(|folders| folders.into_iter().map(|f| AppliesWhen::In(f.to_string())).collect()),
+        })
+    }
+}
+
 /// Parse a content schema from a JSON string.
 pub fn parse_schema(json: &str) -> Result<ContentSchema, String> {
     serde_json::from_str(json).map_err(|e| format!("schema parse error: {}", e))
@@ -386,13 +465,65 @@ mod tests {
         title.description = Some("plugin title".into());
         let fields = HashMap::from([("stars_given".to_string(), title.clone()), ("title".to_string(), title)]);
         let plugins = [PluginSchema { name: "stars", fields: Some(&fields) }];
-        let (schema, ignored) = compose_schema(&["conductor".into()], &plugins, &["board".into()]);
+        let (schema, ignored) = compose_schema(&["conductor".into()], &[], &plugins, &["board".into()]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["stars_given"].source.as_deref(), Some("stars"));
         assert_ne!(fm["title"].description.as_deref(), Some("plugin title"));
         assert_eq!(ignored.len(), 1, "{ignored:?}");
         assert_eq!(fm["conductor"].field_type, fm["author"].field_type);
         assert!(fm["children_style"].enum_values.as_ref().unwrap().contains(&"board".to_string()));
+    }
+
+    #[test]
+    fn a_declared_field_joins_the_schema_but_never_replaces_a_name_it_has() {
+        use crate::fields::{FieldDecl, FieldKind};
+        let title_widget = builtin_schema().frontmatter.fields["title"].widget.clone();
+        let decls = [
+            FieldDecl { name: "venue".into(), kind: FieldKind::Page, ..Default::default() },
+            FieldDecl { name: "isbn".into(), label: vec![("en".into(), "ISBN".into()), ("zh-hant".into(), "書號".into())], ..Default::default() },
+            FieldDecl { name: "title".into(), kind: FieldKind::Number, ..Default::default() },
+            FieldDecl { name: "credits".into(), kind: FieldKind::Group, ..Default::default() },
+        ];
+        let decls: Vec<_> = decls.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect();
+        let (schema, _) = compose_schema(&[], &decls, &[], &[]);
+        let fm = &schema.frontmatter.fields;
+        assert_eq!(fm["venue"].widget, Some(Widget::WikilinkPicker));
+        assert_eq!(fm["venue"].label.as_deref(), Some("Venue"));
+        assert_eq!(fm["isbn"].label.as_deref(), Some("ISBN"));
+        assert_eq!(serde_json::to_value(&fm["isbn"].labels).unwrap(), serde_json::json!({ "en": "ISBN", "zh-hant": "書號" }));
+        assert_eq!(fm["venue"].labels, None, "a field with no label of its own is called by its key");
+        assert_eq!(fm["title"].widget, title_widget);
+        assert!(!fm.contains_key("credits"), "a group holds no value");
+    }
+
+    #[test]
+    fn a_field_limited_to_folders_applies_only_there() {
+        use crate::fields::FieldDecl;
+        let applies = |scope: &[&str]| {
+            let decl = FieldDecl { name: "kind".into(), scope: scope.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+            serde_json::to_value(decl.definition().unwrap()).unwrap()["applies_when"].take()
+        };
+        assert_eq!(applies(&["/Articles/", "Notes/Long"]), serde_json::json!([{ "in": "Articles" }, { "in": "Notes/Long" }]));
+        assert!(applies(&[]).is_null());
+        assert!(applies(&["Articles", "/"]).is_null(), "the root holds every page");
+    }
+
+    #[test]
+    fn a_choice_carries_its_labels_beside_the_values_a_page_writes() {
+        use crate::fields::{Choice, FieldDecl, FieldKind};
+        let choice = |value: &str, labels: &[(&str, &str)]| Choice {
+            value: value.into(),
+            labels: labels.iter().map(|(tag, label)| (tag.to_string(), label.to_string())).collect(),
+        };
+        let decl = FieldDecl {
+            name: "kind".into(),
+            kind: FieldKind::Choice,
+            choices: vec![choice("report", &[("en", "Field report"), ("de", "Reportage")]), choice("note", &[("en", "note")])],
+            ..Default::default()
+        };
+        let json = serde_json::to_value(decl.definition().unwrap()).unwrap();
+        assert_eq!(json["enum_values"], serde_json::json!(["report", "note"]));
+        assert_eq!(json["enum_labels"], serde_json::json!({ "note": { "en": "note" }, "report": { "de": "Reportage", "en": "Field report" } }));
     }
 
     #[test]
@@ -570,12 +701,9 @@ mod tests {
     #[test]
     fn test_builtin_schema_integer_fields() {
         let schema = builtin_schema();
-        for name in &["weight"] {
-            let field = schema.frontmatter.fields.get(*name)
-                .unwrap_or_else(|| panic!("{} field missing", name));
-            assert_eq!(field.field_type, FieldType::Integer, "{} should be integer", name);
-            assert_eq!(field.widget, Some(Widget::NumberInput), "{} should be number-input", name);
-        }
+        let field = schema.frontmatter.fields.get("order").expect("order field missing");
+        assert_eq!(field.field_type, FieldType::Integer);
+        assert_eq!(field.widget, Some(Widget::NumberInput));
     }
 
     #[test]
@@ -697,6 +825,18 @@ mod tests {
         let schema = builtin_schema();
         assert!(schema.frontmatter.fields["listed"].default.is_none());
         assert!(schema.frontmatter.fields["children_depth"].default.is_none());
+    }
+
+    /// The cases the editor's `appliesHere` is held to as well.
+    #[test]
+    fn applies_when_holds_as_the_shared_cases_say() {
+        #[derive(Deserialize)]
+        struct Case { when: Option<Vec<AppliesWhen>>, position: PagePosition, #[serde(default)] folders: Vec<String>, values: std::collections::BTreeMap<String, serde_json::Value>, holds: bool }
+        let cases: Vec<Case> = serde_json::from_str(include_str!("../tests/fixtures/applies-when.vectors.json")).unwrap();
+        for (i, case) in cases.iter().enumerate() {
+            let folders: Vec<&str> = case.folders.iter().map(String::as_str).collect();
+            assert_eq!(AppliesWhen::any_holds(case.when.as_deref(), case.position, &folders, &case.values), case.holds, "case {i}");
+        }
     }
 
     #[test]

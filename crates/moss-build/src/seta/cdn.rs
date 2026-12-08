@@ -1,6 +1,6 @@
 //! CDN activation for a custom hostname (`/api/domains/:host/cdn`).
 //!
-//! Its own file for the same reason `dns.rs` and `tls.rs` are: this module is
+//! Its own file for the same reason `dns.rs` is: this module is
 //! organised one file per endpoint family, and CDN activation is a family of
 //! its own — the one piece of domain state the desktop genuinely cannot
 //! observe for itself (see `domain/connect/probe.rs`). Everything else about a

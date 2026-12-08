@@ -7,9 +7,9 @@ pub mod types;
 pub mod urls;
 pub use urls::UrlMap;
 
-pub use types::{EditorReferenceResolution, EditorScope, FolderEmbedInfo, RefTarget, ResolvedAsset, ResolveInput};
+pub use types::{EditorReferenceResolution, EditorScope, RefTarget, ResolvedAsset, ResolveInput};
 use folders::{EditorFolderIndex, home_file_in};
-use urls::{ArticleMapIndex, FolderFacts};
+use urls::ArticleMapIndex;
 use super::folder_class::{FolderIndex, NoFolderIndex};
 use super::link_class::UrlIndex;
 use super::reference::{classify_reference, ReferenceContext, ReferenceKind};
@@ -34,26 +34,24 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
     let folder_index = site.then(|| EditorFolderIndex::new(input));
     let folders: &dyn FolderIndex = match &folder_index { Some(index) => index, None => &NoFolderIndex };
     let map = input.url_index.as_ref().filter(|_| site);
-    let urls = map.map(ArticleMapIndex::from_map);
-    let empty_map = UrlMap::default();
-    let facts = FolderFacts::from_map(map.unwrap_or(&empty_map));
+    let article_index = map.map(ArticleMapIndex::from_map);
     let listed: std::collections::HashSet<&str> = input.files.iter().map(String::as_str).collect();
     input.targets.iter().map(|target| {
-        let norm = target.text.replace('\\', "/");
+        let norm = crate::slug::normalize_separators(&target.text);
         let loose;
         let assets = match &graph {
             Some(graph) => graph,
             None => { loose = files::scope_graph(&input.files, input.scope, &input.from_source, &norm); &loose }
         };
         let pages = FolderPages(assets);
-        let urls: &dyn UrlIndex = urls.as_ref().map_or(&pages as &dyn UrlIndex, |idx| idx);
+        let urls: &dyn UrlIndex = article_index.as_ref().map_or(&pages as &dyn UrlIndex, |idx| idx);
         let resolved = classify_reference(&norm, &input.from_source, target.is_embed,
             &ReferenceContext { assets, folders, urls });
         let anchor = match &resolved.kind { ReferenceKind::Link { anchor } => anchor.clone(), _ => None };
         let mut out = EditorReferenceResolution {
             target: target.text.clone(), is_embed: target.is_embed, kind: resolved.kind.clone(),
             resolved: None, url: resolved.url.clone(), anchor, resolved_path: None,
-            message: resolved.message, candidates: resolved.candidates, folder: None,
+            message: resolved.message, candidates: resolved.candidates,
         };
         if let Some(rel) = resolved.target_path.as_deref() {
             match &resolved.kind {
@@ -62,8 +60,7 @@ pub fn resolve_references(input: &ResolveInput) -> Vec<EditorReferenceResolution
                     out.resolved = Some(files::asset(rel, resolved.provenance.unwrap_or(AssetProvenance::Literal)));
                 }
                 ReferenceKind::FolderListing => {
-                    out.folder = facts.lookup(rel);
-                    out.resolved_path = facts.index_source_for(rel)
+                    out.resolved_path = article_index.as_ref().and_then(|idx| idx.folder_index_source(rel))
                         .filter(|src| listed.contains(src)).map(str::to_string)
                         .or_else(|| home_file_in(input, rel));
                 }
@@ -112,7 +109,7 @@ impl UrlIndex for FolderPages<'_> {
 /// winner for an ambiguous name; the batch envelope keeps the ambiguity.
 pub fn resolve_asset(input: &ResolveInput, target: &str) -> Option<ResolvedAsset> {
     let input = &input.members();
-    let target = target.replace('\\', "/");
+    let target = crate::slug::normalize_separators(target);
     let graph = files::scope_graph(&input.files, input.scope, &input.from_source, &target);
     let picked = files::spelled_out_file(&target, &input.from_source, &input.files)
         .unwrap_or_else(|| resolve_file_target(&target, &input.from_source, &graph));

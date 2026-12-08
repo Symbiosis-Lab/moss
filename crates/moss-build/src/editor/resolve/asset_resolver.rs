@@ -39,7 +39,7 @@ pub(super) fn reference_input(root: &Path, scope: EditorScope, from: &str, targe
     } else {
         let mut folders = std::collections::BTreeSet::from([String::new()]);
         for target in targets {
-            folders.extend(named_folders(&target.text.replace('\\', "/"), from).iter()
+            folders.extend(named_folders(&moss_core::slug::normalize_separators(&target.text), from).iter()
                 .filter_map(|folder| moss_core::content_graph::join_written("", folder)));
         }
         let files = folders.iter().filter_map(|folder| read_folder_files(root, folder)).flatten()
@@ -237,18 +237,18 @@ mod tests {
         // Asset lives in assets/faculty/, not next to the source file
         let asset_dir = tmp.path().join("assets").join("faculty");
         std::fs::create_dir_all(&asset_dir).unwrap();
-        let img = asset_dir.join("fred-adams.jpg");
+        let img = asset_dir.join("ada-fields.jpg");
         std::fs::write(&img, b"fake-jpg").unwrap();
 
         let from_file = tmp.path().join("Faculty.md");
         std::fs::write(&from_file, "").unwrap();
 
         // Wikilink-style reference: just the basename, no path
-        let resolved = resolve_asset("fred-adams.jpg", &from_file, tmp.path(), EditorScope::Site);
+        let resolved = resolve_asset("ada-fields.jpg", &from_file, tmp.path(), EditorScope::Site);
         assert!(resolved.is_some(), "should resolve wikilink-style basename");
         let a = resolved.unwrap();
         assert_eq!(a.mime_type, "image/jpeg");
-        assert_eq!(a.request_url, "/assets/faculty/fred-adams.jpg");
+        assert_eq!(a.request_url, "/assets/faculty/ada-fields.jpg");
     }
 
     #[test]

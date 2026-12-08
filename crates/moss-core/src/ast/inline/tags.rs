@@ -157,12 +157,12 @@ fn in_block(block: &Block, out: &mut Vec<String>) {
         // the module doc); Other is raw passthrough HTML.
         Block::CodeBlock { .. }
         | Block::Shortcode(
-            Shortcode::Subscribe(_)
-            | Shortcode::Buttons(_)
+            Shortcode::Buttons(_)
             | Shortcode::Gallery(_)
             | Shortcode::Recent(_) | Shortcode::Form(_),
         )
         | Block::ThematicBreak
+        | Block::SourceMark { .. }
         | Block::Other(_) => {}
     }
 }

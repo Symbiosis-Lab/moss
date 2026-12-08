@@ -23,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use super::document::{BlockMeta, Document};
+use crate::resolve::embeds::line_map::{LineLookup, Origin, SourceLines};
 use super::footnotes::FootnoteIndex;
 use super::math_text::{math_inline, math_source};
 use super::nesting::{cap_nesting, MAX_BLOCK_NESTING};
@@ -68,30 +69,21 @@ pub struct ParseConfig<'a> {
     /// wrap) can opt out.
     pub implicit_figure: bool,
 
-    /// Added to every computed `source_line` so the emitted
-    /// `data-source-line` / `data-source-range` values match the editor's
-    /// REAL FILE line numbers (CM6 `doc.lineAt`), not body-relative lines.
-    ///
-    /// The parser only ever sees the markdown BODY (frontmatter is stripped
-    /// upstream), so its byte offsets — and thus `LineLookup` — are
-    /// body-relative. The editor, however, reports raw-file lines including
-    /// the frontmatter. Without this offset, every annotation is short by the
-    /// frontmatter line count, so editor→preview scroll-sync maps to the wrong
-    /// element (the home page's grid scrolled the preview to the bottom). Set
-    /// to the number of lines the frontmatter consumes (0 when there is none).
-    /// See `process_markdown_file` for this known source-line
-    /// coordinate-system mismatch.
-    pub source_line_offset: usize,
+    /// Where each line of the text came from. The emitted `data-source-line` /
+    /// `data-source-range` values are the lines the editor shows in the file a
+    /// block was written in, which is not the text's own numbering once
+    /// frontmatter, transcluded notes or removed comments have changed it.
+    /// `None` numbers the text's own lines from 1.
+    pub source_lines: Option<SourceLines<'a>>,
 
     /// How many lines of the author's file sit above the parser's line 1
     /// (frontmatter, plus any blank lines between it and the body), so a
     /// warning can name a line of the file rather than a line of the body.
     ///
-    /// It differs from `source_line_offset` on purpose. That one follows the
-    /// editor's buffer, which holds the body without its frontmatter, so it
-    /// excludes the frontmatter and is only used when source lines are
-    /// emitted. This one is always the real file line, because a warning is
-    /// read against the file, not the editor.
+    /// It differs from `source_lines` on purpose. Those follow the editor's
+    /// buffer, which holds the body without its frontmatter, and are only used
+    /// when source lines are emitted. This one is always the real file line,
+    /// because a warning is read against the file, not the editor.
     pub warning_line_offset: usize,
 
     /// When true, `$…$` / `$$…$$` parse as math ([`Options::ENABLE_MATH`])
@@ -131,7 +123,7 @@ impl Default for ParseConfig<'_> {
             // before ParseConfig existed; the ~40 in-crate `parse()`
             // callers all assume figure promotion happens.
             implicit_figure: true,
-            source_line_offset: 0,
+            source_lines: None,
             warning_line_offset: 0,
             // Off by default so the ~40 in-crate `parse()` callers and every
             // committed snapshot fixture are untouched by math landing.
@@ -296,7 +288,7 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
     // keeps one line per source line (a sentinel pads to its block's length)
     // except the blank lines a wrapped div needs, which the lookup skips.
     let line_lookup = if config.emit_source_lines {
-        Some(LineLookup::build(&source, config.source_line_offset, extraction.inserted_lines.clone()))
+        Some(LineLookup::build(&source, config.source_lines, extraction.inserted_lines.clone()))
     } else {
         None
     };
@@ -320,10 +312,18 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
         if let Some(b) = block {
             // Compute source_line from the first event's byte offset, if
             // we collected offsets and a lookup is in scope.
-            let source_line = line_ctx.line_at_event(event_start_idx);
-            let source_end_line = line_ctx.last_line_of_events(event_start_idx..event_start_idx + advance.max(1));
+            let origin = line_ctx.origin_at_event(event_start_idx);
+            let source_line = origin.map(|o| o.line as usize);
+            let end = line_ctx.last_origin_of_events(event_start_idx..event_start_idx + advance.max(1));
+            // A block does not run on into the next file's lines.
+            let source_end_line = end.filter(|e| Some(e.file) == origin.map(|o| o.file)).map(|e| e.line as usize);
             blocks.push(b);
-            block_meta.push(BlockMeta { source_line, source_end_line });
+            block_meta.push(BlockMeta {
+                source_line,
+                source_end_line,
+                source_file: origin.map_or(0, |o| o.file),
+                source_host: origin.map_or(0, |o| o.host),
+            });
         }
         i += advance.max(1);
     }
@@ -374,6 +374,7 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
     }
 
     let mut doc = Document::from_blocks_with_meta(blocks, block_meta);
+    doc.source_files = config.source_lines.map(|lines| lines.map.files().to_vec()).unwrap_or_default();
     // Carry the extractor's findings out of the parse. Collected since the
     // unknown-name fallback landed, dropped here until now.
     doc.warnings = extraction.warnings;
@@ -579,8 +580,7 @@ pub(crate) fn unwrap_implicit_figure(block: &mut Block) {
                     unwrap_implicit_figure(child);
                 }
             }
-            Shortcode::Subscribe(_)
-            | Shortcode::Buttons(_)
+            Shortcode::Buttons(_)
             | Shortcode::Gallery(_)
             | Shortcode::Recent(_) | Shortcode::Form(_) => {}
         },
@@ -631,7 +631,7 @@ pub fn unwrap_implicit_figures(doc: &mut Document) {
 /// top-level-block source line is computed at the parse loop itself
 /// (already in place), not here.
 struct LineCtx<'a> {
-    lookup: Option<&'a LineLookup>,
+    lookup: Option<&'a LineLookup<'a>>,
     offsets: &'a [std::ops::Range<usize>],
     source: &'a str,
 }
@@ -644,15 +644,28 @@ impl<'a> LineCtx<'a> {
         Some(self.lookup?.line_at(range.start))
     }
 
+    /// Where the event at `event_index` was written.
+    fn origin_at_event(&self, event_index: usize) -> Option<Origin> {
+        Some(self.lookup?.origin_at(self.offsets.get(event_index)?.start))
+    }
+
+    /// The mark that names the other file the event was written in, if it was.
+    fn foreign_mark(&self, events: std::ops::Range<usize>) -> Option<Block> {
+        let origin = self.origin_at_event(events.start).filter(|o| o.file != 0)?;
+        let file = self.lookup?.lines?.map.file(origin.file)?.to_string();
+        let end = self.last_origin_of_events(events).filter(|e| e.file == origin.file).map_or(origin.line, |e| e.line);
+        Some(Block::SourceMark { file, host: origin.host, line: origin.line, end: end.max(origin.line) })
+    }
+
     /// The line the last non-blank byte of these events sits on: a block's
     /// own last line, its closing fence included. A list's range runs on
     /// through the blank line after it, which is not the list's.
-    fn last_line_of_events(&self, events: std::ops::Range<usize>) -> Option<usize> {
+    fn last_origin_of_events(&self, events: std::ops::Range<usize>) -> Option<Origin> {
         let lookup = self.lookup?;
         let events = events.start..events.end.min(self.offsets.len());
         let end = self.offsets.get(events)?.iter().map(|r| r.end).max()?;
         let written = self.source.get(..end)?.trim_end().len();
-        Some(lookup.line_at(written.saturating_sub(1)))
+        Some(lookup.origin_at(written.saturating_sub(1)))
     }
 
     /// The first image's bracket text as written in the source, so an escape
@@ -681,68 +694,6 @@ impl<'a> LineCtx<'a> {
         let last = self.offsets[end - 1].end;
         let close = last + self.source.get(last..)?.find(']')?;
         self.source.get(self.offsets[start].start + 2..close)
-    }
-}
-
-/// Prefix-sum line-number lookup for byte offsets in a source string.
-///
-/// Built once per parse (when `emit_source_lines` is on). Stores the byte
-/// offset of every `\n` in `source`; `line_at(offset)` returns the
-/// 1-based line number containing that offset via binary search.
-///
-/// Equivalent (slower) form: `source[..offset].matches('\n').count() + 1`
-/// — O(N) per call vs. O(log N) here. For documents with ~25 blocks the
-/// difference is negligible, but the binary-search form is the canonical
-/// pattern and is the cheaper hot-path shape.
-struct LineLookup {
-    /// Byte offsets of every `\n` in the source. Sorted ascending by
-    /// construction. `newline_offsets[i]` is the byte index of the i-th
-    /// newline (0-based).
-    newline_offsets: Vec<usize>,
-    /// Added to every `line_at` result so body-relative lines become
-    /// raw-file lines (the frontmatter line count). See
-    /// `ParseConfig::source_line_offset`.
-    line_offset: usize,
-    /// Source lines (0-based, ascending) the extractor inserted; a line number
-    /// counts only the lines up to it that the author wrote, so an inserted
-    /// line (an accordion's end marker) takes the authored line before it.
-    inserted_lines: Vec<usize>,
-}
-
-impl LineLookup {
-    fn build(source: &str, line_offset: usize, inserted_lines: Vec<usize>) -> Self {
-        let mut newline_offsets = Vec::new();
-        for (i, b) in source.bytes().enumerate() {
-            if b == b'\n' {
-                newline_offsets.push(i);
-            }
-        }
-        Self {
-            newline_offsets,
-            line_offset,
-            inserted_lines,
-        }
-    }
-
-    /// 1-based line number containing `byte_offset`, plus `line_offset`.
-    ///
-    /// Offset 0 (before any newline) → line 1. After the first newline →
-    /// line 2. Etc. Offsets past the end of the source clamp to the last
-    /// line + 1. `line_offset` (the frontmatter line count) is added so the
-    /// result is a raw-file line, matching the editor's `doc.lineAt`.
-    fn line_at(&self, byte_offset: usize) -> usize {
-        // Find the number of newlines strictly before `byte_offset`.
-        // That count + 1 is the 1-based line number.
-        let body_line = match self.newline_offsets.binary_search(&byte_offset) {
-            // Exact match: offset IS a newline byte; the newline belongs
-            // to the line that ENDS at it, so line number = idx + 1.
-            // (The next byte starts line idx + 2; this matches the legacy
-            // count-and-add-1 semantics, which counts newlines BEFORE the
-            // offset.)
-            Ok(idx) => idx + 1,
-            Err(idx) => idx + 1,
-        };
-        body_line - self.inserted_lines.partition_point(|&line| line < body_line) + self.line_offset
     }
 }
 
@@ -858,6 +809,10 @@ fn parse_block_with_tag(
             let (children, end) = collect_inlines_until(events, start + 1, |e| {
                 matches!(e, Event::End(TagEnd::Heading(_)))
             });
+            // A bare `## ` has nothing to show or link to.
+            if children.is_empty() {
+                return (None, end - start + 1);
+            }
             let level_num = match level {
                 HeadingLevel::H1 => 1,
                 HeadingLevel::H2 => 2,
@@ -1919,14 +1874,24 @@ where
 {
     let mut out: Vec<Block> = Vec::new();
     let mut pending_inlines: Vec<Inline> = Vec::new();
+    let mut pending_at = start;
+    let flush = |out: &mut Vec<Block>, pending: &mut Vec<Inline>, at: usize, to: usize| {
+        if !pending.is_empty() {
+            out.extend(line_ctx.foreign_mark(at..to));
+        }
+        flush_pending_paragraph(out, pending);
+    };
     let mut i = start;
     while i < events.len() {
         if is_end(&events[i]) {
-            flush_pending_paragraph(&mut out, &mut pending_inlines);
+            flush(&mut out, &mut pending_inlines, pending_at, i);
             return (out, i);
         }
         if let Some((inline, advance)) = parse_inline_event(events, i) {
             if let Some(node) = inline {
+                if pending_inlines.is_empty() {
+                    pending_at = i;
+                }
                 pending_inlines.push(node);
             }
             i += advance.max(1);
@@ -1934,14 +1899,15 @@ where
         }
         // Block-level event: flush any accumulated inlines, then parse
         // through the standard dispatcher.
-        flush_pending_paragraph(&mut out, &mut pending_inlines);
+        flush(&mut out, &mut pending_inlines, pending_at, i);
         let (block, advance) = parse_block(events, i, line_ctx);
         if let Some(b) = block {
+            out.extend(line_ctx.foreign_mark(i..i + advance.max(1)));
             out.push(b);
         }
         i += advance.max(1);
     }
-    flush_pending_paragraph(&mut out, &mut pending_inlines);
+    flush(&mut out, &mut pending_inlines, pending_at, i);
     (out, i)
 }
 
@@ -2425,11 +2391,10 @@ fn collect_heading_id_slots<'a>(
                 Shortcode::Hero(args) => {
                     collect_heading_id_slots(&mut args.overlay, sink, hoisted, notes, scope.inside_shortcode());
                 }
-                // No block children: Subscribe bodies must be empty,
-                // Buttons/Gallery carry typed item lists, and Recent's
-                // fallback is unparsed markdown.
-                Shortcode::Subscribe(_)
-                | Shortcode::Buttons(_)
+                // No block children: Buttons/Gallery carry typed item lists,
+                // Form fields are parsed out, and Recent's fallback is unparsed
+                // markdown.
+                Shortcode::Buttons(_)
                 | Shortcode::Gallery(_)
                 | Shortcode::Recent(_) | Shortcode::Form(_) => {}
             },
@@ -2441,6 +2406,7 @@ fn collect_heading_id_slots<'a>(
             | Block::CodeBlock { .. }
             | Block::Table { .. }
             | Block::ThematicBreak
+            | Block::SourceMark { .. }
             | Block::Figure { .. }
             | Block::Other(_) => {}
         }

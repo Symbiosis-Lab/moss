@@ -40,7 +40,7 @@ pub(crate) fn is_bookmark_alias_file(path: &Path) -> bool {
 /// "bookmark, but resolution failed" (skip — never blob-copy) should use
 /// [`probe_alias`] instead. Collapsing both into `None` here is exactly what
 /// let an unresolvable iCloud-dehydrated alias fall through to a raw blob
-/// copy — the 2026-06-03 `city-heat-map` deploy failure.
+/// copy.
 ///
 /// Production now goes through [`probe_alias`]; this 2-state wrapper is
 /// retained for tests and as the documented "collapsed" contract.
@@ -201,7 +201,7 @@ pub enum SymlinkOutcome {
     /// broken / cross-volume targets). We MUST NOT fall through to copying
     /// the ~1 KB alias file verbatim: that publishes a garbage blob AND, for
     /// a path previously published as a symlink, collides with it on the
-    /// server (the 2026-06-03 `city-heat-map` EISDIR deploy failure). Skip +
+    /// server (EISDIR). Skip +
     /// warn + count instead, exactly like the non-macOS branch.
     #[allow(dead_code)] // only constructed on macOS
     SkippedUnresolvable { rel_path: String },
@@ -370,8 +370,10 @@ fn handle_symlink_unix(
         }
     }
 
-    // Step 7: compute disk destination path.
-    let dest_path = output_root.join(rel_path);
+    // Step 7: compute disk destination path using the lowercased served path so
+    // it matches the manifest key (`ServedPath::from_source`) on case-sensitive
+    // filesystems and avoids stale-file sweep mismatches.
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(rel_path));
 
     // Ensure parent directory exists.
     if let Some(parent) = dest_path.parent() {
@@ -544,7 +546,7 @@ pub fn handle_alias_entry(
     // but 404s on case-sensitive deploy filesystems otherwise).
     let relative_target = slugify_symlink_target(&relative_target, canonical_target.is_dir());
 
-    let dest_path = output_root.join(&rel_path);
+    let dest_path = output_root.join(crate::build::scan::slug::slugify_dir_path(&rel_path));
     if let Some(parent) = dest_path.parent() {
         if let Err(e) = crate::build::io_utils::create_output_dir_all(parent) {
             log::info!("[copy] failed to create parent dir for {}: {}", dest_path.display(), e);
@@ -879,8 +881,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn unresolvable_bookmark_does_not_fall_through_to_blob_copy() {
-        // The 2026-06-03 `city-heat-map` deploy failure. A genuine Finder
-        // bookmark file (magic bytes match) whose target cannot be resolved
+        // A genuine Finder bookmark file (magic bytes match) whose target cannot be resolved
         // (iCloud-dehydrated in production; a garbage payload here). Pre-fix,
         // `handle_alias_entry` returned `None` for this case, so the caller
         // fell through and blob-copied the ~1 KB alias FILE as a regular
@@ -891,7 +892,7 @@ mod tests {
         let (_tmp, source, output) = make_fixture(&[]);
         let mut bytes = b"book\0\0\0\0".to_vec();
         bytes.extend_from_slice(&[0xFFu8; 200]);
-        let alias = source.join("city-heat-map");
+        let alias = source.join("port-tide-map");
         std::fs::write(&alias, &bytes).unwrap();
         // Precondition: a genuine-but-unresolvable bookmark (NOT a happy path).
         assert!(is_bookmark_alias_file(&alias), "fixture must be a genuine bookmark file");
@@ -913,7 +914,7 @@ mod tests {
         );
         // No output entry of any kind should be written for it.
         assert!(
-            fs::symlink_metadata(output.join("city-heat-map")).is_err(),
+            fs::symlink_metadata(output.join("port-tide-map")).is_err(),
             "no output entry should exist for an unresolvable alias"
         );
     }
@@ -986,7 +987,6 @@ mod tests {
     // slugified output tree. Source dirs like `Resources/` are emitted as
     // `resources/` by `slugify_dir_path`; if the symlink target keeps the
     // source casing, deploys to a case-sensitive filesystem 404.
-    // (Seen on a real site's city-heat-map page, 2026-05-18.)
 
     #[cfg(unix)]
     #[test]
@@ -1190,7 +1190,7 @@ mod tests {
     #[test]
     fn finder_alias_target_lowercases_dir_segments() {
         // Real-site regression: a Finder Alias at the project root pointing
-        // at `Resources/cities-heat-map-app/` was deploying as a symlink whose
+        // at `Resources/harbor-tide-map-app/` was deploying as a symlink whose
         // target preserved the source casing `Resources/...`. The deploy tree
         // serves `resources/...` (lowercased by `slugify_dir_path`), so the
         // symlink 404s on case-sensitive filesystems.

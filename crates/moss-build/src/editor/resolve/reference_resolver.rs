@@ -2,7 +2,7 @@
 use crate::build::scan::article_map::ArticleMap;
 use crate::build::scan::path_collision::on_disk;
 use super::asset_resolver::{compute_from_source, reference_input, enrich, EditorScope};
-pub use moss_core::resolve::editor::{RefTarget, EditorReferenceResolution, FolderEmbedInfo};
+pub use moss_core::resolve::editor::{RefTarget, EditorReferenceResolution};
 use std::path::Path;
 
 /// Read one snapshot, resolve in core, then add host paths and asset metadata.

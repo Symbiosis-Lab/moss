@@ -15,7 +15,8 @@
 import { describe, it, test, expect, beforeEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { getSourceLine, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "../scroll-interpolate";
+import { anchorsAround, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "../scroll-interpolate";
+import { getSourceLine } from "../source-target";
 
 const BUNDLE_PATH = resolve(
   __dirname,
@@ -71,6 +72,14 @@ describe("readScrollPosition (what a scroll reports, and what the editor gets wh
 
   it("a page too short to scroll is at both edges; the receiver resolves atTop first", () => {
     expect(readScrollPosition(page({ 1: 20 }, 0, 600))).toMatchObject({ atTop: true, atBottom: true });
+  });
+
+  it("a block embedded from another file reports the page's line of its embed, not its own", () => {
+    const win = page({ 2: 100, 9: 700 }, 1500);
+    document.getElementById("l2")!.insertAdjacentHTML("afterend",
+      '<p id="part" data-source-file="notes/part.md" data-source-line="30" data-source-host="5">x</p>');
+    vi.spyOn(document.getElementById("part")!, "getBoundingClientRect").mockReturnValue({ top: 380 } as DOMRect);
+    expect(readScrollPosition(win).line).toBe(5);
   });
 
   it("a range annotation reports its first line", () => {
@@ -129,17 +138,7 @@ describe("scrollToSourceLine at line 1", () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return 0;
     }
-    const els = document.querySelectorAll('[data-source-line], [data-source-range]');
-    let best: Element | null = null;
-    let bestLine = 0;
-    for (const el of Array.from(els)) {
-      const raw = el.getAttribute("data-source-line");
-      const l = raw ? parseInt(raw, 10) : 0;
-      if (l <= targetLine && l > bestLine) {
-        bestLine = l;
-        best = el;
-      }
-    }
+    const { best, bestLine } = anchorsAround(document, targetLine);
     if (best) {
       (best as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
@@ -211,17 +210,7 @@ describe("scrollToSourceLine RPC — atTop arg", () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return 0;
     }
-    const els = document.querySelectorAll('[data-source-line]');
-    let best: Element | null = null;
-    let bestLine = 0;
-    for (const el of Array.from(els)) {
-      const raw = el.getAttribute("data-source-line");
-      const l = raw ? parseInt(raw, 10) : 0;
-      if (l <= targetLine && l > bestLine) {
-        bestLine = l;
-        best = el;
-      }
-    }
+    const { best, bestLine } = anchorsAround(document, targetLine);
     if (best) (best as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
     return bestLine;
   }
@@ -322,6 +311,20 @@ describe("iframe-bridge atTop bundle regression", () => {
 // scrollToSourceLine). Testing it directly closes the gap that let the
 // best.offsetHeight undershoot bug ship untested — the older harness above
 // reimplements a simplified path and never exercised the interpolation branch.
+describe("anchorsAround (the bridge's search for a line of the page)", () => {
+  it("places a block embedded from another file at its embed's line, never at its own", () => {
+    document.body.innerHTML =
+      '<h1 id="h" data-source-line="1">Title</h1>' +
+      '<div data-source-file="notes/part.md" data-source-host="4"><p id="a" data-source-line="3">a</p><p id="b" data-source-line="5">b</p></div>' +
+      '<p id="own" data-source-line="6">after</p>' +
+      '<article data-source-file="posts/one.md"><p data-source-line="2">a card</p></article>';
+    const ids = (found: ReturnType<typeof anchorsAround>) => [found.best?.id, found.bestLine, found.next?.id, found.nextLine];
+    expect(ids(anchorsAround(document, 3))).toEqual(["h", 1, "a", 4]);
+    expect(ids(anchorsAround(document, 5))).toEqual(["a", 4, "own", 6]);
+    expect(ids(anchorsAround(document, 2))).toEqual(["h", 1, "a", 4]);
+  });
+});
+
 describe("interpolatedScrollTop (real bridge geometry)", () => {
   it("spans the FULL distance to the next anchor across a tall unannotated gap", () => {
     // Repro of zh-hans/文档/文档.md: p@line9 (top 100, ~40px tall) then a ~450px

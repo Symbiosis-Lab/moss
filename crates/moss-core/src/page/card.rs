@@ -98,6 +98,8 @@ pub struct CardFacts {
     /// Where the card links instead of the page: a valid `external_url:`, or
     /// for a page-less entry also a path on the site.
     pub outlet: Option<String>,
+    /// A stranger wrote the page, and so where its card links.
+    pub by_stranger: bool,
     /// `publisher:`, shown above the title.
     pub kicker: Option<String>,
     pub location: Vec<String>,
@@ -240,6 +242,54 @@ pub trait CardHost<P> {
     fn pictures_after_cover(&self, _page: &P, _n: usize) -> Vec<String> {
         Vec::new()
     }
+    /// The page's declared url fields a card draws as actions
+    /// ([`crate::fields::FieldDecl::card_action`]), each with the last day it
+    /// shows on (its `until` date), if any.
+    fn field_actions(&self, _page: &P) -> Vec<(CardAction, Option<String>)> {
+        Vec::new()
+    }
+    /// The page's rendered body, for a `style: stream` listing to draw whole;
+    /// `None` when it cannot be (its body lists folders itself).
+    fn listed_body(&self, _page: &P) -> Option<String> {
+        None
+    }
+}
+
+/// A link a listing card draws after its meta, beside the title link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardAction {
+    pub href: String,
+    pub kind: CardActionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardActionKind {
+    /// An event's `tickets:` address while it is open.
+    Tickets,
+    /// An event's `online:` address.
+    Online,
+    /// A declared url field with `text`; the text is its label.
+    Field(String),
+}
+
+impl CardActionKind {
+    /// The link's classes, shared by the event page and its listing card.
+    pub fn class(&self) -> &'static str {
+        match self {
+            Self::Tickets => "moss-event-link moss-event-tickets",
+            Self::Online => "moss-event-link moss-event-online",
+            Self::Field(_) => "",
+        }
+    }
+
+    /// The link's label, as markup.
+    pub fn label(&self, lang: Language) -> String {
+        match self {
+            Self::Tickets => crate::i18n::t(lang, "event_tickets").to_string(),
+            Self::Online => crate::i18n::t(lang, "event_online").to_string(),
+            Self::Field(text) => html_escape(text),
+        }
+    }
 }
 
 /// Properties for rendering a child list item (article or folder)
@@ -278,12 +328,14 @@ pub struct ChildItemProps {
     /// The summary row links it from a `★` mark; the minimal row has no slot
     /// for a second anchor.
     pub permalink: Option<String>,
+    /// The `rel` attribute of every link to `url`, with a space before it, or nothing.
+    pub rel_attr: &'static str,
     /// The page's own `url_path`. Unlike `url`, neither `external_url:` nor a
     /// directory override changes it, so it is what breaks a tie between two
     /// cards on the same date.
     pub url_path: String,
-    /// The page's `weight:`, which orders cards on one date.
-    pub weight: Option<i32>,
+    /// The page's `order:`, which orders cards on one date.
+    pub order: Option<i32>,
     /// The page's resolved place, plain and unlinked, shown next to a leaf's
     /// date; never beside a folder's count, which is not a date.
     pub place: Option<String>,
@@ -297,11 +349,9 @@ pub struct ChildItemProps {
     /// pre-rendered `moss-card-credits` span. Shown in a leaf's meta after its
     /// date and place; `None` for a folder.
     pub credits: Option<String>,
-    /// An event's `tickets:` address while it is open. A card with a web
-    /// address here gets its own Tickets link and its title is the page link.
-    pub tickets: Option<String>,
-    /// An event's `online:` address; like `tickets`, its own link after Tickets.
-    pub online: Option<String>,
+    /// The card's own links, in order: tickets, online, then declared url
+    /// fields. A card with any gets its title as the page link.
+    pub actions: Vec<CardAction>,
     /// The accent colour of the section the page sits in, published on the
     /// card as `--moss-section-color` so a theme can tint cards by section.
     pub section_color: Option<SectionAccent>,
@@ -340,7 +390,7 @@ impl ChildItemProps {
     }
 
     pub fn date_sort_key(&self) -> crate::sort::DateSortKey<'_> {
-        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, weight: self.weight }
+        crate::sort::DateSortKey { date: self.date_raw.as_deref(), is_folder: self.subfolder, label: &self.title, url_path: &self.url_path, order: self.order }
     }
 }
 
@@ -476,8 +526,9 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         cover,
         kicker: facts.kicker.clone(),
         permalink,
+        rel_attr: if facts.by_stranger { crate::frontmatter::plain_text::LINK_REL_ATTR } else { "" },
         url_path: page.url_path().to_string(),
-        weight: page.weight(),
+        order: page.order(),
         count_setting,
         // An event's place is shown even when it names no place page.
         place: host.place_names(page).or_else(|| event.and(Some(facts.location.join(", "))).filter(|p| !p.is_empty())),
@@ -492,8 +543,13 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
         }),
         when: event.map(|e| EventWhen::of(e, now).zoned(|at| host.event_offset(page, at))),
         credits: host.credits(page),
-        tickets: event.and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now)).map(str::to_string),
-        online: event.and(facts.online.clone()),
+        actions: event
+            .and_then(|e| when::open_tickets(facts.tickets.as_deref(), e, now))
+            .map(|href| CardAction { href: href.to_string(), kind: CardActionKind::Tickets })
+            .into_iter()
+            .chain(event.and(facts.online.clone()).map(|href| CardAction { href, kind: CardActionKind::Online }))
+            .chain(host.field_actions(page).into_iter().filter(|(_, until)| !until.as_deref().is_some_and(|d| when::day_has_passed(d, now))).map(|(a, _)| a))
+            .collect(),
         section_color: host.section(page),
         source_file: page.source_path().map(str::to_string),
         subtitle: facts.subtitle.clone(),

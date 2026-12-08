@@ -274,8 +274,8 @@ export function followTargetAt(state: EditorState, pos: number, opts: { pointer?
  * and then navigate out from under it before it could be read.
  *
  * Exported because THREE things must agree about it — this module's click
- * handler, the `cm-meta-held` class that paints the pointer, and the embed
- * card's own click handler (cm-media-embed.ts). A cursor that promises a follow
+ * handler, the `cm-meta-held` class that paints the pointer, and the linked
+ * picture's click handler (cm-block-embed-widgets.ts). A cursor that promises a follow
  * the click then refuses is the exact defect this branch started from.
  */
 export function isFollowChord(e: { metaKey: boolean; ctrlKey: boolean }): boolean {

@@ -50,8 +50,7 @@ fn main() {
     // (the npm wrapper and the Obsidian plugin both install it under that
     // name), and a script matching `^moss ` must not care which of the two
     // binaries answered. The parity test compares the whole line, so the two
-    // versions cannot drift either — the release version bump has to reach
-    // `crates/moss-cli/Cargo.toml`.
+    // versions cannot drift either: both read `[workspace.package] version`.
     if args.iter().any(|a| a == "--version" || a == "-V") {
         println!("moss {}", env!("CARGO_PKG_VERSION"));
         std::process::exit(0);
@@ -66,11 +65,10 @@ fn main() {
         eprintln!("{message}");
         std::process::exit(1);
     }
-    // `moss-cli <subcommand> --help` from the same table the app binary reads,
-    // so the two cannot describe a command differently. Before this, `guide
-    // --help` reached `guide`, which rejects unknown flags — the app exited 0
-    // with usage, this binary exited 1 with an error. Caught by
-    // `cli_binary_parity_test.rs` on its first run.
+    if let Some(typed) = args.get(1) {
+        moss_build::cli::commands::note_retired_name(typed);
+    }
+    // Subcommand help comes from the same command table as the app.
     if args.len() > 2 && args[2..].iter().any(|a| a == "--help" || a == "-h") {
         if let Some(text) = moss_build::cli::commands::help_for(&args[1]) {
             println!("{text}");

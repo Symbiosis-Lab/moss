@@ -22,19 +22,19 @@ describe('ChipDiagnostics', () => {
   test('marks only the chip the diagnostic names', async () => {
     validate.mockResolvedValue({
       status: 'ok',
-      data: [diag('url', 'Another page already uses this address: 獎項/漫畫獎/漫畫獎.md')],
+      data: [diag('url', 'Another page already uses this address: 獎項/木刻獎/木刻獎.md')],
     } as never);
 
     const bar = chipBar('title', 'url', 'date');
-    await d.load('/vault/獎項/記憶獎/記憶獎.md');
+    await d.load('/vault/獎項/攝影獎/攝影獎.md');
     d.decorate(bar);
 
     const url = bar.querySelector<HTMLElement>('[data-key="url"]')!;
     expect(url.classList.contains('chip--diagnostic')).toBe(true);
-    expect(url.dataset.tooltip).toContain('漫畫獎');
+    expect(url.dataset.tooltip).toContain('木刻獎');
     // The message has to reach a screen reader; a chip is a click target, not
     // a heading, so its text content is not where the sentence lives.
-    expect(url.getAttribute('aria-description')).toContain('漫畫獎');
+    expect(url.getAttribute('aria-description')).toContain('木刻獎');
     for (const key of ['title', 'date']) {
       expect(bar.querySelector(`[data-key="${key}"]`)!.classList.contains('chip--diagnostic'))
         .toBe(false);

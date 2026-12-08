@@ -69,12 +69,11 @@ pub enum UnownedPlan {
 /// wait only the person can know, so the question offers set-up, and a late
 /// arrival is left to the merge at build start.
 ///
-/// "Create anyway" needs a Normal-shaped folder whose own listing was
-/// complete, so no `.moss` or copy of one can be sitting in it unseen. Then
-/// it is offered when nothing was found (only deeper levels were cut short),
-/// or when a complete scan found one site that is not published (`published
-/// != Some(true)`: orphaning a published identity stays off the table) and
-/// that keeps its data in a real `.moss`.
+/// "Create anyway" is offered only when nothing was found (only deeper levels
+/// were cut short), in a Normal-shaped folder whose own listing was complete,
+/// so no `.moss` or copy of one can be sitting in it unseen. A folder with a
+/// site below it is never offered as a site of its own: the person opens the
+/// site.
 pub fn plan_unowned_open(report: &NestedRootsReport, listing: Listing) -> UnownedPlan {
     let copies: Vec<_> = report.moss_copies.iter().filter(|c| c.is_site_data()).collect();
     let normal = report.root_class == RootClass::Normal;
@@ -103,14 +102,7 @@ pub fn plan_unowned_open(report: &NestedRootsReport, listing: Listing) -> Unowne
     if quiet {
         return UnownedPlan::Proceed;
     }
-    let offer_create_anyway = copies.is_empty()
-        && normal
-        && report.root_listing_complete
-        && match report.nested.as_slice() {
-            [] => true,
-            [only] => !report.truncated && only.published != Some(true) && only.data_in.is_none(),
-            _ => false,
-        };
+    let offer_create_anyway = copies.is_empty() && normal && report.root_listing_complete && report.nested.is_empty();
     UnownedPlan::Confirm { offer_create_anyway }
 }
 
@@ -177,17 +169,22 @@ fn guard_cli_open_with(folder_path: &str, subcommand: &str, home: Option<&Path>,
     }
     if let Some(vault) = crate::vault::paths::VaultRoot::find_containing_below(path, path, home) {
         let root = vault.as_str();
-        return Err(format!(
-            "'{folder_path}' belongs to the site at '{root}'.\n       {}",
+        let hint = if subcommand == "publish" {
+            format!(
+                "Publishing that site would publish content from the whole folder, including other folders that may contain private notes.\n       \
+                 To publish only '{folder_path}', move or copy it outside that site."
+            )
+        } else {
             next_step(subcommand, format!("Run moss on that folder instead:  moss {subcommand} \"{root}\""))
-        ));
+        };
+        return Err(format!("'{folder_path}' belongs to the site at '{root}'.\n       {hint}"));
     }
     let listing = if list_allowing_download(path, CLI_LISTING_WAIT) { Listing::Settled } else { Listing::Settling };
     let (report, plan) = scan_and_plan_with(&cli_limits(), path, home, |report| plan_unowned_open(report, listing), request);
     match plan {
         UnownedPlan::Proceed => Ok(()),
-        // `history` only reads, so it leaves the folder as it found it.
-        UnownedPlan::HealCopy { copy } if subcommand != "history" => {
+        // `versions` never puts a copy back, so it leaves the folder as it found it.
+        UnownedPlan::HealCopy { copy } if subcommand != "versions" => {
             restore_moss_copy(path, &copy)?;
             crate::cli_eprintln!("Put '{copy}' back as .moss: it was this folder's site data.");
             Ok(())
@@ -317,7 +314,6 @@ pub fn restore_moss_copy(root: &Path, copy: &str) -> Result<(), String> {
 /// `moss rename` reaches this guard only when no folder above the file has a
 /// `.moss/`, so the file is in no site yet, even when the current directory
 /// is inside one: its way forward is to make one.
-/// Every other subcommand is given `default`.
 fn next_step(subcommand: &str, default: String) -> String {
     match subcommand {
         "rename" => "The file is not inside a moss site. Run `moss build` once on the folder that should be the site, then run the rename again.".to_string(),

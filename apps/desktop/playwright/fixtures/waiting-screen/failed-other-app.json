@@ -1,0 +1,7 @@
+{
+  "kind": "PreviewServerFailed",
+  "payload": {
+    "message": "this folder is already served at http://127.0.0.1:8080 by Desktop (pid 2929, moss 0.8.0)",
+    "open_in_another_app": true
+  }
+}
