@@ -9,6 +9,12 @@ const mockLinkEmailToIdentity = vi.hoisted(() => vi.fn());
 const mockGetDeploymentStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatus = vi.hoisted(() => vi.fn());
 const mockGetDomainStatusForHost = vi.hoisted(() => vi.fn());
+// The desktop's own probe; unless a test says otherwise it never concludes.
+const mockProbeDomain = vi.hoisted(() => {
+  const f = vi.fn();
+  f.mockResolvedValue({ status: 'error', error: 'offline' });
+  return f;
+});
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
 const mockSearchDomains = vi.hoisted(() => {
@@ -54,6 +60,7 @@ vi.mock('../../../bindings', async (orig) => {
       getDeploymentStatus: (...a: unknown[]) => mockGetDeploymentStatus(...a),
       getDomainStatus: (...a: unknown[]) => mockGetDomainStatus(...a),
       getDomainStatusForHost: (...a: unknown[]) => mockGetDomainStatusForHost(...a),
+      probeDomain: (...a: unknown[]) => mockProbeDomain(...a),
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
       searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
@@ -273,6 +280,45 @@ describe('DeploymentSection — Domain field', () => {
     // No distinct subdomain (dep.url is null) → the warn fragment renders alone.
     const warnEl = root.querySelector('[data-field="domain"] .moss-field-caption--warn');
     expect(warnEl?.textContent).toBe('Waiting for DNS');
+  });
+
+  it('no "not reaching" warning for a www CNAME to the CDN host that the probe saw answer', async () => {
+    const deployedAt = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+    const twoDaysAgo = Math.floor((Date.now() - 48 * 60 * 60 * 1000) / 1000);
+    const a = (name: string) => ({ record_type: 'A', name, value: '192.0.2.10', ttl: 3600 });
+    mockGetDomainStatus.mockResolvedValue({
+      status: 'ok',
+      data: { domain: 'myblog.com', dns_configured: true, dns_configured_at: null, deploy_method: 'moss', last_deployment_url: null, last_deployment_at: null, dns_target: { records: [a('@'), a('www')] }, site_id: 'my-blog' },
+    });
+    // The server asks for an address and finds the CDN's, not its own.
+    mockGetDomainStatusForHost.mockResolvedValue({
+      status: 'ok',
+      data: { dns_ok: false, cert_ok: false, last_checked: 1000, first_configured_at: twoDaysAgo },
+    });
+    mockGetDeploymentStatus.mockResolvedValue({
+      status: 'ok',
+      data: { has_deployment: true, url: 'https://my-blog.mosspub.com', deployed_at: deployedAt, dns_target: null },
+    });
+    // The probe counts www's CNAME to the CDN host as its A record, and the page answers.
+    mockProbeDomain.mockResolvedValue({
+      status: 'ok',
+      data: {
+        host: 'myblog.com',
+        records: [a('@'), a('www')].map((expected) => ({ status: 'found', expected })),
+        https: { kind: 'answered', status: 200 },
+        checked_at: Math.floor(Date.now() / 1000),
+      },
+    });
+
+    const s = new DeploymentSection('/some/path');
+    await s.mount(root);
+    await vi.waitFor(() => expect(mockProbeDomain).toHaveBeenCalled());
+    await flushPromises();
+
+    const row = root.querySelector('[data-field="domain"]')?.textContent ?? '';
+    expect(row).toContain('Live');
+    expect(row).not.toContain('not reaching moss');
+    s.unmount();
   });
 
   it('opens dropdown with owned domains when pill-combo is clicked', async () => {

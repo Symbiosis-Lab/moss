@@ -909,7 +909,7 @@ export class DeploymentSection implements SettingsSection {
     this.syncProbeSession(currentHost);
 
     const row = domainRowText(
-      { host: currentHost }, this.deploymentStatus, this.domainStatus,
+      { host: currentHost, reached: this.probeSession?.reached }, this.deploymentStatus, this.domainStatus,
       publishedStatus(this.deploymentStatus, publishState()),
     );
     this.domainPanel.render({

@@ -355,6 +355,14 @@ describe('DomainProbeSession — what feeds the panel', () => {
     s.stop();
   });
 
+  it('says the domain reached the site once a probe finds the records and the page answers', async () => {
+    const { s } = session([CONNECTED]);
+    expect(s.reached).toBe(false);
+    s.start();
+    await vi.waitFor(() => expect(s.reached).toBe(true));
+    s.stop();
+  });
+
   it('says why a press came to nothing and keeps the link', async () => {
     const { s } = session([CONNECTED], { cdn: async () => hosted('disabled') });
     s.start();

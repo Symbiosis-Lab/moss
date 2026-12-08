@@ -280,6 +280,15 @@ export class DomainProbeSession {
     this.clearTimer();
   }
 
+  /**
+   * The newest reading says the domain reaches the site: the panel's
+   * Live/Connected. A reading seeded from a settled config counts until a
+   * probe replaces it, as it does for the state word.
+   */
+  get reached(): boolean {
+    return this.reading !== null && settled(this.reading);
+  }
+
   /** The panel to draw, from this session's newest reading. */
   panel(ctx: PanelContext): DomainPanel {
     const now = this.now();
