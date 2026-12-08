@@ -27,6 +27,10 @@ harness = false
 name = "panel_input_native"
 harness = false
 
+[[test]]
+name = "window_paint_native"
+harness = false
+
 # Binary target (main application)
 [[bin]]
 name = "moss"

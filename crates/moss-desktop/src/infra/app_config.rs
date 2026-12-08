@@ -207,7 +207,12 @@ pub fn set_shell_theme(app: tauri::AppHandle, theme: Option<ShellTheme>) -> Resu
         return Ok(());
     }
     config.shell_theme = theme;
-    write_config(&app, &config)
+    write_config(&app, &config)?;
+    #[cfg(target_os = "macos")]
+    if let Some(window) = tauri::Manager::get_window(&app, "main") {
+        crate::system::utils::chrome::paint_backing(&window);
+    }
+    Ok(())
 }
 
 impl Default for AppConfig {
