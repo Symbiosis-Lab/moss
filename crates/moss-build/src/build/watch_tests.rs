@@ -1,52 +1,51 @@
 use crate::moss_paths::MossPaths;
 use super::*;
+use crate::build::scan::classify::the_build_reads;
 use crate::build::load_previous_hashes;
 use crate::build::stat::{RACY_WRITE_EPSILON_SECS, ZERO_NANOS_TRUST_AGE_SECS};
 
 /// Feature 4: File Watching - File Filtering
-/// Tests which files should trigger recompilation
-/// Note: Only markdown files trigger rebuilds - other files (images, docx, etc.)
-/// are handled during build but don't need to trigger rebuilds themselves
+/// Tests which files should trigger recompilation: every file the build reads
 #[test]
-fn test_file_watching_should_watch_file() {
+fn test_file_watching_the_build_reads() {
     // Markdown files that should trigger recompilation
     assert!(
-        should_watch_file("content/about.md"),
+        the_build_reads("content/about.md"),
         "Should watch markdown files"
     );
     assert!(
-        should_watch_file("posts/article.markdown"),
+        the_build_reads("posts/article.markdown"),
         "Should watch .markdown files"
     );
 
-    // Non-content files should NOT trigger recompilation
+    // Documents the build converts or copies trigger recompilation too
     assert!(
-        !should_watch_file("posts/article.pages"),
-        "Should not watch Pages files"
+        the_build_reads("posts/article.pages"),
+        "Should watch Pages files"
     );
     assert!(
-        !should_watch_file("documents/report.docx"),
-        "Should not watch Word documents"
+        the_build_reads("documents/report.docx"),
+        "Should watch Word documents"
     );
 
     // Asset files ARE now watched (images, CSS, JS, fonts, etc.)
     assert!(
-        should_watch_file("images/photo.jpg"),
+        the_build_reads("images/photo.jpg"),
         "Should watch image files"
     );
     assert!(
-        should_watch_file("assets/logo.png"),
+        the_build_reads("assets/logo.png"),
         "Should watch PNG images"
     );
     assert!(
-        should_watch_file("styles/custom.svg"),
+        the_build_reads("styles/custom.svg"),
         "Should watch SVG files"
     );
 
     // Source HTML is build input and must trigger a rebuild. Generated HTML is
     // ignored at the .moss path boundary, not by pretending HTML is never input.
     assert!(
-        should_watch_file("index.html"),
+        the_build_reads("index.html"),
         "Should watch source-authored HTML files"
     );
     assert!(
@@ -63,10 +62,10 @@ fn test_file_watching_should_watch_file() {
         ),
         "Should ignore generated HTML at the build.nosync boundary"
     );
-    // Note: node_modules filtering happens at gitignore level, not in should_watch_file
+    // Note: node_modules filtering happens at gitignore level, not in the_build_reads
     // The function only checks file extensions, not directory paths
     assert!(
-        should_watch_file("node_modules/package/file.js"),
+        the_build_reads("node_modules/package/file.js"),
         "JS files are watched (gitignore handles node_modules filtering)"
     );
     // Dot-dir filtering lives in `path_is_watchable`, not here: judged by file
@@ -76,23 +75,23 @@ fn test_file_watching_should_watch_file() {
         "Should ignore git files"
     );
     assert!(
-        !should_watch_file(".DS_Store"),
+        !the_build_reads(".DS_Store"),
         "Should ignore system files"
     );
     assert!(
-        !should_watch_file("thumbs.db"),
+        !the_build_reads("thumbs.db"),
         "Should ignore Windows thumbnails"
     );
 
     // Files without recognized extensions
     // Note: Root-level paths without extensions are treated as directories (permissive for custom structures)
     assert!(
-        should_watch_file("README"),
+        the_build_reads("README"),
         "Root-level paths without extensions are treated as potential directories"
     );
     assert!(
-        !should_watch_file("config.txt"),
-        "Should ignore non-content files"
+        the_build_reads("config.txt"),
+        "The asset copy publishes any other file"
     );
 }
 
@@ -102,74 +101,71 @@ fn test_file_watching_should_watch_file() {
 fn test_file_watching_should_watch_directory() {
     // Content directories that should trigger recompilation
     assert!(
-        should_watch_file("content/"),
+        the_build_reads("content/"),
         "Should watch content directories"
     );
-    assert!(should_watch_file("posts/"), "Should watch posts directory");
+    assert!(the_build_reads("posts/"), "Should watch posts directory");
     assert!(
-        should_watch_file("journal/"),
+        the_build_reads("journal/"),
         "Should watch journal directory"
     );
-    assert!(should_watch_file("blog/"), "Should watch blog directory");
+    assert!(the_build_reads("blog/"), "Should watch blog directory");
     assert!(
-        should_watch_file("articles/"),
+        the_build_reads("articles/"),
         "Should watch articles directory"
     );
-    assert!(should_watch_file("docs/"), "Should watch docs directory");
-    assert!(should_watch_file("pages/"), "Should watch pages directory");
+    assert!(the_build_reads("docs/"), "Should watch docs directory");
+    assert!(the_build_reads("pages/"), "Should watch pages directory");
     assert!(
-        should_watch_file("images/"),
+        the_build_reads("images/"),
         "Should watch images directory"
     );
     assert!(
-        should_watch_file("assets/"),
+        the_build_reads("assets/"),
         "Should watch assets directory"
     );
-    assert!(should_watch_file("media/"), "Should watch media directory");
+    assert!(the_build_reads("media/"), "Should watch media directory");
 
     // Root-level directories (permissive approach)
     assert!(
-        should_watch_file("mycontent"),
+        the_build_reads("mycontent"),
         "Should watch root-level directories"
     );
     assert!(
-        should_watch_file("writings"),
+        the_build_reads("writings"),
         "Should watch root-level directories"
     );
 
     // Nested content directories
     assert!(
-        should_watch_file("/Users/user/site/posts/"),
+        the_build_reads("/Users/user/site/posts/"),
         "Should watch nested posts directory"
     );
     assert!(
-        should_watch_file("/Users/user/site/content/blog/"),
+        the_build_reads("/Users/user/site/content/blog/"),
         "Should watch nested content directories"
     );
 
-    // System directories - these are now filtered by gitignore matcher, not should_watch_file()
-    // should_watch_file() returns true for directories, and gitignore matcher handles exclusions
+    // Other excluded folders are the gitignore matcher's question, not this one
     assert!(
-        should_watch_file(".moss/"),
-        "should_watch_file returns true - gitignore filters it"
+        the_build_reads("node_modules/"),
+        "the gitignore matcher filters it"
     );
     assert!(
-        should_watch_file("node_modules/"),
-        "should_watch_file returns true - gitignore filters it"
-    );
-    assert!(
-        should_watch_file(".git/"),
-        "should_watch_file returns true - gitignore filters it"
-    );
-    assert!(
-        should_watch_file(".moss/build.nosync/current/"),
-        "should_watch_file returns true - gitignore filters it"
+        the_build_reads(".git/"),
+        "the gitignore matcher filters it"
     );
 
-    // Deeply nested directories - should_watch_file returns true, gitignore/depth filtering happens elsewhere
+    // moss's own namespace is not a build input; its inputs go through should_watch_moss_file
+    assert!(!the_build_reads(".moss/"), ".moss/ is moss's namespace");
     assert!(
-        should_watch_file("deeply/nested/path/unknown/"),
-        "should_watch_file returns true for directories"
+        !the_build_reads(".moss/build.nosync/current/"),
+        "build output is never an input"
+    );
+
+    assert!(
+        the_build_reads("deeply/nested/path/unknown/"),
+        "Nested directories pass; depth filtering happens elsewhere"
     );
 }
 
@@ -179,100 +175,100 @@ fn test_file_watching_should_watch_directory() {
 fn test_should_watch_asset_files() {
     // Image files
     assert!(
-        should_watch_file("images/photo.jpg"),
+        the_build_reads("images/photo.jpg"),
         "Should watch JPEG images"
     );
     assert!(
-        should_watch_file("images/photo.jpeg"),
+        the_build_reads("images/photo.jpeg"),
         "Should watch JPEG images"
     );
     assert!(
-        should_watch_file("assets/logo.png"),
+        the_build_reads("assets/logo.png"),
         "Should watch PNG images"
     );
     assert!(
-        should_watch_file("images/icon.gif"),
+        the_build_reads("images/icon.gif"),
         "Should watch GIF images"
     );
     assert!(
-        should_watch_file("images/graphic.svg"),
+        the_build_reads("images/graphic.svg"),
         "Should watch SVG images"
     );
     assert!(
-        should_watch_file("images/photo.webp"),
+        the_build_reads("images/photo.webp"),
         "Should watch WebP images"
     );
     assert!(
-        should_watch_file("images/icon.ico"),
+        the_build_reads("images/icon.ico"),
         "Should watch ICO files"
     );
 
     // CSS files
-    assert!(should_watch_file("css/style.css"), "Should watch CSS files");
+    assert!(the_build_reads("css/style.css"), "Should watch CSS files");
 
     // JavaScript files
     assert!(
-        should_watch_file("js/script.js"),
+        the_build_reads("js/script.js"),
         "Should watch JavaScript files"
     );
 
     // Font files
     assert!(
-        should_watch_file("fonts/roboto.woff"),
+        the_build_reads("fonts/roboto.woff"),
         "Should watch WOFF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.woff2"),
+        the_build_reads("fonts/roboto.woff2"),
         "Should watch WOFF2 fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.ttf"),
+        the_build_reads("fonts/roboto.ttf"),
         "Should watch TTF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.otf"),
+        the_build_reads("fonts/roboto.otf"),
         "Should watch OTF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.eot"),
+        the_build_reads("fonts/roboto.eot"),
         "Should watch EOT fonts"
     );
 
     // Video and audio files
     assert!(
-        should_watch_file("media/video.mp4"),
+        the_build_reads("media/video.mp4"),
         "Should watch MP4 videos"
     );
     assert!(
-        should_watch_file("media/video.webm"),
+        the_build_reads("media/video.webm"),
         "Should watch WebM videos"
     );
     assert!(
-        should_watch_file("media/audio.mp3"),
+        the_build_reads("media/audio.mp3"),
         "Should watch MP3 audio"
     );
     assert!(
-        should_watch_file("media/audio.ogg"),
+        the_build_reads("media/audio.ogg"),
         "Should watch OGG audio"
     );
     assert!(
-        should_watch_file("media/audio.wav"),
+        the_build_reads("media/audio.wav"),
         "Should watch WAV audio"
     );
 
     // PDF files
     assert!(
-        should_watch_file("documents/paper.pdf"),
+        the_build_reads("documents/paper.pdf"),
         "Should watch PDF files"
     );
 
     // Case insensitivity
     assert!(
-        should_watch_file("images/PHOTO.JPG"),
+        the_build_reads("images/PHOTO.JPG"),
         "Should watch files with uppercase extensions"
     );
     assert!(
-        should_watch_file("images/Photo.PNG"),
+        the_build_reads("images/Photo.PNG"),
         "Should watch files with mixed-case extensions"
     );
 }
@@ -853,23 +849,10 @@ fn moss_written_data_state_must_not_trigger_rebuild() {
     assert!(!should_watch_moss_file("data\\deployed-article-map.json")); // Windows
 }
 
-/// Regression: .moss/config.toml must trigger rebuild.
-///
-/// Before this fix, config.toml passed the path-level filter
-/// (should_watch_moss_file) but was silently dropped by the
-/// extension-level filter (should_watch_file) because .toml
-/// wasn't a recognized extension. Service toggles (email
-/// subscriptions, analytics, etc.) wrote to config.toml but
-/// never triggered a recompile.
+/// Regression: .moss/config.toml must trigger rebuild, so a service
+/// toggle (email subscriptions, analytics) written there recompiles.
 #[test]
 fn test_moss_config_toml_triggers_rebuild() {
-    // should_watch_file rejects .toml (it's not a content/asset extension)
-    assert!(
-        !should_watch_file("/Users/user/site/.moss/config.toml"),
-        "should_watch_file alone rejects .toml"
-    );
-
-    // But the .moss/ allowlist accepts it
     assert!(
         should_watch_moss_file("config.toml"),
         "should_watch_moss_file allows config.toml"
@@ -882,7 +865,7 @@ fn test_moss_config_toml_triggers_rebuild() {
         let after_moss = path.split("/.moss/").last().unwrap_or("");
         should_watch_moss_file(after_moss)
     } else {
-        should_watch_file(path)
+        the_build_reads(path)
     };
     assert!(
         accepted,

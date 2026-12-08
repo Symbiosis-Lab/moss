@@ -283,8 +283,7 @@ pub async fn unavailable_files_for(folder: &Path) -> Result<Vec<String>, String>
 ///   seal as is: another moss process built it, and the gate, which reads
 ///   only the stash, would drop an edit back to bytes this process built
 ///   while the other build is what is served;
-/// - the watcher would drop the edit: a file its filters skip but the scan
-///   reads (a `.docx`), a root agent file, a path moss writes.
+/// - the watcher would drop the edit: a root agent file, a path moss writes.
 pub(crate) fn request_for_drift(
     folder: &Path,
     report: &crate::build::watch::drift::DriftReport,

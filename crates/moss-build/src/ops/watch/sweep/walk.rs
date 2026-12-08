@@ -91,53 +91,25 @@ pub(crate) fn should_request(folder: &Path, path: &Path) -> bool {
     scope::path_is_watchable(folder, path) && scope::path_passes_filter(folder, path)
 }
 
-/// Whether a file participates in the DRIFT compare — the same population
-/// the build's scan consumes into the manifest's `sources` map, pinned by
-/// the walk-⊆-scan invariant test rather than by hand upkeep. Narrower than
-/// [`should_request`] on purpose:
-///
-/// - `.moss/` inputs (config, theme) are excluded: the manifest never
-///   carries them, so "not in baseline" would read as new-file drift and
-///   rebuild every pass forever. The watcher still covers them (advisory),
-///   and their arrival from the cloud is still requested above.
-/// - Root files moss writes itself (`AGENTS.md` and friends) are excluded
-///   for the same reason the pump drops them.
-/// - Root `style.css` / `script.js` are excluded: the asset pass
-///   (`build::media::pipeline`) deliberately never copies them — the
-///   canonical location is `.moss/theme/` — so neither lands in `sources`
-///   nor `files`. Judging them here would drift every pass forever exactly
-///   like the excluded cases above. Shares the one predicate
-///   the asset pass uses, so the two cannot independently drift apart.
-///
-/// Self-write suppression (below) has no scan analog and stays hand-composed.
-/// The extension vote now asks `classify::classify_extension` first, closing
-/// gaps the old `path_passes_filter`-only list had (no
-/// `.html`/`.pages`/`.docx`/`.doc`). Widens only — `path_passes_filter` still
-/// owns the `Other`-bucket assets it has no structured answer for, and
-/// `.xyz` still loses on both paths.
-///
-/// The walk-⊆-manifest invariant test pins this mirror against the real
-/// scan on a fixture tree.
-/// `watchable` is `scope::path_is_watchable(folder, path)`, which the walk
-/// has already asked for its counters.
+/// Whether a file participates in the DRIFT compare: a file the build reads
+/// ([`classify::the_build_reads`]), which is the population the scan records
+/// into the manifest's `sources`, pinned against the real scan by the
+/// walk-⊆-manifest invariant test. `.moss/` inputs (config, theme) and a root
+/// `style.css` / `script.js` are read but never in `sources`, so they stay out
+/// here, or "not in baseline" would rebuild every pass; the watcher still
+/// covers them. `watchable` is
+/// `scope::path_is_watchable(folder, path)`, which the walk has already asked
+/// for its counters.
 pub(crate) fn drift_eligible(folder: &Path, path: &Path, watchable: bool) -> bool {
     let Ok(rel) = path.strip_prefix(folder) else {
         return false;
     };
     let rel = moss_core::slug::slashed(rel);
-    if rel == ".moss" || rel.starts_with(".moss/") {
-        return false;
-    }
-    if crate::build::render::is_ignored_root_theme_file(&rel) {
-        return false;
-    }
-    if scope::all_paths_moss_written(folder, std::slice::from_ref(&path.to_path_buf())) {
-        return false;
-    }
-    let recognized = path.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
-        !matches!(classify::classify_extension(&ext.to_lowercase()), classify::ScanBucket::Other)
-    });
-    watchable && (recognized || scope::path_passes_filter(folder, path))
+    watchable
+        && rel != ".moss"
+        && !rel.starts_with(".moss/")
+        && !crate::build::render::is_ignored_root_theme_file(&rel)
+        && classify::the_build_reads(&rel)
 }
 
 /// Whether THIS pass is the one that should log "no baseline this pass" —

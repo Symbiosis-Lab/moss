@@ -1304,14 +1304,10 @@ fn copy_asset_entry(
         return;
     }
 
-    // Skip OS / VCS metadata that should never reach a live site
-    // (.DS_Store, .gitignore, Finder's `Icon\r`, …). The directory
-    // exclusion rule in classify::is_excluded_dir_name only handles
-    // dot-prefixed dirs; this catches the file-level cases.
-    if let Some(file_name) = file_path.file_name().and_then(|n| n.to_str()) {
-        if crate::build::scan::classify::is_os_metadata_file(file_name) {
-            return;
-        }
+    // The one answer the watcher and the drift walk share: OS metadata and
+    // moss's own writes are never copied.
+    if !crate::build::scan::classify::the_build_reads(&relative_path) {
+        return;
     }
 
     let ext = file_path
@@ -1338,12 +1334,8 @@ fn copy_asset_entry(
         return;
     }
 
-    // Skip root style.css / script.js — the canonical theme location is
-    // .moss/theme/; a root-level file is not served, and
-    // check_misplaced_theme_files() warns authors about the misplacement.
-    // This must be the same predicate the sweep's drift walk uses
-    // (`drift_eligible` in build_shell::watch::sweep) — see
-    // is_ignored_root_theme_file's doc comment.
+    // A root style.css / script.js is read only to warn that it is misplaced
+    // (the theme lives under .moss/theme/); the drift walk leaves it out too.
     if crate::build::render::is_ignored_root_theme_file(&relative_path) {
         return;
     }

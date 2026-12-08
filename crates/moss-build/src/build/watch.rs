@@ -71,7 +71,7 @@ pub mod scope;
 pub use scope::{
     any_path_passes_filter, any_path_watchable, path_is_watchable, path_passes_filter,
 };
-pub use scope::{should_watch_file, should_watch_moss_file};
+pub use scope::should_watch_moss_file;
 
 use super::BuildTrigger;
 

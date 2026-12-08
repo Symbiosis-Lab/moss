@@ -447,8 +447,8 @@ pub fn path_is_watchable(root: &Path, path: &Path) -> bool {
     }
 }
 
-/// Returns `true` if any element of `paths` passes the extension-based file
-/// filter (markdown/asset types, plus the `.moss/*` user-editable allowlist).
+/// Returns `true` if any element of `paths` is a file the build reads, or a
+/// user-editable `.moss/` input.
 pub fn any_path_passes_filter(root: &Path, paths: &[PathBuf]) -> bool {
     paths.iter().any(|p| path_passes_filter(root, p))
 }
@@ -465,7 +465,7 @@ fn rel_passes_filter(rel: &str) -> bool {
     if let Some(after_moss) = after_last_moss(rel) {
         return should_watch_moss_file(after_moss);
     }
-    should_watch_file(rel)
+    crate::build::scan::classify::the_build_reads(rel)
 }
 
 /// Check if a path inside `.moss/` should be watched for changes.
@@ -478,73 +478,6 @@ fn rel_passes_filter(rel: &str) -> bool {
 pub fn should_watch_moss_file(after_moss: &str) -> bool {
     let rel = moss_core::slug::normalize_separators(after_moss);
     moss_paths::is_watchable_rel(&format!(".moss/{rel}"))
-}
-
-/// Check if a file or directory should trigger recompilation
-///
-/// Note: Directory-level filtering (.moss/, node_modules/, .git/) is handled by
-/// [`path_is_watchable`] and by which paths [`watch_targets_with_error`] subscribes to at
-/// all. This function only filters by file type/extension.
-pub fn should_watch_file(path: &str) -> bool {
-    // Asset files that should trigger rebuilds. Images come from the same
-    // list the editor's SourceAssetChanged notifications use
-    // (`super::IMAGE_EXTENSIONS`), so an extension the build consumes cannot
-    // be silently missing here.
-    let asset_extensions = [
-        // Source-authored HTML documents and interactive embeds. Generated
-        // HTML remains excluded by the .moss path boundary above this filter.
-        "html", "htm",
-        // Styles
-        "css",
-        // Scripts
-        "js",
-        // Fonts
-        "woff", "woff2", "ttf", "otf", "eot",
-        // Video (the media pipeline's `video_exts` in media/pipeline.rs)
-        "mov", "mp4", "webm", "avi", "mkv", "m4v",
-        // Audio
-        "mp3", "ogg", "wav", "m4a", "flac",
-        // Documents
-        "pdf",
-        // Notebooks, rendered by build/notebook.rs
-        "ipynb",
-    ];
-
-    // System files to ignore. Checked on the file NAME, not the whole path:
-    // `Icon\r` (Finder's custom-icon carrier, which moss writes into every
-    // published folder) contains no `.`, so the is_directory heuristic below
-    // would otherwise classify it as a directory and watch it — meaning the
-    // first publish immediately triggers a rebuild of the folder it just
-    // published.
-    let file_name = path.rsplit('/').next().unwrap_or(path);
-    // A page is read whatever its name, a dot-prefixed one included.
-    if crate::build::scan::classify::is_page_path(Path::new(file_name)) {
-        return true;
-    }
-    if crate::build::scan::classify::is_os_metadata_file(file_name) {
-        return false;
-    }
-
-    // Check if this is a directory (ends with / or no extension). Judged on
-    // the file NAME only, never the whole path: a project living at a dotted
-    // path (`~/Sites/example.com/`) would otherwise make every directory
-    // beneath it read as a file with a bogus extension, silently filtering
-    // out directory create/rename/delete events.
-    let is_directory = path.ends_with('/') || !file_name.contains('.');
-
-    if is_directory {
-        // Allow directories - gitignore matcher handles exclusions
-        return true;
-    }
-
-    // Check file extension for files
-    if let Some(extension) = file_name.rsplit('.').next() {
-        let ext_lower = extension.to_lowercase();
-        asset_extensions.contains(&ext_lower.as_str())
-            || super::IMAGE_EXTENSIONS.contains(&ext_lower.as_str())
-    } else {
-        false
-    }
 }
 
 #[cfg(test)]

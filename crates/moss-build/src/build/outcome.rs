@@ -313,7 +313,8 @@ enum Disposition {
     /// *new* generation rather than rewriting that one. It falls to
     /// [`Disposition::Report`], which loses nothing.
     Discard,
-    /// **Anything the watcher rebuilds on** — the user's markdown and assets,
+    /// **Anything the watcher rebuilds on** — every file of the user's the
+    /// build reads (pages, documents, copied assets),
     /// `.moss/theme`, `.moss/assets`, `.moss/config.toml`, `.moss/data/social`.
     /// Ask for the download and raise the gate: the bytes exist nowhere else, so
     /// waiting is the only thing that helps, and the loop closes (supervisor
@@ -321,9 +322,8 @@ enum Disposition {
     /// lowered).
     Wait,
     /// **Everything else** — `generations/`, `.moss/plugins`,
-    /// `.moss/identity`, most of `.moss/data`, and any vault
-    /// file whose extension the watcher ignores (`.docx`, `.pages`, …). Report
-    /// the failure.
+    /// `.moss/identity`, most of `.moss/data`, and OS metadata
+    /// (`.DS_Store`). Report the failure.
     ///
     /// Not because these are unimportant — several are build inputs — but
     /// because a waiting screen raised over one would never come down. The
@@ -346,10 +346,9 @@ enum Disposition {
 ///
 /// **Both** watcher predicates, because the rebuild needs both:
 /// `path_is_watchable` rejects what the scan leaves out (and delegates to
-/// `should_watch_moss_file` inside `.moss/`), and `path_passes_filter` applies
-/// the extension allowlist. Restating either one here would be a second copy of
-/// a list that has already drifted once; delegating means a new watched
-/// extension is picked up for free.
+/// `should_watch_moss_file` inside `.moss/`), and `path_passes_filter` asks
+/// whether the build reads the file. Restating either one here would be a
+/// second copy of a rule that has already drifted once.
 ///
 /// Staging and the build cache are wherever [`MossPaths`] puts them. The shared
 /// store's check splits on the `.moss` *component* rather than a substring, so

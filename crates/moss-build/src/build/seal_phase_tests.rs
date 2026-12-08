@@ -396,6 +396,25 @@ async fn an_open_that_stops_at_its_entry_still_gives_the_preview_address() {
     assert!(message.contains("http://localhost:47312"), "no preview address: {message}");
 }
 
+/// The docs site's demo scene: a JSON file the build copies through and a page
+/// script fetches. Editing it is an edit, though no template reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edited_copied_json_file_is_not_unchanged() {
+    let vault = Vault::new();
+    let scene = std::path::Path::new("home/ui/demo/scenes/write-and-preview.json");
+    std::fs::create_dir_all(vault.folder.join(scene.parent().unwrap())).unwrap();
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write"]}"#).unwrap();
+    for _ in 0..2 {
+        vault.open().await;
+        settle(&vault.mp).await;
+    }
+    assert!(vault.open().await.starts_with("Unchanged since the last build."), "the fixture stops before the edit");
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write", "preview"]}"#).unwrap();
+    let message = vault.open().await;
+    assert!(!message.starts_with("Unchanged since the last build."), "the edit was missed: {message}");
+    assert_eq!(std::fs::read_to_string(vault.mp.staging_dir().join(scene)).unwrap(), r#"{"steps": ["write", "preview"]}"#);
+}
+
 /// A search read after a session's last edit publishes a bundle no build has
 /// adopted, so staging still holds the bundle before it, and an open that
 /// stops builds nothing that would adopt it. The search mount answers from
