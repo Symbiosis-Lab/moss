@@ -1180,7 +1180,12 @@ ref_text: string;
 /**
  * 1-based line number of the reference in the referencing file.
  */
-line: number }
+line: number; 
+/**
+ * The file is still in the cloud, so it was not read: it may hold a
+ * reference, and `ref_text` is empty and `line` 0.
+ */
+in_cloud: boolean }
 
 export type FolderArgs = { 
 /**
@@ -2411,6 +2416,10 @@ edited_pages: string[];
  * Pages skipped because they changed on disk after planning.
  */
 skipped_pages: string[]; 
+/**
+ * Pages still in the cloud, so not checked for links to what moved.
+ */
+in_cloud_pages: string[]; 
 /**
  * Empty when there is nothing to undo.
  */

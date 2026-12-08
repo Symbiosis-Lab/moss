@@ -36,6 +36,9 @@ pub struct FileReferenceHit {
     pub ref_text: String,
     /// 1-based line number of the reference in the referencing file.
     pub line: u32,
+    /// The file is still in the cloud, so it was not read: it may hold a
+    /// reference, and `ref_text` is empty and `line` 0.
+    pub in_cloud: bool,
 }
 
 /// Build the three indexes from the project root (canonicalized).
@@ -101,9 +104,18 @@ pub fn scan_project_references_to(
 
     for entry in site_pages(&canonical_root) {
         let file_path = entry.path();
-        let source = match std::fs::read_to_string(file_path) {
-            Ok(s) => s,
-            Err(_) => continue, // Skip unreadable files silently
+        let source = match crate::editor::content::read_vault_text_no_wait(file_path) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                hits.push(FileReferenceHit {
+                    referencing_file: file_path.to_string_lossy().into_owned(),
+                    ref_text: String::new(),
+                    line: 0,
+                    in_cloud: true,
+                });
+                continue;
+            }
+            Err(_) => continue,
         };
 
         // Root-relative from_source for the classifier.
@@ -151,6 +163,7 @@ pub fn scan_project_references_to(
                 referencing_file: file_path.to_string_lossy().to_string(),
                 ref_text,
                 line,
+                in_cloud: false,
             });
         }
     }
@@ -203,9 +216,11 @@ fn clean_references_to(
 
     for entry in site_pages(canonical_root) {
         let file_path = entry.path();
-        let source = match std::fs::read_to_string(file_path) {
-            Ok(s) => s,
-            Err(_) => continue,
+        // A page still in the cloud keeps its references: the confirmation
+        // named it and its download has been asked for, but nothing cleans it
+        // once it arrives.
+        let Ok(Some(source)) = crate::editor::content::read_vault_text_no_wait(file_path) else {
+            continue;
         };
         let from_source = file_path
             .strip_prefix(canonical_root)

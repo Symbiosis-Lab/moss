@@ -29,7 +29,7 @@ import { performRenameUndo } from '../rename-toast';
 
 const ROOT = '/Users/me/Sites/Ada';
 const summary = (moved: Array<{ old_path: string; new_path: string; is_dir: boolean }>) =>
-  ({ moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' });
+  ({ moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' });
 
 let calls: string[];
 const recording: Documents = {

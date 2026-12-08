@@ -363,7 +363,7 @@ export class Vault {
   private summarize(moved: Moved[]): RenameRefsSummary {
     const undo_id = `undo-${++this.undoSeq}`;
     this.undoStore.set(undo_id, moved);
-    return { moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id };
+    return { moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id };
   }
 
   renameEntryWithRefs(oldPath: string, newPath: string): EngineResult<RenameRefsSummary> {

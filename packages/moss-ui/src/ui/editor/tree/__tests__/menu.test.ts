@@ -304,7 +304,7 @@ describe('file-tree context menu — N-aware', () => {
     // Override the global dialog mock: user picks a folder inside the project
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -348,7 +348,7 @@ describe('file-tree context menu — N-aware', () => {
           { old_path: 'posts/alpha.md', new_path: 'archive/alpha.md', is_dir: false },
           { old_path: 'posts/beta.md', new_path: 'archive/beta.md', is_dir: false },
         ],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
 
@@ -389,7 +389,7 @@ describe('file-tree context menu — N-aware', () => {
       status: 'ok',
       data: {
         moved: [{ old_path: 'posts/alpha.md', new_path: 'archive/alpha.md', is_dir: false }],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
 
@@ -513,7 +513,7 @@ describe('file-tree context menu — N-aware', () => {
     // Equality is containment: moving items to the root must not trip the
     // separator-guarded prefix check.
     mockPickFolder.mockResolvedValue(PROJECT_ROOT);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -1141,7 +1141,7 @@ describe('Tree empty area + file-row Add content', () => {
   test('single-file "Move to…" opens the folder picker and moves the file', async () => {
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -1252,7 +1252,7 @@ describe('context menu actions on the vault operations', () => {
   test('deleting an empty folder that other pages link to opens the disclosure directly', async () => {
     mockScanReferencesForDelete.mockResolvedValue({
       status: 'ok',
-      data: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3 }],
+      data: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3, in_cloud: false }],
     });
 
     await fileTree.mount(container, PROJECT_ROOT, false);

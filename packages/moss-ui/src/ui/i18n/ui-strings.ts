@@ -539,6 +539,7 @@ const EN = {
   'tree.move_toast_many_pages': 'Moved "{name}" and updated {n} {linkWord} on {m} pages.',   // {name},{n},{m},{linkWord} placeholders
   'tree.move_batch_toast': 'Moved {k} items and updated {n} {linkWord} on {m} pages.',   // {k},{n},{m},{linkWord} placeholders
   'tree.rename_toast_skipped': '{p} {pageWord} changed meanwhile and were left as is: {names}.',   // {p},{pageWord},{names} placeholders — {pageWord} is "page"/"pages"
+  'tree.rename_toast_in_cloud': '{p} {pageWord} still in the cloud, not checked for links: {names}.',   // {p},{pageWord},{names} placeholders
 
   // Action panel
   'panel.unsaved_switch': 'You have unsaved changes. Discard and switch?',
@@ -1680,6 +1681,9 @@ const EN = {
   'tree.delete_breaks_n': 'Deleting this breaks {n} links',       // {n} placeholder: "Deleting this breaks {n} links"
   'tree.delete_ref_note': 'These links will point to nothing. You can remove them now, or trash the file and fix them later.',       // body note about dangling links
   'tree.delete_ref_more': '+{n} more',       // {n} placeholder: "+N more"
+  'tree.delete_ref_in_cloud': 'in the cloud, not checked',
+  'tree.delete_unchecked_title': 'Some pages could not be checked',
+  'tree.delete_unchecked_note': 'They are still in the cloud, so any links they hold to this file were not checked.',
   'tree.delete_clean_and_trash': 'Remove links and trash',  // "Remove links and trash"
   'tree.delete_trash_anyway': 'Trash anyway',   // "Trash anyway"
   'tree.delete_cancel': 'Cancel',         // "Cancel"
@@ -2630,6 +2634,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.move_toast_many_pages': '„{name}“ verschoben und {n} {linkWord} auf {m} Seiten aktualisiert.',
     'tree.move_batch_toast': '{k} Elemente verschoben und {n} {linkWord} auf {m} Seiten aktualisiert.',
     'tree.rename_toast_skipped': '{p} {pageWord} inzwischen geändert und unverändert gelassen: {names}.',
+    'tree.rename_toast_in_cloud': '{p} {pageWord} noch in der Cloud, Links nicht geprüft: {names}.',
     'panel.unsaved_switch': 'Du hast ungespeicherte Änderungen. Verwerfen und wechseln?',
     'panel.discard': 'Verwerfen',
     'dialog.needs_app': 'Nichts wurde geändert – dafür braucht es die moss-App zur Bestätigung: {what}',
@@ -3639,6 +3644,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.delete_breaks_n': 'Löschen unterbricht {n} Links',
     'tree.delete_ref_note': 'Diese Links zeigen dann ins Leere. Du kannst sie jetzt entfernen oder die Datei in den Papierkorb legen und die Links später reparieren.',
     'tree.delete_ref_more': '+{n} weitere',
+    'tree.delete_ref_in_cloud': 'noch in der Cloud, nicht geprüft',
+    'tree.delete_unchecked_title': 'Einige Seiten konnten nicht geprüft werden',
+    'tree.delete_unchecked_note': 'Sie sind noch in der Cloud; ob sie auf diese Datei verlinken, wurde nicht geprüft.',
     'tree.delete_clean_and_trash': 'Links entfernen und in den Papierkorb legen',
     'tree.delete_trash_anyway': 'Trotzdem in den Papierkorb legen',
     'tree.delete_cancel': 'Abbrechen',
@@ -4524,6 +4532,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.move_toast_many_pages': '已移动"{name}"，并更新了 {m} 个页面中的 {n} 个链接。',
     'tree.move_batch_toast': '已移动 {k} 个项目，并更新了 {m} 个页面中的 {n} 个链接。',
     'tree.rename_toast_skipped': '{p} 个页面在此期间有改动，已保持原样：{names}。',
+    'tree.rename_toast_in_cloud': '{p} 个页面仍在云端，未检查链接：{names}。',
 
     'panel.unsaved_switch': '有未保存的更改。放弃并切换？',
     'panel.discard': '放弃',
@@ -5560,6 +5569,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.delete_breaks_n': '删除将导致 {n} 个引用失效',
     'tree.delete_ref_note': '这些链接将指向不存在的内容。您可以现在移除它们，或先移到废纸篓，稍后再修复。',
     'tree.delete_ref_more': '+{n} 个更多',
+    'tree.delete_ref_in_cloud': '仍在云端，未检查',
+    'tree.delete_unchecked_title': '有些页面无法检查',
+    'tree.delete_unchecked_note': '这些页面仍在云端，未检查其中是否有指向此文件的链接。',
     'tree.delete_clean_and_trash': '移除引用并删除',
     'tree.delete_trash_anyway': '仍然删除',
     'tree.delete_cancel': '取消',
@@ -6475,6 +6487,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.move_toast_many_pages': '已移動「{name}」，並更新了 {m} 個頁面中的 {n} 個連結。',
     'tree.move_batch_toast': '已移動 {k} 個項目，並更新了 {m} 個頁面中的 {n} 個連結。',
     'tree.rename_toast_skipped': '{p} 個頁面在此期間有改動，已保持原樣：{names}。',
+    'tree.rename_toast_in_cloud': '{p} 個頁面仍在雲端，未檢查連結：{names}。',
 
     'panel.unsaved_switch': '有未儲存的變更。放棄並切換？',
     'panel.discard': '放棄',
@@ -7511,6 +7524,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'tree.delete_breaks_n': '刪除將導致 {n} 個引用失效',
     'tree.delete_ref_note': '這些連結將指向不存在的內容。您可以立即移除，或先移到垃圾桶，稍後再修正。',
     'tree.delete_ref_more': '+{n} 個更多',
+    'tree.delete_ref_in_cloud': '仍在雲端，未檢查',
+    'tree.delete_unchecked_title': '有些頁面無法檢查',
+    'tree.delete_unchecked_note': '這些頁面仍在雲端，未檢查其中是否有指向此檔案的連結。',
     'tree.delete_clean_and_trash': '移除引用並刪除',
     'tree.delete_trash_anyway': '仍然刪除',
     'tree.delete_cancel': '取消',
