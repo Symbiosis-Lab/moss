@@ -262,6 +262,31 @@ for (const width of [390, 1280, 1920]) {
   });
 }
 
+for (const width of [390, 1280]) {
+  test.describe(`quotation inset at ${width}px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+    test('the gap follows the reading size in Latin and Chinese prose', async ({ page }) => {
+      const insets = await page.evaluate(() => {
+        const article = document.querySelector('article.container')!;
+        const quote = article.appendChild(document.createElement('blockquote'));
+        return ['en', 'zh-Hant'].flatMap((lang) => {
+          document.documentElement.lang = lang;
+          quote.textContent = lang === 'en' ? 'A line of prose.' : '一段引文。';
+          return [0.89, 1, 1.25].map((scale) => {
+            document.documentElement.style.setProperty('--moss-reading-step', String(scale));
+            const font = getComputedStyle(document.body).fontSize;
+            const gap = getComputedStyle(quote).paddingInlineStart;
+            return { font: parseFloat(font), gap: parseFloat(gap) };
+          });
+        });
+      });
+      for (const { font, gap } of insets) expect(gap).toBeCloseTo(1.1 * font, 1);
+      expect(insets[0].font).toBeLessThan(insets[2].font);
+      expect(insets[3].font).toBeLessThan(insets[5].font);
+    });
+  });
+}
+
 test.describe('behaviour at desktop width', () => {
   test.use({ viewport: { width: 1100, height: 800 } });
 

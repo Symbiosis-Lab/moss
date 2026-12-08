@@ -5731,7 +5731,7 @@ blockquote {
   margin-block: var(--moss-space-lg);
   /* Without this the browser's own 40px on each side narrows the quote. */
   margin-inline: 0;
-  padding-inline-start: var(--moss-space-lg);
+  padding-inline-start: calc(1.1 * var(--moss-reading-size, 1.125rem));
   color: var(--moss-color-text-secondary);
 }
 

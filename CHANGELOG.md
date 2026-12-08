@@ -88,6 +88,7 @@ All notable changes to moss will be documented here.
 - A build of a large site with search is faster after an edit: the search index's word list is put together on every core instead of one. On 10,000 pages, writing the index takes less than half as long.
 - Ask an AI agent to "redesign this site with moss" and it follows one loop from `moss guide`, whether the site is a moss folder yet or not: it looks for your mood board and references in the folder and asks you for more, researches similar sites online with helpers working in parallel, then shows you two or three visionary versions as pictures of your key pages and builds only the one you pick, or your mix. Your pages stay in standard Markdown: the redesign changes the theme, not how you write. The design guide also names a few open-access collections of public-domain pictures, each with what it is best for.
 - The header and floating navigation keep the same width across pages. To align them to each page's reading column as before, add `body { --moss-nav-width: var(--moss-content-width); }` to the theme.
+- The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 
 ### Fixed
 
