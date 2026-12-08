@@ -82,6 +82,7 @@
  * rebuilt every time, since an edit can change the card count.
  */
 import { langBucket, type Lang } from "./subscribe/i18n";
+import { lineText } from "./block-text";
 import { isVertical } from "./writing-mode";
 
 export {};
@@ -459,10 +460,10 @@ function buildCounter(
   spoken.setAttribute("aria-live", "polite");
   nav.append(prev, count, next, spoken);
 
-  const nameOf = (card: HTMLElement): string =>
-    card.getAttribute("aria-label") ||
-    card.querySelector(".moss-card-title, h1, h2, h3, h4, h5, h6")?.textContent?.trim() ||
-    "";
+  const nameOf = (card: HTMLElement): string => {
+    const title = card.querySelector(".moss-card-title, h1, h2, h3, h4, h5, h6");
+    return card.getAttribute("aria-label") || (title ? lineText(title) : "");
+  };
   const step = (direction: -1 | 1): void => {
     const { first, span } = range();
     const target = Math.max(0, Math.min(cards.length - 1, first + direction * span));

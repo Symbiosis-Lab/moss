@@ -103,6 +103,7 @@ pub fn push_inlines_text(out: &mut String, inlines: &[Inline]) {
             }
             Inline::Link { children, .. } => push_inlines_text(out, children),
             Inline::LineBreak => out.push(' '),
+            Inline::Other(html) if super::plain_text::is_br_tag(html) => out.push(' '),
             Inline::Image { .. } | Inline::Other(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) => {}
         }
     }

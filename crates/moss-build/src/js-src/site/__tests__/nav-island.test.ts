@@ -16,7 +16,7 @@
 import { describe, test, expect, beforeEach, vi } from "vitest";
 
 import { foldPlan, outerWidth } from "../nav/trail/breadcrumb-fold";
-import { contentsEnd, initNavIsland, mainSectionCount, sectionHeadings } from "../nav/nav-island";
+import { contentsEnd, headingText, initNavIsland, mainSectionCount, sectionHeadings } from "../nav/nav-island";
 
 // A five-level trail: 河灣週刊 / 年鑑 / 小說組 / 第一屆 / 末代燈塔人…
 const TRAIL = [100, 60, 70, 60, 220];
@@ -138,6 +138,23 @@ describe("foldPlan", () => {
  * question about that second run — which is why jsdom can answer it: it is
  * about which nodes and attributes exist, not about where anything sits.
  */
+describe("headingText", () => {
+  const heading = (html: string): HTMLElement => {
+    const h = document.createElement("h2");
+    h.innerHTML = html;
+    return h;
+  };
+
+  test("a line break in a heading is a space in its name", () => {
+    expect(headingText(heading("Title<br>Sub"))).toBe("Title Sub");
+    expect(headingText(heading("Title<br />\nSub"))).toBe("Title Sub");
+  });
+
+  test("the permalink mark is not part of the name", () => {
+    expect(headingText(heading('Title<a class="moss-heading-anchor" href="#title">#</a>'))).toBe("Title");
+  });
+});
+
 describe("initNavIsland — the contents gate and the sections panel", () => {
   /** The island as `island.rs` emits it: its sections panel empty and hidden. */
   const ISLAND = `

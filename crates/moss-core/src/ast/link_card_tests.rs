@@ -29,6 +29,16 @@ fn heading(text: &str) -> Block {
 }
 
 #[test]
+fn a_two_line_heading_is_a_card_title_on_one_line() {
+    let mut title = heading("Almost home");
+    if let Block::Heading { children, .. } = &mut title {
+        children.push(Inline::Other("<br>".to_string()));
+        children.push(Inline::Text("A short film".to_string()));
+    }
+    assert_eq!(blocks_text(&[title]), "Almost home A short film");
+}
+
+#[test]
 fn extract_domain_strips_scheme_and_www() {
     assert_eq!(extract_domain("https://www.example.com/a/b"), "example.com");
     assert_eq!(extract_domain("http://example.org"), "example.org");

@@ -978,14 +978,19 @@ pub fn is_code_line(inlines: &[Inline]) -> bool {
     matches!(inlines, [Inline::Code(_)])
 }
 
-/// The class a paragraph gets from its contents: `moss-links` when it holds only links,
-/// `moss-code-line` when it is one code span.
+/// The class a paragraph gets from its contents, a shape no CSS selector can
+/// tell from a sentence: `moss-links` when it holds only links,
+/// `moss-code-line` when it is one code span, `moss-bold-line` when it is one
+/// bold run and nothing else.
 pub fn paragraph_class(inlines: &[Inline]) -> Option<&'static str> {
     if is_text_link_row(inlines) {
-        Some("moss-links")
-    } else {
-        is_code_line(inlines).then_some("moss-code-line")
+        return Some("moss-links");
     }
+    if is_code_line(inlines) {
+        return Some("moss-code-line");
+    }
+    let mut shown = inlines.iter().filter(|i| !is_blank(i));
+    matches!((shown.next(), shown.next()), (Some(Inline::Strong(_)), None)).then_some("moss-bold-line")
 }
 
 /// [`is_link_row`] where every link has words in it. A link around nothing but

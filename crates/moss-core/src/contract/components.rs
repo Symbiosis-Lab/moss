@@ -1300,6 +1300,17 @@ const CORE: &[ComponentEntry] = &[
         description: "Marks a paragraph made only of links, with nothing between them but spaces and line breaks (a link around a picture does not count): a row of buttons or a call to action, which CSS alone cannot tell from a sentence holding a link. moss draws nothing for it; it is a hook for themes. `.moss-links > a` is each link of the row and `.moss-links > a:only-child` is a lone call to action.",
     },
     ComponentEntry {
+        class: "moss-bold-line",
+        kind: "instance",
+        parent: "p",
+        data_attrs: &[],
+        example_html: r#"<p class="moss-bold-line"><strong>Opening hours</strong></p>"#,
+        example_markdown: "**Opening hours**\n",
+        status: Status::Confirmed,
+        since: "0",
+        description: "Marks a paragraph that is one bold run and nothing else, whatever the bold holds: a line standing as a small title, which CSS alone cannot tell from a sentence with one bold word in it (`:only-child` does not see the text around it). moss draws nothing for it; it is a hook for themes. `.moss-grid-card:has(> p.moss-bold-line:first-child)` is a grid cell that opens with one.",
+    },
+    ComponentEntry {
         class: "moss-hero-actions",
         kind: "instance",
         parent: "moss-hero-content",

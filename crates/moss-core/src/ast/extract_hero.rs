@@ -180,7 +180,7 @@ fn first_text_plain(blocks: &[Block]) -> String {
             _ => {}
         }
     }
-    heading.map(|c| crate::ast::plain_text::inlines_to_plain_text(c)).unwrap_or_default()
+    heading.map(|c| crate::ast::plain_text::heading_text(c)).unwrap_or_default()
 }
 
 // ── Source parsing: `:::hero` block → HeroShortcode ─────────────────────

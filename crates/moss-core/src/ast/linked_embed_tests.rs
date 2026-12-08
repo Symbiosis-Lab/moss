@@ -330,9 +330,7 @@ fn a_heading_holding_an_embed_keeps_a_clean_anchor() {
         }
         other => panic!("expected heading, got {other:?}"),
     }
-    // And the AST's two views of a heading agree, which is the invariant
-    // `heading::text` exists to hold (see its module doc: one policy, two
-    // adapters). `extract_headings` reads the same `id`.
+    // The id and the label `extract_headings` gives come from the same text.
     for md in [
         "## Annals [![[badge.png]]](/annals/)\n",
         "## [![[badge.png]]](/annals/) trailing\n",

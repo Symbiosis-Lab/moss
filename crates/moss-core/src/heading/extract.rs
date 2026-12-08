@@ -3,16 +3,16 @@
 //! `assign_heading_id_suffixes`) so the returned slugs are byte-identical
 //! to the rendered `<hN id="...">` attributes — the keystone invariant.
 //!
-//! The plain-text flattening is [`crate::ast::plain_text::inlines_to_plain_text`]
-//! — shared with the event-stream walker the parser slugs from, so the label
-//! this returns and the `<hN id>` cannot describe the heading differently.
+//! The plain-text flattening is [`crate::ast::plain_text::heading_text`],
+//! the function the parser slugs from, so the label this returns and the
+//! `<hN id>` cannot describe the heading differently.
 //!
 //! v1 extracts TOP-LEVEL headings only (the common case). Headings nested
 //! inside callouts / blockquotes / lists are not offered for autocomplete;
 //! a recursive walk is a follow-up if needed.
 
 use crate::ast::parser::ParseConfig;
-use crate::ast::plain_text::inlines_to_plain_text;
+use crate::ast::plain_text::heading_text;
 use crate::ast::{parse_with_config, Block};
 
 /// A heading discovered in a document, in document order.
@@ -56,7 +56,7 @@ pub fn extract_headings_with_config(markdown: &str, config: &ParseConfig) -> Vec
             ..
         } = block
         {
-            let text = inlines_to_plain_text(children);
+            let text = heading_text(children);
             out.push(HeadingInfo {
                 text: text.trim().to_string(),
                 slug: id.clone().unwrap_or_default(),
@@ -79,6 +79,13 @@ mod tests {
         assert_eq!(hs[0], HeadingInfo { text: "Title".into(), slug: "title".into(), level: 1 });
         assert_eq!(hs[1], HeadingInfo { text: "Getting Started".into(), slug: "getting-started".into(), level: 2 });
         assert_eq!(hs[2], HeadingInfo { text: "Sub em".into(), slug: "sub-em".into(), level: 3 });
+    }
+
+    #[test]
+    fn a_two_line_heading_is_listed_on_one_line() {
+        for md in ["## Title<br>Sub\n", "Title\nSub\n---\n"] {
+            assert_eq!(extract_headings(md)[0], HeadingInfo { text: "Title Sub".into(), slug: "title-sub".into(), level: 2 }, "{md:?}");
+        }
     }
 
     #[test]

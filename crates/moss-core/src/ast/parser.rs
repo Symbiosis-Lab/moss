@@ -32,7 +32,7 @@ use super::node::{Block, CalloutKind, ColumnAlignment, Fold, HeadingNumber, Inli
 use super::shortcode::Shortcode;
 use super::shortcode_extract::{extract_shortcodes_with_config, ExtractedShortcode};
 use super::url::Url;
-use crate::heading::anchor::{legacy_heading_anchor, obsidian_heading_anchor};
+use crate::heading::anchor::obsidian_heading_anchor;
 
 /// Parser configuration flags.
 ///
@@ -821,31 +821,25 @@ fn parse_block_with_tag(
                 HeadingLevel::H5 => 5,
                 HeadingLevel::H6 => 6,
             };
-            // The id is slugged from the text events only (inline HTML, images
-            // and link hrefs are left out); `assign_heading_id_suffixes` then
-            // numbers duplicates, explicit ids included.
-            let heading_text = crate::heading::text::events_to_text(events, start + 1, end);
+            let heading_text = super::plain_text::heading_text(&children);
             // Attributes are read only from a trailing text run, so a block
             // inside a code span stays code. `{#id}` names the id verbatim.
             let trailing_text = matches!(children.last(), Some(Inline::Text(t)) if crate::heading::attrs::heading_attrs(t).is_some());
             let attrs = if trailing_text { crate::heading::attrs::heading_attrs(&heading_text) } else { None };
-            let title = attrs.as_ref().map_or(heading_text.as_str(), |a| a.title);
             let named = attrs.as_ref().and_then(|a| a.id);
-            let id = named.map_or_else(|| obsidian_heading_anchor(title), str::to_string);
-            // A derived id also answers the form it had before punctuation was
-            // dropped. A named id also answers its slugged spelling, which is what
-            // a `[[Page#v1.2]]` wikilink emits.
-            let alias = match named {
-                Some(n) => obsidian_heading_anchor(n),
-                None => legacy_heading_anchor(title),
-            };
-            let legacy_id = Some(alias).filter(|a| *a != id);
             let contents_end = attrs.as_ref().is_some_and(|a| a.contents_end);
             let contents_label = attrs.as_ref().and_then(|a| a.contents_label).map(str::to_string);
             let mut children = children;
             if attrs.is_some() {
                 strip_trailing_marker(&mut children);
             }
+            // A named id also answers its slugged spelling, which is what a
+            // `[[Page#v1.2]]` wikilink emits. `assign_heading_id_suffixes`
+            // then numbers duplicate ids, named ones included.
+            let (id, legacy_id) = match named {
+                Some(n) => (n.to_string(), Some(obsidian_heading_anchor(n)).filter(|a| a != n)),
+                None => crate::heading::anchor::derived_heading_ids(&children),
+            };
             (
                 Some(Block::Heading {
                     level: level_num,

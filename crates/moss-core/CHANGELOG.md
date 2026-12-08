@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `frontmatter::plain_folders::PlainFolders` holds the folders `[build] plain` and `guest` name, and `frontmatter::plain_text::clean` writes a page of theirs again as text, links and pictures. `SourcePolicy::plain_source` is the door every reader of a page's source goes through; `CoreConfig::plain_folders` reads the settings. **BREAKING:** `SiteBundle` and `page_map::SlugEntry` have a `plain` field.
 - `contract::custom_props` lists `--moss-nav-link-gap`, the space between the header's links. A theme sets it on `:root` (in a media query for some widths only); moss's own value moved to a private property, so the theme's wins and the logo's spacer follows it.
 - `ast::attrs::AttrBlock::summary`, the bare `summary` flag; `AttrBlock::grid_class_string` reads it on a `:::grid` as the `summary` class, and `contract::shortcodes` lists it among the grid's flags.
+- `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
+- A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
 
 ### Changed
 

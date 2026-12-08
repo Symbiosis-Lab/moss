@@ -1723,6 +1723,30 @@ fn a_sentence_or_a_picture_link_is_not_marked_moss_links() {
     }
 }
 
+#[test]
+fn a_paragraph_of_one_bold_run_is_marked_moss_bold_line() {
+    for md in ["**Opening hours**\n", "  **Opening hours**  \n", "**[Opening hours](https://e.com/x)**\n", "__Opening *hours*__\n"] {
+        let html = render_resolved(md);
+        assert!(html.starts_with("<p class=\"moss-bold-line\""), "{md:?} gave {html}");
+    }
+}
+
+#[test]
+fn a_sentence_with_bold_in_it_is_not_marked_moss_bold_line() {
+    for md in [
+        "The **stage** is six metres wide.\n",
+        "**Opening hours**:\n",
+        "**Opening hours**\nNine to five.\n",
+        "**Opening** **hours**\n",
+        "*__Opening hours__*\n",
+        "[**Opening hours**](https://e.com/x)\n",
+        "Opening hours\n",
+    ] {
+        let html = render_resolved(md);
+        assert!(!html.contains("moss-bold-line"), "{md:?} gave {html}");
+    }
+}
+
 fn long_section(word_count: usize) -> String {
     vec!["word"; word_count].join(" ")
 }

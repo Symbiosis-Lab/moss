@@ -24,7 +24,6 @@ pub mod extract;
 pub mod opening;
 pub mod range;
 pub mod state;
-pub mod text;
 
 pub use anchor::obsidian_heading_anchor;
 pub use opening::opening_words;

@@ -165,3 +165,12 @@ export function splitIntoLines(segments: CardSegment[]): CardLine[] {
   }
   return lines;
 }
+
+/** An element's words on one line: a `<br>` in it reads as a space, as the
+ *  build reads a heading's line break for its id. It calls nothing else here,
+ *  so a script that imports only this stays small. */
+export function lineText(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  for (const br of copy.querySelectorAll("br")) br.replaceWith(" ");
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+}

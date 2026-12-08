@@ -578,7 +578,7 @@ pub fn opening_content(blocks: &[Block]) -> Option<Opening<'_>> {
 fn nearest_heading_label(preceding: &[Block]) -> Option<String> {
     for block in preceding.iter().rev() {
         if let Block::Heading { children, .. } = block {
-            let text = moss_core::ast::inlines_to_plain_text(children);
+            let text = moss_core::ast::heading_text(children);
             return if text.is_empty() { None } else { Some(text) };
         }
     }

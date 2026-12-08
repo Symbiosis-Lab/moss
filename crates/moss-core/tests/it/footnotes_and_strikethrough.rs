@@ -107,7 +107,7 @@ fn strikethrough_in_table_cell_survives() {
 #[test]
 fn strikethrough_nested_in_strong_survives() {
     let html = render("**bold ~~struck~~**");
-    assert_eq!(html, "<p><strong>bold <del>struck</del></strong></p>\n");
+    assert_eq!(html, "<p class=\"moss-bold-line\"><strong>bold <del>struck</del></strong></p>\n");
 }
 
 #[test]

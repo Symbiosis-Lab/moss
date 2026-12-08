@@ -31,6 +31,7 @@ import { applyFold, foldedCrumbs, inlineAvailableExtent, trailOverflows } from "
 import { barPanels } from "./trail/bar-panels";
 import { mountTrailPanel } from "./trail/path-menu";
 import { mountContentsRuler } from "./contents-ruler";
+import { lineText } from "../block-text";
 import { contentsPictures, inGridCell, pictureImg, sectionPictures } from "./section-pictures";
 import { markRows, SECTION_SYNC_EVENT } from "./section-event";
 import { mountSectionName } from "./section-name";
@@ -129,13 +130,14 @@ export function mainSectionCount(headings: HTMLElement[], end: Element | null): 
 }
 
 /** A section's name: the author's short name for it (`contents-label`), else
- *  the heading's title without the permalink anchor moss appends to it. */
+ *  the heading's title without the permalink anchor moss appends to it, a
+ *  line break in it read as a space, as the build reads it for the id. */
 export function headingText(heading: HTMLElement): string {
   const label = heading.dataset.contentsLabel?.trim();
   if (label) return label;
   const copy = heading.cloneNode(true) as HTMLElement;
   copy.querySelector(".moss-heading-anchor")?.remove();
-  return (copy.textContent ?? "").trim();
+  return lineText(copy);
 }
 
 export function initNavIsland(): void {

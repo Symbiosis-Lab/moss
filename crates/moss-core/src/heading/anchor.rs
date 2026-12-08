@@ -48,6 +48,18 @@ pub fn obsidian_heading_anchor(heading: &str) -> String {
     result
 }
 
+/// The id a heading's words give, and the earlier id that still answers when
+/// it differs: the one that ran a two-line heading's lines together, else the
+/// one that kept punctuation. `children` are the heading's inlines without
+/// any trailing attribute block.
+pub(crate) fn derived_heading_ids(children: &[crate::ast::Inline]) -> (String, Option<String>) {
+    let text = crate::ast::plain_text::heading_text(children);
+    let fused = crate::ast::plain_text::heading_text_fused(children);
+    let id = obsidian_heading_anchor(&text);
+    let alias = if fused == text { legacy_heading_anchor(&text) } else { obsidian_heading_anchor(&fused) };
+    (id.clone(), Some(alias).filter(|a| *a != id))
+}
+
 /// Characters the earlier rule stripped from heading anchors.
 const LEGACY_STRIPPED: &[char] = &['#', '^', '|', '[', ']', '\\'];
 

@@ -86,8 +86,8 @@ Rung 2 reaches further than it looks. CSS `:has()` selects an element by what it
 
 - The band that holds the page's title, and every other band: `article.container > .moss-grid:has(> .moss-grid-card > h1)` and `article.container > .moss-grid:not(:has(> .moss-grid-card > h1))`.
 - A column by what it holds: `.moss-grid-card:has(> h1)` for the column with the title, `.moss-grid-card:has(> .moss-cards-container)` for the column with a listing embed.
-- A card in a grid: a cell that opens with a bold line, `.moss-grid-card:has(> p:first-child > strong:only-child)`.
 - A statement set apart from the text around it: write it as what it is, a quote (`> …`), and style `article.container > blockquote`. It keeps its look wherever its author moves it.
+- A card in a grid: a cell that opens with a bold line, `.moss-grid-card:has(> p.moss-bold-line:first-child)`. moss marks a paragraph that is one bold run and nothing else `class="moss-bold-line"`, anywhere on a page; a sentence with one bold word does not get it, which `strong:only-child` cannot tell apart because it does not see the text around the bold. moss draws nothing for the class.
 - A band's anchor: write the band's heading as the plain name of what it holds (`## Opening hours`). moss names the heading from its text, so the nav links to `/#opening-hours` with no `{#id}`, and rewriting the heading never breaks that link. A lone `{#id}` on a heading, or on a `:::grid` in its braces (`:::grid 2 {#hours}`), is for an anchor that must differ from the heading's text; the other typed blocks (`:::gallery`, `:::buttons`, `:::hero`) do not carry an id and the build warns if one is written.
 - A `screen` band whose content keeps the text measure: `padding-inline: max(var(--moss-container-padding), calc((100cqi - 1240px) / 2))`. A percentage there resolves against the text column, not the band; `cqi` measures the page.
 
@@ -582,7 +582,7 @@ A page's listing picture is what its card shows in a folder listing, a grid card
 
 `==text==` highlights the text as `<mark>`; the `--moss-color-highlight` token sets its background. `==` inside inline code or a link URL is never a delimiter, and a pair cannot open outside a link and close inside it. A backslash does not escape `==`.
 
-A single newline inside a paragraph is a line break (`<br>`), not a space as in plain CommonMark, so lines of an address or a verse stay on their own lines; a blank line starts a new paragraph.
+A single newline inside a paragraph is a line break (`<br>`), not a space as in plain CommonMark, so lines of an address or a verse stay on their own lines; a blank line starts a new paragraph. A heading is one line, so a second line inside it (a title over a subtitle) is written with `<br>`: `#### Almost home<br>A short film`. Its id reads the break as a space (`almost-home-a-short-film`). A backslash at the end of a heading line is a backslash, as in every markdown tool.
 
 ### Code to copy
 
