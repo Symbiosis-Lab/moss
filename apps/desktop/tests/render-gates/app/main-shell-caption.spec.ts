@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { railHtml, shellSheets, titlebarHtml } from '../../../scripts/docs-app/shell-parts.mjs';
 
 /**
  * Render gate for the main shell's own Windows caption.
@@ -54,80 +54,9 @@ import { fileURLToPath } from 'node:url';
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, '../../..');
-
-/**
- * Lift `<div class="moss-titlebar" id="moss-titlebar" ...>...</div>` whole
- * out of index.html, the same reason `launcher-settings-geometry.spec.ts`
- * lifts `<header class="launcher__bar">`: a hand-built likeness of the
- * titlebar could drift from what moss actually ships and this gate would
- * measure the drift's absence rather than the real thing. `.moss-titlebar`
- * nests several `<div>`s (traffic-light space, plugin section, pill cluster),
- * so — unlike the launcher's flat `<header>` — the matching close tag can't
- * be found with a bare `indexOf('</header>')`; this walks div open/close
- * tags with a running depth count instead, which is exact regardless of how
- * deep the nesting goes.
- */
-function extractBalancedDiv(html: string, openTagNeedle: string): string {
-  const start = html.indexOf(openTagNeedle);
-  if (start < 0) throw new Error(`extractBalancedDiv: not found: ${openTagNeedle}`);
-  const tagRe = /<div\b[^>]*>|<\/div>/g;
-  tagRe.lastIndex = start;
-  let depth = 0;
-  let m: RegExpExecArray | null;
-  while ((m = tagRe.exec(html))) {
-    depth += m[0].startsWith('</') ? -1 : 1;
-    if (depth === 0) return html.slice(start, m.index + m[0].length);
-  }
-  throw new Error('extractBalancedDiv: unbalanced div nesting');
-}
-
-const indexHtml = readFileSync(resolve(ROOT, 'app/index.html'), 'utf8');
-const titlebarHtml = extractBalancedDiv(indexHtml, '<div class="moss-titlebar moss-glass-surface"');
-
-/** The rail's occupants, lifted the same way: the device toggle and the publish
- *  button are flat `<button>`s, the control panel a nested `<div>`. */
-const buttonHtml = (needle: string): string => {
-  const start = indexHtml.lastIndexOf('<button', indexHtml.indexOf(needle));
-  return indexHtml.slice(start, indexHtml.indexOf('</button>', start) + '</button>'.length);
-};
-const railHtml = [
-  buttonHtml('moss-device-toggle moss-glass-pill'),
-  extractBalancedDiv(indexHtml, '<div class="moss-control-panel moss-glass-surface"'),
-  buttonHtml('class="moss-publish-button'),
-].join('\n');
-
-const inlineUrls = (css: string, from: string): string =>
-  css.replace(/url\(["']([^"')]+\.woff2)["']\)/g, (_m, rel: string) => {
-    const bytes = readFileSync(resolve(ROOT, dirname(from), rel));
-    return `url("data:font/woff2;base64,${bytes.toString('base64')}")`;
-  });
-
-const readSheet = (p: string): string =>
-  inlineUrls(readFileSync(resolve(ROOT, p), 'utf8'), p).replace(
-    /@import\s+["']([^"']+)["'];/g,
-    (_m, rel: string) => readSheet(join(dirname(p), rel)),
-  );
-
-// tokens.css and primitives.css loaded on their own first
-// (fullscreen-inset.spec.ts's pattern); style.css's OWN @import of them (and
-// of a dozen partials this gate's CSS never touches — modal.css, toast.css,
-// ctx-menu.css, …) is stripped rather than followed: an `@import` inside an
-// injected <style> resolves against `about:blank` with no server behind it
-// and would just silently drop those rules anyway. The
-// `.moss-caption-btn*` rules out of style.css into the shared primitives.css
-// (so editor.css can import the same rules rather than duplicating them,
-// reusing the file both already import rather than adding a third) —
-// loading it explicitly here, the same way tokens.css already is, is what
-// keeps this gate seeing them at all; the titlebar-positioning rules under
-// test are still in style.css itself.
-const stripImports = (css: string): string => css.replace(/@import\s+['"][^'"]*['"];/g, '');
-
-const sheets = [
-  readSheet('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css'),
-  readSheet('node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css'),
-  stripImports(readFileSync((import.meta.dirname + "/../../../node_modules/@symbiosis-lab/moss-ui/src/ui/style.css"), 'utf8')),
-];
+// The shipped titlebar, rail and stylesheets, lifted from the app's own files rather than a
+// likeness of them that could drift (the docs window reads the same parts).
+const sheets = shellSheets();
 
 const STUB = (f: string): string => resolve(HERE, 'harness', 'tauri-stub', f);
 
