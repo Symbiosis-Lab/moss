@@ -882,6 +882,9 @@ pub struct PipelineRunOutput {
     /// tail separately checks complete-generation evidence before changing
     /// the durable manifest or `current` generation.
     pub publishable: bool,
+    /// This build gave way to a newer queued change
+    /// (`ops::watch::worker::gives_way`); its seal is withheld.
+    pub gave_way: bool,
     /// Whether the preview reloads for this build (`watch::RefreshPlan::announce`);
     /// `None` when it was not shown.
     pub reloads: Option<bool>,
@@ -1730,6 +1733,7 @@ fn build_inner(
             // The folder is closed; nothing downstream should promote this
             // build's generation over whatever the user opens next.
             publishable: false,
+            gave_way: false,
             reloads: None,
             render: None,
             unready_derivations: Default::default(),
@@ -1772,7 +1776,9 @@ fn build_inner(
     // This flag describes the preview switch and watcher baseline. The seal
     // tail separately checks the complete generation's input evidence before
     // changing the durable build baseline or promoting `current`.
-    let publishable = !focused_pending;
+    // A build that gave way is withheld at seal too (`WithholdReason::GaveWay`).
+    let gave_way = crate::ops::watch::worker::gives_way(folder_path, input_evidence.lost_a_page());
+    let publishable = !focused_pending && !gave_way;
     if waiting {
         let source_kind = match &request.source {
             crate::system::folder_session::PreviewSource::Unresolved => "unresolved",
@@ -2167,6 +2173,7 @@ fn build_inner(
         cancelled: false,
         home_ready,
         publishable,
+        gave_way,
         reloads,
         render: Some(render),
         unready_derivations: derived.as_ref().map(|d| d.unready()).unwrap_or_default(),

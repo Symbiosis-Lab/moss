@@ -525,6 +525,11 @@ pub enum WithholdReason {
     /// The prior complete generation remains the durable baseline while the
     /// focused preview can still show any usable route.
     SourcesDownloading,
+    /// A page this attempt walked was gone when it read it, and the watcher
+    /// already holds a newer change: the page was most likely renamed mid-build.
+    /// Not shown and not announced, so the build queued behind it, which sees
+    /// the page where it went, announces a move rather than a deletion.
+    GaveWay,
     /// The presence pass or a producer met an I/O error that was not a positive
     /// `NotFound` on `entries` outputs. An unreadable output is not a missing
     /// one, so nothing was dropped for them — and a generation that could not
@@ -644,6 +649,10 @@ pub(crate) fn materialize_and_promote(
                  so `current` stays on the last complete one",
                 sealed.generation_id()
             ),
+            WithholdReason::GaveWay => log::info!(
+                "generation {} withheld: a page went missing mid-build and a newer change is queued",
+                sealed.generation_id()
+            ),
             WithholdReason::Unverified { entries, sample } => log::info!(
                 "generation {} withheld: {} of {} entries unverifiable ({})",
                 sealed.generation_id(),
@@ -659,7 +668,7 @@ pub(crate) fn materialize_and_promote(
                 PRESENCE_LOSS_FLOOR.max(of / 20)
             ),
         }
-        if reason != WithholdReason::SourcesDownloading {
+        if matches!(reason, WithholdReason::Unverified { .. } | WithholdReason::ImplausibleLoss { .. }) {
             // The tree on screen is the one that could not be read.
             if let Some(render) = render { render.withdraw(); }
         }

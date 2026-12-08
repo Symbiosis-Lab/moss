@@ -1251,7 +1251,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
         })
     };
 
-    let pipeline::PipelineRunOutput { is_empty: _is_empty, bg_handle: _bg_handle, build_documents, content_hashes, missing_references, remote_pictures, unresolved_inputs, cancelled, home_ready: _home_ready, publishable, reloads, render, unready_derivations, folder_lock, locked_at_nanos } = {
+    let pipeline::PipelineRunOutput { is_empty: _is_empty, bg_handle: _bg_handle, build_documents, content_hashes, missing_references, remote_pictures, unresolved_inputs, cancelled, home_ready: _home_ready, publishable, gave_way, reloads, render, unready_derivations, folder_lock, locked_at_nanos } = {
         // One attempt: its own clones, its own `SlotResolver`.
         let attempt = || {
             let root_owned = config.root.clone();
@@ -1463,6 +1463,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                                 // the sweep, or not.
                                 sweep: crate::build::lifecycle::SealSweep::Serving(encodes),
                                 cache_lease,
+                                gave_way,
                                 // Long-lived runtime: the materialize is
                                 // debounced (`build::seal_phase`), and the
                                 // hand-off is non-blocking, so the `sealing` hold
@@ -1556,6 +1557,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                             // the manifest sealed here; the sweep keeps what
                             // that manifest names. Reclaim now or never.
                             sweep: crate::build::lifecycle::SealSweep::Final(crate::build::lifecycle::final_build_permit(&mp)),
+                            gave_way,
                             cache_lease,
                             handoff: Handoff::Caller,
                         },
@@ -1814,6 +1816,9 @@ pub(crate) struct SealGuards {
     pub cache_lease: Option<crate::build::lifecycle::CacheWriteLease>,
     /// Where the finished seal goes; see [`Handoff`].
     pub handoff: Handoff,
+    /// The render gave way to a newer change and was not shown, so the
+    /// generation is withheld too (`WithholdReason::GaveWay`).
+    pub gave_way: bool,
 }
 
 /// Where `advertise_sealed` sends the seal it finishes.
@@ -2088,6 +2093,9 @@ async fn advertise_sealed(
                 .is_some_and(|current| std::sync::Arc::ptr_eq(&current, s))
     });
     let selected_requirement = active_session.and_then(|s| s.preview_requirement());
+    if guards.gave_way && matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
+        presence_verdict = crate::build::ship::ShipVerdict::Withhold(crate::build::ship::WithholdReason::GaveWay);
+    }
     if matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
         if let Some(requirement) = selected_requirement.as_ref() {
             if let Some(sample) = sealed.mark_missing_preview_outputs(requirement, stage_dir) {

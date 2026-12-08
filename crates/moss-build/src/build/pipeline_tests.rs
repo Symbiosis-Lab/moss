@@ -193,6 +193,7 @@ fn build_test_with_stash(
             cancelled: _cancelled,
             home_ready: _home_ready,
             publishable: _publishable,
+            gave_way: _gave_way,
             reloads: _,
             render: _render,
             unready_derivations: _unready,

@@ -3408,6 +3408,104 @@ async fn a_watch_rebuild_sends_file_changed_when_it_shows_the_render() {
     assert!(*at < complete, "FileChanged is sent when the render is shown, before \"complete\": {events:?}");
 }
 
+/// A root page renamed after a preview build's walk listed it and before the
+/// build read it, while the watcher already queues the rename: that build gives
+/// way instead of announcing the page deleted, and the next build announces a
+/// move, so the preview follows the page instead of going home.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_move() {
+    use crate::build::cloud_readiness::storage::TestHold;
+    use crate::build::progress::PipelineEvent;
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+
+    #[derive(Default)]
+    struct Heard(std::sync::Mutex<Vec<PipelineEvent>>);
+    impl crate::build::ports::reporter::BuildReporter for Heard {
+        fn report(&self, event: &PipelineEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+        fn wants_tier1(&self) -> bool {
+            true
+        }
+    }
+    impl Heard {
+        fn changes(&self) -> Vec<crate::types::events::FileChangeEvent> {
+            self.0.lock().unwrap().iter().filter_map(|e| match e {
+                PipelineEvent::FileChanged(fc) => Some(fc.clone()),
+                _ => None,
+            }).collect()
+        }
+    }
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp");
+    std::fs::create_dir_all(&base).unwrap();
+    let tmp = tempfile::Builder::new().prefix("rename-mid-build-").tempdir_in(&base).unwrap();
+    let folder = tmp.path().canonicalize().unwrap();
+    std::fs::write(folder.join("index.md"), "# Home\n\n[About](about.md)\n").unwrap();
+    std::fs::write(folder.join("about.md"), "# About\n\nAbout the garden\n").unwrap();
+    std::fs::create_dir(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("notes/zebra.md"), "# Zebra\n").unwrap();
+    let folder_key = folder.to_string_lossy().into_owned();
+
+    let root = crate::vault::paths::VaultRoot::resolve(&folder);
+    let session = crate::system::folder_session::FolderSession::new(folder.clone());
+    let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
+    let build = |heard: std::sync::Arc<Heard>| {
+        let mut services = crate::types::services::BuildServices::headless();
+        services.session = Some(session.clone());
+        run_pipeline(PipelineConfig {
+            root: root.clone(),
+            progress: heard.clone(),
+            plugins: PluginMode::Skip,
+            watch: false,
+            start_server: false,
+            host: crate::build::ports::host::HostPorts {
+                events: heard,
+                spawner: std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner),
+                services,
+                ..crate::build::ports::host::test_host_ports()
+            },
+            trigger: BuildTrigger::Full, reason: None,
+            exits_after_build: false,
+            site_url_override: None,
+            server_port: None,
+            admission_epoch: None,
+            live_port: None,
+            rename_pairs: Vec::new(),
+        })
+    };
+
+    build(std::sync::Arc::new(Heard::default())).await.expect("the build the preview shows");
+    let worker = crate::ops::watch::worker::register(&folder_key);
+
+    // Held inside a subfolder, which the walk lists after the whole root and
+    // before any read: about.md is in its listing, about-us.md is not.
+    let hold = std::sync::Arc::new(TestHold::install(&folder, &folder.join("notes/zebra.md")));
+    let mid = std::sync::Arc::new(Heard::default());
+    let in_flight = tokio::spawn(build(mid.clone()));
+    let waiting = hold.clone();
+    let reached = tokio::task::spawn_blocking(move || waiting.reached(std::time::Duration::from_secs(30))).await.unwrap();
+    assert!(reached.is_some(), "the build's walk stops in notes/");
+    std::fs::rename(folder.join("about.md"), folder.join("about-us.md")).unwrap();
+    worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    hold.release();
+    in_flight.await.unwrap().expect("the build in flight");
+    assert!(
+        !mid.changes().iter().any(|fc| fc.source_deletes.as_ref().is_some_and(|d| d.iter().any(|p| p == "about.md"))),
+        "the build that lost about.md mid-build does not announce it deleted: {:?}", mid.changes()
+    );
+
+    worker.take();
+    let next = std::sync::Arc::new(Heard::default());
+    build(next.clone()).await.expect("the queued build");
+    crate::ops::watch::worker::deregister(&folder_key, &worker);
+    assert!(
+        next.changes().iter().any(|fc| fc.source_renames.as_ref()
+            .is_some_and(|r| r.contains(&("about.md".to_string(), "about-us.md".to_string())))),
+        "the queued build announces about.md moved to about-us.md: {:?}", next.changes()
+    );
+}
+
 /// Each changed key reaches the client once, in the event sent when its new
 /// bytes become servable. One save changes a page and a stylesheet the asset
 /// walk copies: the show's event names the page and not the stylesheet, whose

@@ -195,6 +195,12 @@ impl InputEvidence {
         )
     }
 
+    /// Whether a page the walk listed was gone when this attempt read it.
+    pub fn lost_a_page(&self) -> bool {
+        self.snapshot().values().any(|entry| matches!(entry.role, InputRole::PageContent | InputRole::PageMetadata)
+            && entry.state == InputState::ConfirmedAbsent)
+    }
+
     pub fn pending_count(&self) -> usize {
         self.snapshot().values().filter(|entry| matches!(entry.state, InputState::Pending { .. })).count()
     }

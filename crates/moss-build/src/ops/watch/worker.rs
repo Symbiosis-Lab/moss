@@ -249,6 +249,8 @@ pub struct WorkerHandle {
     /// The attempt in flight stopped on a file still in the cloud. Cleared
     /// before each attempt, so it only ever describes the current one.
     cloud_wait: std::sync::atomic::AtomicBool,
+    /// Builds in a row that gave way to a newer change; see [`gives_way`].
+    gave_way: std::sync::atomic::AtomicU32,
     /// The port this process's own server bound for the folder, or 0. A
     /// rebuild that knows it previews like the app's watcher, leaving picture
     /// colour and blur to the background.
@@ -267,6 +269,7 @@ impl WorkerHandle {
             watchers: std::sync::atomic::AtomicUsize::new(0),
             last_completed: Mutex::new(None),
             cloud_wait: std::sync::atomic::AtomicBool::new(false),
+            gave_way: std::sync::atomic::AtomicU32::new(0),
             served_port: std::sync::atomic::AtomicU16::new(0),
         }
     }
@@ -757,6 +760,26 @@ pub(crate) fn note_cloud_wait(folder: &str) {
     if let Some(handle) = get(folder) {
         handle.cloud_wait.store(true, Ordering::SeqCst);
     }
+}
+
+/// Builds in a row that may give way before one ships regardless: a folder a
+/// sync client keeps writing must still show something.
+pub(crate) const GIVE_WAY_LIMIT: u32 = 3;
+
+/// Whether `folder`'s build, which `lost_a_page` between its walk and its read,
+/// gives way to the change queued behind it instead of being shown. The queued
+/// build walks afresh and sees the page where it went, so a rename reaches the
+/// preview as a move rather than a deletion. With nothing queued, or no
+/// watcher, a page gone at read is a deletion and ships as one.
+pub(crate) fn gives_way(folder: &str, lost_a_page: bool) -> bool {
+    let Some(handle) = get(folder) else { return false };
+    let yields = lost_a_page && handle.slot_occupied() && handle.gave_way.load(Ordering::SeqCst) < GIVE_WAY_LIMIT;
+    if yields {
+        handle.gave_way.fetch_add(1, Ordering::SeqCst);
+    } else {
+        handle.gave_way.store(0, Ordering::SeqCst);
+    }
+    yields
 }
 
 /// The slot for `folder`, if a watcher (and thus a worker) is running for it.

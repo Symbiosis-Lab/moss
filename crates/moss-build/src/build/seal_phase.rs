@@ -342,7 +342,7 @@ async fn run_materialize_phase(req: PendingSeal) {
         use crate::system::build_records::{records, BuildEnd};
         let end = match &blocking_result {
             // The newer build answers for the folder.
-            Ok((_, Ok(Promotion::Superseded))) => None,
+            Ok((_, Ok(Promotion::Superseded | Promotion::Withheld(crate::build::ship::WithholdReason::GaveWay)))) => None,
             Ok((_, Ok(Promotion::Promoted))) => Some(BuildEnd::Publishable),
             Ok((sealed, Ok(Promotion::Withheld(crate::build::ship::WithholdReason::SourcesDownloading)))) => {
                 Some(BuildEnd::SourcesUnread(sealed.unresolved_inputs()))
