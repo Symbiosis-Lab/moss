@@ -113,8 +113,9 @@ pub(crate) fn wrap(doc: &ParsedDocument, listing_html: String) -> String {
     }
 }
 
-/// Replace (or unwrap) the marked span in a rendered page.
-pub(crate) fn settle_spans(html: &str, fill: Option<&ListingFill>) -> String {
+/// Replace (or unwrap) the marked span in a rendered page. An unfilled span
+/// whose plugin is `off` keeps moss's own listing, marked with that plugin's name.
+pub(crate) fn settle_spans(html: &str, fill: Option<&ListingFill>, off: Option<&str>) -> String {
     let Some(start) = html.find(BEGIN) else { return html.to_string() };
     let Some(open_end) = html[start..].find(" -->").map(|i| start + i + " -->".len()) else {
         return html.to_string();
@@ -125,12 +126,24 @@ pub(crate) fn settle_spans(html: &str, fill: Option<&ListingFill>) -> String {
     out.push_str(&html[..start]);
     match fill {
         Some(fill) => out.push_str(&fill.html),
-        None => out.push_str(&html[open_end..end]),
+        None => out.push_str(&mark_off(&html[open_end..end], off)),
     }
-    out.push_str(&settle_spans(&html[after..], fill));
+    out.push_str(&settle_spans(&html[after..], fill, off));
     match fill.and_then(|f| f.content_width.as_deref()) {
         Some(width) => with_content_width(out, width),
         None => out,
+    }
+}
+
+/// Mark the stand-in listing's container as drawn in place of `plugin`'s.
+fn mark_off(listing: &str, plugin: Option<&str>) -> String {
+    const CLASS: &str = r#" class="moss-cards-container"#;
+    match plugin {
+        Some(plugin) => {
+            let attr = format!(r#" data-moss-style-off="{}""#, moss_core::media::html_escape_attr(plugin));
+            listing.replacen(&format!("<div{CLASS}"), &format!("<div{attr}{CLASS}"), 1)
+        }
+        None => listing.to_string(),
     }
 }
 
@@ -321,14 +334,27 @@ pub(crate) fn apply(
     // A plugin that failed once is not asked again this build.
     // plugin -> (where and why it failed first, pages that fell back).
     let mut failed: BTreeMap<String, (String, usize)> = BTreeMap::new();
+    // Read only once a page names a style no loaded plugin draws.
+    let mut waiting = None;
     for page in hosts {
         let style = page.plugin_listing_style().unwrap_or_default();
         let owner = loaded.as_ref().and_then(|l| l.plan.owner(style));
         let (Some(loaded), Some(owner)) = (loaded.as_ref(), owner) else {
-            crate::build::cli_output::log_warn_problem!(
-                "[{}] `children_style: {style}` is not a listing style any installed plugin provides here, so moss's own listing is drawn",
-                page.source_path.as_deref().unwrap_or(&page.url_path)
-            );
+            let source = page.source_path.as_deref().unwrap_or(&page.url_path);
+            let trust_pending = waiting.get_or_insert_with(|| {
+                crate::plugins::install::registry_client::enforce::waiting_on_trust(Path::new(&project.root_path))
+            });
+            match trust_pending.iter().find(|(_, styles)| styles.iter().any(|s| s == style)) {
+                Some((plugin, _)) => {
+                    crate::build::cli_output::log_warn_problem!(
+                        "[{source}] `children_style: {style}` is drawn by {plugin}, which is off until this folder is trusted, so moss's own listing is drawn"
+                    );
+                    slots.set_listing_off(&page.url_path, plugin);
+                }
+                None => crate::build::cli_output::log_warn_problem!(
+                    "[{source}] `children_style: {style}` is not a listing style any installed plugin provides here, so moss's own listing is drawn"
+                ),
+            }
             continue;
         };
         let plugin = owner.plugin.as_str();
@@ -483,11 +509,23 @@ mod tests {
     fn a_span_is_filled_or_unwrapped() {
         let page = format!("<body><main>{BEGIN}board -->DEFAULT{END}</main></body>");
         let fill = Some(ListingFill { html: "PLUGIN".into(), content_width: Some("full".into()) });
-        let filled = settle_spans(&page, fill.as_ref());
+        let filled = settle_spans(&page, fill.as_ref(), None);
         assert!(filled.contains("<main>PLUGIN</main>") && !filled.contains("moss:listing"), "{filled}");
         assert!(filled.contains(r#"<body data-content-width="full">"#), "{filled}");
-        let kept = settle_spans(&page, None);
+        let kept = settle_spans(&page, None, None);
         assert_eq!(kept, "<body><main>DEFAULT</main></body>");
+    }
+
+    #[test]
+    fn a_stand_in_for_a_plugin_waiting_on_trust_names_it() {
+        let page = format!(r#"<main>{BEGIN}board --><div class="moss-cards-container moss-align-right"><div class="moss-cards"></div></div>{END}</main>"#);
+        let off = settle_spans(&page, None, Some("board\"view"));
+        assert!(
+            off.contains(r#"<div data-moss-style-off="board&quot;view" class="moss-cards-container moss-align-right">"#),
+            "{off}"
+        );
+        let plain = settle_spans(&page, None, None);
+        assert!(!plain.contains("data-moss-style-off"), "{plain}");
     }
 
     #[test]

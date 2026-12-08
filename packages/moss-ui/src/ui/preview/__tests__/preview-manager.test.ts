@@ -85,6 +85,7 @@ const mockNavState = vi.hoisted(() => ({
   resetCalled: false,
   navResultListener: null as ((info: { url: string; notFound: boolean }) => void) | null,
   previewRequirementListener: null as ((urlPath: string) => void) | null,
+  trustRequestListener: null as (() => void) | null,
   bridgeCalls: [] as unknown[][],
   bridgeAnswer: null as ((...args: unknown[]) => unknown) | null,
 }));
@@ -117,6 +118,9 @@ vi.mock('../navigation-manager', () => ({
     }
     setPreviewRequirementListener(cb: ((urlPath: string) => void) | null) {
       mockNavState.previewRequirementListener = cb;
+    }
+    setTrustRequestListener(cb: (() => void) | null) {
+      mockNavState.trustRequestListener = cb;
     }
     // Both return false so refresh() exercises the cache-busting iframe.src
     // fallback (morph default-ON tries morph first, then reload, then iframe.src).
@@ -3837,6 +3841,16 @@ describe('PreviewManager', () => {
       expect(overlayEl.querySelector('#blueprint-canvas')).toBe(canvas);
       expect(startBlueprintGrid).not.toHaveBeenCalled();
       expect(mockBlueprintCleanup).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Trust request', () => {
+    test("passes the preview's Trust press to the shell", () => {
+      const trustRequest = vi.fn();
+      host.trustRequest = trustRequest;
+      previewManager = new PreviewManager('moss-preview-iframe');
+      mockNavState.trustRequestListener!();
+      expect(trustRequest).toHaveBeenCalledTimes(1);
     });
   });
 

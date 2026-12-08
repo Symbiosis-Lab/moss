@@ -132,13 +132,10 @@ fn segment_order(rows: &[(&ParsedDocument, Vec<&ParsedDocument>)], field: &str, 
     }
     totals.sort_by(|(a, an), (b, bn)| bn.cmp(an).then(a.cmp(b)));
     let values: Vec<Value> = totals.into_iter().enumerate().map(|(i, (name, _))| Value { name, rank: i as i32 }).collect();
-    let resolved = ResolvedSort {
-        axis: SortAxis::Order,
-        explicit_order: terms
-            .and_then(|t| t.kinds().iter().find(|k| k.fields.iter().any(|f| f == field)))
-            .filter(|k| !k.sort.is_empty())
-            .map(|k| k.sort.clone()),
-    };
+    let resolved = terms
+        .and_then(|t| t.kinds().iter().find(|k| k.fields.iter().any(|f| f == field)))
+        .filter(|k| !k.sort.is_empty())
+        .map_or_else(|| ResolvedSort::by(SortAxis::Order), |k| ResolvedSort::with_list(SortAxis::Order, k.sort.clone()));
     sort_by_resolved(&values.iter().collect::<Vec<_>>(), &resolved).into_iter().map(|v| v.name.clone()).collect()
 }
 

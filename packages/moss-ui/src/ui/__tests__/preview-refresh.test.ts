@@ -31,6 +31,7 @@ const { mockNavigationManager } = vi.hoisted(() => ({
     // PreviewManager wires the rename 404-retry observer in its constructor.
     setNavigationResultListener: vi.fn(),
     setPreviewRequirementListener: vi.fn(),
+    setTrustRequestListener: vi.fn(),
     // PreviewManager wires the device-mode change listener (zoom re-apply).
   },
 }));

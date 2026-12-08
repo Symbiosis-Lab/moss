@@ -33,6 +33,7 @@ All notable changes to moss will be documented here.
 - A theme sets the space between the header's links with `--moss-nav-link-gap` on `:root`, and the logo's spacer follows it.
 - `:::grid {summary}` draws the pages you pick as the rows of a summary listing, as a folder listing's summary style does, with no class to write.
 - A folder other people write in can be part of a site: name a shared cloud folder under `[build] guest` in `.moss/config.toml`, and each markdown page in it is built as its name, its text and its web links, whatever its file holds: markup, pictures, front matter and any link that is not http or https show as typed, and nothing in it runs or changes the site. Only the folders named are read, so a subfolder a visitor makes publishes nothing until you name it too. A guest folder inside no other has its page while nobody has written there yet, so a link to it keeps working. `[build] plain` builds a folder you sort yourself as text, links and pictures. The file name is a guest page's title, and the one link in it is where its card leads. Guest pages are in the site's lists and search and never in search engines; move one to a plain folder to have it found. A publish is refused while a folder named there is missing, except one inside a guest folder, which a visitor could delete. The guide's "A folder other people write in" has the rules.
+- `moss new <folder> --template <id>` works with a template saved from a folder's home page: it makes a folder named after the title with the page inside, as the app does, where it used to refuse.
 
 ### Changed
 
@@ -79,6 +80,9 @@ All notable changes to moss will be documented here.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 - **BREAKING (`moss-build` API):** `ActionPanelOpened` carries `cover: Option<u32>`. When it is set, a new panel webview waits until the host answers `action_panel_loading_painted` with that number (or 400 ms pass), so a host answers once its loading view is on screen.
+- Pages without an `order:`, or with the same one, that tie now list dated first, newest first, instead of by filename; pages that still tie list by filename.
+- With no `sort:`, a page's `order:` pins it in its own folder's listing. The rest keep their own date or title order, and a listing with at least half its pages numbered shows no dates or year headings. A page from another folder doesn't bring its number unless the listing explicitly uses `sort: order`. Subfolder cards can be pinned too, and count toward that half. An index moss generates without pins still lists newest first and groups by year when the style calls for it. In a series, the numbered steps come first, then the dated rest, oldest first.
+- Upcoming events list soonest first without pins or hidden dates when the author uses `when:upcoming` without an explicit sort. With `group:upcoming`, pins apply only to the rest of the list, after the upcoming events. A limited list takes the upcoming events first, so its one-slot version still shows the next event.
 
 ### Fixed
 
@@ -139,6 +143,10 @@ All notable changes to moss will be documented here.
 - A heading written on two lines (`#### Title<br>Subtitle`, or a two-line heading underlined with `===` or `---`) gets an id that keeps the words apart, `title-subtitle`, and is listed on one line as "Title Subtitle" in the contents list. The id used to run the lines together (`titlesubtitle`); a link to the old id still lands on the heading.
 - A paragraph that is one bold run and nothing else carries `class="moss-bold-line"`, so a theme can style a bold line standing as a small title. The selector the guide taught for it, `p > strong:only-child`, also matched a sentence with one bold word in it; the guide now teaches `p.moss-bold-line`. moss draws nothing for the class.
 - A channel's panel no longer turns see-through for a moment as it opens, most visibly before a sign-in page: the page beneath showed through until the loading view was drawn.
+- A page made from a template starts with `start` and `end` empty, as it starts with today's date, so an event page does not repeat the date of the page the template was made from.
+- A `style:list` row under year headings with `dates:none` shows a folder's `card = true` fields, as a card does; it showed the title alone.
+- `also_in:` takes an address relative to the page's own folder (`also_in: [../works]` in a notes folder lists the page in `works`), where it matched nothing before.
+- In the editor's preview, a page listed in a style that a plugin of its own folder draws, while the folder is not trusted, says so where the list would be: a notice names the plugin, with a Trust button that opens the folder's trust question. It showed moss's own list with no word of why. The published page and `moss build` keep moss's own list, now marked `data-moss-style-off`, and the warning names the plugin.
 
 ## [0.15.33] - 2026-12-06
 

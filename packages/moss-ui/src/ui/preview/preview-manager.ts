@@ -417,6 +417,7 @@ export class PreviewManager {
     this.navigationManager.setNavigationResultListener((info) =>
       this.onNavigationResult(info)
     );
+    this.navigationManager.setTrustRequestListener(() => host.trustRequest?.());
     this.navigationManager.setPreviewRequirementListener((urlPath) => {
       const folder = this.folderPath;
       if (!folder) return; // the native open path already seeded cold targets
@@ -2080,6 +2081,7 @@ export class PreviewManager {
     this.refreshAfterFirstNavigation = false;
     this.navigationManager.setNavigationResultListener(null);
     this.navigationManager.setPreviewRequirementListener(null);
+    this.navigationManager.setTrustRequestListener(null);
     this.previewRequirementScope = {};
     this.navigationManager.destroy();
     this.zoom?.destroy();

@@ -227,6 +227,7 @@ export class NavigationManager {
    */
   private navigationResultListener: ((info: NavigationResultInfo) => void) | null = null;
   private previewRequirementListener: ((urlPath: string) => void) | null = null;
+  private trustRequestListener: (() => void) | null = null;
   // URL autocomplete
   private autocompleteContainer: HTMLElement | null = null;
   private autocomplete: UrlAutocomplete | null = null;
@@ -361,6 +362,11 @@ export class NavigationManager {
    *  navigation. Pass `null` to clear. See {@link NavigationResultInfo}. */
   setNavigationResultListener(cb: ((info: NavigationResultInfo) => void) | null): void {
     this.navigationResultListener = cb;
+  }
+
+  /** The shell's own answer to the preview's Trust notice. The request carries nothing. */
+  setTrustRequestListener(cb: (() => void) | null): void {
+    this.trustRequestListener = cb;
   }
 
   /** Report the page the preview requests; Rust resolves its source. */
@@ -677,6 +683,7 @@ export class NavigationManager {
         const { type, theme } = event.data ?? {};
         if (type === "moss-theme-change" && (theme === "light" || theme === "dark")) setThemeOverride(theme);
         if (type === "moss-theme-request") this.pushThemeToIframe(this.currentShellTheme());
+        if (type === "moss-trust-request") this.trustRequestListener?.();
       }
     });
 

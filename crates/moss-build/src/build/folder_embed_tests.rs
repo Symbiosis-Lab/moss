@@ -1,7 +1,7 @@
 use super::*;
 
 fn sorted_by(axis: moss_core::sort::SortAxis) -> moss_core::sort::ResolvedSort {
-    moss_core::sort::ResolvedSort { axis, explicit_order: None }
+    moss_core::sort::ResolvedSort::by(axis)
 }
 
 fn make_doc(url_path: &str, label: &str, date: Option<&str>) -> ParsedDocument {
@@ -23,10 +23,7 @@ pub(crate) fn make_folder_doc(url_path: &str, label: &str) -> ParsedDocument {
         title: label.to_string(),
         clean_stem: label.to_lowercase().replace(' ', "-"),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }
@@ -323,10 +320,7 @@ fn explicit_order_listing_omits_card_dates() {
     // date meta even though the inferred axis is Date. Control below pins
     // the ordinary Date-axis behavior (meta present).
     let mut folder = make_folder_doc("journal/index.html", "Journal");
-    folder.direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: Some(vec!["b".to_string(), "a".to_string()]),
-    });
+    folder.direct_children_sort = Some(ResolvedSort::with_list(SortAxis::Date, vec!["b".to_string(), "a".to_string()]));
     let a = make_doc("journal/a.html", "A", Some("2025-01-01"));
     let b = make_doc("journal/b.html", "B", Some("2025-03-01"));
     let docs = vec![folder, a, b];
@@ -363,10 +357,7 @@ fn explicit_order_listing_omits_card_dates() {
 
     // Control: same folder without the explicit list keeps the date meta.
     let mut docs_ctl = docs.clone();
-    docs_ctl[0].direct_children_sort = Some(ResolvedSort {
-        axis: SortAxis::Date,
-        explicit_order: None,
-    });
+    docs_ctl[0].direct_children_sort = Some(ResolvedSort::by(SortAxis::Date));
     let out_ctl = resolve_markers(
         &marker,
         "index.md",
@@ -1956,10 +1947,7 @@ fn root_self_embed_resolves_from_a_page_that_is_not_the_home() {
         title: "Garden Path".to_string(),
         clean_stem: "garden-path".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     };
     let a = make_doc("writings/a.html", "A", Some("2026-01-01"));
@@ -2508,7 +2496,7 @@ fn non_date_summary_year_still_groups_by_year() {
     );
 }
 
-/// The undated grid arm — the one `resolve_children_config` now auto-selects
+/// The undated grid arm — the one `listing_config` now auto-selects
 /// for a listing of bare labels — orders folders ahead of pages and then
 /// case-insensitively. The grid is flat (no `moss-child-section-divider`,
 /// which is summary-only), so ordering is the only thing left carrying the
@@ -2634,7 +2622,7 @@ fn children_covers_absent_keeps_default_behavior() {
     assert!(!out.contains("Charlie"), "only the two newest overall are kept; got: {}", out);
 }
 
-/// `resolve_children_config` judges a listing by its bulk, not by its exceptions.
+/// `listing_config` judges a listing by its bulk, not by its exceptions.
 ///
 /// The auto-style arm that matters here is the one a term root lands in: a page
 /// of bare labels (`/authors/`, `/tags/`) picks "grid" and reads as an index.
@@ -2656,7 +2644,7 @@ mod bulk_style_tests {
     }
 
     fn auto_style(docs: &[&ParsedDocument]) -> String {
-        resolve_children_config(docs, None, None).0.value
+        moss_core::page::listing::listing_config(docs, None, None, is_rich_child).0.value
     }
 
     fn one_rich_among(bare_count: usize) -> String {
@@ -3076,10 +3064,7 @@ fn trips_folder_note() -> ParsedDocument {
         title: "Trips".to_string(),
         clean_stem: "trips".to_string(),
         kind: PageKind::Folder,
-        direct_children_sort: Some(ResolvedSort {
-            axis: SortAxis::Date,
-            explicit_order: None,
-        }),
+        direct_children_sort: Some(ResolvedSort::by(SortAxis::Date)),
         ..Default::default()
     }
 }
@@ -3436,4 +3421,89 @@ fn children_count_with_an_empty_form_hides_just_that_count() {
     let grid = count_listing("grid", Some(ChildrenCount("|{n} items".into())));
     assert!(grid.contains(">2 items<"), "{grid}");
     assert!(!grid.contains("<span class=\"moss-card-meta\"></span>"), "{grid}");
+}
+
+#[test]
+fn upcoming_limits_cut_the_chronology_before_the_pinned_earlier_run() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let next = dated_event("events/next.html", "Next Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(2);
+    let mut past = dated_event("events/past.html", "Past Show", Date(2020, 1, 1));
+    past.order = Some(1);
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let docs = [folder, later, next, past, recent];
+
+    for style in ["list", "grid"] {
+        for (limit, expected) in [
+            (Some(1), vec!["Next Show"]),
+            (Some(2), vec!["Next Show", "Later Show"]),
+            (Some(3), vec!["Next Show", "Later Show", "Past Show"]),
+            (None, vec!["Next Show", "Later Show", "Past Show", "Recent Past"]),
+        ] {
+            let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+                limit, group: Some("upcoming".into()), style: Some(style.into()), ..Default::default()
+            };
+            let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+            let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+            let mut shown: Vec<_> = ["Next Show", "Later Show", "Past Show", "Recent Past"].into_iter()
+                .filter_map(|title| html.find(title).map(|at| (at, title))).collect();
+            shown.sort_unstable();
+            assert_eq!(shown.into_iter().map(|(_, title)| title).collect::<Vec<_>>(), expected, "{style}, limit {limit:?}");
+            if style == "list" {
+                let group = html.find("data-group=\"upcoming\"").unwrap();
+                assert!(group < html.find("Next Show").unwrap(), "{html}");
+                if expected.contains(&"Past Show") {
+                    let earlier = html.find("data-group=\"earlier\"").unwrap();
+                    assert!(html.find("Later Show").unwrap() < earlier && earlier < html.find("Past Show").unwrap(), "{html}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn standalone_upcoming_filter_ignores_pins_and_keeps_event_dates() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let docs = [folder, later, soon];
+    let params = moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams {
+        when: Some("upcoming".into()), style: Some("list".into()), ..Default::default()
+    };
+    let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/events/", "index.md", &params);
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let (soon, later) = (html.find("Soon Show").unwrap(), html.find("Later Show").unwrap());
+    assert!(soon < later, "the standalone upcoming filter is chronological: {html}");
+    assert!(html.contains("data-list-axis=\"date\"") && html.contains("datetime=\"2099-03-01\"")
+        && html.contains("datetime=\"2099-06-01\""), "numbering half must not hide event dates: {html}");
+}
+
+#[test]
+fn grouped_upcoming_keeps_chronology_and_pins_only_the_earlier_run() {
+    use moss_core::event::EventTime::Date;
+    let mut folder = make_folder_doc("events/index.html", "Events");
+    folder.direct_children_sort = None;
+    folder.children_group = Some(moss_core::Resolved::frontmatter("upcoming".to_string()));
+    folder.children_style = Some(moss_core::Resolved::frontmatter("list".to_string()));
+    let soon = dated_event("events/soon.html", "Soon Show", Date(2099, 3, 1));
+    let mut later = dated_event("events/later.html", "Later Show", Date(2099, 6, 1));
+    later.order = Some(1);
+    let mut pin = dated_event("events/pinned.html", "Earlier Pin", Date(2020, 1, 1));
+    pin.order = Some(2);
+    let recent = dated_event("events/recent.html", "Recent Past", Date(2022, 1, 1));
+    let marker = synthesize_children_marker(&folder, "/events/", "index.md");
+    let docs = [folder, later, recent, soon, pin];
+    let html = resolve_markers(&marker, "index.md", &docs, &test_project(), &Default::default(), crate::i18n::Language::En, None, None);
+    let pos = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing: {html}"));
+    let positions = [
+        pos("data-group=\"upcoming\""), pos("Soon Show"), pos("Later Show"),
+        pos("data-group=\"earlier\""), pos("Earlier Pin"), pos("Recent Past"),
+    ];
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "each pin belongs to its own run: {html}");
 }

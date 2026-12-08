@@ -102,6 +102,12 @@ describe('the desktop host record', () => {
     expect(commands.startNativeImportTask).toHaveBeenCalledWith('https://example.com/post', { kind: 'folder', path: '/site' }, false, true);
   });
 
+  it("answers the preview's Trust press with the folder-trust flow", async () => {
+    const host = await fill();
+    const { askTrustFromPreview } = await import('../../workflows/folder-trust/folder-trust');
+    expect(host.trustRequest).toBe(askTrustFromPreview);
+  });
+
   it('has both in the app', async () => {
     (globalThis as { __TAURI__?: unknown }).__TAURI__ = { core: {} };
     const host = await fill();

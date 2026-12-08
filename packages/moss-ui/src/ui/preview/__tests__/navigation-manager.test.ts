@@ -2895,3 +2895,42 @@ describe("NavigationManager navigation deadline", () => {
     expect((manager as any).pendingNavType).toBeNull();
   });
 });
+
+describe("NavigationManager moss-trust-request handling", () => {
+  let iframe: HTMLIFrameElement;
+  let asked: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <button id="btn-nav-back"></button>
+      <button id="btn-nav-forward"></button>
+      <span id="moss-url-text">/</span>
+      <div class="moss-device-toggle"></div>
+      <div class="moss-preview-container"></div>
+    `;
+    iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    asked = vi.fn();
+    new NavigationManager(iframe).setTrustRequestListener(asked);
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  const post = (source: MessageEventSource | null) =>
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-trust-request" }, source }));
+
+  test("a request from the preview frame reaches the shell", () => {
+    post(iframe.contentWindow);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveBeenCalledWith();
+  });
+
+  test("a request from any other window, or none, asks nothing", () => {
+    post(window);
+    post(null);
+    expect(asked).not.toHaveBeenCalled();
+  });
+});

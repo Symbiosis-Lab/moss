@@ -34,7 +34,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::build::facade::debug_hash;
 use crate::build::folder_embed::{is_rich_child, select_children_by_slug};
-use moss_core::page::listing::{effective_group, listing_config};
 use crate::build::types::ParsedDocument;
 use crate::types::content::{MediaMetadata, ProjectStructure};
 
@@ -170,7 +169,7 @@ impl ListingGroups {
                     documents,
                     project,
                 );
-                (id, digest_of(&members, &projections))
+                (id, digest_of(&key.folder_slug, &members, &projections))
             })
             .collect();
 
@@ -179,6 +178,7 @@ impl ListingGroups {
 }
 
 fn digest_of(
+    folder: &str,
     members: &[&ParsedDocument],
     projections: &HashMap<&str, Projected>,
 ) -> GroupDigest {
@@ -197,20 +197,22 @@ fn digest_of(
     // Richness reads the child's card text, which can be its body's opening —
     // a body-derived input, and the reason the plan half exists at all rather
     // than falling out of the projection.
-    let (style, group) = listing_config(members, None, None, |d: &ParsedDocument| {
+    let rich = |d: &ParsedDocument| {
         projections
             .get(d.url_path.as_str())
             .expect("every member was projected from the same documents")
             .rich
-    });
-    // A default folder declares no `sort:`, so `resolve_folder_sort` reduces
-    // to `infer_axis` over the members — exactly the child-derived half.
-    let sort = moss_core::sort::resolve_folder_sort(&ParsedDocument::default(), members);
-    let plan = (
-        sort.axis,
-        style.value.clone(),
-        effective_group(&group, &sort),
-    );
+    };
+    // Most host filters are not part of this shared key. Raw order stays
+    // in the contents hash so a pin change in any filtered subset is seen.
+    // The key does not say whether its host is a generated index, so both
+    // plans the folder's members can be drawn with are hashed.
+    let plan = |archive| {
+        let ask = moss_core::page::listing::OrderAsk { folder, archive, ..Default::default() };
+        let ordered = moss_core::page::listing::order(members, None, &ask, rich);
+        (ordered.resolved, ordered.style.value, ordered.group)
+    };
+    let plan = (plan(false), plan(true));
 
     GroupDigest {
         membership: debug_hash(&membership),

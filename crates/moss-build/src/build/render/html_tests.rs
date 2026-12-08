@@ -5887,10 +5887,7 @@ mod children_field_tests {
         // Direct-children axis cached as Title (e.g. one dateless
         // direct child) — pre-fix this drove the year-group
         // suppression even though the author explicitly asked for it.
-        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: None,
-        });
+        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title));
 
         let mut older = make_doc("Older Post", "essays/older/index.html");
         older.date = Some("2024-03-01".to_string());
@@ -5960,10 +5957,7 @@ mod children_field_tests {
         // Direct-children axis cached as Title (only one dateless
         // folder child below) — pre-fix this drove skip_resort=true
         // and suppressed year grouping for the flattened corpus.
-        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: None,
-        });
+        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title));
 
         let mut writings = make_doc("Writings", "writings/index.html");
         writings.kind = PageKind::Folder;
@@ -9542,10 +9536,7 @@ mod sequence_siblings_tests {
 
     /// The `guide` folder's resolved sort: ordered by order.
     fn ordered() -> ResolvedSort {
-        ResolvedSort {
-            axis: SortAxis::Order,
-            explicit_order: None,
-        }
+        ResolvedSort::by(SortAxis::Order)
     }
 
     fn chain(docs: &[ParsedDocument]) -> Vec<String> {
@@ -9565,7 +9556,7 @@ mod sequence_siblings_tests {
     }
 
     fn newest_first(explicit_order: Option<Vec<String>>) -> ResolvedSort {
-        ResolvedSort { axis: SortAxis::Date, explicit_order }
+        explicit_order.map_or_else(|| ResolvedSort::by(SortAxis::Date), |order| ResolvedSort::with_list(SortAxis::Date, order))
     }
 
     #[test]

@@ -120,7 +120,7 @@ pub(crate) fn older_order_note(documents: &[ParsedDocument]) -> Option<String> {
 /// Whether moss before 0.15.30 drew previous and next links in a folder with
 /// this order and no `series:`: a hand order or a typed `sort:` list.
 pub(crate) fn linked_by_order(resolved: &moss_core::sort::ResolvedSort) -> bool {
-    resolved.axis == moss_core::sort::SortAxis::Order || resolved.explicit_order.is_some()
+    resolved.axis == moss_core::sort::SortAxis::Order || resolved.explicit_order.is_some() || resolved.has_pins()
 }
 
 #[cfg(test)]
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn weight_signal_in_children_infers_weight_axis() {
+    fn an_order_on_every_child_presents_as_a_sequence() {
         let mut docs = vec![
             ParsedDocument {
                 url_path: "course/index.html".into(),
@@ -235,7 +235,7 @@ mod tests {
             .find(|d| d.url_path == "course/index.html")
             .unwrap();
         let r = folder.direct_children_sort.as_ref().unwrap();
-        assert_eq!(r.axis, SortAxis::Order);
+        assert_eq!(r.presentation_axis(), SortAxis::Order);
     }
 
     #[test]
