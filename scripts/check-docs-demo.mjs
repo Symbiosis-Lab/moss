@@ -828,10 +828,11 @@ async function clickInPane(page, selector) {
 }
 
 // Waits for a scene to be mid-typing, so a take-over has something to cut short.
+// Mid-scene: the first step's heading is typed and its last line is not yet.
 async function midScene(page) {
-  const typed = await sceneText('en');
-  await waitWindow(page, ({ el, editorText, arg }) => el.phase === 'playing' && editorText.includes(arg.slice(0, 12)) && !editorText.includes(arg),
-    typed, 30000);
+  const last = (await sceneData(WINDOW_SCENE)).steps[0].write.text.en.trim().split('\n').at(-1);
+  await waitWindow(page, ({ el, editorText, arg }) => el.phase === 'playing' && editorText.includes(arg.first) && !editorText.includes(arg.last),
+    { first: await sceneText('en'), last }, 30000);
 }
 
 async function typeAtEnd(page, text) {
