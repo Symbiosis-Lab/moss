@@ -131,4 +131,27 @@ describe('commitRename ordering survives reconcileSnapshot', () => {
     expect(registry.activeEntryId).not.toBeNull();
     expect(registry.getById(registry.activeEntryId!)?.path).toBe('Mira Vale.md');
   });
+
+  test('a refresh that lists a page moved into its own folder before the move returns keeps it open', async () => {
+    // The Create row on a page that is not its folder's own page moves it in;
+    // rewriting its links gives the moved file a new inode, so only the move
+    // in flight can tell the listing it is the same page.
+    mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['blocks.md', 'about.md']) });
+    await fileTree.refreshAndRender();
+    const blocksId = registry.getByPath('blocks.md')!;
+    fileTree.highlight(`${ROOT}/blocks.md`);
+    mockRenameEntry.mockImplementationOnce(async () => {
+      mockListTree.mockResolvedValue({ status: 'ok', data: dir(ROOT, [
+        dir(`${ROOT}/blocks`, [file(`${ROOT}/blocks/blocks.md`, { file_id: 'rewritten' }), file(`${ROOT}/blocks/Teaching.md`)]),
+        file(`${ROOT}/about.md`),
+      ], { name: 'Mira Vale' }) });
+      await fileTree.refreshAndRender();
+      return { status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-2' } };
+    });
+
+    await fileTree.renameThroughTree(`${ROOT}/blocks.md`, `${ROOT}/blocks/blocks.md`);
+
+    expect(registry.activeEntryId).toBe(blocksId);
+    expect(registry.pathOf(blocksId)).toBe('blocks/blocks.md');
+  });
 });

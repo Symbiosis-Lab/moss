@@ -374,6 +374,8 @@ export class TreeEditSession {
       // file, whose child the backend renames too (see carriesSelfNamedHome).
       const predict = sameParent && !host.carriesSelfNamedHome(oldPath);
       if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
+      // A tree refresh can list the destination before the rename below runs.
+      else registry.beginMove(oldPath, newPath);
 
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
       // Serialized through the gate, which is also what both gesture entry
@@ -419,6 +421,7 @@ export class TreeEditSession {
 
       if (isActive) this.broadcastRenameComplete(oldPath, newPath);
     } finally {
+      host.registry().endMove(newPath);
       host.setEditorCommitLock(false);
     }
 
