@@ -305,6 +305,7 @@ test("dark theme does not move either toggle's hit area", async ({
 // purpose — contents-ruler.spec.ts). Either way the button must be there, and
 // reachable 20px from its icon's centre on every side.
 for (const [width, rulerOff] of [
+  [390, false],
   [900, false],
   [1440, true],
 ] as const) {
@@ -324,6 +325,12 @@ for (const [width, rulerOff] of [
       "true",
     );
     await expect(page.locator(".moss-nav-island-sections")).toBeVisible();
+    // The island slides in over 0.16s from 12px above; it is a flat row from
+    // the top edge now, so a probe 20px above the icon lands off-screen
+    // (elementFromPoint is null) until the slide ends.
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector(".moss-nav-island")!).transform === "none",
+    );
 
     // The button may carry the current section's name before its icon, so the
     // icon is measured through its svg: 20px plus 6px of padding each side.

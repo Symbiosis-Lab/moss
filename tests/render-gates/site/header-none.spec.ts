@@ -322,7 +322,7 @@ test.describe('one theme toggle', () => {
     await jumpTo(page, 2);
     s = await toggleState(page);
     expect(s.position).toBe('fixed');
-    expect(s.bar.right - s.box.right, 'its padding and border from the bar\'s end').toBeCloseTo(9, 0);
+    expect(s.bar.right - s.box.right, 'it ends where the flat bar ends').toBeCloseTo(0, 0);
     expect(s.stack[0].top, 'in a row').toBeCloseTo(s.stack[2].top, 0);
     expect((s.box.top + s.box.bottom) / 2).toBeCloseTo((s.bar.top + s.bar.bottom) / 2, 0);
     const name = await page.locator('.moss-nav-island-sections').boundingBox();

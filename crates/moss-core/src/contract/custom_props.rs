@@ -775,19 +775,19 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-nav-island-edge",
         owner: "body",
-        default: "1px",
-        description: "The floating nav island bar's border width. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook.",
+        default: "0px",
+        description: "The floating nav island bar's border width, 0 since the bar is a borderless row on the page's own ground. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-island-pad-block",
         owner: "body",
-        default: "6px",
-        description: "The floating nav island bar's padding above and below its controls. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook.",
+        default: "calc((3rem - var(--moss-size-lg) - var(--moss-nav-island-control-pad)) / 2)",
+        description: "The floating nav island bar's padding above and below its controls, which makes the bar one 48px row. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-island-pad-end",
         owner: "body",
-        default: "8px",
+        default: "0px",
         description: "The floating nav island bar's padding at its end edge, before its last control or the headerless controls' slot. Declared on `body`, beside `--moss-nav-island-edge`. Not a theme hook.",
     },
     CustomProp {

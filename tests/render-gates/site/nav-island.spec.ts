@@ -183,6 +183,45 @@ for (const width of WIDTHS) {
   });
 }
 
+// The bar that returns on a scroll up is a running head, not a floating card:
+// one 48px row at the window's top, no border, corner, shadow or fill of its
+// own, standing on a rule as wide as itself that fills with the text's ink.
+for (const width of [1280, 390]) {
+  test(`at ${width}px the returning bar is a flat row on the reading line`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await reveal(page);
+    // Let the reveal's 0.16s transform finish before measuring.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.moss-nav-island')!).transform === 'none');
+    const look = await page.evaluate(() => {
+      const bar = document.querySelector('.moss-nav-island-bar')!;
+      const s = getComputedStyle(bar);
+      const box = bar.getBoundingClientRect();
+      const line = document.querySelector('.moss-nav-island-progress')!.getBoundingClientRect();
+      return {
+        top: box.top,
+        height: box.height,
+        shadow: s.boxShadow,
+        radius: s.borderTopLeftRadius,
+        border: s.borderBottomWidth,
+        fill: s.backgroundColor,
+        lineEnds: [line.left - box.left, box.right - line.right],
+        ink: getComputedStyle(document.querySelector('.moss-nav-island-progress-fill')!).backgroundColor
+          === getComputedStyle(document.body).color,
+      };
+    });
+    expect(look).toEqual({
+      top: 0,
+      height: 48,
+      shadow: 'none',
+      radius: '0px',
+      border: '0px',
+      fill: 'rgba(0, 0, 0, 0)',
+      lineEnds: [0, 0],
+      ink: true,
+    });
+  });
+}
+
 test.describe('shared article measure', () => {
   test.use({ viewport: { width: 1440, height: 800 } });
 

@@ -77,6 +77,7 @@ All notable changes to moss will be documented here.
 - `npm install -g @symbiosis-lab/moss` on a Mac downloads about 35 MB instead of 130 MB. The binary now comes from npm as a compressed package for your platform and chip (`@symbiosis-lab/moss-darwin-arm64`, `-darwin-x64`, `-linux-x64`, `-linux-arm64`, `-win32-x64`), so it also arrives through an npm mirror; Linux and Windows installs are about half the size. An install without optional dependencies still downloads the binary from the release.
 - A copy the network refused is sent again when you retry it (`moss publish --retry-copies=<channel>`, which the line about it names) or change its page. Every later publish used to send it again.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
+- The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 
 ### Fixed
 
