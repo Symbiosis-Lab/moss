@@ -121,13 +121,18 @@ Three things only the wikilink does:
 ![[Folders and addresses#^folder-page]]
 ```
 
-The first places a whole page, the second everything under one heading, the third one paragraph. To name a paragraph, end it with `^` and a name:
+The first places a whole page, the second everything under one heading, the third one paragraph. To name a paragraph, end it with a space, `^` and a name of letters, digits and hyphens. End a list item the same way to name that item, or put `^name` on its own line right after a list, quote, callout or table to name all of it:
 
 ```markdown
 moss turns a folder of files into a website. ^intro
+
+- Thursday to Sunday
+- 11 am to 5 pm
+
+^hours
 ```
 
-Then `[[page#^intro]]` links to it and `![[page#^intro]]` places it. The name stays when you reword the paragraph or the heading above it. A page that would end up embedding itself is stopped before it loops.
+The name becomes the block's id, so `/page/#intro` goes to it, `[[page#^intro]]` links to it and `![[page#^hours]]` places the whole list. Don't reuse a heading's id on the same page: the build keeps the first and reports the second. The name stays when you reword the paragraph or the heading above it. A page that would end up embedding itself is stopped before it loops.
 
 A piece that only appears inside other pages, such as a repeated sign-off, can be a page of its own with `partial: true` ([[Page properties reference#Advanced]]).
 
