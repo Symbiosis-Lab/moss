@@ -287,13 +287,12 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
   }
 }
 
-/* Docs front page: the title beside the plate, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
+/* Docs front page: the title, the four steps, then the contents: each group's name right above its pages, the groups filling the left column, then the right. */
 body[data-path$="/docs/"] {
   /* No sidenotes here, so no gutter reserved for them: it would push the wide page left of centre. */
   --moss-sidenote-reserve: 0px;
   & main > article.container { max-inline-size: calc(var(--docs-frame) + 2 * var(--moss-container-padding)); }
-  & article::before { content: ""; display: block; inline-size: min(100%, 150px); aspect-ratio: 4 / 5; margin-block-end: 1.75rem; background: url("/assets/brand/docs-plate.svg") center / cover; border-radius: 2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 2px 4px rgb(0 0 0 / .08), 0 24px 56px rgb(40 35 28 / .28); }
-  & .moss-folder-title { font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
+  & .moss-folder-title { margin-block-start: clamp(1.5rem, 5vw, 4rem); font-size: clamp(2.5rem, 5.6vw, 4.5rem); line-height: 1; letter-spacing: -.035em; }
 
   /* These links are running prose, so moss can preview them. The contents below still use the card grid. */
   & .docs-start-steps {
@@ -343,12 +342,9 @@ body[data-path$="/docs/"] {
   & p[data-away] { display: none; }
 
   @media (min-width: 900px) {
-    /* The title, the downloads and the agent's line come first, centred beside the plate: it spans their rows, and the outer two take its extra height. */
-    & article { display: grid; grid-template-columns: 1fr 1fr 34.5%; grid-template-rows: 1fr repeat(5, auto) 1fr; align-items: start; }
+    /* A grid only so the download notes can share one row below. */
+    & article { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
     & article > * { grid-column: 1 / -1; }
-    & article::before { grid-column: 3; grid-row: 1 / span 7; align-self: center; inline-size: 100%; margin: 0; }
-    & article > :has(~ .docs-start-steps) { grid-column: 1 / 3; margin-inline-end: var(--docs-gutter); }
-    & .moss-folder-title { align-self: end; }
     /* Pointing at another button shows its note, so the notes share one row and nothing moves. */
     @media (hover: hover) {
       & article:has(> [data-away]) > p:has(> [href*="/latest/download/"]) { grid-row: 3; }
