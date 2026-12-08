@@ -8,13 +8,15 @@ use std::path::Path;
 
 const USAGE: &str = "Usage: moss plugin hash <plugin-dir> [--json]\n       moss plugin check <plugin-dir> [--json]\n       moss plugin install <id> [<folder>]\n       moss plugin update <id> [<folder>]";
 
-/// The `moss plugin` verbs: `hash` and `check` here, `install` and `update` in [`super::install_cli`].
+/// The `moss plugin` verbs: `hash` and `check` here, the rest in their own files.
 pub fn run(args: &[String]) -> i32 {
     if matches!(args.first().map(String::as_str), Some("install" | "update")) {
         return super::install_cli::run(args);
     }
-    if args.first().map(String::as_str) == Some("secret") {
-        return super::secret_cli::run(args);
+    match args.first().map(String::as_str) {
+        Some("secret") => return super::secret_cli::run(args),
+        Some("action") => return super::action_cli::run(args),
+        _ => {}
     }
     let verb = args.first().map(String::as_str);
     if !matches!(verb, Some("hash" | "check")) {
