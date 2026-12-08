@@ -229,6 +229,15 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
       ? getComputedStyle(document.body).getPropertyValue("--moss-contents-lane").trim() !== "" && fits
       : !vertical && !rtl && room >= MIN_LABEL && fits;
     nav.hidden = !eligible;
+    if (opts.pictures) {
+      // The open names, their pictures and the veil behind them stop a gutter
+      // short of the text, as the plain ruler's titles do. A margin too narrow
+      // for a `MIN_LABEL` name leaves them over the text at full length.
+      const span = parseFloat(getComputedStyle(nav).getPropertyValue("--moss-contents-span"));
+      const fitsBeside = eligible && room - span >= MIN_LABEL;
+      nav.style.setProperty("--moss-contents-room", fitsBeside ? `${room}px` : null);
+      nav.style.setProperty("--moss-contents-reach", fitsBeside ? `${Math.ceil(labelLeft - nav.getBoundingClientRect().left) + room}px` : null);
+    }
     geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, bands: null } : null;
     fade();
   }

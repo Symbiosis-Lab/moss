@@ -4972,6 +4972,18 @@ main > * {
   block-size: var(--moss-contents-row);
 }
 
+/* What follows an open name: the link's 12px gap and the picture. Registered so
+   contents-ruler.ts reads it in pixels. */
+@property --moss-contents-span {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+.moss-contents-ruler[data-contents="pictures"] {
+  --moss-contents-thumb: 64px;
+  --moss-contents-span: calc(12px + var(--moss-contents-thumb));
+}
+
 .moss-contents-ruler[data-contents="pictures"] a {
   position: absolute;
   inset-block-start: 0;
@@ -5017,7 +5029,7 @@ main > * {
 .moss-contents-ruler[data-contents="pictures"] .moss-contents-ruler-label {
   position: static;
   flex: none;
-  max-inline-size: var(--moss-contents-measure);
+  max-inline-size: min(var(--moss-contents-measure), calc(var(--moss-contents-room, 100vw) - var(--moss-contents-span)));
   padding: 0;
   line-height: 1.25;
   text-overflow: ellipsis;
@@ -5052,7 +5064,7 @@ main > * {
 .moss-contents-ruler-pic {
   display: none;
   flex: none;
-  inline-size: 64px;
+  inline-size: var(--moss-contents-thumb);
   block-size: 48px; /* fits the focused row's 74px with room either side */
   border-radius: 4px;
   overflow: hidden;
@@ -5086,10 +5098,11 @@ main > * {
   position: absolute;
   inset-block-start: 0;
   left: calc(-1 * var(--moss-contents-inset));
-  inline-size: calc(var(--moss-contents-measure) + 14rem);
-  /* Solid under the names (they start 40px in and are at most the measure
-     long, with room to spare), fading out across the picture beside them. */
-  background: linear-gradient(to right, var(--moss-contents-veil, var(--moss-color-bg)) calc(100% - 9rem), transparent);
+  /* Never past the names' reach (contents-ruler.ts): a gutter short of the
+     text where the margin allows. */
+  inline-size: min(calc(var(--moss-contents-measure) + 14rem), calc(var(--moss-contents-inset) + var(--moss-contents-reach, 100vw)));
+  /* Solid under the names, fading out across the picture beside them. */
+  background: linear-gradient(to right, var(--moss-contents-veil, var(--moss-color-bg)) min(calc(var(--moss-contents-measure) + 5rem), calc(100% - var(--moss-contents-span))), transparent);
   mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
   transition: transform 180ms ease-out, block-size 180ms ease-out;
 }

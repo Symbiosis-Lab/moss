@@ -280,10 +280,18 @@ test.describe('contents: pictures', () => {
             ctx.fillRect(0, 0, 1, 1);
             return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
           };
-          const veil = document.querySelector('.moss-contents-ruler-veil')!.getBoundingClientRect();
+          const el = document.querySelector('.moss-contents-ruler-veil')!;
+          const veil = el.getBoundingClientRect();
           const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+          const ruler = document.createElement('span');
+          ruler.style.cssText = 'position:absolute;inline-size:var(--moss-contents-measure)';
+          el.append(ruler);
+          const measure = ruler.getBoundingClientRect().width;
+          ruler.remove();
+          const span = parseFloat(getComputedStyle(el).getPropertyValue('--moss-contents-span'));
           return {
-            solidEnd: veil.left + veil.width - 9 * rem,
+            // site.css: solid to the measure plus 5rem, or to the gap and picture before the veil's end.
+            solidEnd: veil.left + Math.min(measure + 5 * rem, veil.width - span),
             labels: [...document.querySelectorAll('.moss-contents-ruler-label')].map((l) => {
               const b = l.getBoundingClientRect();
               const cs = getComputedStyle(l);
@@ -458,6 +466,25 @@ test.describe('contents: pictures', () => {
     expect(r[FOCAL_ROW].pic!.position).toBe(FOCUS_POINT);
     expect(r[0].pic!.position, 'an uncropped picture stays centred').toBe('50% 50%');
   });
+
+  // The owner's case: at 1440 the open list's fade covered the start of the text.
+  for (const width of [1280, 1440]) {
+    test(`at ${width}px the open names, the picture and the veil stop a gutter short of the text`, async ({ page }) => {
+      await open(page, LENS, width);
+      await intoPage(page);
+      await enter(page, 3);
+      const box = await page.evaluate(() => ({
+        text: document.querySelector('main h2[id]')!.getBoundingClientRect().left,
+        veil: document.querySelector('.moss-contents-ruler-veil')!.getBoundingClientRect().right,
+        names: [...document.querySelectorAll('.moss-contents-ruler-label')].map((l) => l.getBoundingClientRect().right),
+        pic: document.querySelector('.moss-contents-ruler a[data-focus] .moss-contents-ruler-pic')!.getBoundingClientRect().right,
+      }));
+      const edge = box.text - 24;
+      expect(box.veil, 'the veil').toBeLessThanOrEqual(edge + 1);
+      expect(box.pic, 'the focused picture').toBeLessThanOrEqual(edge + 1);
+      for (const [i, right] of box.names.entries()) expect(right, `name ${i}`).toBeLessThanOrEqual(edge + 1);
+    });
+  }
 
   test('behind the names is a fade of the page colour, not a panel', async ({ page }) => {
     await enter(page, 3);
