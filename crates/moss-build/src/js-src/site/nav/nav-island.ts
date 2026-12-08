@@ -184,9 +184,10 @@ export function initNavIsland(): void {
   const sectionsMenu = island.querySelector<HTMLElement>('[data-island-menu="sections"]');
   const progress = island.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const header = document.querySelector<HTMLElement>("header");
-  // A pinned island's controls are its next sibling (see site.css).
+  // A pinned island's controls are its next sibling (see site.css); a site
+  // with neither search nor a scheme toggle leaves it empty, which is none.
   const next = island.nextElementSibling as HTMLElement | null;
-  const controls = shape === "pinned" && next?.matches(".nav-icons") ? next : null;
+  const controls = shape === "pinned" && next?.matches(".nav-icons") && next.childElementCount > 0 ? next : null;
 
   /**
    * Where a pinned island's controls stand matters to two things, both read
@@ -231,19 +232,25 @@ export function initNavIsland(): void {
    * under the ruler when this measures, so its own height is not the row's.
    */
   function placeAtTitle(box: HTMLElement, rowHeight: number): void {
-    const title = pageTitle();
-    const range = document.createRange();
-    if (title) range.selectNodeContents(title);
-    const line = title && range.getClientRects()[0];
-    if (!line) {
+    const centre = titleCentre();
+    if (centre === undefined) {
       document.body.style.removeProperty("--moss-nav-title-line");
       return;
     }
     const parent = box.offsetParent as HTMLElement | null;
     const top = parent ? parent.getBoundingClientRect().top + window.scrollY + parent.clientTop : 0;
-    const centre = line.top + window.scrollY + line.height / 2;
     topEdge = centre - rowHeight / 2;
     document.body.style.setProperty("--moss-nav-title-line", `${centre - top}px`);
+  }
+
+  /** The centre of the title's first line, from the top of the document. */
+  function titleCentre(): number | undefined {
+    const title = pageTitle();
+    if (!title) return undefined;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const line = range.getClientRects()[0];
+    return line && line.top + window.scrollY + line.height / 2;
   }
 
   stack.add(() => {
@@ -282,12 +289,36 @@ export function initNavIsland(): void {
     island.inert = false;
     return;
   }
-  // With no header, the island is the page's only chrome: a page with no
-  // contents table shows it, controls alone, from the start.
+  // With no header, the island is the page's only chrome. A page with no
+  // contents table keeps the bar off its title, which it would cover: at the
+  // top the controls stand on the title line, and the bar shows once the
+  // title has scrolled up to it.
   if (headings.length < MIN_SECTIONS && shape === "pinned") {
-    island.dataset.shown = "true";
-    island.inert = false;
-    measureControls();
+    const measure = (): void => {
+      if (controls) return measureControls();
+      const centre = titleCentre();
+      topEdge = centre === undefined ? 0 : centre - bar.offsetHeight / 2;
+    };
+    const place = (): void => {
+      const top = window.scrollY < topEdge;
+      if (controls) island.toggleAttribute("data-top", top);
+      island.dataset.shown = String(!top);
+      island.inert = top;
+    };
+    let frame = 0;
+    const later = (remeasure: boolean) => (): void => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (remeasure) measure();
+        place();
+      });
+    };
+    stack.add(() => cancelAnimationFrame(frame));
+    measure();
+    place();
+    on(window, "scroll", later(false), { passive: true });
+    on(window, "resize", later(true));
     return;
   }
 
