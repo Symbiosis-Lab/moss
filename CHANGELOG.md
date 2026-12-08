@@ -144,6 +144,7 @@ All notable changes to moss will be documented here.
 - A page made from a template starts with `start` and `end` empty, as it starts with today's date, so an event page does not repeat the date of the page the template was made from.
 - A `style:list` row under year headings with `dates:none` shows a folder's `card = true` fields, as a card does; it showed the title alone.
 - `also_in:` takes an address relative to the page's own folder (`also_in: [../works]` in a notes folder lists the page in `works`), where it matched nothing before.
+- In the editor's preview, a page listed in a style that a plugin of its own folder draws, while the folder is not trusted, says so where the list would be: a notice names the plugin, with a Trust button that opens the folder's trust question. It showed moss's own list with no word of why. The published page and `moss build` keep moss's own list, now marked `data-moss-style-off`, and the warning names the plugin.
 
 ## [0.15.33] - 2026-12-06
 

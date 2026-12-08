@@ -82,6 +82,12 @@ pub struct ResolvedSlots {
     /// path. A listing with no entry here keeps the default moss drew. See
     /// `build::listing_style`.
     listings: HashMap<String, crate::build::emit::listing_style::ListingFill>,
+    /// The plugin whose listing style a page asks for but whose folder is not
+    /// trusted yet, by the listing page's stage path: the stand-in listing is
+    /// marked with its name. Left out of the key when empty, so a site with
+    /// nothing waiting keeps its cached pages.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    listings_off: HashMap<String, String>,
     /// How the listing pass reaches the plugins; never part of the cache key.
     #[serde(skip)]
     listing_host: Option<crate::build::emit::listing_style::ListingHost>,
@@ -120,6 +126,7 @@ impl ResolvedSlots {
             entries: HashMap::new(),
             feature_styles: Vec::new(),
             listings: HashMap::new(),
+            listings_off: HashMap::new(),
             listing_host: None,
             edition: None,
             footer_sources: FooterSources::default(),
@@ -166,9 +173,14 @@ impl ResolvedSlots {
         self.listings.insert(page_path.to_string(), fill);
     }
 
+    /// Mark a page's stand-in listing as drawn in place of `plugin`'s.
+    pub(crate) fn set_listing_off(&mut self, page_path: &str, plugin: &str) {
+        self.listings_off.insert(page_path.to_string(), plugin.to_string());
+    }
+
     /// Check if there are no slot entries at all.
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty() && self.listings.is_empty()
+        self.entries.is_empty() && self.listings.is_empty() && self.listings_off.is_empty()
     }
 
     /// Merge a plugin's slot result into the resolved slots.
@@ -240,7 +252,11 @@ impl ResolvedSlots {
 /// Known slot markers are replaced with content (or removed if empty).
 /// Unknown markers are left untouched.
 pub fn inject_slots(html: &str, slots: &ResolvedSlots, page_path: &str) -> String {
-    let mut result = crate::build::emit::listing_style::settle_spans(html, slots.listings.get(page_path));
+    let mut result = crate::build::emit::listing_style::settle_spans(
+        html,
+        slots.listings.get(page_path),
+        slots.listings_off.get(page_path).map(String::as_str),
+    );
     // Whether footer-left / footer-end resolved to real content THIS pass —
     // known here, from the same `slots.get_html` call the marker loop below
     // already makes, rather than re-derived later from the assembled HTML.
