@@ -454,6 +454,14 @@ pub async fn drop_over_panel(app: tauri::AppHandle, panel: u64, look: browser::t
     Ok(browser::transition::shrink_drop(&app, panel, &look).await)
 }
 
+/// The shell's loading view for open `token` is on screen: its panel webview may be added.
+/// Async, so the answer never queues behind the main thread it was painted on.
+#[tauri::command]
+#[specta::specta]
+pub async fn action_panel_loading_painted(token: u32) {
+    browser::cover::painted(token);
+}
+
 /// The countdown's end: close `panel` only while it is still the open panel,
 /// so a page opened during the count is never closed by it.
 #[tauri::command]

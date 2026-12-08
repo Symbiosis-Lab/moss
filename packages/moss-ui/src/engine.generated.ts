@@ -109,7 +109,12 @@ is_below_titlebar: boolean;
  * chrome (identity and actions) instead of the generic plugin-title strip.
  * Never set for non-browser occupants (editor, composer).
  */
-login: LoginKind | null }
+login: LoginKind | null; 
+/**
+ * Set when a new panel webview waits for the loading view: the shell
+ * answers `action_panel_loading_painted` with it once that view is on screen.
+ */
+cover: number | null }
 
 /**
  * What one address IS, which decides how moss offers it.

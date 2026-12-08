@@ -1358,6 +1358,13 @@ async closeSignedInPanel(panel: number) : Promise<Result<null, string>> {
 }
 },
 /**
+ * The shell's loading view for open `token` is on screen: its panel webview may be added.
+ * Async, so the answer never queues behind the main thread it was painted on.
+ */
+async actionPanelLoadingPainted(token: number) : Promise<void> {
+    await TAURI_INVOKE("action_panel_loading_painted", { token });
+},
+/**
  * Whether the browser panel holds the slot. A shell that started after the
  * panel opened never saw its `ActionPanelOpened`, so it asks before opening
  * the editor by itself.
@@ -3831,7 +3838,12 @@ is_below_titlebar: boolean;
  * chrome (identity and actions) instead of the generic plugin-title strip.
  * Never set for non-browser occupants (editor, composer).
  */
-login: LoginKind | null }
+login: LoginKind | null; 
+/**
+ * Set when a new panel webview waits for the loading view: the shell
+ * answers `action_panel_loading_painted` with it once that view is on screen.
+ */
+cover: number | null }
 /**
  * What one address IS, which decides how moss offers it.
  * 

@@ -479,6 +479,12 @@ export class MossApp {
         // stale one left by a warm swap.
         if (msg.payload.is_below_titlebar) raisePanelLoading();
         else clearPanelLoading();
+        // A new panel webview is added only once this frame is on screen: the
+        // second callback runs after the first frame has been painted.
+        const cover = msg.payload.cover;
+        if (cover != null) {
+          requestAnimationFrame(() => requestAnimationFrame(() => void commands.actionPanelLoadingPainted(cover)));
+        }
       });
 
       await onMossEvent('ActionPanelClosed', () => {

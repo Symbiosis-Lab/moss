@@ -162,6 +162,7 @@ macro_rules! command_list {
             plugins::plugin_runtime::retry_browser_panel,
             plugins::plugin_runtime::drop_over_panel,
             plugins::plugin_runtime::close_signed_in_panel,
+            plugins::plugin_runtime::action_panel_loading_painted,
             plugins::plugin_runtime::browser_panel_open,
             plugins::plugin_runtime::browser::chrome::browser_panel_chrome,
             plugins::plugin_runtime::probe_login_reachability,

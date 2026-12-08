@@ -78,6 +78,7 @@ All notable changes to moss will be documented here.
 - A copy the network refused is sent again when you retry it (`moss publish --retry-copies=<channel>`, which the line about it names) or change its page. Every later publish used to send it again.
 - In the app, a ready-made site to start from is a starter folder; "template" now only means a page to start new pages from. The column of channels beside the preview has a name for screen readers: channel bar.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
+- **BREAKING (`moss-build` API):** `ActionPanelOpened` carries `cover: Option<u32>`. When it is set, a new panel webview waits until the host answers `action_panel_loading_painted` with that number (or 400 ms pass), so a host answers once its loading view is on screen.
 
 ### Fixed
 
@@ -137,6 +138,7 @@ All notable changes to moss will be documented here.
 - `moss import` decodes addresses a CDN hides from scrapers: a link that pointed at `/cdn-cgi/l/email-protection` becomes a `mailto:` link, and "[email protected]" becomes the address.
 - A heading written on two lines (`#### Title<br>Subtitle`, or a two-line heading underlined with `===` or `---`) gets an id that keeps the words apart, `title-subtitle`, and is listed on one line as "Title Subtitle" in the contents list. The id used to run the lines together (`titlesubtitle`); a link to the old id still lands on the heading.
 - A paragraph that is one bold run and nothing else carries `class="moss-bold-line"`, so a theme can style a bold line standing as a small title. The selector the guide taught for it, `p > strong:only-child`, also matched a sentence with one bold word in it; the guide now teaches `p.moss-bold-line`. moss draws nothing for the class.
+- A channel's panel no longer turns see-through for a moment as it opens, most visibly before a sign-in page: the page beneath showed through until the loading view was drawn.
 
 ## [0.15.33] - 2026-12-06
 
