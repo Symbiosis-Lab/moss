@@ -1,0 +1,44 @@
+---
+title: Page properties
+url: page-properties
+uid: 939e6b3e
+order: 7
+description: "Set how a page looks and where it shows up."
+translationKey: docs-author-frontmatter
+builds_on: ["[[Folders and pages]]"]
+goes_on_to: ["[[Sites in several languages]]", "[[Templates]]"]
+---
+
+The body is what your page says. Page properties tell moss how to show it, where to list it, and who can read it. Change them in the row of chips above the page in the editor.
+
+## Change, add and remove
+
+Click the **Date** chip and set another day. [▶](#scene=change-date)
+
+Right-click a chip and choose **Remove setting**. [▶](#scene=remove-field)
+
+Press **+** at the end of the row, choose **Show in Nav**, and click it until it shows ✓. [▶](#scene=show-in-nav)
+
+The page is now in your site's menu. To find a setting in the list, type part of its name.
+
+## What you can set
+
+- **Date**: when it was published.
+- **Description**: the summary in lists, search results and link previews.
+- **Cover**: the picture that stands for it in lists ([[Media and files]]).
+- **Tags**: each tag gets a page that lists everything with it.
+- **URL**: a short address that stays when you rename the page.
+- **Search engines**: off asks them to skip the page, and leaves it out of your own lists, feeds and search ([[AI and search engines]]).
+
+**Draft**, **Listed** and the menu properties are in [[Folders and pages]]. To limit who can read a page, see [[Members-only pages]].
+
+On a folder's home page, **Sort** sets the order of its pages and **Child Layout** how they're shown.
+
+## A setting of your own
+
+In moss
+: \+ after the chips › type a name, such as Venue › New setting › Text, Number, Date, Link or Page › Add
+
+What you fill in shows on the page, and every page's **+** list now has the setting.
+
+Details: [[Page properties reference]]

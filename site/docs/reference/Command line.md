@@ -6,7 +6,6 @@ order: 5
 description: "Every `moss` command."
 translationKey: docs-extend-cli
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Configuration]]"]
 ---
 
 `moss` builds, publishes and manages a folder from a terminal; scripts and agents run it the same way. Install it with `npm install -g @symbiosis-lab/moss`. On Linux, install the [.deb](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) instead (Ubuntu 22.04 or newer): it brings the `moss` command with the app. `moss <command> --help` shows one command's options, and `--json` on most commands prints an answer a script can read.
@@ -105,7 +104,7 @@ moss import ghost-export.zip my-journal
 
 ## Agents
 
-`moss guide` prints moss's instructions for agents: how a folder is laid out, how to style it, the rules to keep and how to check that a change worked. `moss guide --list` names the topics and `moss guide all` prints every one. The guide is part of the installed moss, so it describes exactly that version and needs no network. `moss describe --json` lists every token, class, page setting, config key and command by name; the [[Theme reference]], [[Plugin reference]], [[Configuration]] and this page are the same lists.
+`moss guide` prints moss's instructions for agents: how a folder is laid out, how to style it, the rules to keep and how to check that a change worked. `moss guide --list` names the topics and `moss guide all` prints every one. The guide is part of the installed moss, so it describes exactly that version and needs no network. `moss describe --json` lists every token, class, page property, config key and command by name; the [[Theme reference]], [[Plugin reference]], [[Configuration]] and this page are the same lists.
 
 An agent started in a folder, such as Claude Code, Codex or Cursor, can be given this prompt:
 

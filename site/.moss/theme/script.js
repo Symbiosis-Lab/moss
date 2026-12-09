@@ -101,3 +101,42 @@ if (sceneLinks.length > 0) {
     });
   }
 })();
+// fan-out:begin
+// The fan-out plays once when it is on screen, and again when asked. The clip is the clock: each place's
+// line is drawn when the clip reaches that place's moment (data-cues, seconds, in the order of the places).
+// Without this script, or with reduced motion, the figure is its finished still.
+(() => {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
+  const PLACES = ["site", "email", "mastodon", "bluesky"];
+  for (const fig of document.querySelectorAll(".fan-out[data-cues]")) {
+    const cues = fig.dataset.cues.split(" ").map(Number);
+    const again = fig.querySelector(".fan-out__again");
+    let clip = null;
+    const arrive = (i, on) => { for (const el of fig.querySelectorAll(`.at-${PLACES[i]}`)) el.classList.toggle("is-there", on); };
+    const finish = () => { clip = null; delete fig.dataset.live; again.hidden = false; };
+    const follow = () => {
+      if (!clip) return;
+      cues.forEach((t, i) => arrive(i, clip.currentTime >= t));
+      if (clip.ended) finish(); else requestAnimationFrame(follow);
+    };
+    const play = () => {
+      const still = [...fig.querySelectorAll("img")].find((i) => i.offsetParent);
+      if (!still) return;
+      clip = still.nextElementSibling?.matches("video") ? still.nextElementSibling : null;
+      if (!clip) {
+        clip = Object.assign(document.createElement("video"), { muted: true, playsInline: true, src: still.dataset.clip, className: still.className });
+        clip.setAttribute("aria-hidden", "true");
+        still.after(clip);
+      }
+      again.hidden = true;
+      PLACES.forEach((_, i) => arrive(i, false));
+      fig.dataset.live = "";
+      clip.currentTime = 0;
+      clip.play().then(follow, () => { clip.remove(); finish(); });
+    };
+    again.addEventListener("click", play);
+    const seen = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { seen.disconnect(); play(); } }, { threshold: 0.6 });
+    seen.observe(fig.querySelector(".fan-out__stage"));
+  }
+})();
+// fan-out:end

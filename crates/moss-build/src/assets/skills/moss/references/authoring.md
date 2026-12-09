@@ -457,6 +457,8 @@ A phrase that does not come back is on the page only if a script writes it. moss
 
 ## Embedding media and pages
 
+For the concept and a rendered example of one source used twice, see [Transclusion](https://mosspub.com/docs/write/transclusion/).
+
 All media via embeds — never raw `<img>`, `<video>`, or `<audio>`. For a picture, video or audio the standard Markdown form is the default; the wikilink form renders the same thing:
 
 ```

@@ -6,6 +6,7 @@ order: 6
 description: "Tokens, component classes, HTML structure, slots."
 translationKey: docs-reference-theme
 builds_on: ["[[Themes]]"]
+cover: false
 ---
 
 Every name a theme can rely on. The tables come from `moss describe --json`, which prints the same lists from the moss you have installed, and `moss describe --css <selector>` prints moss's own rules for one selector.
@@ -53,7 +54,7 @@ blockquote {
 
 - the attributes moss sets on `<body>` and `<html>`, for a whole page or section: `body[data-page="home"]`, `body[data-path^="/work/"]`, `[data-section]` ([[Theme reference#Data attributes]]).
 
-A fact that repeats on many pages (a year, a role, a place) is a page setting, which moss draws in place ([[Page settings reference]]).
+A fact that repeats on many pages (a year, a role, a place) is a page property, which moss draws in place ([[Page properties reference]]).
 
 ### Dark mode
 
@@ -115,7 +116,7 @@ body[data-typesetting="vertical"]::-webkit-scrollbar {
 
 ### What makes up a look
 
-A site's look is more than its stylesheet: the whole `.moss/theme/` folder (`style.css`, scripts, `fonts/` with their licences), the display settings in `.moss/config.toml` such as `[site] header`, which decides whether the header leads with the site name or with a row of links ([[Configuration]]), and the page settings its pages rely on, such as which sections sit in the header ([[Page settings reference]]). A selector like `body[data-page="home"] h1 + p` expects a front page that opens with a heading and one paragraph, and matches no other page.
+A site's look is more than its stylesheet: the whole `.moss/theme/` folder (`style.css`, scripts, `fonts/` with their licences), the display settings in `.moss/config.toml` such as `[site] header`, which decides whether the header leads with the site name or with a row of links ([[Configuration]]), and the page settings its pages rely on, such as which sections sit in the header ([[Page properties reference]]). A selector like `body[data-page="home"] h1 + p` expects a front page that opens with a heading and one paragraph, and matches no other page.
 
 ## CSS tokens
 

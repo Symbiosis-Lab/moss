@@ -19,33 +19,35 @@ translationKey: docs-start
 
 [Linux](https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss-linux.deb) 版是 .deb 安裝套件，適用於 Ubuntu 22.04 或更新版本。
 
-或者把這一行交給你的 AI 助理：
+也可以把這一行貼到你的 AI 助理裡。
 
-`用 moss 做一個網站：mosspub.com/start.md`
+`用青苔做一個網站：mosspub.com/start.md`
 
-:::grid 4
-### 1 開啟一個資料夾
+:::: {.docs-start-steps}
+::: {.docs-start-step}
+### 1 建立資料夾
 
-新增一個資料夾，[[青苔如何運作|在青苔裡開啟]]。已經有網站了？[[搬入既有網站|把它搬進來]]。
+[[搬入既有網站|從既有網站匯入]]，[[起始資料夾|從起始資料夾開始]]，或[[從空資料夾開始|直接開始寫]]。
+:::
 
-+++
-
+::: {.docs-start-step}
 ### 2 寫作
 
-[[編輯器|直接打字]]。要加標題、圖片和[[頁面區塊|其他區塊]]，就點頁邊的 **+**。[[媒體與檔案|圖片、影片、歌曲和 Jupyter 筆記本]]可以直接拖到頁面上。
+用[[用 Markdown 寫作|Markdown]] 或[[編輯器#寫作|純文字]]寫作，[[其他編輯器|用哪個編輯器都可以]]。按頁邊的 <svg class="app-insert-plus" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" role="img" aria-label="+"><path d="M12 5v14M5 12h14"/></svg> [[頁面區塊#新增區塊|插入區塊]]。把[[媒體與檔案|圖片、影片、歌曲和 Jupyter 筆記本]]拖到頁面上。
+:::
 
-+++
-
+::: {.docs-start-step}
 ### 3 發佈
 
-[[託管|按「發佈」]]，打開郵件裡的連結，取個名字。之後還可以換成[[網址|你自己的網域]]。
-
-+++
-
-### 4 找到你的讀者
-
-開啟[[訂閱者]]，網站上就有了訂閱框；新增[[管道]]，每篇文章都能發到你常用的平台。
+按[[託管#把網站放到網路上|發佈]]，用電子郵件登入，幫網站取個名字。你也可以用[[網址|自己的網域]]。
 :::
+
+::: {.docs-start-step}
+### 4 你的讀者
+
+開啟[[訂閱者]]來寄電子報，新增[[管道]]把文章發到你常用的平台。
+:::
+::::
 
 ## 發佈
 
@@ -82,3 +84,5 @@ translationKey: docs-start
 :::
 
 想找人代做？[symbiosis-lab.org →](https://symbiosis-lab.org)
+
+[[開發進度]] · [[求助|幫助]]

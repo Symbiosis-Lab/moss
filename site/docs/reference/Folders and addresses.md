@@ -88,11 +88,11 @@ A draft is never published: it shows in the preview, and publishing leaves it ou
 
 ## Sort order
 
-moss orders a folder's pages by `order` (lower first), by date or by title, whichever the pages carry; [[Page settings reference#Sort]] has the rule and the `sort` field. ^sort-order
+moss orders a folder's pages by `order` (lower first), by date or by title, whichever the pages carry; [[Page properties reference#Sort]] has the rule and the `sort` field. ^sort-order
 
 ## Navigation and footer
 
-moss generates the site's header navigation and footer from page settings. Mark pages with `nav:` or `footer:`; there is no menu file. Every setting is in [[Page settings reference]].
+moss generates the site's header navigation and footer from page settings. Mark pages with `nav:` or `footer:`; there is no menu file. Every property is in [[Page properties reference]].
 
 ### Header nav
 
@@ -313,28 +313,3 @@ Pages, pictures and folders outside `.moss/` are written by the author or an age
 The rest of `.moss/` is moss's, changed only by its commands, such as `moss build`, `moss publish`, `moss versions` and `moss plugin`. `moss describe --json` lists every path and who writes it under `paths`, so an agent can check before it writes.
 
 An agent: `moss guide authoring`.
-
-## What travels with the folder
-
-A site is its folder, but not all of `.moss/` goes where the folder goes. What a copy carries depends on how it is copied: git leaves out what `.moss/.gitignore` lists, and a synced cloud folder (iCloud, Google Drive, Nextcloud, Dropbox) carries everything except build output.
-
-### With git and with a synced folder
-
-- `.moss/config.toml`, `.moss/theme/`, `.moss/templates/`, `.moss/assets/`, `.moss/places.toml` and `.moss/AGENTS.md`, the author's;
-- `.moss/plugins/`, the site's plugins;
-- `.moss/state.toml`, which site the folder publishes to;
-- `.moss/redirects.json`, the addresses that forward;
-- `.moss/deploy/`, the record of what was published;
-- `.moss/data/social/` and `.moss/data/comment-sync-state.json`, the site's comments and hides.
-
-### Only with a synced folder
-
-- `.moss/identity/`, the folder's sign-in key: whoever has a copy of the folder can publish it. A folder other people write in can keep it outside: set `MOSS_IDENTITY_DIR` to the folder that holds it, and moss reads the key there and never writes one into the site;
-- `.moss/keys/`, the other keys a publish signs with;
-- `.moss/data/`, the visits, subscribers, form answers and other records ([[Data files]]);
-- `.moss/history/`, the earlier versions of pages;
-- `.moss/agents/`, `.moss/maps/`, `.moss/logs/` and `.moss/cache/`.
-
-### Stays on this computer
-
-- `.moss/build.nosync/`, with `.moss/build.nosync/cache/`, `.moss/build.nosync/staging/` and `.moss/build.nosync/generations/`: the built site, made again by the next build.

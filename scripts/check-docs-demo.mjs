@@ -272,7 +272,7 @@ async function checkVersionsDiffShowsOwnText(browser, engine) {
 // for a bug where `press()`'s own animation cleanup cancelled the CSS `moss-demo-hollow` keyframe
 // the instant it started (it and the dip/ring Web Animations API animations all showed up in the
 // same `element.getAnimations()` sweep), so the hollow look never rendered a single frame — found
-// by sampling this same computed style every ~30ms against a real build. "save-as-template"'s
+// by sampling this same computed style every ~30ms against a real build. "versions"'s
 // first step is a `context` (right-click) with a 600ms dwell and a long (reveals: 10) hold, wide
 // enough to sample several points on each side of the press reliably.
 async function checkRightClickHollowTiming(browser, engine) {
@@ -285,7 +285,7 @@ async function checkRightClickHollowTiming(browser, engine) {
       const timer = setInterval(() => {
         out.push({ button: pointer.dataset.button ?? null, borderStyle: getComputedStyle(dot).borderStyle });
       }, 30);
-      document.querySelector('moss-demo-marker[name="save-as-template"] button').click();
+      document.querySelector('moss-demo-marker[name="versions"] button').click();
       setTimeout(() => { clearInterval(timer); resolve(out); }, 2200);
     }));
     const pressIndex = samples.findIndex((s) => s.button === 'right');
