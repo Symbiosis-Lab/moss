@@ -266,7 +266,7 @@ export function initializeDivider(): void {
       case 'up': handleMouseMove(payload); handleMouseUp(); break;
       case 'cancel': cancelFrom('panel'); break;
       case 'enter': resyncActionPanelEdge(true); break;
-      case 'leave': resyncActionPanelEdge(false); break;
+      case 'leave': resyncActionPanelEdge(); break; // arrives after the shell's own enter
     }
   }).catch((error) => logError(`[Divider] Input relay unavailable: ${error}`));
 

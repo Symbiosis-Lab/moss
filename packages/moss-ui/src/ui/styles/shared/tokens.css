@@ -190,7 +190,7 @@
      same width (DIVIDER_GRAB_LEFT). 7, not 6: the hairline takes the first
      point, so 6 pt lie past it; a wider target steals presses meant for the
      preview. */
-  --moss-divider-width: 7px;
+  --moss-divider-width: 8px;
 
   /* ── Glass Pill System ── */
   --moss-pill-size: 36px;

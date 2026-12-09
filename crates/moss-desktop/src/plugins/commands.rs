@@ -461,7 +461,7 @@ pub const DIVIDER_EDGE_SCRIPT: &str = r#"
 
     // Input only: capture belongs to the browser; all gesture state lives in
     // the shell's divider controller. Outside this strip events stay untouched.
-    var STRIP = '7px';
+    var STRIP = '8px';
     var strip = document.createElement('div');
     strip.id = '__moss_divider_input';
     strip.setAttribute('aria-hidden', 'true');
