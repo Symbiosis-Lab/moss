@@ -5,7 +5,9 @@
 
 import { loadPlaywright } from './landing-harness.mjs';
 import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
+import { string } from '../site/home/ui/demo/strings.js';
 import { readFileSync } from 'node:fs';
+import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { findMarkdownFiles, findSceneLinks, SITE_DIR } from './check-demo-scenes.mjs';
 
 const input = process.argv[2];
@@ -722,68 +724,94 @@ async function checkEveryMarkerPlaysToDone(browser, engine) {
 
 const WINDOW_SCENE = 'write-and-preview';
 const WINDOW_WIDTH = Number(process.env.WINDOW_WIDTH ?? 1280); // `WINDOW_WIDTH=390` runs every row on a phone
-const EDITOR_FRAME = 'moss-window-demo .moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe';
-const PREVIEW_FRAME = 'moss-window-demo .moss-demo__preview-wrap iframe';
+// The window is one iframe, the app's shell, holding the editor's iframe and the preview's.
+const SHELL_FRAME = 'moss-window-demo iframe';
+const editorFrame = (page) => page.frameLocator(SHELL_FRAME).frameLocator('#moss-docs-editor');
+const previewFrame = (page) => page.frameLocator(SHELL_FRAME).frameLocator('#moss-preview-iframe');
 const WINDOW_LOCALES = ['en', 'zh-hans', 'zh-hant'];
+
+// Runs in the page: the window's parts, each undefined until it has loaded, and the test's `arg`.
+function windowParts(arg) {
+  const el = document.querySelector('moss-window-demo');
+  const shell = el?.querySelector('iframe');
+  const shellDoc = shell?.contentDocument;
+  const editor = shellDoc?.getElementById('moss-docs-editor');
+  const host = shellDoc?.getElementById('moss-preview-iframe');
+  const hostDoc = host?.contentDocument;
+  const pane = hostDoc?.querySelector('iframe');
+  return {
+    el, shell, shellDoc, editor, host, hostDoc, pane, arg,
+    editorText: editor?.contentWindow?.__editor?.text ?? '',
+    paneText: pane?.contentDocument?.body?.innerText ?? '',
+  };
+}
+/** Runs `fn` in the page over windowParts(arg). */
+async function inWindow(page, fn, arg) {
+  const parts = await page.evaluateHandle(windowParts, arg);
+  try {
+    return await parts.evaluate(fn);
+  } finally {
+    await parts.dispose();
+  }
+}
 
 const windowPath = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(WINDOW_SCENE)
   && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
 
 // The window's state as a reader sees it: what the editor holds, what the preview's page shows.
-const windowState = (page) => page.evaluate(() => {
-  const el = document.querySelector('moss-window-demo');
-  const editor = el.querySelector('.moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe');
-  const host = el.querySelector('.moss-demo__preview-wrap iframe');
-  const hostDoc = host.contentDocument;
-  const pane = hostDoc?.querySelector('iframe');
+const windowState = (page) => inWindow(page, ({ el, shell, editor, host, hostDoc, pane, editorText, paneText }) => {
   const note = hostDoc?.querySelector('.note');
   return {
     phase: el.phase,
     live: 'live' in el.dataset,
-    editorSrc: editor.getAttribute('src'),
-    previewSrc: host.getAttribute('src'),
-    editor: editor.contentWindow?.__editor?.text ?? '',
-    paneText: pane?.contentDocument?.body?.innerText ?? '',
+    shellSrc: shell?.getAttribute('src') ?? null,
+    previewSrc: host?.getAttribute('src') ?? null,
+    editor: editorText,
+    paneText,
     path: hostDoc?.documentElement?.dataset.path ?? null,
     rendered: Number(hostDoc?.documentElement?.dataset.rendered ?? 0),
     note: note && !note.hidden ? note.textContent : '',
     theme: hostDoc?.documentElement?.dataset.theme ?? null,
     paneTheme: pane?.contentDocument?.documentElement?.dataset.theme ?? null,
-    editorTheme: editor.contentDocument?.documentElement?.dataset.theme ?? null,
+    editorTheme: editor?.contentDocument?.documentElement?.dataset.theme ?? null,
   };
 });
 
-const waitWindow = (page, test, arg, timeout = 30000) => page.waitForFunction(
-  ({ src, arg }) => {
-    const el = document.querySelector('moss-window-demo');
-    const host = el?.querySelector('.moss-demo__preview-wrap iframe');
-    const hostDoc = host?.contentDocument;
-    const pane = hostDoc?.querySelector('iframe');
-    const editor = el?.querySelector('.moss-demo__frame-wrap:not(.moss-demo__preview-wrap) iframe');
-    return new Function('s', `return (${src})(s)`)({
-      el, hostDoc, pane, editor, arg,
-      editorText: editor?.contentWindow?.__editor?.text ?? '',
-      paneText: pane?.contentDocument?.body?.innerText ?? '',
-    });
-  },
-  { src: test.toString(), arg },
-  { timeout },
-);
+/** Polls `test` over windowParts(arg) until it holds. */
+async function waitWindow(page, test, arg, timeout = 30000) {
+  for (const end = Date.now() + timeout; ;) {
+    const held = await inWindow(page, test, arg);
+    if (held) return held;
+    if (Date.now() > end) throw new Error(`waitWindow: ${timeout} ms without ${test}`);
+    await page.waitForTimeout(100);
+  }
+}
 const windowDone = (page) => waitWindow(page, ({ el }) => el.phase === 'done' && 'live' in el.dataset);
 
-// What the scene types, as far as the preview can show it.
+// The editor saves an edit about 800 ms after the last key, and the preview then redraws the page
+// the editor has open, over any link a click opened before it. A click in the pane waits that out.
+async function previewQuiet(page, quietMs = 1200) {
+  let last = (await windowState(page)).rendered;
+  for (let since = Date.now(); Date.now() - since < quietMs;) {
+    await page.waitForTimeout(150);
+    const now = (await windowState(page)).rendered;
+    if (now !== last) { last = now; since = Date.now(); }
+  }
+}
+
+// What the scene types first, as the preview shows it: its first line, without Markdown's marks.
 async function sceneText(locale) {
   const { text } = (await sceneData(WINDOW_SCENE)).steps[0].write;
-  return text[locale].trim();
+  return text[locale].trim().split('\n')[0].replace(/^[#>*-]+\s*/, '').replaceAll('*', '');
 }
 
 // `hold` keeps the theme's request for the scene back, so the window is built only when the test
 // lets go, after it has scrolled away from where the window will be.
-async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH, settle = true, hold = false, context, init } = {}) {
+async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH, settle = true, hold = false, context, prepare } = {}) {
   const path = windowPath(locale);
   assert(path, `[${engine}] no built page carries the ${WINDOW_SCENE} scene in ${locale}`);
   const page = await openPage(browser, { width, height: width < 600 ? 800 : 900 }, context);
-  if (init) await page.addInitScript(init);
+  if (prepare) await prepare(page);
   let release = () => {};
   if (hold) {
     const gate = new Promise((resolve) => { release = resolve; });
@@ -805,28 +833,58 @@ async function withWindow(browser, engine, options, fn) {
 }
 
 const marker = (page) => markerState(page, WINDOW_SCENE);
-const editorBody = (page) => page.frameLocator(EDITOR_FRAME).locator('.cm-content');
-const paneFrame = (page) => page.frameLocator(PREVIEW_FRAME).frameLocator('iframe');
+const editorBody = (page) => editorFrame(page).locator('.cm-content');
+const paneFrame = (page) => previewFrame(page).frameLocator('iframe');
+// The preview's box on the page, as far as the window shows it: on a phone the preview sits under
+// the editor and runs past the window's foot.
+async function previewBox(page) {
+  const shell = await page.locator(SHELL_FRAME).boundingBox();
+  const r = await inWindow(page, ({ host }) => host.getBoundingClientRect().toJSON());
+  const y = shell.y + r.y;
+  return { x: shell.x + r.x, y, width: r.width, height: Math.min(r.height, shell.y + shell.height - y) };
+}
 // WebKit does not scroll a sandboxed pane to a link for a click, so the test brings it into the middle first.
 async function clickInPane(page, selector) {
-  await page.evaluate((sel) => {
-    const pane = document.querySelector('moss-window-demo .moss-demo__preview-wrap iframe').contentDocument.querySelector('iframe');
-    pane.contentDocument.querySelector(sel).scrollIntoView({ block: 'center' });
-  }, selector);
+  await inWindow(page, ({ pane, arg }) => pane.contentDocument.querySelector(arg).scrollIntoView({ block: 'center' }), selector);
   await paneFrame(page).locator(selector).first().click();
 }
 
 // Waits for a scene to be mid-typing, so a take-over has something to cut short.
+// Mid-scene: the first step's heading is typed and its last line is not yet.
 async function midScene(page) {
-  const typed = await sceneText('en');
-  await waitWindow(page, ({ el, editorText, arg }) => el.phase === 'playing' && editorText.includes(arg.slice(0, 12)) && !editorText.includes(arg),
-    typed, 30000);
+  const last = (await sceneData(WINDOW_SCENE)).steps[0].write.text.en.trim().split('\n').at(-1);
+  await waitWindow(page, ({ el, editorText, arg }) => el.phase === 'playing' && editorText.includes(arg.first) && !editorText.includes(arg.last),
+    { first: await sceneText('en'), last }, 30000);
 }
 
 async function typeAtEnd(page, text) {
   await editorBody(page).click();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type(text, { delay: 10 });
+}
+
+// Lighthouse's mobile profile, Slow 4G: 150 ms a round trip, 1.6 Mbps down, the CPU 4x slower.
+// Responses share one downlink and are charged at their Brotli size, which is what a deploy sends.
+// WebKit has no CPU throttle, so there only the network is slowed.
+const SLOW_4G = { rttMs: 150, bytesPerMs: 1638.4 / 8, cpuRate: 4 };
+// About 1.4x what both engines took on 2026-12-08 (10-11 s); a heavier window or a later load goes red.
+const FIRST_INTERACTION_BUDGET_MS = 15000;
+const wireBytes = new Map();
+async function throttle(page, engine) {
+  if (engine === 'chromium') await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: SLOW_4G.cpuRate });
+  let lineFreeAt = 0;
+  await page.route('**/*', async (route) => {
+    const url = route.request().url();
+    // The beacon has its own stub, an event stream (the preview server's reload) never ends, and a
+    // blob: URL (WebKit routes them) never crosses the network.
+    if (!url.startsWith('http') || /\/api\/sites\/[^/]+\/beacon/.test(url) || route.request().resourceType() === 'eventsource') return route.fallback();
+    const response = await route.fetch();
+    const body = await response.body();
+    if (!wireBytes.has(url)) wireBytes.set(url, brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } }).length);
+    lineFreeAt = Math.max(Date.now() + SLOW_4G.rttMs, lineFreeAt) + wireBytes.get(url) / SLOW_4G.bytesPerMs;
+    await new Promise((resolve) => setTimeout(resolve, lineFreeAt - Date.now()));
+    await route.fulfill({ response, body });
+  });
 }
 
 const WINDOW_TESTS = {
@@ -844,7 +902,7 @@ const WINDOW_TESTS = {
       });
       assert(ratio < 0.5, `[${engine}] the window was ${ratio.toFixed(2)} on screen at the foot of the page; the test needs it away`);
       const before = await windowState(page);
-      assert(before.phase === 'loading' && !before.editorSrc, `[${engine}] the window loaded or played while off screen: ${JSON.stringify({ phase: before.phase, src: before.editorSrc })}`);
+      assert(before.phase === 'loading' && !before.shellSrc, `[${engine}] the window loaded or played while off screen: ${JSON.stringify({ phase: before.phase, src: before.shellSrc })}`);
       await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
       await windowDone(page);
       assert((await windowState(page)).editor.includes((await sceneText('en')).slice(0, 12)), `[${engine}] the scene did not type once the window was on screen`);
@@ -897,7 +955,9 @@ const WINDOW_TESTS = {
     await withWindow(browser, engine, {}, async (page) => {
       await clickMarker(page, WINDOW_SCENE);
       await midScene(page);
-      await editorBody(page).click({ force: true });
+      // The scene keeps the editor scrolled to where it types, so most of `.cm-content` sits above
+      // the window; the reader clicks the text they can see, in the editor's scroller.
+      await editorFrame(page).locator('.cm-scroller').click();
       await waitWindow(page, ({ el }) => el.phase === 'done', null, 3000)
         .catch(() => { throw new Error(`[${engine}] a click in the editor did not stop the scene`); });
       const held = (await windowState(page)).editor;
@@ -910,7 +970,10 @@ const WINDOW_TESTS = {
     await withWindow(browser, engine, {}, async (page) => {
       await clickMarker(page, WINDOW_SCENE);
       await midScene(page);
-      const box = await page.locator(PREVIEW_FRAME).boundingBox();
+      // On a phone the preview sits under the editor, below the fold while the ▶ above the window
+      // is on screen: the reader scrolls down to it before they can click it.
+      await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'nearest', behavior: 'instant' }));
+      const box = await previewBox(page);
       await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
       await waitWindow(page, ({ el }) => el.phase === 'done', null, 3000)
         .catch(() => { throw new Error(`[${engine}] a click in the preview did not stop the scene`); });
@@ -934,6 +997,7 @@ const WINDOW_TESTS = {
   async 'window-link-inside'(browser, engine) {
     await withWindow(browser, engine, {}, async (page) => {
       const url = page.url();
+      await previewQuiet(page);
       const first = await windowState(page);
       await clickInPane(page, 'a.breadcrumb-segment');
       await waitWindow(page, ({ hostDoc, arg }) => hostDoc.documentElement.dataset.path !== arg, first.path, 8000)
@@ -947,7 +1011,7 @@ const WINDOW_TESTS = {
       const url = page.url();
       await typeAtEnd(page, '\n\n[Away](https://example.com/)');
       await waitWindow(page, ({ pane }) => !!pane?.contentDocument?.querySelector('a[href^="https://example.com"]'), null, 5000);
-      await page.waitForTimeout(800); // the typing's last draw must not clear the note
+      await previewQuiet(page);
       const { path } = await windowState(page);
       await clickInPane(page, 'a[href^="https://example.com"]');
       await waitWindow(page, ({ hostDoc }) => !hostDoc.querySelector('.note').hidden, null, 3000)
@@ -962,8 +1026,7 @@ const WINDOW_TESTS = {
       await typeAtEnd(page, '\n\n<script>document.documentElement.dataset.ran = "script"</script><img src="x:" onerror="document.documentElement.dataset.ran = \'onerror\'">\n\nAfter the scripts.');
       await waitWindow(page, ({ paneText }) => paneText.includes('After the scripts.'), null, 8000);
       await page.waitForTimeout(500);
-      const ran = await page.evaluate(() => document.querySelector('moss-window-demo .moss-demo__preview-wrap iframe')
-        .contentDocument.querySelector('iframe').contentDocument.documentElement.dataset.ran ?? null);
+      const ran = await inWindow(page, ({ pane }) => pane.contentDocument.documentElement.dataset.ran ?? null);
       assert(ran === null, `[${engine}] a script typed into the page ran in the preview (${ran})`);
     });
   },
@@ -995,13 +1058,13 @@ const WINDOW_TESTS = {
 
   async 'window-hold-load'(browser, engine) {
     const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { prepare: (page) => page.addInitScript(saveData) }]]) {
       const { page } = await openWindow(browser, engine, { ...options, settle: false });
       try {
         await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
         await page.waitForTimeout(2000);
         const held = await windowState(page);
-        assert(!held.editorSrc && !held.previewSrc && held.phase === 'loading', `[${engine}] ${name}: the window loaded before Play: ${JSON.stringify({ phase: held.phase, src: held.editorSrc })}`);
+        assert(!held.shellSrc && held.phase === 'loading', `[${engine}] ${name}: the window loaded before Play: ${JSON.stringify({ phase: held.phase, src: held.shellSrc })}`);
         await clickMarker(page, WINDOW_SCENE);
         await windowDone(page);
         assert((await windowState(page)).editor.includes((await sceneText('en')).slice(0, 12)), `[${engine}] ${name}: Play did not write the scene`);
@@ -1014,7 +1077,7 @@ const WINDOW_TESTS = {
   // A real press, as a reader makes it: the still must not cover the marker or take the click.
   async 'window-hold-load-play'(browser, engine) {
     const saveData = () => Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true });
-    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { init: saveData }]]) {
+    for (const [name, options] of [['reduced motion', { context: { reducedMotion: 'reduce' } }], ['Save-Data', { prepare: (page) => page.addInitScript(saveData) }]]) {
       const { page } = await openWindow(browser, engine, { ...options, settle: false });
       try {
         const requested = [];
@@ -1031,27 +1094,124 @@ const WINDOW_TESTS = {
     }
   },
 
+  // Scroll the window on screen at 390 on Slow 4G, then click in the editor and type: the time until
+  // the key is in the editor is what a phone reader waits.
+  async 'window-first-interaction'(browser, engine) {
+    const { page } = await openWindow(browser, engine, { width: 390, settle: false, prepare: (p) => throttle(p, engine) });
+    try {
+      const started = Date.now();
+      await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+      await waitWindow(page, ({ el, editor }) => el.phase === 'playing' && editor?.contentDocument?.querySelector('.cm-content'), null, 120000);
+      await editorBody(page).click({ force: true });
+      await page.keyboard.press('ControlOrMeta+End');
+      await page.keyboard.type('Q');
+      await waitWindow(page, ({ editorText }) => editorText.endsWith('Q'), null, 30000);
+      const ms = Date.now() - started;
+      console.log(`  [${engine}] first interaction at 390 on Slow 4G: ${ms} ms`);
+      assert(ms <= FIRST_INTERACTION_BUDGET_MS, `[${engine}] first interaction took ${ms} ms, over ${FIRST_INTERACTION_BUDGET_MS}`);
+    } finally {
+      await page.close();
+    }
+  },
+  // The ▶ ends the sentence that introduces the window, in every language, and the window follows it.
+  async 'window-marker-inline'(browser, engine) {
+    for (const locale of WINDOW_LOCALES) {
+      await withWindow(browser, engine, { locale, settle: false }, async (page) => {
+        await page.waitForSelector(`moss-demo-marker[name="${WINDOW_SCENE}"]`);
+        const at = await page.evaluate((name) => {
+          const marker = document.querySelector(`moss-demo-marker[name="${name}"]`);
+          const p = marker.closest('p');
+          const win = document.querySelector('moss-window-demo');
+          return {
+            words: p ? p.textContent.replace(marker.textContent, '').trim().length : 0,
+            last: p?.lastElementChild === marker,
+            windowAfter: !!p && !!(p.compareDocumentPosition(win) & Node.DOCUMENT_POSITION_FOLLOWING),
+          };
+        }, WINDOW_SCENE);
+        assert(at.words > 0 && at.last && at.windowAfter, `[${engine}] ${locale}: the ▶ is not at the end of the sentence above the window: ${JSON.stringify(at)}`);
+      });
+    }
+  },
   async 'window-narrow'(browser, engine) {
     const { page } = await openWindow(browser, engine, { width: 390, settle: false });
     try {
-      await page.waitForSelector(PREVIEW_FRAME);
-      const layout = await page.evaluate(() => {
-        const wrap = document.querySelector('moss-window-demo .moss-demo__preview-wrap');
-        const editor = wrap.previousElementSibling;
-        return { stacked: wrap.offsetTop > editor.offsetTop, overflow: document.documentElement.scrollWidth - innerWidth };
-      });
-      assert(layout.stacked && layout.overflow <= 1, `[${engine}] at 390px the window is not stacked without sideways scroll: ${JSON.stringify(layout)}`);
+      await waitWindow(page, ({ host }) => Boolean(host));
+      const layout = await inWindow(page, ({ shellDoc, editor, host }) => ({
+        stacked: host.getBoundingClientRect().top >= editor.getBoundingClientRect().bottom - 1,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        inner: shellDoc.documentElement.scrollWidth - shellDoc.documentElement.clientWidth,
+      }));
+      assert(layout.stacked && layout.overflow <= 1 && layout.inner <= 1, `[${engine}] at 390px the window is not stacked without sideways scroll: ${JSON.stringify(layout)}`);
       await windowDone(page);
-      const seen = await page.evaluate(() => {
-        const r = document.querySelector('moss-window-demo .moss-demo__preview-wrap').getBoundingClientRect();
-        return r.top < innerHeight && r.bottom > 0;
-      });
-      assert(seen, `[${engine}] at 390px the preview did not come into view while the scene typed`);
+      const box = await previewBox(page);
+      assert(box.y < 800 && box.y + box.height > 0, `[${engine}] at 390px the preview did not come into view while the scene typed`);
       await waitWindow(page, ({ paneText, arg }) => paneText.includes(arg), (await sceneText('en')).slice(0, 12), 8000)
         .catch(() => { throw new Error(`[${engine}] at 390px the preview does not show the typed text`); });
     } finally {
       await page.close();
     }
+  },
+
+  // The shipped divider: a drag moves the split both ways, and the release ends it.
+  async 'window-divider-drag'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const split = () => inWindow(page, ({ shellDoc }) => ({
+        editor: Math.round(shellDoc.getElementById('moss-docs-editor').getBoundingClientRect().width),
+        divider: shellDoc.getElementById('moss-webview-divider').getBoundingClientRect().toJSON(),
+        dragging: shellDoc.body.classList.contains('divider-dragging'),
+        stacked: shellDoc.body.classList.contains('docs-window-stacked'),
+      }));
+      const start = await split();
+      if (start.stacked) {
+        assert(start.divider.width === 0, `[${engine}] the stacked window still shows the divider`);
+        return;
+      }
+      const drag = async (by) => {
+        const shell = await page.locator(SHELL_FRAME).boundingBox();
+        const { divider } = await split();
+        const x = shell.x + divider.x + divider.width / 2;
+        const y = shell.y + shell.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let i = 1; i <= 12; i++) await page.mouse.move(x + (by * i) / 12, y);
+        await page.mouse.up();
+        await page.waitForTimeout(300);
+        return split();
+      };
+      const left = await drag(-120);
+      assert(Math.abs(left.editor - (start.editor - 120)) <= 2 && !left.dragging, `[${engine}] dragging the divider 120px left: ${JSON.stringify({ from: start.editor, to: left.editor, dragging: left.dragging })}`);
+      const right = await drag(200);
+      assert(Math.abs(right.editor - (left.editor + 200)) <= 2 && !right.dragging, `[${engine}] dragging the divider 200px right: ${JSON.stringify({ from: left.editor, to: right.editor, dragging: right.dragging })}`);
+    });
+  },
+
+  // A press the stub refuses says so beside the control, inside the window, until the next input.
+  async 'window-refusal'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const publish = page.frameLocator(SHELL_FRAME).locator('.moss-publish-button');
+      if (!(await publish.isVisible())) return; // stacked: the window shows no app controls
+      await publish.click();
+      const note = () => inWindow(page, ({ shellDoc }) => {
+        const shown = shellDoc.querySelector('.docs-window-refusal');
+        const control = shellDoc.querySelector('.moss-publish-button').getBoundingClientRect();
+        const r = shown?.getBoundingClientRect();
+        const view = shellDoc.documentElement;
+        return shown && {
+          text: shown.textContent,
+          inside: r.left >= 0 && r.top >= 0 && r.right <= view.clientWidth && r.bottom <= view.clientHeight,
+          gap: Math.max(r.top - control.bottom, control.top - r.bottom),
+        };
+      });
+      const want = string('en', 'onlyInApp');
+      const seen = await note();
+      assert(seen && seen.text === want && seen.inside && seen.gap <= 12, `[${engine}] pressing Publish: ${JSON.stringify(seen)}`);
+      await page.waitForTimeout(3000);
+      assert((await note())?.text === want, `[${engine}] the note went before the reader's next input`);
+      await editorBody(page).click();
+      assert(!(await note()), `[${engine}] the note stayed after a click in the editor`);
+    });
   },
 };
 
