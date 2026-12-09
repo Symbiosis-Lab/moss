@@ -48,6 +48,8 @@ export function demoCommands(v: Vault): Partial<EngineClient> {
     createFiles: async (files) => v.createFiles(files),
     createFolder: async (parent, name) => v.createFolder(parent, name),
     renameEntryWithRefs: async (from, to) => v.renameEntryWithRefs(from, to),
+    pageDestination: async (page) => v.pageDestination(page),
+    createForPage: async (page, kind, name, frontmatter) => v.createForPage(page, kind, name, frontmatter ?? {}),
     moveEntries: async (paths, dir) => v.moveEntries(paths, dir),
     undoRename: async (id) => v.undoRename(id),
     duplicateEntry: async (path) => v.duplicateEntry(path),

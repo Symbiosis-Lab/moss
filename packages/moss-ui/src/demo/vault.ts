@@ -324,6 +324,55 @@ export class Vault {
     return ok(created);
   }
 
+  private relative(abs: string): string {
+    return abs.slice(this.root.length).replace(/^\//, "");
+  }
+
+  /** A new entry for a page goes in its folder when the page is that folder's own page, else in a folder named for it.
+   *  The app's rule is `destination_for_page` in crates/moss-build/src/editor/rename_plan/create_for_page.rs; engine.test.ts holds this to its tests. */
+  pageDestination(page: string): EngineResult<{ dir: string; becomes_folder: boolean }> {
+    const rec = this.files.get(page);
+    if (!rec) return err(`No such file: ${page}`);
+    const parent = parentOf(page);
+    const dir = this.relative(parent);
+    const folderName = parent === this.root ? this.rootName : baseName(parent);
+    const name = stem(baseName(page)).toLowerCase();
+    if (rec.frontmatter.home === true || ["index", "readme", "_index", "main"].includes(name) || name === folderName.toLowerCase()) {
+      return ok({ dir, becomes_folder: false });
+    }
+    return ok({ dir: dir ? `${dir}/${stem(baseName(page))}` : stem(baseName(page)), becomes_folder: true });
+  }
+
+  /** Makes the page's folder if it needs one, then the page or folder in it; the reference is the name alone. */
+  createForPage(page: string, kind: "page" | "folder", name: string, frontmatter: Record<string, JsonValue>): EngineResult<{ path: string; reference: string; summary: RenameRefsSummary }> {
+    const dest = this.pageDestination(page);
+    if (dest.status === "error") return dest;
+    const clean = sanitizeName(name);
+    let moved: Moved[] = [];
+    if (dest.data.becomes_folder) {
+      const folder = join(this.root, dest.data.dir);
+      const made = this.createFolder(parentOf(folder), baseName(folder));
+      if (made.status === "error") return made;
+      const result = this.moveEntries([page], folder);
+      if (result.status === "error") return result;
+      moved = result.data.moved;
+    }
+    const inDir = join(this.root, dest.data.dir);
+    let dir = inDir;
+    if (kind === "folder") {
+      const made = this.createFolder(inDir, clean);
+      if (made.status === "error") return made;
+      dir = made.data;
+    }
+    const created = this.createFiles([{ dir, name: kind === "folder" ? clean : withMdExt(clean), frontmatter }]);
+    if (created.status === "error") return created;
+    return ok({
+      path: this.relative(created.data[0]),
+      reference: kind === "folder" ? `![[${clean}/]]` : `[[${stem(withMdExt(clean))}]]`,
+      summary: this.summarize(moved),
+    });
+  }
+
   createFolder(parentDir: string, name: string): EngineResult<string> {
     const clean = sanitizeName(name);
     const abs = join(parentDir, clean);

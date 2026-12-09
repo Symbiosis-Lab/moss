@@ -113,6 +113,9 @@ const TARGETS = {
   // The + of the empty line the caret is in.
   'insert.plus': (doc) => doc.querySelector('.cm-plus'),
   'insert.callout': (doc) => doc.querySelector('.cm-slash-menu [data-name="callout"]'),
+  // The `[[` completion's "Create page" row. The completion appends its Create rows last, page then
+  // folder, so it is the next-to-last row in every locale.
+  'completion.createPage': (doc) => doc.querySelector('.cm-tooltip-autocomplete li:nth-last-child(2)'),
   'text.word': firstWord,
   'text.end': textEnd,
   'format.bold': (doc) => doc.querySelector('.insert-bar.visible [data-fmt="bold"]'),
