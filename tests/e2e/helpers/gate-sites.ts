@@ -49,7 +49,7 @@ const THEME_CSS = /\/_moss\/theme\/style\.[a-f0-9]+\.css/;
 
 // ── Task 2.1: @layer cascade contract ────────────────────────────────────────
 // A token override and a plain selector override, both in the user's theme
-// sheet, which moss links with layer="themes". Both must beat moss's own
+// sheet, which moss imports into layer(themes). Both must beat moss's own
 // layers. Served by playwright/customization-cascade.config.ts.
 export const CASCADE_GATE: ScratchSiteSpec = {
   name: "cascade-gate",
@@ -349,8 +349,8 @@ About page.
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- moss site CSS — inside @layer shortcodes -->
   <link rel="stylesheet" href="${requireLinkHref(indexHtml, MOSS_CSS, "the moss stylesheet")}">
-  <!-- user theme CSS — loaded with layer="themes" (themes > shortcodes) -->
-  <link rel="stylesheet" href="${requireLinkHref(indexHtml, THEME_CSS, "the theme stylesheet")}" layer="themes">
+  <!-- user theme CSS, in layer(themes) (themes > shortcodes) -->
+  <style>@import url("${requireLinkHref(indexHtml, THEME_CSS, "the theme stylesheet")}") layer(themes);</style>
 </head>
 <body>
   <article>
@@ -386,8 +386,7 @@ About page.
 //
 // Inline styles in the probe, so it does not depend on any class name in the
 // built CSS — we read back the resolved value of the custom properties
-// themselves. The theme link carries layer="themes" so the :root override
-// is live.
+// themselves. The theme is imported into layer(themes) as moss does.
 const uiAccentProbe = (indexHtml: string) => {
   const themeCss = findLinkHref(indexHtml, THEME_CSS); // absent on the default site by design
   return {
@@ -398,7 +397,7 @@ const uiAccentProbe = (indexHtml: string) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="${requireLinkHref(indexHtml, MOSS_CSS, "the moss stylesheet")}">${
-    themeCss ? `\n  <link rel="stylesheet" href="${themeCss}" layer="themes">` : ""
+    themeCss ? `\n  <style>@import url("${themeCss}") layer(themes);</style>` : ""
   }
   <style>
     #chrome-probe { color: var(--moss-color-ui-accent); }

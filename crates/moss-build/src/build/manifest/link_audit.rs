@@ -178,10 +178,16 @@ pub fn url_attr_values(html: &str) -> Vec<String> {
 }
 
 /// The `url_attr_values` of `html` this module judges, once each: the
-/// root-relative ones, which is what a seal remembers per page.
+/// root-relative ones, which is what a seal remembers per page. A theme is
+/// linked by `<style>@import url("…")`, so each `@import` statement counts
+/// too (in page text its quotes are escaped, so prose never matches).
 pub(crate) fn root_relative_urls(html: &str) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut urls = url_attr_values(html);
+    for statement in html.split("@import").skip(1) {
+        let statement = statement.split(';').next().unwrap_or_default();
+        urls.extend(crate::build::render::css_import_urls(&format!("@import{statement};")));
+    }
     urls.retain(|href| candidate_keys(href).is_some() && seen.insert(href.clone()));
     urls
 }

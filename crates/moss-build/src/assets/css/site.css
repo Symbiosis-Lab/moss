@@ -117,7 +117,7 @@
 /* field-focus:start */
 /* `:focus`, not `:focus-visible`: a text field matches both whenever focused.
    Underline fields draw their resting edge through `--moss-field-edge` so a sheet outside the layers (comments, a landing's own underline) can read the focus colour.
-   `!important` because a theme's unlayered `:focus-visible { outline }` outranks this layer and would draw a box around the underline.
+   `!important` because a theme's `:focus-visible { outline }` outranks this layer and would draw a box around the underline.
    Not on a `<select>`: WebKit paints no box-shadow on one, so its outline is its only focus mark. */
 .moss-input:where(:not(select)):focus,
 .comment-field:focus,
@@ -139,7 +139,7 @@
 /* field-focus:end */
 
 /* A bordered field takes the same edge on all four sides. `!important` because a
-   theme's unlayered `:focus-visible { outline }` would otherwise draw a second
+   theme's `:focus-visible { outline }` would otherwise draw a second
    box; the class is doubled to outrank a component's own border rule. */
 .moss-input--boxed.moss-input--boxed:focus {
   border-color: var(--moss-focus-ring);
@@ -1767,7 +1767,7 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   /* One status line across: size and line height come from the same sources as
      the status text (a theme sets line height on the form, not the slot or the
      status). The geometry is important: inside moss's layer that outranks a
-     theme's unlayered button rules, so the mark stays a circle; colour and
+     theme's button rules, so the mark stays a circle; colour and
      border remain the theme's. */
   font-size: var(--moss-subscribe-status-size, 0.95rem) !important;
   line-height: inherit !important;

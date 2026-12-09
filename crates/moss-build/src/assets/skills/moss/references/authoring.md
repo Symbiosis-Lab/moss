@@ -286,13 +286,12 @@ moss marks the current page's nav link with a 2px rule under it (`.main-nav a.ac
 Never write `@layer` in your `style.css` — moss handles cascade order for you.
 
 moss declares the order once, `@layer reset, tokens, base, layout, shortcodes,
-plugins, themes;`, and links your stylesheet with an explicit layer assignment:
-`<link rel="stylesheet" href="/_moss/theme/style.<hash>.css" layer="themes">`.
+plugins, themes;`, and imports your stylesheet into the last layer:
+`<style>@import url("/_moss/theme/style.<hash>.css") layer(themes);</style>`.
 `themes` is last, so your rules beat every built-in rule wherever they appear in
 the document. You never need `!important`.
 
-A `@layer` block written inside your own `style.css` creates a *nested* layer
-inside `themes` and changes precedence unpredictably. Write plain CSS.
+A `@layer` block written inside your own `style.css` becomes a layer nested inside `themes`: it still beats moss, but every plain rule in your stylesheet beats it, whatever the specificity. It only adds a second order to keep in your head. Write plain CSS.
 
 A raw `<style>` block in a page body is not in any layer, so its rules beat every theme rule, yours included. Build notes name the page; put those rules in `.moss/theme/style.css` instead, where they stay in `themes` and can be overridden.
 
@@ -326,7 +325,7 @@ moss draws a card, a list and a divider the same way wherever they appear: a fol
 Consequences you can rely on:
 
 - `.moss/theme/style.css` is served at `/_moss/theme/style.css` (content-hashed)
-  and linked with `layer="themes"`, which is why your rules win — see the
+  and imported into `layer(themes)`, which is why your rules win — see the
   cascade section above, not source order.
 - Sibling assets resolve **relatively**: `url("grain.png")` in `style.css`
   points at `.moss/theme/grain.png` → `/_moss/theme/grain.png`. Drop fonts,

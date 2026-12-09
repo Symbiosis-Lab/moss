@@ -244,8 +244,7 @@ impl PageChromeContext<'_, '_> {
             user_css_link: Some(format!(
                 "{}{}",
                 self.assets.has_user_css.then(|| format!(
-                    "{}<link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">",
-                    if generated { "\n    " } else { "" }, paths.user_css_path(),
+                    "{}{}", if generated { "\n    " } else { "" }, themes_layer_import(&paths.user_css_path()),
                 )).unwrap_or_default(),
                 page_css_link,
             )).filter(|tags| !tags.is_empty()),
@@ -329,14 +328,14 @@ impl PageOwnedAssets {
     }
 
     fn href(owned: &Owned, paths: &PathResolver) -> String {
-        escape_html_attr(&format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash))
+        format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash)
     }
 
-    /// The `<link>` for the page's stylesheet, with its leading indent, or `""`.
+    /// The import of the page's stylesheet, with its leading indent, or `""`.
     pub fn link(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.css.as_ref()).map_or_else(
             String::new,
-            |css| format!("\n    <link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">", Self::href(css, paths)),
+            |css| format!("\n    {}", themes_layer_import(&Self::href(css, paths))),
         )
     }
 
@@ -344,9 +343,54 @@ impl PageOwnedAssets {
     pub fn script(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.js.as_ref()).map_or_else(
             String::new,
-            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", Self::href(js, paths)),
+            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", escape_html_attr(&Self::href(js, paths))),
         )
     }
+}
+
+/// A stylesheet imported into the `themes` cascade layer. Browsers ignore a
+/// `layer` attribute on `<link>`; `@import … layer()` is the standard form.
+/// `<style>` is raw text, so the URL is a CSS string and `<` is escaped so
+/// it can never close the element. It needs no `style-src` beyond the inline
+/// `<style>` moss already ships.
+pub(crate) fn themes_layer_import(href: &str) -> String {
+    let mut url = String::with_capacity(href.len());
+    for c in href.chars() {
+        match c {
+            '\\' | '"' => { url.push('\\'); url.push(c); }
+            '<' => url.push_str("\\3c "),
+            c if c.is_control() => url.push_str(&format!("\\{:x} ", u32::from(c))),
+            c => url.push(c),
+        }
+    }
+    format!(r#"<style>@import url("{url}") layer(themes);</style>"#)
+}
+
+/// The URL of every top-level `@import` in `css`, as written.
+pub(crate) fn css_import_urls(css: &str) -> Vec<String> {
+    use cssparser::Token;
+    let mut input = cssparser::ParserInput::new(css);
+    let mut parser = cssparser::Parser::new(&mut input);
+    let mut urls = Vec::new();
+    let mut after_import = false;
+    while let Ok(token) = parser.next() {
+        let url = match token.clone() {
+            Token::AtKeyword(name) => {
+                after_import = name.eq_ignore_ascii_case("import");
+                continue;
+            }
+            Token::UnquotedUrl(url) | Token::QuotedString(url) if after_import => Some(url.to_string()),
+            Token::Function(name) if after_import && name.eq_ignore_ascii_case("url") => parser
+                .parse_nested_block(|p| -> Result<String, cssparser::ParseError<'_, ()>> {
+                    Ok(p.expect_string()?.to_string())
+                })
+                .ok(),
+            _ => None,
+        };
+        after_import = false;
+        urls.extend(url);
+    }
+    urls
 }
 
 /// The members-only version of every members page among the `published`
@@ -368,4 +412,26 @@ pub(super) fn render_gated_pages<'d>(
         let html = super::html::render_page(context, Some(&whole), crate::build::render::lang_roots::is_language_root(&doc.url_path), None)?;
         Ok((address.gated(), html))
     }).collect()
+}
+
+#[cfg(test)]
+mod theme_import_tests {
+    use super::{css_import_urls, themes_layer_import};
+
+    #[test]
+    fn the_import_reads_back_the_url_it_was_given() {
+        let href = r#"/a "b"\c</style>.css"#;
+        let tag = themes_layer_import(href);
+        assert!(!tag.trim_end_matches("</style>").contains("</style"), "{tag}");
+        let css = tag.strip_prefix("<style>").and_then(|t| t.strip_suffix("</style>")).unwrap();
+        assert!(css.ends_with(" layer(themes);"), "{css}");
+        assert_eq!(css_import_urls(css), vec![href.to_string()]);
+    }
+
+    #[test]
+    fn every_import_form_is_read_and_nothing_else() {
+        let css = r#"@charset "utf-8"; @import "/a.css"; @import url(/b.css) layer(x);
+            @IMPORT url( "/c.css" ); /* @import "/no.css"; */ p { background: url("/no.png") }"#;
+        assert_eq!(css_import_urls(css), vec!["/a.css", "/b.css", "/c.css"]);
+    }
 }

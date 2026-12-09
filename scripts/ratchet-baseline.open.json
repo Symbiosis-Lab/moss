@@ -277,7 +277,8 @@
         "crates/moss-build/src/cli/doctor.rs:89": 1,
         "crates/moss-build/src/cli/agents/skill_package.rs:229": 1,
         "crates/moss-build/src/syndication/shape.rs:278": 1,
-        "crates/moss-build/src/syndication/shape.rs:306": 1
+        "crates/moss-build/src/syndication/shape.rs:306": 1,
+        "crates/moss-build/src/build/render/page_chrome.rs:373": 1
       }
     },
     "raw_z_index": {

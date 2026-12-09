@@ -7787,20 +7787,12 @@ mod og_url_tests {
             cards.iter().map(|c| c.served_path().as_str()).collect::<Vec<_>>()
         );
     }
-    /// The user theme `<link>` must carry `layer="themes"`.
-    ///
-    /// Without the attribute the sheet is *unlayered*, and unlayered rules beat
-    /// every layer rather than sitting above them. No computed-style check can
-    /// see the difference — the user's rules win either way — so the failure is
-    /// silent until something that should outrank the user's sheet cannot.
-    ///
-    /// This assertion lived in the customization-cascade playwright gate, which
-    /// booted chromium AND webkit to read one attribute off one element. It is
-    /// a string the emitter either writes or does not. The cascade *outcome*
-    /// stays in that gate, where only a real engine can resolve layer
-    /// precedence; this does not.
+    /// The user theme is imported into the `themes` layer. Browsers ignore a
+    /// `layer` attribute on `<link>`, which left the sheet unlayered, beating
+    /// every layer. Whether the engine resolves the layer is the
+    /// customization-cascade gate's job; this pins the markup.
     #[test]
-    fn user_theme_link_is_loaded_into_the_themes_layer() {
+    fn user_theme_is_imported_into_the_themes_layer() {
         let homepage = make_doc("Home", "index.html");
         let page = make_doc("Page", "page/index.html");
         let all_docs = vec![homepage, page.clone()];
@@ -7841,9 +7833,9 @@ mod og_url_tests {
         .expect("generate_html_collect_og should succeed");
 
         assert!(
-            html.contains(r#"/_moss/theme/style.abc123.css" layer="themes""#),
-            "the user theme stylesheet must be linked with layer=\"themes\"; an \
-             unlayered sheet outranks every layer instead of sitting above them. Got: {}",
+            html.contains(r#"<style>@import url("/_moss/theme/style.abc123.css") layer(themes);</style>"#),
+            "the user theme must be imported into layer(themes); an unlayered sheet \
+             outranks every layer instead of sitting above them. Got: {}",
             html.lines()
                 .find(|l| l.contains("theme/style"))
                 .unwrap_or("<no theme link emitted>")

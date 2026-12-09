@@ -2528,7 +2528,7 @@ test.describe(REACH, () => {
   const pageState = (preview: Frame) => preview.evaluate(() => {
     const els = Array.from(document.querySelectorAll('*'));
     const styles = els.map((el) => ['', '::before'].map((p) => { const cs = getComputedStyle(el, p || null); return `${cs.color}|${cs.paddingBlockStart}|${cs.transitionProperty}`; }).join(';')).join('\n');
-    const theme = Array.from(document.styleSheets).filter((s) => s.href?.includes('/_moss/theme/')).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
+    const theme = Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[]).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
     return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
   });
 
@@ -2622,8 +2622,8 @@ test.describe(REACH, () => {
       expect(onDisk(), 'the file after a cancelled drag').toBe(source);
 
       // A drag to the last step and its release: one line written, the page shows it after the rebuild with nothing laid over it.
-      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets)) if (s.href?.includes('/_moss/theme/')) (s as { marked?: true }).marked = true; });
-      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).some((s) => s.href?.includes('/_moss/theme/') && !(s as { marked?: true }).marked
+      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[])) (s as { marked?: true }).marked = true; });
+      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[]).some((s) => !(s as { marked?: true }).marked
         && Array.from(s.cssRules).some((r) => (r as CSSStyleRule).style?.getPropertyValue(t).trim() === v)), [token, value]).catch(() => false);
       await sheetMark();
       await page.mouse.move(at(0), y);
