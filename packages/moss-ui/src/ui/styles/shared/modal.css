@@ -126,7 +126,8 @@
    base `left: 50%` centering stands. */
 body.moss-action-panel-open .moss-modal {
   left: calc(50% + var(--action-panel-width) / 2);
-  max-width: calc(100% - var(--action-panel-width) - 32px);
+  /* A band under 480px spares no margin: the dialog takes all of it. */
+  max-width: calc(100% - var(--action-panel-width) - clamp(0px, 100% - var(--action-panel-width) - 448px, 32px));
 }
 
 /* Shells reserve the title row only when they actually mount it. Editor

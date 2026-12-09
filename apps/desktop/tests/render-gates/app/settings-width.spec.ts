@@ -37,7 +37,6 @@ async function misfits(page: Page): Promise<{ past: string[]; cut: string[] }> {
 }
 
 // Beside the editor, the last two stand on either side of the step where the rail leaves the page's side.
-// Beside a sign-in page the window, not the band, decides that step, so at 922 the rail stands beside a narrow page.
 const editor = (band: number) => ({ window: band + 390, inset: 390 });
 // A sign-in page opens at the window over 1 + φ, never under 390.
 const signIn = (window: number) => ({ window, panel: Math.max(390, Math.round(window / 2.618)) });
@@ -64,6 +63,24 @@ for (const [region, { window, ...layout }] of LAYOUTS)
         expect(await content.evaluate((el) => el.childElementCount)).toBeGreaterThan(0);
         expect(past).toEqual([]);
       });
+
+// The modal's own width decides where the rail stands and how wide the page's margins are. With no panel
+// those steps fall where they always have, at 920 and 480 windows; a sign-in page narrows the modal past them.
+const STEPS = [
+  ['a 920 window', { window: 920 }, 'above', 32], ['a 921 window', { window: 921 }, 'beside', 32],
+  ['a 480 window', { window: 480 }, 'above', 16], ['a 481 window', { window: 481 }, 'above', 32],
+  ['a 922 window beside a sign-in page', signIn(922), 'above', 32],
+] as const;
+for (const [region, { window, ...layout }, rail, margin] of STEPS)
+  test(`the rail stands ${rail} the page, with ${margin}px margins, at ${region}`, async ({ page }) => {
+    await page.setViewportSize({ width: window, height: 760 });
+    await openSettings(page, 'deployment', { locale: 'en', ...layout, answers });
+    await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
+    const railBox = (await page.locator('.moss-settings-rail').boundingBox())!;
+    const pageBox = (await page.locator('.moss-settings-content').boundingBox())!;
+    expect(railBox.y + railBox.height <= pageBox.y + 1 ? 'above' : 'beside').toBe(rail);
+    await expect(page.locator('.moss-settings-content')).toHaveCSS('padding-left', `${margin}px`);
+  });
 
 const DOMAIN = 'example.com';
 const records = [

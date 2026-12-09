@@ -363,7 +363,7 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-forms__choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--moss-space-xs) var(--moss-space-sm); margin-top: var(--moss-space-xs); font-size: 13px; }
 
 /* A delivery state: the rail's status dot, then its words. */
-.moss-forms__lamp { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.moss-forms__lamp { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .moss-forms__lamp .moss-settings-tabs-dot,
 .moss-forms__alert .moss-settings-tabs-dot { position: static; flex: none; }
 
