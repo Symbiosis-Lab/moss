@@ -17,8 +17,18 @@ To link to a page, type `[[` and pick it from the list. The link follows the pag
 
 - `[[Folders and pages|your own words]]` shows your words instead of the page's name.
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
+- `[[Analytics#^skipped]]` goes to one paragraph you named.
 
 To link to another site, select some words and paste the address over them.
+
+### Name a paragraph or a list
+
+To link to a paragraph that has no heading, or to show it on another page, give it a name. At its end, type a space, `^` and a name of plain letters, digits and hyphens. Readers don't see the name. The page's address with `#` and the name goes straight to it: `/#about` takes a menu link to that paragraph on your front page.
+
+- `- Tuesday 9–5 ^tuesday` names one item of a list.
+- `^hours` on a line of its own, right after a list, a quote, a callout or a table, names all of it.
+
+Don't give a paragraph the same name as a heading on its page.
 
 ## Show a picture or file
 
