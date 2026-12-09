@@ -15,14 +15,9 @@
 //!
 //! Pagefind is the archetypal **generation-free** worker: its output is a pure
 //! function of the emitted page set, referenced by a fixed URL, and its cost
-//! scales with *corpus size* (386 pages) rather than *delta size* (1 page).
-//! Indexing a real 386-page site takes ~5.2 s, and most of that is not even the index
-//! build: `get_files()` is `build_indexes()` (790–1070 ms) plus
-//! `write_files_to_memory()`, which gzips the ~8 MB bundle at
-//! `Compression::best()` single-threaded (2987–3723 ms). It used to be
-//! dispatched into the build's worker `JoinSet`, where the seal awaited it and
-//! the seal in turn held the stage-write lock the *next* build needed — so
-//! every save paid for the previous save's index.
+//! scales with *corpus size* rather than *delta size*: one edit re-indexes
+//! every page. A save must not wait for it while holding the stage-write lock
+//! the next save needs.
 //!
 //! [`search_lane`]: super::search_lane
 //!
@@ -226,8 +221,8 @@ pub struct IndexTiming {
     pub resegmented: usize,
     pub segment_ms: u128,
     pub fossick_ms: u128,
-    /// `get_files()` end to end: `build_indexes()` + `write_files_to_memory()`.
-    /// The gzip half dominates — see the note at the call site.
+    /// `get_files()` end to end: `build_indexes()` + `write_files_to_memory()`
+    /// (serialize and gzip).
     pub emit_bundle_ms: u128,
 }
 
@@ -691,20 +686,6 @@ pub(crate) fn index_pages(
                     return Ok(SearchIndex { files: Vec::new(), pages: readable, skipped, left_out, indexed });
                 }
 
-                // `get_files()` is `build_indexes()` PLUS `write_files_to_memory()`
-                // — and the second half dominates. It gzips the whole bundle at
-                // `Compression::best()`, single-threaded
-                // (pagefind-1.5.2/src/output/mod.rs:322-378). Measured split on a
-                // 386-page corpus: build_indexes 790-1070ms, serialize+gzip
-                // 2987-3723ms.
-                //
-                // This field used to be named `build_indexes_ms`, which attributed
-                // all of it to the index build. That conflation is what hid the
-                // real cost: it made a retained per-page
-                // index look like the lever, when ~78% of the time is a
-                // compression pass that a per-page index would not shrink.
-                // Renamed to `emit_bundle_ms` so the name cannot mislead again.
-                // Neither half has an incremental form in Pagefind's API.
                 let t_build = std::time::Instant::now();
                 let files = index
                     .get_files()

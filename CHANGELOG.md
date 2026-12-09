@@ -84,6 +84,7 @@ All notable changes to moss will be documented here.
 - With no `sort:`, a page's `order:` pins it in its own folder's listing. The rest keep their own date or title order, and a listing with at least half its pages numbered shows no dates or year headings. A page from another folder doesn't bring its number unless the listing explicitly uses `sort: order`. Subfolder cards can be pinned too, and count toward that half. An index moss generates without pins still lists newest first and groups by year when the style calls for it. In a series, the numbered steps come first, then the dated rest, oldest first.
 - Upcoming events list soonest first without pins or hidden dates when the author uses `when:upcoming` without an explicit sort. With `group:upcoming`, pins apply only to the rest of the list, after the upcoming events. A limited list takes the upcoming events first, so its one-slot version still shows the next event.
 - The sections button in the floating nav island is its ruler glyph alone: the current section's name no longer stands beside it, on any site and under `header = "none"`. A screen reader still hears "Sections on this page".
+- A build of a large site with search is faster after an edit: the search index's word list is put together on every core instead of one. On 10,000 pages, writing the index takes less than half as long.
 
 ### Fixed
 

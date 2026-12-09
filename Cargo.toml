@@ -28,9 +28,10 @@ too_many_lines = "warn"
 [patch.crates-io]
 pulldown-cmark = { git = "https://github.com/Symbiosis-Lab/pulldown-cmark", rev = "8ef4df2e74a767b38d0e312d0e1e393a7c2bd48b" }
 # pagefind: the 1.6.0 release plus `add_html_files`, which parses a batch of
-# pages in parallel, and parallel gzip of the bundle; both produce the same
-# bundle bytes as stock 1.6.0. RETIRE when a pagefind release carries them.
-pagefind = { git = "https://github.com/Symbiosis-Lab/pagefind", rev = "874e2154f3ca510073e40d3927fb70506310754f" }
+# pages in parallel, parallel gzip of the bundle, and a word index merged in
+# parallel shards; all produce the same bundle bytes as stock 1.6.0. RETIRE
+# when a pagefind release carries them.
+pagefind = { git = "https://github.com/Symbiosis-Lab/pagefind", rev = "f7150e5f530c8ea61f2668e8e3e58f7ab76a849f" }
 
 # Dev builds keep line tables for moss's own crates and none for dependencies,
 # and run the hot leaf crates optimised: image codecs, markdown and HTML
