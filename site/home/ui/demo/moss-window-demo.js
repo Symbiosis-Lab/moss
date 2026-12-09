@@ -1,11 +1,13 @@
-// `<moss-window-demo>`: the whole moss window, live — the editor (DemoFrameElement's own frame,
-// where scenes play) and the page preview beside it, which moss's engine renders from the
-// editor's folder after every command the editor sends, so the reader's own edits show too.
+// `<moss-window-demo>`: the whole moss window, live — one frame holding the app's own title bar
+// and divider (app-window.html), the editor left of the divider (where scenes play) and the page
+// preview right of it, which moss's engine renders from the editor's folder after every command
+// the editor sends, so the reader's own edits show too.
 //
 // Until the window is near the screen, or until Play under reduced motion or Save-Data, the
 // page's still of the window (the `<img>` it is made around) stands in and nothing loads.
 // Once half of it is on screen it plays its scene once; Play on the marker plays it again.
 import { DemoFrameElement } from './demo-frame.js';
+import { createDriver } from './driver.js';
 import * as windowSurface from './surfaces/window.js';
 import { string } from './strings.js';
 
@@ -23,11 +25,7 @@ class MossWindowDemo extends DemoFrameElement {
     super.connectedCallback();
     this.setAttribute('role', 'group');
     this.setAttribute('aria-label', string(this.locale, 'window'));
-    this.frameWrap.insertAdjacentHTML('afterend', `
-      <div class="moss-demo__frame-wrap moss-demo__preview-wrap">
-        <iframe class="moss-demo__frame" title="${string(this.locale, 'previewFrame')}"></iframe>
-      </div>`);
-    this.previewFrame = this.querySelector('.moss-demo__preview-wrap iframe');
+    this.shellFrame = this.frame;
     // The still only stands in for the window: it is not a picture that opens in the viewer.
     this.classList.add('no-viewer');
     if (this.still) {
@@ -48,11 +46,40 @@ class MossWindowDemo extends DemoFrameElement {
   loadFrame(signal) {
     if (!this.load && this.holdLoad) return new Promise(() => {});
     if (!this.load && !this.near) return new Promise((resolve) => { this.whenNear = () => resolve(this.loadFrame(signal)); });
-    return Promise.all([super.loadFrame(signal), this.loadPreview()]).then(() => {
+    return this.loadShell().then(() => Promise.all([super.loadFrame(signal), this.loadPreview()])).then(() => {
       if (signal.aborted) return;
       this.dataset.live = '';
       this.render();
     });
+  }
+
+  /** The window itself, once: a replay reloads only the editor inside it. Its editor frame becomes
+   * the frame scenes play in. */
+  loadShell() {
+    this.shellReady ??= new Promise((resolve) => {
+      this.shellFrame.addEventListener('load', resolve, { once: true });
+      this.shellFrame.src = new URL(`../app-window.html?lang=${encodeURIComponent(this.locale)}`, import.meta.url).href;
+    }).then(() => {
+      const doc = this.shellFrame.contentDocument;
+      const { editorFrame, previewFrame } = doc.defaultView.__docsWindow;
+      editorFrame.title = string(this.locale, 'frame');
+      previewFrame.title = string(this.locale, 'previewFrame');
+      this.frame = editorFrame;
+      this.previewFrame = previewFrame;
+      this.driver = createDriver({ frame: this.frame, frameWrap: this.frameWrap, pointerEl: this.pointerEl, findTarget: this.surface.findTarget });
+      // Dragging the divider or pressing the title bar is the reader taking over too.
+      doc.addEventListener('pointerdown', this.onEditorInteract, { capture: true });
+      this.syncShellTheme();
+    });
+    return this.shellReady;
+  }
+
+  syncShellTheme() {
+    const root = this.shellFrame.contentDocument?.documentElement;
+    if (!root) return;
+    const theme = document.documentElement.dataset.theme || 'light';
+    root.dataset.theme = theme;
+    root.dataset.chromeTheme = theme;
   }
 
   loadPreview() {
@@ -108,11 +135,6 @@ class MossWindowDemo extends DemoFrameElement {
     const previewDoc = this.previewFrame.contentDocument;
     if (!editorDoc?.defaultView?.__mossDemoFolder || previewDoc?.documentElement.dataset.ready !== '1') return;
     preview.show(previewDoc, { ...windowSurface.folderOf(editorDoc), toEnd: this.followScene });
-    // Stacked on a phone, the scene brings the preview up to show what the typing changed.
-    const wrap = this.querySelector('.moss-demo__preview-wrap');
-    if (this.phase === 'playing' && wrap.offsetTop > this.frameWrap.offsetTop) {
-      wrap.scrollIntoView({ block: 'nearest', behavior: this.reduced ? 'auto' : 'smooth' });
-    }
   }
 
   // The preview shows the end of the page, where a scene writes, until the reader takes over.
@@ -128,6 +150,7 @@ class MossWindowDemo extends DemoFrameElement {
 
   syncTheme() {
     super.syncTheme();
+    this.syncShellTheme();
     const doc = this.previewFrame?.contentDocument;
     if (doc?.documentElement?.dataset.ready === '1') preview.setTheme(doc, document.documentElement.dataset.theme || 'light');
   }
