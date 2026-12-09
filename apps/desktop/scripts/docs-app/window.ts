@@ -86,9 +86,29 @@ function watchInput(doc: Document | null): void {
 watchInput(document);
 for (const frame of [editorFrame, previewFrame]) frame.addEventListener('load', () => watchInput(frame.contentDocument));
 
+// Each app control asks for what the app does on its press. The window answers none of them, so
+// each press is refused. A command the app sends over IPC keeps its name; a control the app
+// handles in its own page sends `in_app_page`, which no IPC command answers.
+const IN_APP: [selector: string, command: string][] = [
+  ['.moss-publish-button', 'deploy_site'],
+  // The window shows the editor open, so the pencil would close it.
+  ['#moss-edit-button', 'close_editor_panel'],
+  ['#moss-add-plugin-button', 'get_available_channels'],
+  ['#moss-settings-button', 'in_app_page'],
+  ['.moss-syndication-button-primary', 'in_app_page'],
+  ['.moss-device-toggle', 'in_app_page'],
+  ['#btn-nav-back', 'in_app_page'],
+  ['#btn-nav-forward', 'in_app_page'],
+];
+for (const [selector, command] of IN_APP) {
+  document.querySelector(selector)?.addEventListener('click', () => {
+    invoke(command).catch(() => {});
+  });
+}
+
 /** Says beside the pressed control that it needs the app. */
 onRefusal(() => {
-  const control = pressed?.closest?.('button, [role="button"], a[href], input, select');
+  const control = pressed?.closest?.(IN_APP.map(([selector]) => selector).join(', '));
   if (!control || control.ownerDocument !== document) return;
   refusal?.remove();
   refusal = document.createElement('div');
@@ -101,11 +121,6 @@ onRefusal(() => {
   refusal.style.left = `${left}px`;
   const below = box.bottom + 6;
   refusal.style.top = `${below + refusal.offsetHeight <= innerHeight ? below : box.top - 6 - refusal.offsetHeight}px`;
-});
-
-// Publish asks for the publish the app runs, which the window has no site for.
-document.querySelector('.moss-publish-button')?.addEventListener('click', () => {
-  invoke('deploy_site').catch(() => {});
 });
 
 // The page that shows this window loads both panes, so a replay can reload the editor alone.

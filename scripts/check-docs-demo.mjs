@@ -1213,6 +1213,25 @@ const WINDOW_TESTS = {
       assert(!(await note()), `[${engine}] the note stayed after a click in the editor`);
     });
   },
+
+  async 'window-app-controls'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const shell = page.frameLocator(SHELL_FRAME);
+      if (!(await shell.locator('.moss-control-panel').isVisible())) return; // stacked: the window shows no app controls
+      const want = string('en', 'onlyInApp');
+      for (const selector of ['#moss-settings-button', '.moss-syndication-button-primary', '#moss-add-plugin-button', '#moss-edit-button', '.moss-device-toggle']) {
+        await shell.locator(selector).click();
+        const seen = await inWindow(page, ({ shellDoc, arg }) => {
+          const shown = shellDoc.querySelector('.docs-window-refusal');
+          const c = shellDoc.querySelector(arg).getBoundingClientRect();
+          const r = shown?.getBoundingClientRect();
+          return shown && { text: shown.textContent, gap: Math.max(r.top - c.bottom, c.top - r.bottom) };
+        }, selector);
+        assert(seen && seen.text === want && seen.gap <= 12, `[${engine}] pressing ${selector}: ${JSON.stringify(seen)}`);
+      }
+    });
+  },
 };
 
 // The spec file is the list: a row without a test, or a test without a row, is red.
