@@ -371,7 +371,7 @@ describe('tree/dnd: in-app drag and drop', () => {
     // resolve through the folder row under the pointer, so the rejection has
     // to be exercised against a row that would otherwise accept the drop.
     // child.md's current parent IS with-sub, so the same-parent guard fires.
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
@@ -413,7 +413,7 @@ describe('tree/dnd: in-app drag and drop', () => {
   test('drop of a folder onto its own descendant is rejected by canDropOneInto', async () => {
     // The cycle guard: with-sub dragged onto a folder inside with-sub. The
     // move command must never be asked to nest a folder in itself.
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: dir(PROJECT_ROOT, [
       dir(`${PROJECT_ROOT}/with-sub`, [dir(`${PROJECT_ROOT}/with-sub/inner`, [])]),
       file(`${PROJECT_ROOT}/index.md`),
@@ -516,7 +516,7 @@ describe('tree/dnd: in-app drag and drop', () => {
     // the per-file fire-and-forget loop. We assert:
     //   - moveEntries is called ONCE with both file paths + the target dir.
     //   - renameEntry is NOT called (no per-file rename loop).
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: threeFileTree() });
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -790,7 +790,7 @@ describe('drop targets, native drag-out and spring-load', () => {
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
     enterDirMode(fileTree);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: blogTree() });
 
     const assetsRow = container.querySelector<HTMLElement>('[data-path="assets"]');
@@ -1019,7 +1019,7 @@ describe('drop targets, native drag-out and spring-load', () => {
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
     enterDirMode(fileTree);
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: blogTree() });
 
     // Drag a tree-body file (readme.txt, at project root) …
@@ -1049,7 +1049,7 @@ describe('drop targets, native drag-out and spring-load', () => {
     // Single-file drags route through moveEntries (not renameEntry)
     // because startMultiRowDrag always sets draggedSelection (size=1 when
     // source is not in the selection), so the batch branch fires.
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: blogTree() });
 
     // Find a file to drag
@@ -1115,7 +1115,7 @@ describe('drop targets, native drag-out and spring-load', () => {
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
 
-    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockMoveEntries.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     mockListTree.mockResolvedValue({ status: 'ok', data: blogTree() });
 
     // Find file to drag and folder to drop on

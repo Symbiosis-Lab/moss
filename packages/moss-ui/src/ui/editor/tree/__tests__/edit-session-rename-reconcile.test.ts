@@ -75,7 +75,7 @@ describe('commitRename ordering survives reconcileSnapshot', () => {
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'about.md']) });
     mockRenameEntry.mockResolvedValue({
       status: 'ok',
-      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' },
+      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' },
     });
 
     registry = new EntryRegistry();

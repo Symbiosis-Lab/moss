@@ -97,6 +97,10 @@ pub struct RenamePlan {
     /// folder note's embed of its own folder that no spelling reaches now.
     #[serde(default)]
     pub left_as_written: Vec<String>,
+    /// Root-relative pages still in the cloud, so not read: any link they hold
+    /// to a moved file is left as it was, for the person to check.
+    #[serde(default)]
+    pub in_cloud: Vec<String>,
 }
 
 /// One edit actually written by [`apply_planned_moves`], with its position
@@ -140,8 +144,9 @@ pub struct RenameApplyResult {
     pub created_dirs: Vec<String>,
     /// Pages made by the same act as the moves, undone with them.
     pub created_files: Vec<CreatedFile>,
-    /// The plan's `left_as_written`, passed through for the caller to report.
+    /// The plan's `left_as_written` and `in_cloud`, passed through for the caller to report.
     pub left_as_written: Vec<String>,
+    pub in_cloud: Vec<String>,
 }
 
 /// The result of [`undo_applied`].
@@ -776,10 +781,15 @@ pub fn plan_moves(project_root: &Path, moves: &[(String, String)]) -> Result<Ren
 
     let mut edits: Vec<PlannedEdit> = Vec::new();
     let mut left_as_written: Vec<String> = Vec::new();
+    let mut in_cloud: Vec<String> = Vec::new();
     for rel in &pages_to_rewrite(&canonical_root, &pre_files, &resolved) {
         let abs = canonical_root.join(rel);
-        let source = match std::fs::read_to_string(&abs) {
-            Ok(s) => s,
+        let source = match crate::editor::content::read_vault_text_no_wait(&abs) {
+            Ok(Some(s)) => s,
+            Ok(None) => {
+                in_cloud.push(map_path(rel, &expanded));
+                continue;
+            }
             Err(_) => continue,
         };
         let from_source_post = map_path(rel, &expanded);
@@ -842,6 +852,7 @@ pub fn plan_moves(project_root: &Path, moves: &[(String, String)]) -> Result<Ren
         edits,
         file_moves,
         left_as_written,
+        in_cloud,
     })
 }
 

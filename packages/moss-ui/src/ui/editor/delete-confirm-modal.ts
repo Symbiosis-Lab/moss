@@ -173,14 +173,17 @@ export class DeleteConfirmModal extends OutcomeModal {
 
   private renderDisclosure(root: HTMLElement, hits: FileReferenceHit[]): void {
     root.innerHTML = '';
-    const n = hits.length;
+    // A page still in the cloud was not read: it is listed after the breaks, never counted as one.
+    const breaks = hits.filter((hit) => !hit.in_cloud);
+    hits = [...breaks, ...hits.filter((hit) => hit.in_cloud)];
+    const n = breaks.length;
     root.appendChild(this.title(
-      n === 1 ? t('tree.delete_breaks_one') : t('tree.delete_breaks_n', { n }),
+      n === 0 ? t('tree.delete_unchecked_title') : n === 1 ? t('tree.delete_breaks_one') : t('tree.delete_breaks_n', { n }),
     ));
 
     const p = document.createElement('p');
     p.className = 'moss-modal-body moss-text--muted';
-    p.textContent = t('tree.delete_ref_note');
+    p.textContent = n === 0 ? t('tree.delete_unchecked_note') : t('tree.delete_ref_note');
     root.appendChild(p);
 
     // Capped index of the inbound links about to break. Each row is two
@@ -197,14 +200,14 @@ export class DeleteConfirmModal extends OutcomeModal {
       file.textContent = hit.referencing_file.split('/').pop() || hit.referencing_file;
       const text = document.createElement('code');
       text.className = 'moss-modal-ref-text';
-      text.textContent = hit.ref_text;
+      text.textContent = hit.in_cloud ? t('tree.delete_ref_in_cloud') : hit.ref_text;
       li.append(file, text);
       ul.appendChild(li);
     }
-    if (n > MAX_LIST_ITEMS) {
+    if (hits.length > MAX_LIST_ITEMS) {
       const li = document.createElement('li');
       li.className = 'moss-modal-ref-item moss-modal-ref-more';
-      li.textContent = t('tree.delete_ref_more', { n: n - MAX_LIST_ITEMS });
+      li.textContent = t('tree.delete_ref_more', { n: hits.length - MAX_LIST_ITEMS });
       ul.appendChild(li);
     }
     root.appendChild(ul);

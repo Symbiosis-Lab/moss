@@ -465,6 +465,21 @@ async fn expanding_writes_out_ready_embeds_of_the_editors_text_and_leaves_the_ot
     assert_eq!(std::fs::read_to_string(root.join("reports/p.md")).unwrap(), saved, "nothing is written to disk");
 }
 
+/// An embedded note still in the cloud is fetched and written out, not left
+/// as an embed as if it could not be found.
+#[cfg(unix)]
+#[tokio::test]
+async fn expanding_fetches_an_embedded_note_still_in_the_cloud() {
+    use crate::build::icloud::pretend;
+    let (_d, root) = derived_site(&[("reports/p.md", "x\n"), ("reports/away.md", "# Away\n\nfar text\n")]);
+    let away = std::fs::canonicalize(root.join("reports/away.md")).unwrap();
+    let _away = pretend::evicted_until_requested(&away);
+    let host = TestHost::site(&root);
+    let out: Value = ok(dispatch(&host, "expand_derived", json!({ "pagePath": "reports/p.md", "content": "![[away]]\n" })).await).await;
+    assert!(out["content"].as_str().unwrap().contains("far text"), "{out}");
+    assert!(pretend::requests_for(&away) > 0, "the note's download was asked for");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn site_facts_answer_through_a_symlinked_root() {

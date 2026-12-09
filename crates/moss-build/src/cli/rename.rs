@@ -109,19 +109,34 @@ fn rename_in(args: &[String], cwd: &Path, home: Option<&Path>) -> Result<String,
     let mut line = format!("Renamed {} → {} ({outcome})", args[0], args[1]);
     let left = &result.left_as_written;
     if !left.is_empty() {
-        let mut names: Vec<&str> = left.iter().map(String::as_str).collect();
-        names.sort_unstable();
-        names.dedup();
-        let shown = names.iter().take(5).copied().collect::<Vec<_>>().join(", ");
-        let more = if names.len() > 5 { format!(" and {} more", names.len() - 5) } else { String::new() };
         line.push_str(&format!(
-            "\n{} link{} not rewritten; check {} by hand: {shown}{more}",
+            "\n{} link{} not rewritten; check {} by hand: {}",
             left.len(),
             if left.len() == 1 { " was" } else { "s were" },
             if left.len() == 1 { "it" } else { "them" },
+            first_five(left),
+        ));
+    }
+    let away = &result.in_cloud;
+    if !away.is_empty() {
+        line.push_str(&format!(
+            "\n{} page{} still in the cloud, not checked for links: {}",
+            away.len(),
+            if away.len() == 1 { "" } else { "s" },
+            first_five(away),
         ));
     }
     Ok(line)
+}
+
+/// The distinct names, sorted, at most five of them, then how many more.
+fn first_five(names: &[String]) -> String {
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+    names.sort_unstable();
+    names.dedup();
+    let shown = names.iter().take(5).copied().collect::<Vec<_>>().join(", ");
+    let more = if names.len() > 5 { format!(" and {} more", names.len() - 5) } else { String::new() };
+    format!("{shown}{more}")
 }
 
 #[cfg(test)]
