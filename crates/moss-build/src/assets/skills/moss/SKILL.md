@@ -11,10 +11,10 @@ moss turns a folder of markdown into a portable, semantic website, and your job 
 ## What are you doing?
 
 - **Starting a site in an empty folder** → `moss guide example`: the first steps, the folder shape and the files to copy.
-- **Deciding how a site should look**, a new one or a redesign → `moss guide design`: first ask the person for a mood board, a reference library or sites they admire; then research and a visionary version before any CSS.
+- **Redesigning a site or deciding how one should look** ("redesign this site with moss", "make this site look better"), whether or not it is a moss folder yet → `moss guide design`. One loop: the mood board and local references, prior-art research by subagents, two or three visionary versions for the person to pick from, then the build; it also names collections of public-domain pictures to fetch from. A site not in moss yet is imported first, as that topic's opening says.
 - **Writing pages or styling a site**, in one language or several → `moss guide authoring`.
 - **Bringing an existing website, a folder of files or a spreadsheet of items into moss** → `moss guide importing`.
-- **Importing a site and redesigning it**, so it looks better than the original while the folder stays easy to edit → `moss guide import-and-redesign`.
+- **The import half of a redesign**: importing the site, measuring the original, the prototype and the handover → `moss guide import-and-redesign`. Its look comes from the design loop above.
 - **Building a plugin** (deploy, syndicate, comments, anything needing the network or an external API) → `moss guide plugins`.
 - **Putting the site online**, on mosspub.com, another host or a custom domain → `moss guide publishing`.
 - **Fixing a build, plugin or shortcode that misbehaves** → `moss guide debugging`.
