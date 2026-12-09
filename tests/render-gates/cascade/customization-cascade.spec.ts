@@ -67,3 +67,25 @@ test("selected text is tinted with the theme's accent", async ({ page }) => {
   });
   expect(selection).toBe(expected);
 });
+
+// A published page hides a form that is not wired to a site yet, and no theme
+// rule may show it, however specific.
+test("a theme rule never shows a form that is not wired yet", async ({ page }) => {
+  await page.goto("./", { waitUntil: "domcontentloaded" });
+  const display = await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<div class="probe-wrap"><form class="probe-pending" action="#" data-moss-pending="true"><input name="email"></form></div>`,
+    );
+    return getComputedStyle(document.querySelector(".probe-pending")!).display;
+  });
+  expect(display).toBe("none");
+});
+
+test("a page's own <style> beats the theme, and a theme's own @layer sits inside the theme's layer", async ({ page }) => {
+  await page.goto("./layers/", { waitUntil: "domcontentloaded" });
+  const color = (sel: string) => page.locator(sel).evaluate((e) => getComputedStyle(e).color);
+  expect(await color(".probe-page-style"), "the page's <style> over a more specific theme rule").toBe("rgb(0, 128, 0)");
+  expect(await color(".probe-theme-layer"), "the theme's plain rule over its own @layer").toBe("rgb(0, 0, 255)");
+  expect(await color(".probe-theme-layer-only"), "the theme's own @layer over moss").toBe("rgb(255, 0, 0)");
+});

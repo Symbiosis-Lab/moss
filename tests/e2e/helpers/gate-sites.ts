@@ -73,6 +73,20 @@ uid: "c8a5de02"
 
 About page.
 `,
+    // A page's own <style> and a theme's own @layer block, each against the theme.
+    "layers.md": `---
+title: Layers
+uid: "c8a5de03"
+---
+
+<style>.probe-page-style { color: rgb(0, 128, 0); }</style>
+
+<p class="probe-page-style">Page style.</p>
+
+<p class="probe-theme-layer">Theme layer under the theme.</p>
+
+<p class="probe-theme-layer-only">Theme layer over moss.</p>
+`,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": `:root {
   --moss-color-bg: #abcdef;
@@ -81,6 +95,28 @@ About page.
 
 .main-nav a {
   color: rgb(255, 0, 0);
+}
+
+/* More specific than the page's own <style>, which still wins. */
+body .probe-page-style {
+  color: rgb(255, 0, 0);
+}
+
+/* A theme's own layer sits inside its layer: under its plain rules, over moss's. */
+@layer probe {
+  .probe-theme-layer,
+  .probe-theme-layer-only {
+    color: rgb(255, 0, 0);
+  }
+}
+
+.probe-theme-layer {
+  color: rgb(0, 0, 255);
+}
+
+/* Outranks moss's hide of a not-yet-wired form on specificity alone. */
+body .probe-wrap .probe-pending.probe-pending {
+  display: block;
 }
 `,
   },
