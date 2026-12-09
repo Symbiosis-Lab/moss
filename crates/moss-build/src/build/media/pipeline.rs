@@ -1355,8 +1355,10 @@ fn copy_asset_entry(
     let address = resolve_path_with_overrides(&relative_path, &ctx.dir_overrides);
     let out_path = crate::build::served_path::ServedPath::from_source(&address);
     // No host can check a paid reader yet, so a paid file is not published.
+    // It is still a source the build read: unrecorded, the drift walk would
+    // take it for a new file on every pass and no build could end at entry.
+    let paid = matches!(access, Some(moss_core::frontmatter::members::Members::Paid));
     let out_path = match access {
-        Some(moss_core::frontmatter::members::Members::Paid) => return,
         Some(_) => out_path.map(|address| address.gated()),
         None => out_path,
     };
@@ -1371,7 +1373,7 @@ fn copy_asset_entry(
     };
 
     // Claim before any deferred read: cloud-only sources still exist.
-    run.live_asset_keys.insert(mapped_path.clone());
+    if !paid { run.live_asset_keys.insert(mapped_path.clone()); }
     // Also record the *source-relative* path for `sources` map pruning
     // below. Sources is keyed by source path (pre-mapping), unlike
     // `files` which is keyed by output path (post-mapping).
@@ -1381,6 +1383,9 @@ fn copy_asset_entry(
         &mut run.stats.cache_hits, &mut run.stats.cache_misses, |_| object_store.store_source_file(file_path))
     {
         Ok(None) => return,
+        Ok(Some((oid, src_stat))) if paid => {
+            site_hashes.sources.insert(relative_path, crate::build::types::SourceMetadata::from_stat(oid, src_stat));
+        }
         Ok(Some((oid, src_stat))) => {
             // Raster originals retain their format at the optimized size.
             // Passthrough, unsupported or unavailable inputs use the verbatim
