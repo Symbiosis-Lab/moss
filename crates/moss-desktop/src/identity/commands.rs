@@ -598,12 +598,6 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
-    // export_identity's caller-label gating moved to the central plugin-panel
-    // allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-    // `export_identity` is not on it, so a browser-panel caller is refused
-    // before this function body ever runs. See
-    // window_controller.rs's own gate tests.
-
     fn new_identity_without_email(project_path: &std::path::Path) -> Identity {
         let identity = Identity::generate().expect("generate identity");
         identity.save(project_path).expect("save identity");

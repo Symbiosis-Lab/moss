@@ -481,8 +481,8 @@ pub(crate) fn webview_window_builder<'a, R: tauri::Runtime, M: tauri::Manager<R>
 // (the app defines no command ACL, and Tauri skips its ACL check for
 // app-defined commands from a local origin), so a per-command gate leaves
 // every ungated command reachable. For any webview that can render content
-// moss did not author, everything is refused unless named on
-// [`PLUGIN_PANEL_ALLOWED_COMMANDS`].
+// moss did not author, every command is refused: plugins reach moss through
+// the engine's host functions, not through app commands.
 
 /// Webview labels that can host `moss-plugin://` HTML or a plugin-chosen
 /// remote URL, enumerated from every webview/window creation site in this
@@ -503,99 +503,26 @@ pub(crate) fn webview_window_builder<'a, R: tauri::Runtime, M: tauri::Manager<R>
 /// names only labels `is_app_ui_label` excludes.
 pub const PLUGIN_HOSTING_LABELS: [&str; 1] = [crate::plugins::commands::BROWSER_PANEL_LABEL];
 
-/// Every Tauri command a plugin-hosting webview may legitimately invoke.
-///
-/// Derived from real usage, not from command definitions: every `.invoke(...)`
-/// call reachable from plugin-authored code that actually crosses Tauri's IPC —
-/// see below for the ones that look like they should qualify and don't.
-///
-/// * `packages/moss-api/src/utils/*.ts` — the plugin SDK every
-///   bundled and third-party plugin's own page links against. Its
-///   `invoke(...)` calls are this list, minus the last entry, minus the
-///   exclusions below.
-/// * `plugins/terrarium/src/gallery.ts` — a bundled dev/test-only plugin
-///   whose browser-panel-hosted `<script>` calls `dev_simulate_panel_task`
-///   directly, bypassing moss-api. Harmless to list: that command is
-///   compiled out of release builds (`#[cfg(any(debug_assertions,
-///   feature = "dev-tools"))]`, `tasks_dev.rs`), so naming it here is a
-///   release no-op and a debug-build necessity (terrarium's visual-
-///   regression suite drives it from exactly this webview).
-///
-/// **Deliberately excluded** despite a matching `invoke(...)` call in
-/// moss-api: `keystore.ts` (`key_get_or_create`, `key_list`, `key_sign`,
-/// `get_plugin_secret`, `reject_plugin_secret`), `binary.ts`
-/// (`execute_binary`), `filesystem.ts`'s writes (`write_project_file`,
-/// `write_project_file_binary`) and `http.ts`'s `download_asset`. moss-api
-/// runs in two different hosts — a build-time `process`/`enhance` hook inside
-/// the rquickjs engine, and a live webview panel — and `getTauriCore()`
-/// returns a different bridge in each. These nine names are dispatched by
-/// `crates/moss-build/src/engine/host_fns.rs`'s `DispatchBridge` (the
-/// engine host-function table), never by Tauri's `invoke_handler`; no
-/// `#[tauri::command]` by these names exists. Naming them here would gate a
-/// door that isn't there.
-/// `set_plugin_secret` has BOTH a same-named engine host function AND a real
-/// Tauri command (`plugins::commands::secrets::set_plugin_secret`), but that
-/// command is the SETTINGS PAGE writing on a plugin's behalf and is
-/// `require_app_shell`-gated to `preview` only, so it stays off this list too.
-/// `plugin-storage.ts`'s `write_plugin_file` is the same shape: the engine's
-/// host function serves plugins, and the same-named Tauri command serves
-/// moss's settings page, which is app UI and never passes through this gate.
-///
-/// Exhaustive BY CONSTRUCTION: [`guard_plugin_hosting_caller`] refuses any
-/// command not named here, so a command added anywhere in the tree starts
-/// refused from a plugin-hosting webview until a plugin surface is
-/// actually wired to call it — see
-/// `plugin_panel_gate_denies_an_unlisted_command_by_default` below.
-pub const PLUGIN_PANEL_ALLOWED_COMMANDS: &[&str] = &[
-    // messaging.ts
-    "plugin_message",
-    "report_plugin_task_lifecycle_command",
-    // cookies.ts
-    "get_plugin_cookie",
-    "set_plugin_cookie",
-    "clear_plugin_cookies",
-    // http.ts
-    "fetch_url",
-    "http_post",
-    "http_post_multipart",
-    "http_get",
-    "html_to_markdown",
-    // filesystem.ts
-    "read_project_file",
-    "list_project_files",
-    "list_project_tree",
-    "read_site_file",
-    "list_site_files_with_sizes",
-    // browser.ts
-    "open_action_panel",
-    "close_action_panel",
-    "return_to_editor",
-    "open_system_browser",
-    "set_action_panel_html",
-    // env.ts
-    "get_plugin_env_var",
-    // plugins/terrarium/src/gallery.ts — see the doc comment above.
+/// The commands a plugin-hosting webview may call in a debug build, so the dev
+/// plugin terrarium's gallery can drive the task windows it renders. A release
+/// build allows none, even one built with `dev-tools` (a codegen feature).
+const PLUGIN_PANEL_DEV_COMMANDS: &[&str] = &[
     "dev_simulate_panel_task",
+    "report_plugin_task_lifecycle_command",
 ];
 
-/// Refuse an app command invoked from a plugin-hosting webview unless it is
-/// on [`PLUGIN_PANEL_ALLOWED_COMMANDS`]. Called once, centrally, from the
-/// `invoke_handler` composition in `lib.rs`, before a command's own body
-/// runs, so a command added anywhere in the tree needs no gate of its own
-/// to stay refused here. A no-op for app UI (`is_app_ui_label`).
+/// Refuse an app command invoked from a plugin-hosting webview. Called once,
+/// from `route` in `lib.rs`, before a command's own body runs. A no-op for app
+/// UI (`is_app_ui_label`).
 pub fn guard_plugin_hosting_caller(label: &str, command: &str) -> Result<(), String> {
-    if is_app_ui_label(label) {
+    guard_for_build(label, command, cfg!(debug_assertions))
+}
+
+fn guard_for_build(label: &str, command: &str, debug_build: bool) -> Result<(), String> {
+    if is_app_ui_label(label) || (debug_build && PLUGIN_PANEL_DEV_COMMANDS.contains(&command)) {
         return Ok(());
     }
-    if PLUGIN_PANEL_ALLOWED_COMMANDS.contains(&command) {
-        return Ok(());
-    }
-    // Observable: names the exact command and webview refused, at the same
-    // `target: "plugin"` the rest of the plugin-runtime log lines use.
-    log::warn!(
-        target: "plugin",
-        "[plugin-panel-gate] refused '{command}' from webview '{label}' — not on PLUGIN_PANEL_ALLOWED_COMMANDS"
-    );
+    log::warn!(target: "plugin", "[plugin-panel-gate] refused '{command}' from webview '{label}'");
     Err(format!("'{command}' is not accepted from webview '{label}'"))
 }
 
@@ -1035,9 +962,8 @@ mod tests {
 
     #[test]
     fn plugin_panel_gate_refuses_get_hosting_environment_and_names_the_door_and_command() {
-        // A command a plugin page can reach: `get_hosting_environment` is ungated at the per-command
-        // level (it takes no `webview` param at all) and is not on
-        // PLUGIN_PANEL_ALLOWED_COMMANDS.
+        // `get_hosting_environment` has no gate of its own (it takes no
+        // `webview` param).
         for label in PLUGIN_HOSTING_LABELS {
             let err = guard_plugin_hosting_caller(label, "get_hosting_environment")
                 .expect_err("a plugin-hosting webview must never reach an unlisted command");
@@ -1048,10 +974,7 @@ mod tests {
 
     #[test]
     fn plugin_panel_gate_denies_an_unlisted_command_by_default() {
-        // Exhaustive-by-construction: a command that does not exist yet
-        // (never added to the allowlist) is refused, not allowed by
-        // default — proving the gate is deny-by-default rather than an
-        // allowlist of refusals in disguise.
+        // A command that does not exist yet is refused, not allowed by default.
         for label in PLUGIN_HOSTING_LABELS {
             guard_plugin_hosting_caller(label, "some_future_command_nobody_added_yet")
                 .expect_err("an unlisted command must be refused, never allowed by default");
@@ -1059,22 +982,30 @@ mod tests {
     }
 
     #[test]
-    fn plugin_panel_gate_allows_every_command_on_the_allowlist() {
-        for label in PLUGIN_HOSTING_LABELS {
-            for command in PLUGIN_PANEL_ALLOWED_COMMANDS {
-                assert!(
-                    guard_plugin_hosting_caller(label, command).is_ok(),
-                    "label={label} command={command}"
-                );
+    fn a_release_build_refuses_a_plugin_page_every_command() {
+        // Including the two commands a debug build allows.
+        let sample = ["plugin_message", "fetch_url", "read_project_file", "open_action_panel"];
+        for command in PLUGIN_PANEL_DEV_COMMANDS.iter().chain(&sample) {
+            for label in PLUGIN_HOSTING_LABELS {
+                guard_for_build(label, command, false)
+                    .expect_err("a release build lets a plugin page call nothing");
             }
         }
     }
 
     #[test]
+    fn a_debug_build_lets_a_plugin_page_drive_terrarium_and_nothing_else() {
+        for label in PLUGIN_HOSTING_LABELS {
+            for command in PLUGIN_PANEL_DEV_COMMANDS {
+                assert!(guard_for_build(label, command, true).is_ok(), "{command}");
+            }
+            guard_for_build(label, "plugin_message", true).expect_err("only terrarium's two are allowed");
+        }
+    }
+
+    #[test]
     fn plugin_panel_gate_is_a_noop_for_app_ui_callers() {
-        // preview/launcher/action-panel may call anything — including a
-        // command nowhere near the plugin allowlist — exactly as before
-        // this change.
+        // preview/launcher/action-panel may call anything.
         for label in [PREVIEW_LABEL, LAUNCHER_LABEL, crate::plugins::commands::ACTION_PANEL_LABEL] {
             assert!(
                 guard_plugin_hosting_caller(label, "get_hosting_environment").is_ok(),

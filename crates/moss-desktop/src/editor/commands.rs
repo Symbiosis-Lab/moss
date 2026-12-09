@@ -446,17 +446,6 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    // delete_entry/copy_files_to_project's caller-label gating moved to the
-    // central plugin-panel allowlist
-    // (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) — neither
-    // is on it (copy_files_to_project's `source_paths` are arbitrary host
-    // paths, not vault-scoped — a plugin page could otherwise read any file
-    // the OS user can read into the vault, where it gets built into the
-    // published site), so a browser-panel caller is refused before either
-    // function body ever runs. `batch::delete_entries`
-    // is the multi-entry equivalent. See window_controller.rs's own gate
-    // tests.
-
     /// Create a temp directory inside `target/test-tmp/` (project convention).
     /// Never uses `/tmp` or `$HOME`.
     fn make_test_tmpdir() -> tempfile::TempDir {

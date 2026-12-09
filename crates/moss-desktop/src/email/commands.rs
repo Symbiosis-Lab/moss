@@ -877,14 +877,6 @@ pub async fn email_send_draft(
     Ok(result)
 }
 
-// The PII-touching email commands' (email_list_subscribers,
-// email_import_subscribers, email_send_article, email_send_test,
-// email_send_draft) caller-label gating moved to the central plugin-panel
-// allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-// none of them are on it, so a browser-panel caller is refused before any
-// of these function bodies run. See
-// window_controller.rs's own gate tests.
-
 #[cfg(test)]
 mod assemble_email_render_tests {
     use super::*;

@@ -605,13 +605,6 @@ fn rediscover_plugins_for_project(app: &tauri::AppHandle, project_path: &str) {
     }
 }
 
-// The plugin lifecycle commands' (install/update/uninstall_plugin,
-// connect_account) caller-label gating moved to the central plugin-panel
-// allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-// none of them are on it, so a browser-panel caller is refused before any
-// of these function bodies run. See
-// window_controller.rs's own gate tests.
-
 #[cfg(test)]
 mod sign_in_failure_tests {
     use super::*;

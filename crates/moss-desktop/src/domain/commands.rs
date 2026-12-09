@@ -915,12 +915,6 @@ pub async fn get_hosting_environment(folder_path: String) -> HostingEnvironmentI
     }
 }
 
-// Caller-label gating for the domain/payment commands above moved to the
-// central plugin-panel allowlist
-// (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) — none of them
-// are on it, so a browser-panel caller is refused before any of these
-// function bodies run. See window_controller.rs's own gate tests.
-
 #[cfg(test)]
 mod sanitize_tests {
     use super::sanitize_base_name;

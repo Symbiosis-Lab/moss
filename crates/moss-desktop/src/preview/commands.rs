@@ -552,12 +552,6 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    // deploy_site's caller-label gating moved to the central plugin-panel
-    // allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-    // it is not on it, so a browser-panel caller is refused before this
-    // function body ever runs. See
-    // window_controller.rs's own gate tests.
-
     #[test]
     fn plugin_publish_receipt_carries_addresses_and_first_publish() {
         let addresses = vec![crate::plugins::DeployAddress {

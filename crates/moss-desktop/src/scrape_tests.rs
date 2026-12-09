@@ -4,12 +4,6 @@ use super::*;
 mod caller_gate_and_confinement_tests {
     use super::*;
 
-    // Caller-label gating for this command moved to the central plugin-panel
-    // allowlist (system::window_controller::PLUGIN_PANEL_ALLOWED_COMMANDS) —
-    // `start_native_import_task` is not on it, so a browser-panel caller is
-    // refused before this function body ever runs. See window_controller.rs's
-    // own gate tests.
-
     // `refuse_unsafe_scrape_url`'s own tests (scheme, loopback, link-local,
     // the IPv4-mapped-IPv6 bypass, localhost, and the redirect-hop
     // revalidation this command's fetch path also depends on) live with the
