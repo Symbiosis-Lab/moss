@@ -24,7 +24,8 @@
 // <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
 // `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor goes after the title
 // where the stylesheet sets it beside the text, after the first paragraph where the window is
-// narrower. The whole window takes the place of the still before its first ▶. demo.css hides a
+// narrower. The whole window takes the place of the still after its first ▶, which ends the
+// sentence that introduces it. demo.css hides a
 // link that was never upgraded.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
 if (sceneLinks.length > 0) {
@@ -43,8 +44,7 @@ if (sceneLinks.length > 0) {
       const frame = document.createElement(`moss-${kind}-demo`);
       if (kind === 'window') {
         const still = [...article.querySelectorAll('img')]
-          .filter((img) => img.compareDocumentPosition(sceneLinks[0]) & Node.DOCUMENT_POSITION_FOLLOWING)
-          .pop();
+          .find((img) => sceneLinks[0].compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING);
         const block = still?.closest('figure, p');
         frame.setAttribute('scene', first);
         if (block) {
@@ -54,7 +54,7 @@ if (sceneLinks.length > 0) {
           block.before(frame);
           if (!block.textContent.trim() && !block.querySelector('img, video')) block.remove();
         } else {
-          sceneLinks[0].closest('p')?.before(frame);
+          sceneLinks[0].closest('p')?.after(frame);
         }
       }
       for (const link of sceneLinks) {

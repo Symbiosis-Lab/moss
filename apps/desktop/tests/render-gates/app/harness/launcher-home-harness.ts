@@ -4,6 +4,7 @@
  * site list and drop overlay mounted on it. Only the Rust answers are stubbed:
  * the spec hands the rows and the held item's verdict in through `api`.
  */
+import './launcher-answers';
 import { mountSites } from '../../../../app/launcher/sites';
 import { mountDrop } from '../../../../app/launcher/drop';
 import { mountUpdateLine } from '../../../../app/launcher/update-line';
@@ -76,7 +77,7 @@ const importDoor = mountImportDoor(document.getElementById('launcher-import')!, 
 const started: { source: string; typed: boolean }[] = [];
 
 // The shipped line over the stubbed seam: `update_line` answers with
-// `__mossUpdateLine` (tauri-stub/core.ts).
+// `__mossUpdateLine` (launcher-answers.ts).
 (globalThis as unknown as { __TAURI__: { core: unknown } }).__TAURI__ = { core: {} };
 mountUpdateLine(document.getElementById('launcher-update')!, 'home');
 
