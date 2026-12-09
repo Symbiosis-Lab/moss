@@ -88,9 +88,9 @@ afterEach(() => {
 });
 
 describe('panel strip -> Rust event -> shared divider controller', () => {
-  test('injects a transparent full-height 7px right-edge strip, disabled until enabled', () => {
+  test('injects a transparent full-height 8px right-edge strip, disabled until enabled', () => {
     expect(initialDisplay).toBe('none');
-    expect(strip.style.width).toBe('7px');
+    expect(strip.style.width).toBe('8px');
     expect(strip.style.right).toBe('0px');
     expect(strip.style.top).toBe('0px');
     expect(strip.style.height).toBe('100%');
@@ -241,6 +241,18 @@ describe('panel strip -> Rust event -> shared divider controller', () => {
     pointer(strip, 'pointerleave');
     await flush();
     expect(invoke.mock.calls.filter(([cmd]) => cmd === 'set_action_panel_edge').at(-1)?.[1].color).toBe('rgba(128,128,128,0.3)');
+  });
+
+  test("crossing from the strip into the preview's grab zone keeps the edge lit", async () => {
+    pointer(strip, 'pointerenter');
+    await flush();
+    const shell = document.getElementById('moss-webview-divider')!;
+    vi.spyOn(shell, 'matches').mockImplementation((s: string) => s === ':hover');
+    shell.dispatchEvent(new MouseEvent('mouseenter'));
+    // The strip's leave reaches the shell through IPC, after the shell's own enter.
+    pointer(strip, 'pointerleave');
+    await flush();
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'set_action_panel_edge').at(-1)?.[1].color).toBe('rgba(99,102,241,0.40)');
   });
 
   test('a remote page with the strip off never calls IPC, even while dragging over it', async () => {
