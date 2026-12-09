@@ -17,7 +17,7 @@ builds_on: ["[[訂閱者]]"]
 
 SendGrid 還在預覽階段。要在青苔裡看到它，先按齒輪 <img class="app-ico on-light" src="/assets/app/channel-bar-ico-settings.light.png" alt="" width="36" height="36"><img class="app-ico on-dark" src="/assets/app/channel-bar-ico-settings.dark.png" alt="" width="36" height="36">，再按**應用程式設定**，打開**預覽功能**。
 
-1. 還沒有名單的話，先建一份（[[訂閱者#開啟電子報|訂閱者]]）。
+1. 還沒有名單的話，先建一份（[[訂閱者#建立名單|訂閱者]]）。
 2. 按齒輪，再按**訂閱者**。在**電子報服務**選**更多服務…**，再按 **SendGrid**。
 3. 回到**訂閱者**，在**電子報服務**選 **SendGrid**。
 4. 按**在 SendGrid 開啟 API Keys**。在那裡按 **Create API Key**，命名為 `moss`，保留 **Full Access**，再按 **Create & View**。
