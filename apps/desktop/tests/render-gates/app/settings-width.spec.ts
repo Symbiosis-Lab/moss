@@ -36,18 +36,28 @@ async function misfits(page: Page): Promise<{ past: string[]; cut: string[] }> {
   return { past, cut };
 }
 
-// The last two stand on either side of the step where the rail leaves the page's side.
-for (const [region, band] of [['the narrowest preview', 390], ['the default split', 532], ['a wider split', 701], ['the widest band with the rail above', 920], ['the narrowest with it beside', 921]] as const)
+// Beside the editor, the last two stand on either side of the step where the rail leaves the page's side.
+// Beside a sign-in page the window, not the band, decides that step, so at 922 the rail stands beside a narrow page.
+const editor = (band: number) => ({ window: band + 390, inset: 390 });
+// A sign-in page opens at the window over 1 + φ, never under 390.
+const signIn = (window: number) => ({ window, panel: Math.max(390, Math.round(window / 2.618)) });
+const LAYOUTS = [
+  ['the narrowest preview', editor(390)], ['the default split', editor(532)], ['a wider split', editor(701)],
+  ['the widest band with the rail above', editor(920)], ['the narrowest with it beside', editor(921)],
+  ['the smallest window beside a sign-in page', signIn(640)], ['a window just past the step beside a sign-in page', signIn(922)],
+  ['a 1280 window beside a sign-in page', signIn(1280)],
+] as const;
+for (const [region, { window, ...layout }] of LAYOUTS)
   for (const locale of LOCALES)
     for (const section of SECTIONS)
       test(`${section} in ${locale} fits the modal at ${region}`, async ({ page }, info) => {
-        await page.setViewportSize({ width: band + 390, height: 760 });
-        await openSettings(page, section, { locale, inset: 390, answers });
+        await page.setViewportSize({ width: window, height: 760 });
+        await openSettings(page, section, { locale, ...layout, answers });
         const content = page.locator('.moss-settings-content');
         await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
         if (process.env.SETTINGS_SHOTS) {
           mkdirSync(process.env.SETTINGS_SHOTS, { recursive: true });
-          await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-${band}-${section}-${locale}.png`) });
+          await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-${window}-${section}-${locale}.png`) });
         }
         const { past, cut } = await misfits(page);
         expect(cut).toEqual([]);
