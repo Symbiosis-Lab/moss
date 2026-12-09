@@ -5,6 +5,7 @@ url: help
 order: 91
 description: "Report a problem, ask for something, or write to us."
 translationKey: docs-help
+cover: false
 ---
 
 ## Something doesn't work

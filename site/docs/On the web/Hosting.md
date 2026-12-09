@@ -10,6 +10,7 @@ builds_on:
 goes_on_to:
   - "[[Subscribers]]"
   - "[[Channels]]"
+cover: false
 ---
 
 moss makes your site on your computer, and a host puts it on the web.

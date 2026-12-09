@@ -4,6 +4,7 @@ url: sendgrid
 description: "Your newsletter, sent from your own SendGrid account."
 translationKey: docs-plugin-sendgrid
 builds_on: ["[[Subscribers]]"]
+cover: false
 ---
 
 Your newsletter goes out from your own SendGrid account instead of from moss.

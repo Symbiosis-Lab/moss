@@ -6,6 +6,7 @@ order: 2
 description: "Markdown, links, embeds, media and every block, with the options each takes."
 translationKey: docs-reference-syntax
 builds_on: ["[[Markdown]]", "[[Page blocks]]"]
+cover: false
 ---
 
 What a page's text may contain, in the order it is looked up: Markdown, links and embeds, media, blocks, the members-only marker, channel settings, and the rule for what a page may carry. Page properties are in [[Page properties reference]]. An agent: `moss guide authoring`.

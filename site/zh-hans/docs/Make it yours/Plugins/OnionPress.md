@@ -5,6 +5,7 @@ url: onionpress
 description: 用你自己的 Mac 把网站放到 Tor 上。
 translationKey: docs-plugin-onionpress
 builds_on: ["[[托管]]"]
+cover: false
 ---
 
 你自己的 Mac 把网站放到 Tor 上，读者用 [Tor 浏览器](https://www.torproject.org/zh-CN/download/)来看。

@@ -7,6 +7,7 @@ uid: 4b8d2f6e
 translationKey: docs-editors
 builds_on: ["[[編輯器]]"]
 goes_on_to: ["[[連結與嵌入]]", "[[頁面區塊]]"]
+cover: false
 ---
 
 一個頁面就是一個純文字檔，幾個符號替文字排出樣子。這就是 Markdown。[[編輯器]]裡的按鈕會替你寫好這些符號；任何能編輯純文字的軟體，例如 Obsidian，也都能開啟這個檔案。

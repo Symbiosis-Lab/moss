@@ -7,6 +7,7 @@ uid: 3a1f7c20
 translationKey: docs-editors
 builds_on: ["[[编辑器]]"]
 goes_on_to: ["[[链接与嵌入]]", "[[页面区块]]"]
+cover: false
 ---
 
 一个页面就是一个纯文本文件，几个符号说明哪里是标题、哪里是列表。这就是 Markdown。[[编辑器]]里的按钮会替你写好这些符号，任何能编辑纯文本的软件，比如 Obsidian，也都能打开这个文件。

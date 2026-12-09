@@ -5,6 +5,7 @@ url: mastodon
 description: 把你的文章也發一份到你的 Mastodon 帳號。
 translationKey: docs-plugin-mastodon
 builds_on: ["[[管道]]"]
+cover: false
 ---
 
 青苔會把你選的文章，在你的 Mastodon 帳號上也發一份，並附上回到網站的連結。

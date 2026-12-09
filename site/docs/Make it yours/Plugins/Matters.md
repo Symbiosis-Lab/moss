@@ -4,6 +4,7 @@ url: matters
 description: "Copies of your posts on your Matters account."
 translationKey: docs-plugin-matters
 builds_on: ["[[Channels]]"]
+cover: false
 ---
 
 moss copies the posts you choose to your Matters account, each with a link back to your site.

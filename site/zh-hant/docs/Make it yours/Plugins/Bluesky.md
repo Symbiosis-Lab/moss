@@ -5,6 +5,7 @@ url: bluesky
 description: 你的文章，在 Bluesky 帳號上也貼一份。
 translationKey: docs-plugin-bluesky
 builds_on: ["[[管道]]"]
+cover: false
 ---
 
 青苔會把你選的文章，在你的 Bluesky 帳號上也貼一份，每篇都附上回到網站的連結。

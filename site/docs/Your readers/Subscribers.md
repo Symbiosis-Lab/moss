@@ -10,6 +10,7 @@ builds_on:
 goes_on_to:
   - "[[Members-only pages]]"
   - "[[Your records]]"
+cover: false
 ---
 
 Readers sign up on your site, and you email them posts.

@@ -4,6 +4,7 @@ url: github-pages
 description: "Your site on your own GitHub account."
 translationKey: docs-plugin-github
 builds_on: ["[[Hosting]]"]
+cover: false
 ---
 
 moss puts your site on GitHub Pages, in your own GitHub account.

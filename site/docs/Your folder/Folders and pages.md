@@ -7,6 +7,7 @@ description: "How files and folders become pages, sections and navigation."
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Page properties]]", "[[Links and embeds]]"]
 translationKey: docs-structure
+cover: false
 ---
 
 Arrange the folder and you've arranged the site, addresses included.

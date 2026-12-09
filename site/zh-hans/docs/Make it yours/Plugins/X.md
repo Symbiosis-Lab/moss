@@ -5,6 +5,7 @@ url: x
 description: 把帖子和文章写进 X，由你来发。
 translationKey: docs-plugin-x
 builds_on: ["[[渠道]]"]
+cover: false
 ---
 
 青苔把你选的文章写进 X，附上原文链接，由你在那里发出去。

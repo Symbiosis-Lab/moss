@@ -4,6 +4,7 @@ url: bluesky
 description: "Copies of your posts on your Bluesky account."
 translationKey: docs-plugin-bluesky
 builds_on: ["[[Channels]]"]
+cover: false
 ---
 
 moss copies the posts you choose to your Bluesky account, each with a link back to your site.

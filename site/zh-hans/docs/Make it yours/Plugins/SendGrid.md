@@ -5,6 +5,7 @@ url: sendgrid
 description: 用你自己的 SendGrid 账号寄电子报。
 translationKey: docs-plugin-sendgrid
 builds_on: ["[[订阅者]]"]
+cover: false
 ---
 
 电子报从你自己的 SendGrid 账号寄出，不再由青苔寄。

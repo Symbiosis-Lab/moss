@@ -7,6 +7,7 @@ description: "Concerts, talks, exhibitions: pages that say when and where."
 translationKey: docs-events
 builds_on: ["[[Page properties]]"]
 goes_on_to: ["[[Links and embeds]]"]
+cover: false
 ---
 
 A page with a start is an event: a concert, a talk, an exhibition. It shows when and where, not the day you posted it. Readers can add it to their calendar until it's over.

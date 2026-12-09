@@ -5,6 +5,7 @@ url: x
 description: 你的貼文和文章先寫進 X，由你送出。
 translationKey: docs-plugin-x
 builds_on: ["[[管道]]"]
+cover: false
 ---
 
 青苔會把你選的文章寫進 X，每篇都附上回到網站的連結，再由你在那裡按下發佈。

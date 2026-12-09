@@ -4,6 +4,7 @@ url: x
 description: "Your posts and articles written into X, for you to send."
 translationKey: docs-plugin-x
 builds_on: ["[[Channels]]"]
+cover: false
 ---
 
 moss writes the posts you choose into X, each with a link back to your site, and you press **Post** there.

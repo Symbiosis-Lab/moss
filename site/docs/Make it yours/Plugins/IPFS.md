@@ -4,6 +4,7 @@ url: ipfs
 description: "Your site on a network where anyone can keep a copy."
 translationKey: docs-plugin-ipfs
 builds_on: ["[[Hosting]]"]
+cover: false
 ---
 
 moss puts your site on IPFS, a network where anyone can keep a copy of it and pass it on.

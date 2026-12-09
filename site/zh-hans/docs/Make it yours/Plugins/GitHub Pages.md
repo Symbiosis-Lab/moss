@@ -5,6 +5,7 @@ url: github-pages
 description: 网站放在你自己的 GitHub 账号里。
 translationKey: docs-plugin-github
 builds_on: ["[[托管]]"]
+cover: false
 ---
 
 青苔把你的网站放到 GitHub Pages 上，用的是你自己的 GitHub 账号。

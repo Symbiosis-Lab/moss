@@ -5,6 +5,7 @@ uid: "34697445"
 order: 5
 description: "Open an empty folder and write your first page."
 translationKey: docs-start-from-scratch
+cover: false
 ---
 
 Make a folder for your site. On a Mac, right-click it in Finder and choose **Preview Website**. Or, in moss, press **Open folder** and choose it.

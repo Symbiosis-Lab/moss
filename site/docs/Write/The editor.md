@@ -7,6 +7,7 @@ description: "Type in plain text and use the bottom toolbar to format your words
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]
 goes_on_to: ["[[Page properties]]"]
+cover: false
 ---
 
 Open a page and type. The preview follows, and what you write is saved as a [[Markdown]] file in your folder.

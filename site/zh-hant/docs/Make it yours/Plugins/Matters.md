@@ -5,6 +5,7 @@ url: matters
 description: 你的文章，在 Matters 帳號上也發一份。
 translationKey: docs-plugin-matters
 builds_on: ["[[管道]]"]
+cover: false
 ---
 
 青苔會把你選的文章，在你的 Matters 帳號上也發一份，每篇都附上回到網站的連結。

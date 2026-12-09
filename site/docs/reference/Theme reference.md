@@ -6,6 +6,7 @@ order: 6
 description: "Tokens, component classes, HTML structure, slots."
 translationKey: docs-reference-theme
 builds_on: ["[[Themes]]"]
+cover: false
 ---
 
 Every name a theme can rely on. The tables come from `moss describe --json`, which prints the same lists from the moss you have installed, and `moss describe --css <selector>` prints moss's own rules for one selector.

@@ -7,6 +7,7 @@ description: "Plain text with a few symbols."
 translationKey: docs-editors
 builds_on: ["[[The editor]]"]
 goes_on_to: ["[[Links and embeds]]", "[[Page blocks]]"]
+cover: false
 ---
 
 A page is a plain text file, and a few symbols give the text its shape. That's Markdown. The buttons in [[The editor]] write the symbols for you, and any app that edits plain text, such as Obsidian, can open the file.

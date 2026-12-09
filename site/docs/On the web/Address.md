@@ -7,6 +7,7 @@ description: "Buy a domain or connect one you already own."
 translationKey: docs-start-domain
 builds_on:
   - "[[Hosting]]"
+cover: false
 ---
 
 A [[Hosting|host]] puts your site on the web. A domain is a name you own, like yourname.com. If you move your site to another host, you can point the same domain there. Readers can still use the same address.

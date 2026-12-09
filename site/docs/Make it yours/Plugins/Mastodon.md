@@ -4,6 +4,7 @@ url: mastodon
 description: "Copies of your posts on your Mastodon account."
 translationKey: docs-plugin-mastodon
 builds_on: ["[[Channels]]"]
+cover: false
 ---
 
 moss copies the posts you choose to your Mastodon account, each with a link back to your site.

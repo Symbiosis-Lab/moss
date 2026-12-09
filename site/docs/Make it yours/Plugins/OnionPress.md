@@ -4,6 +4,7 @@ url: onionpress
 description: "Your site on Tor, served by your own Mac."
 translationKey: docs-plugin-onionpress
 builds_on: ["[[Hosting]]"]
+cover: false
 ---
 
 Your own Mac puts your site on Tor, where people read it with [Tor Browser](https://www.torproject.org/download/).

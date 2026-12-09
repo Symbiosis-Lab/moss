@@ -5,6 +5,7 @@ url: ipfs
 description: 把網站放上一個人人都能保存副本的網路。
 translationKey: docs-plugin-ipfs
 builds_on: ["[[託管]]"]
+cover: false
 ---
 
 青苔會把你的網站放上 IPFS。在這個網路上，任何人都能保存一份你的網站，再傳給別人。

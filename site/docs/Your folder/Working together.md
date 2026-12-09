@@ -8,6 +8,7 @@ translationKey: docs-working-together
 builds_on:
   - "[[How moss works]]"
 goes_on_to: ["[[Your records]]"]
+cover: false
 ---
 
 Sharing your site folder means sharing the whole working site, including its drafts, settings and reader records. A cloud drive keeps that folder in sync, whether you work with someone else or switch between two computers of your own.

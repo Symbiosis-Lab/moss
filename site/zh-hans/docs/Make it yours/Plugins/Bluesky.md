@@ -5,6 +5,7 @@ url: bluesky
 description: 把文章也发到你的 Bluesky 账号。
 translationKey: docs-plugin-bluesky
 builds_on: ["[[渠道]]"]
+cover: false
 ---
 
 青苔把你选的文章在你的 Bluesky 账号上也发一份，附上原文链接。

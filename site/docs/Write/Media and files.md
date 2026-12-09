@@ -6,6 +6,7 @@ order: 10
 description: "Pictures, video, audio, notebooks and web apps on your pages."
 translationKey: docs-media
 builds_on: ["[[Links and embeds]]"]
+cover: false
 ---
 
 Keep pictures, films, songs and scans anywhere in your folder, and place them on your pages. To reuse a passage rather than a file, see [[Transclusion]].

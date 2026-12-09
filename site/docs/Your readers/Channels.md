@@ -8,6 +8,7 @@ translationKey: docs-start-syndicate
 builds_on:
   - "[[Hosting]]"
 goes_on_to: ["[[Your records]]"]
+cover: false
 ---
 
 Press **Publish**, and a post goes to your site and to the channels turned on for it: your subscribers by email, and the networks you added.

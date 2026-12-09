@@ -5,6 +5,7 @@ url: github-pages
 description: 網站放在你自己的 GitHub 帳號裡。
 translationKey: docs-plugin-github
 builds_on: ["[[託管]]"]
+cover: false
 ---
 
 青苔會把你的網站放上 GitHub Pages，用的是你自己的 GitHub 帳號。
