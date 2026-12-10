@@ -150,13 +150,14 @@ impl Walk<'_> {
         if in_nav && norm_url(url.as_str()).is_some_and(|k| self.primary_nav.contains(&k)) {
             return String::new();
         }
-        let text = collapse(&el.text().collect::<String>());
+        let text = collapse(&shown_text(el));
         let host = url.host_str().map(|h| h.trim_start_matches("www.").to_lowercase());
         let is_social = host.as_deref().is_some_and(|h| {
             SOCIAL_HOSTS.iter().any(|s| h == *s || h.ends_with(&format!(".{s}")))
         });
         if text.is_empty() || is_social {
-            let label = [text, attr(el, "aria-label"), attr(el, "title")]
+            let svg_title = el.select(&sel("svg title")).next().map(|t| collapse(&t.text().collect::<String>()));
+            let label = [text, attr(el, "aria-label"), attr(el, "title"), svg_title.unwrap_or_default()]
                 .into_iter()
                 .find(|l| !l.is_empty())
                 .or(host)
@@ -169,6 +170,21 @@ impl Walk<'_> {
         }
         format!("<a href=\"{}\">{}</a>", moss_core::media::html_escape_attr(url.as_str()), moss_core::media::html_escape_attr(&text))
     }
+}
+
+/// An element's text outside `DROPPED` elements: an inline SVG's styles and
+/// title are not words on the page.
+fn shown_text(el: ElementRef) -> String {
+    el.descendants()
+        .filter_map(|n| n.value().as_text().map(|t| (n, t)))
+        .filter(|(n, _)| {
+            !n.ancestors()
+                .take_while(|a| a.id() != el.id())
+                .filter_map(ElementRef::wrap)
+                .any(|a| DROPPED.contains(&a.value().name()))
+        })
+        .map(|(_, t)| &**t)
+        .collect()
 }
 
 /// `text` without lines that show nothing (whitespace and zero-width characters

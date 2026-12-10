@@ -37,6 +37,22 @@ fn nested_classed_footers_give_the_outer_one() {
 }
 
 #[test]
+fn an_svg_icon_link_is_labelled_by_its_title_or_host_never_its_styles() {
+    let md = footer_of(
+        r#"<footer><p>Join us</p>
+        <a href="https://discord.com/invite/x"><svg><defs><style>.cls-1{fill:#fff;}</style></defs><path class="cls-1"/></svg></a>
+        <a href="https://matrix.to/#/#room:example.org"><svg><title>matrix</title><path/></svg></a>
+        <a href="https://discord.com/invite/x"><svg><style>.cls-1{fill:white;}</style></svg></a></footer>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(!md.contains("cls-1"), "{md}");
+    assert!(md.contains("- [discord.com](https://discord.com/invite/x)"), "{md}");
+    assert!(md.contains("- [matrix](https://matrix.to/#/#room:example.org)"), "{md}");
+    assert_eq!(md.matches("discord.com/invite/x").count(), 1, "{md}");
+}
+
+#[test]
 fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
     let md = footer_of(
         r#"<body><footer>
