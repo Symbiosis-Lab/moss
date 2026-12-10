@@ -275,6 +275,7 @@ pub(crate) fn note_proven_seal(root: &Path, generation: String) {
 
 /// The cache kept in a file for the seal generation a proof showed holds.
 fn kept_for(root: &Path, generation: String) -> Option<Arc<ParseCache>> {
+    let _trace = crate::build::phase::PhaseTrace::start("parse_cache_load");
     let started = std::time::Instant::now();
     let kept = persist::read(&crate::moss_paths::MossPaths::new(root).memo_dir(), &generation)?;
     log::info!(target: "incremental", "parse cache: {} pages loaded from the kept cache in {:?}", kept.entries.len(), started.elapsed());
