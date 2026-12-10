@@ -376,8 +376,10 @@ impl PassOutcome {
 ///
 /// `drift_allowed: false` suspends the compare outright (no rebuild worker
 /// registered yet — dispatching drift before the worker exists would race
-/// the first build inline). `stash` is the in-memory baseline the host
-/// holds (`None` from a caller with no managed state); the disk read
+/// the first build inline). Allowed but with no baseline, only edited pages
+/// are judged, against the stash (`super::edited_pages`). `stash` is the
+/// in-memory baseline the host holds (`None` from a caller with no managed
+/// state); the disk read
 /// happens HERE, under the pass's I/O discipline, not on the runtime
 /// thread.
 pub(crate) async fn run_pass(
@@ -431,6 +433,9 @@ pub(crate) async fn run_pass(
                 b.sources.insert(rel.clone(), fresh.clone());
             }
             drift_rep = Some(rep);
+        } else if drift_allowed {
+            // Never cached as the baseline: see `edited_pages`.
+            drift_rep = stash.as_ref().and_then(|s| super::edited_pages(s, &walk_out.files, &f, Instant::now() + WALK_DEADLINE));
         }
 
         let compare_blown = drift_rep.as_ref().is_some_and(|r| r.deadline_blown);

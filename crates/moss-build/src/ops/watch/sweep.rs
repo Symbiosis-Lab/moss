@@ -303,6 +303,25 @@ pub(crate) fn request_for_drift(
     gated.unwrap_or_else(|| ungated(BuildTrigger::ContentOnly(paths)))
 }
 
+/// The page sources edited since the shown build, judged against its stash
+/// alone, for a pass with no baseline (nothing sealed yet, or a seal landing).
+/// Only edited pages: the stash names no asset the deferred phase has not
+/// folded in, so anything else could read as a create (`drift::select_baseline`).
+/// `None` when there is none, so an empty report never certifies quiet; a
+/// blown deadline is dropped with it, and nothing is cached, so each pass
+/// re-hashes the touched pages again until the first seal lands.
+pub(crate) fn edited_pages(
+    stash: &crate::types::content::SiteHashes,
+    files: &[crate::build::watch::drift::WalkedFile],
+    folder: &Path,
+    deadline: std::time::Instant,
+) -> Option<crate::build::watch::drift::DriftReport> {
+    use crate::build::watch::drift;
+    let mut report = drift::detect_drift(stash, files, &[], folder, drift::probe_missing, Some(deadline), false);
+    report.drifted.retain(|rel, d| d.kind == drift::DriftKind::Edited && crate::build::manifest::is_page_source_key(rel));
+    (!report.drifted.is_empty()).then_some(report)
+}
+
 #[cfg(test)]
 #[path = "sweep_tests.rs"]
 mod tests;
