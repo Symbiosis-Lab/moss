@@ -155,8 +155,9 @@ fn heading_output(
 ) -> Result<String, String> {
     let docs = section_topics(topics);
     let key = query.to_lowercase();
-    // An exact heading wins; otherwise the start of one, so "From Ghost" opens
-    // "From Ghost — an export folder or All data zip".
+    // An exact heading wins; otherwise the start of one ending at a word, so
+    // "From Ghost" opens "From Ghost — an export folder or All data zip" but
+    // "Event" does not open "Events".
     let select = |hit: &dyn Fn(&str) -> bool| {
         let mut matches = Vec::new();
         for (topic, sections) in &docs {
@@ -173,7 +174,10 @@ fn heading_output(
     };
     let mut matches = select(&|name| name == key);
     if matches.is_empty() {
-        matches = select(&|name| name.starts_with(&key));
+        matches = select(&|name| {
+            name.strip_prefix(key.as_str())
+                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        });
     }
     match matches.as_slice() {
         [(_, section, following)] => {
@@ -249,7 +253,8 @@ mod tests {
         assert!(text.contains("Folder body."), "{text}");
         let (text, _) = answer(&["moving", "From Example Two"], &topics).expect("exact wins");
         assert!(text.contains("Two body."), "{text}");
-        assert!(answer(&["moving", "From Ex"], &topics).is_err(), "two headings start so: ambiguous");
+        assert!(answer(&["moving", "From Example"], &topics).is_err(), "two headings start so: ambiguous");
+        assert!(answer(&["moving", "From Exam"], &topics).is_err(), "a start must end at a word");
     }
 
     #[test]
