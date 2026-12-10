@@ -27,6 +27,7 @@ use scraper::node::{Element, Text};
 use htmd::element_handler::Handlers;
 use htmd::HtmlToMarkdown;
 use scraper::{ElementRef, Html, Node, Selector};
+use std::borrow::Cow;
 use url::Url;
 
 use super::emit::{describing_alt, image_line};
@@ -380,7 +381,7 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             let inner = handlers.walk_children(el.node).content;
             let text = &unescape_number(inner.trim());
             if el.tag != "h1" && is_paragraph_text(text) {
-                return Some(format!("\n\n{text}\n\n").into());
+                return Some(format!("\n\n{}\n\n", inner.trim()).into());
             }
             let level = el.tag.trim_start_matches('h').parse().unwrap_or(2);
             // A markdown hard break ends an ATX heading line; `<br>` keeps both parts in one heading.
@@ -413,8 +414,25 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             Some(format!("\n\n![[{}]]\n\n", parts.join("|")).into())
         })
         .build()
-        .convert(html)
+        .convert(&without_comments(html))
         .map(|markdown| super::emit::tidy(&markdown))
+}
+
+/// `html` without its comments. A server renderer splits one run of text with
+/// empty ones (`01<!-- -->.`), and htmd escapes each text node alone, so the
+/// run must be whole again for a leading number to keep its escape.
+fn without_comments(html: &str) -> Cow<'_, str> {
+    if !html.contains("<!--") {
+        return Cow::Borrowed(html);
+    }
+    let mut doc = Html::parse_document(html);
+    let comments: Vec<_> = doc.tree.nodes().filter(|n| n.value().is_comment()).map(|n| n.id()).collect();
+    for id in comments {
+        if let Some(mut node) = doc.tree.get_mut(id) {
+            node.detach();
+        }
+    }
+    Cow::Owned(doc.html())
 }
 
 /// `text` without the backslash htmd puts after a leading number (`01\. Title`
