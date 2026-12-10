@@ -791,7 +791,7 @@ pub(crate) async fn fetch_page(
 /// every other fetch in this file for free. A hostile or misconfigured
 /// sitemap is refused the same way an oversized ordinary page response
 /// already is, rather than buffered without limit.
-const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
 
 /// A URL's raw response bytes, in a single attempt — the primitive
 /// [`fetch_raw`] wraps with a lossy UTF-8 decode, and that a sitemap

@@ -27,6 +27,16 @@ fn a_div_classed_footer_is_the_footer_when_the_page_has_no_footer_element() {
 }
 
 #[test]
+fn nested_classed_footers_give_the_outer_one() {
+    let md = footer_of(
+        r#"<body><div class="footer"><p>Outer note</p><div class="footer"><p>Inner</p></div></div></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("Outer note") && md.contains("Inner"), "{md}");
+}
+
+#[test]
 fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
     let md = footer_of(
         r#"<body><footer>

@@ -35,7 +35,7 @@ const SOCIAL_HOSTS: &[&str] = &[
 ];
 
 pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>) -> Option<String> {
-    let footer = doc.select(&sel("footer, [role=contentinfo]")).last()?;
+    let footer = doc.select(&sel("footer, [role=contentinfo]")).last().or_else(|| classed_footer(doc))?;
     let mut walk = Walk { base, primary_nav, socials: Vec::new() };
     let html = walk.children(footer, false);
     let flow = html_to_markdown(&html).ok()?;
@@ -49,6 +49,22 @@ pub(super) fn read(doc: &Html, base: &Url, primary_nav: &HashSet<String>) -> Opt
         out.push_str(&list.join("\n"));
     }
     (!out.is_empty()).then_some(out + "\n")
+}
+
+/// For a page with no footer element: the last outermost element whose class
+/// or id has the exact token `footer`, outside article, main, header and nav.
+fn classed_footer(doc: &Html) -> Option<ElementRef<'_>> {
+    let is_footer = |e: &ElementRef| {
+        ["class", "id"].iter().filter_map(|a| e.value().attr(a)).any(|v| v.split_whitespace().any(|t| t == "footer"))
+    };
+    doc.select(&sel("[class], [id]"))
+        .filter(|e| is_footer(e))
+        .filter(|e| {
+            !e.ancestors().filter_map(ElementRef::wrap).any(|a| {
+                is_footer(&a) || ["article", "main", "header", "nav"].contains(&a.value().name())
+            })
+        })
+        .last()
 }
 
 struct Walk<'a> {

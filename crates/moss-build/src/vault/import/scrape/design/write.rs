@@ -16,7 +16,7 @@ use super::super::crawl_state::HostPacer;
 use moss_core::page::nav::is_navigational_page;
 use crate::build::media::decode::sniff_decode_bytes;
 use super::super::crawler::host_of;
-use super::super::fetch::{download_asset, fetch_raw_bytes, observe_pace};
+use super::super::fetch::{fetch_raw_bytes, hash_url, observe_pace, MAX_RAW_FETCH_BYTES};
 use crate::vault::import::page::{with_fields_absent, with_title, write_note};
 use super::super::run::ASSETS_SUBDIR;
 use moss_core::frontmatter_typed::FrontMatter;
@@ -24,8 +24,8 @@ use super::super::writer::rewrite_links;
 use super::facts::{is_generic_title, norm_url, Facts, Icon, IconKind, NavEntry};
 use super::{Capture, ChromePart, ChromeSummary};
 
-/// Image extensions a downloaded logo may carry; anything else (`bin`, from a
-/// response that named no image type) is not a logo moss can show.
+/// Image types a logo is written as, read from its bytes; an ICO is a
+/// favicon, not a logo.
 const LOGO_EXTENSIONS: &[&str] = &["svg", "png", "jpg", "gif", "webp"];
 
 pub(super) async fn apply(
@@ -192,18 +192,24 @@ async fn write_home_note(
 }
 
 async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) -> Option<String> {
-    let host = host_of(url);
-    pacer.wait(&host).await;
-    let result = download_asset(url, &capture.out_dir.join(ASSETS_SUBDIR), capture.client, Some(&capture.home.url)).await;
-    observe_pace(pacer, &host, &result);
-    match result {
-        Ok(file) if LOGO_EXTENSIONS.contains(&file.rsplit('.').next().unwrap_or("")) => Some(file),
-        Ok(file) => {
-            log::warn!("import: logo {url} came back as {file}, not an image type; skipped");
-            None
-        }
+    let bytes = match source_bytes(url, capture, pacer).await {
+        Ok(b) => b,
         Err(e) => {
-            log::warn!("import: logo download failed: {url}: {e}");
+            log::warn!("import: logo {} could not be read: {e}", shown(url));
+            return None;
+        }
+    };
+    let Some(ext) = sniff(&bytes).map(|s| s.extension()).filter(|e| LOGO_EXTENSIONS.contains(e)) else {
+        log::warn!("import: logo {} is not an image type; skipped", shown(url));
+        return None;
+    };
+    let file = format!("{}.{ext}", hash_url(url));
+    let dir = capture.out_dir.join(ASSETS_SUBDIR);
+    // allow:raw_write the author's own source content, not `.moss/build.nosync/` output — the site's logo file
+    match fs::create_dir_all(&dir).and_then(|()| fs::write(dir.join(&file), bytes)) {
+        Ok(()) => Some(file),
+        Err(e) => {
+            log::warn!("import: logo write failed: {e}");
             None
         }
     }
@@ -238,8 +244,18 @@ fn has_favicon(out_dir: &Path) -> bool {
 enum Sniffed {
     /// Written as-is under the extension its kind names.
     Icon(IconKind),
-    /// WebP, JPEG or GIF: decoded and written as a PNG.
-    Raster,
+    /// WebP, JPEG or GIF, with its extension: an icon is decoded and written
+    /// as a PNG, a logo is written as it is.
+    Raster(&'static str),
+}
+
+impl Sniffed {
+    fn extension(&self) -> &'static str {
+        match self {
+            Sniffed::Icon(kind) => kind.extension(),
+            Sniffed::Raster(ext) => ext,
+        }
+    }
 }
 
 fn sniff(bytes: &[u8]) -> Option<Sniffed> {
@@ -249,12 +265,14 @@ fn sniff(bytes: &[u8]) -> Option<Sniffed> {
     if bytes.starts_with(&[0, 0, 1, 0]) {
         return Some(Sniffed::Icon(IconKind::Ico));
     }
-    if bytes.starts_with(b"GIF87a")
-        || bytes.starts_with(b"GIF89a")
-        || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
-        || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"))
-    {
-        return Some(Sniffed::Raster);
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return Some(Sniffed::Raster("gif"));
+    }
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return Some(Sniffed::Raster("jpg"));
+    }
+    if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        return Some(Sniffed::Raster("webp"));
     }
     // `<svg` must open the document: only a BOM, whitespace, comments, an XML
     // prolog and a doctype may come first, all within the first KB.
@@ -271,7 +289,7 @@ fn sniff(bytes: &[u8]) -> Option<Sniffed> {
 fn icon_to_write(bytes: Vec<u8>) -> Option<(Vec<u8>, IconKind)> {
     match sniff(&bytes)? {
         Sniffed::Icon(kind) => Some((bytes, kind)),
-        Sniffed::Raster => {
+        Sniffed::Raster(_) => {
             // Decoding is bounded by the same allocation ceiling as every other
             // image decode in moss-build (media/decode.rs).
             let img = sniff_decode_bytes(&bytes).ok()?;
@@ -294,6 +312,28 @@ fn decode_data_url(url: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// An image's bytes: decoded from a `data:` URL, or fetched, both capped at
+/// the same size.
+async fn source_bytes(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) -> Result<Vec<u8>, String> {
+    if url.starts_with("data:") {
+        let bytes = decode_data_url(url).ok_or_else(|| "the data: URL does not decode".to_string())?;
+        if bytes.len() > MAX_RAW_FETCH_BYTES {
+            return Err(format!("the data: URL exceeds {MAX_RAW_FETCH_BYTES} bytes"));
+        }
+        return Ok(bytes);
+    }
+    let host = host_of(url);
+    pacer.wait(&host).await;
+    let result = fetch_raw_bytes(url, capture.client).await;
+    observe_pace(pacer, &host, &result);
+    result.map_err(|e| e.to_string())
+}
+
+/// A source URL as a warning names it; a `data:` URL is too long to print.
+fn shown(url: &str) -> &str {
+    if url.starts_with("data:") { "written inline as a data: URL" } else { url }
+}
+
 async fn write_favicon(
     capture: &Capture<'_>,
     facts: &Facts,
@@ -305,16 +345,8 @@ async fn write_favicon(
         summary.favicon = ChromePart::LeftUnchanged;
         return;
     }
-    let inline = url.starts_with("data:");
-    let label = if inline { "written inline as a data: URL" } else { url.as_str() };
-    let fetched = if inline {
-        decode_data_url(url).ok_or_else(|| "the data: URL does not decode".to_string())
-    } else {
-        let host = host_of(url);
-        pacer.wait(&host).await;
-        fetch_raw_bytes(url, capture.client).await.map_err(|e| e.to_string())
-    };
-    let (bytes, kind) = match fetched {
+    let label = shown(url);
+    let (bytes, kind) = match source_bytes(url, capture, pacer).await {
         Ok(b) => match icon_to_write(b) {
             Some(found) => found,
             None => {
