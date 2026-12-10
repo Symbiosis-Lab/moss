@@ -57,8 +57,17 @@ fn a_block_whose_size_differs_across_widths_stays_a_paragraph() {
     assert!(lines(&md).contains(&"Meeting"), "{md}");
 }
 
+fn of_page(page: &str) -> Option<HeadingScale> {
+    HeadingScale::of_page(&Html::parse_document(page))
+}
+
 fn scale_of(page: &str) -> HeadingScale {
-    HeadingScale::of_page(page).expect("a page that sizes its own text")
+    of_page(page).expect("a page that sizes its own text")
+}
+
+/// What the page's blocks read as, as `h<level>: text`.
+fn read_of(page: &str) -> Vec<String> {
+    read_sized_headings(page).1.iter().map(ToString::to_string).collect()
 }
 
 #[test]
@@ -71,10 +80,8 @@ fn the_reading_size_is_the_font_size_holding_the_most_text_not_the_bodys() {
 
 #[test]
 fn the_report_lists_each_block_read_by_size_and_each_left_as_text() {
-    let (_, read) = promote_sized_blocks(&principles(), &scale_of(&principles()));
-    let shown: Vec<String> = read.iter().map(ToString::to_string).collect();
     assert_eq!(
-        shown,
+        read_of(&principles()),
         [
             "h1: What we hold to",
             "left as text, its size differs by width: Meeting",
@@ -89,8 +96,7 @@ const BODY_TEXT: &str = "Plain running text that fills most of the page with the
 /// Blocks promoted from `main` under `sheet`, as `h<level>: text`.
 fn promoted(sheet: &str, main: &str) -> Vec<String> {
     let page = guild_page(sheet, "", &format!("{main}<p>{BODY_TEXT}</p><p>{BODY_TEXT}</p>"));
-    let Some(scale) = HeadingScale::of_page(&page) else { return Vec::new() };
-    promote_sized_blocks(&page, &scale).1.iter().map(ToString::to_string).collect()
+    read_of(&page)
 }
 
 const BIG: &str = ".big{font-size:40px}.small{font-size:14px}";
@@ -140,15 +146,15 @@ fn a_rule_under_a_condition_the_reader_skips_leaves_the_size_unknown() {
 #[test]
 fn a_stylesheet_outside_the_page_leaves_the_page_unread() {
     let sheet = r#"<link rel="stylesheet" href="/site.css">"#;
-    assert!(HeadingScale::of_page(&guild_page(BIG, sheet, "<p>x</p>")).is_none());
-    assert!(HeadingScale::of_page(&guild_page(BIG, r#"<link rel="stylesheet" href="/p.css" media="print">"#, "<p>x</p>")).is_some());
-    assert!(HeadingScale::of_page(&guild_page("p{margin:0}", "", "<p>x</p>")).is_none(), "no font size is stated");
+    assert!(of_page(&guild_page(BIG, sheet, "<p>x</p>")).is_none());
+    assert!(of_page(&guild_page(BIG, r#"<link rel="stylesheet" href="/p.css" media="print">"#, "<p>x</p>")).is_some());
+    assert!(of_page(&guild_page("p{margin:0}", "", "<p>x</p>")).is_none(), "no font size is stated");
 }
 
 #[test]
 fn a_size_in_a_style_attribute_counts() {
     let page = guild_page("p{margin:0}", "", &format!(r#"<div style="font-size:40px">Tidy title</div><p>{BODY_TEXT}</p>"#));
-    assert_eq!(promote_sized_blocks(&page, &scale_of(&page)).1[0].to_string(), "h1: Tidy title");
+    assert_eq!(read_of(&page), ["h1: Tidy title"]);
 }
 
 /// A home page shaped like a landing page: a hero title, a section title and a call to action.
@@ -168,8 +174,7 @@ fn only_the_first_promoted_block_of_a_page_stays_a_first_level_heading() {
     assert!(l.contains(&"## Events around the world"), "{md}");
     assert!(l.contains(&"### [Read the principles](/principles/)"), "{md}");
     let page = landing();
-    let shown: Vec<String> = promote_sized_blocks(&page, &scale_of(&page)).1.iter().map(ToString::to_string).collect();
-    assert_eq!(shown, ["h1: Meet the Guild", "h2: Events around the world", "h3: Read the principles"]);
+    assert_eq!(read_of(&page), ["h1: Meet the Guild", "h2: Events around the world", "h3: Read the principles"]);
 }
 
 #[test]
@@ -182,5 +187,5 @@ fn a_first_level_block_after_a_lower_one_is_a_second_level_heading() {
 #[test]
 fn a_page_with_a_heading_in_its_content_is_not_measured_at_all() {
     let page = guild_page(BIG, "", &format!(r#"<h2>Real</h2><div class="big">Tidy title</div><p>{BODY_TEXT}</p>"#));
-    assert!(HeadingScale::of_page(&page).is_none());
+    assert!(of_page(&page).is_none());
 }

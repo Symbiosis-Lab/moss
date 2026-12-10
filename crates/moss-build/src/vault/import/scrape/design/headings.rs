@@ -32,8 +32,9 @@ const MIN_RATIO: f32 = 1.25;
 /// The longest text, in characters, of a block read as a heading.
 const MAX_CHARS: usize = 120;
 
-/// Elements whose content is never a page's own heading.
-const EXCLUDED_ANCESTORS: [&str; 6] = ["nav", "header", "footer", "button", "blockquote", "figure"];
+/// Elements whose content is never a page's own heading, besides page chrome
+/// (`nav`, `header` and `footer` among it).
+const EXCLUDED_ANCESTORS: [&str; 3] = ["button", "blockquote", "figure"];
 
 /// Elements that sit in a line of text, so a block of only these is one line.
 const INLINE: [&str; 24] = [
@@ -96,12 +97,13 @@ fn declares_size(rule: &Rule) -> bool {
 
 impl HeadingScale {
     /// The scale of a page that states font sizes in its own styles; `None`
-    /// when it states none, or when a stylesheet outside the page may.
-    pub(crate) fn of_page(html: &str) -> Option<Self> {
-        if !html.contains("font") {
+    /// when its content already has a heading (nothing to read, nothing
+    /// measured), when it states no size, or when a stylesheet outside the
+    /// page may.
+    pub(crate) fn of_page(doc: &Html) -> Option<Self> {
+        if has_content_heading(doc) {
             return None;
         }
-        let doc = Html::parse_document(html);
         if doc.select(&sel("link[rel~=stylesheet]")).any(|l| l.value().attr("media").is_none_or(|m| !m.trim().eq_ignore_ascii_case("print"))) {
             return None;
         }
@@ -158,7 +160,9 @@ fn nearest(levels: &[f32; 6], px: f32) -> u8 {
     u8::try_from(at + 1).expect("six levels")
 }
 
-/// Each level's size from a bare `hN` rule, the browser's size where none sets one.
+/// Each level's size from a bare `hN` rule, the browser's size where none sets
+/// one. A rule is matched against a lone `<hN>`, so a scoped one (`.post h1`,
+/// `body h1`) does not count.
 fn levels(cascade: &Cascade) -> [f32; 6] {
     let mut out = DEFAULT_PX;
     for (i, size) in out.iter_mut().enumerate() {
@@ -231,17 +235,29 @@ fn stands_alone(el: ElementRef) -> bool {
         })
 }
 
-/// `html` with each block `scale` reads as a heading by its size rewritten to
-/// that heading, and each such block listed. A page whose content already has a
-/// heading is returned as it is.
-pub(crate) fn promote_sized_blocks(html: &str, scale: &HeadingScale) -> (String, Vec<SizedHeading>) {
-    let doc = Html::parse_document(html);
-    if has_content_heading(&doc) {
-        return (html.to_string(), Vec::new());
+/// `html` with each block of its content drawn as a heading by font size
+/// rewritten to that heading, and each such block listed; `None` for the page
+/// when nothing changed. The page is parsed once, and measured only when its
+/// content has no heading of its own.
+pub(crate) fn read_sized_headings(html: &str) -> (Option<String>, Vec<SizedHeading>) {
+    if !html.contains("font") {
+        return (None, Vec::new());
     }
+    let doc = Html::parse_document(html);
+    match HeadingScale::of_page(&doc) {
+        Some(scale) => promote_sized_blocks(doc, &scale),
+        None => (None, Vec::new()),
+    }
+}
+
+/// `doc` with each block `scale` reads as a heading by its size rewritten to
+/// that heading, and each such block listed. Only the first block promoted on
+/// the page stays a first-level heading, as a page has one: a later one is
+/// written as a second-level heading.
+fn promote_sized_blocks(mut doc: Html, scale: &HeadingScale) -> (Option<String>, Vec<SizedHeading>) {
     let mut found = Vec::new();
     let mut chosen: Vec<ego_tree::NodeId> = Vec::new();
-    let Some(body) = doc.select(&sel("body")).next() else { return (html.to_string(), Vec::new()) };
+    let Some(body) = doc.select(&sel("body")).next() else { return (None, Vec::new()) };
     for el in body.descendants().filter_map(ElementRef::wrap) {
         if el.ancestors().any(|a| chosen.contains(&a.id())) || outside_content(el) || el.ancestors().filter_map(ElementRef::wrap).any(|a| EXCLUDED_ANCESTORS.contains(&a.value().name())) {
             continue;
@@ -267,10 +283,17 @@ pub(crate) fn promote_sized_blocks(html: &str, scale: &HeadingScale) -> (String,
             None => {}
         }
     }
+    let mut written = 0;
+    for (_, level, _) in found.iter_mut().filter(|(_, l, _)| *l > 0) {
+        if *level == 1 && written > 0 {
+            *level = 2;
+        }
+        written += 1;
+    }
     let reports: Vec<SizedHeading> = found.iter().map(|(_, l, t)| SizedHeading { text: t.clone(), level: (*l > 0).then_some(*l) }).collect();
     let promoted: Vec<(ego_tree::NodeId, u8)> = found.iter().filter(|(_, l, _)| *l > 0).map(|(id, l, _)| (*id, *l)).collect();
     if promoted.is_empty() {
-        return (html.to_string(), reports);
+        return (None, reports);
     }
     // A text token stands in for each block while the tree is serialized, then
     // is swapped for its heading: element nodes cannot be built here, for
@@ -283,7 +306,6 @@ pub(crate) fn promote_sized_blocks(html: &str, scale: &HeadingScale) -> (String,
             format!("<h{level}>{inner}</h{level}>")
         })
         .collect();
-    let mut doc = doc;
     let token = |n: usize| format!("MOSSHEADINGTOKEN{n}END");
     for (n, (id, _)) in promoted.iter().enumerate() {
         let mut node = doc.tree.get_mut(*id).expect("a found node");
@@ -294,7 +316,7 @@ pub(crate) fn promote_sized_blocks(html: &str, scale: &HeadingScale) -> (String,
     for (n, m) in markup.iter().enumerate() {
         out = out.replace(&token(n), m);
     }
-    (out, reports)
+    (Some(out), reports)
 }
 
 #[cfg(test)]
