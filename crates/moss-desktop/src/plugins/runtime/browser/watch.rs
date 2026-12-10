@@ -15,6 +15,7 @@ use moss_build::syndication::signals::{Seen, Signals};
 use super::fill::{run, EditorFill};
 use super::write::{draft_id, Caps, Tally, Write};
 use super::{on_plugin_domain, PANEL};
+use crate::plugins::PluginManager;
 
 const PAGE_SCRIPT: &str = include_str!("watch_page.js");
 const LOAD_MS: u64 = 20_000;
@@ -128,14 +129,8 @@ impl Watch {
             }
             let url = filled_at(&answer, filled);
             *has_id |= url.and_then(draft_id).is_some();
-            let seen = seen_in(&answer, filled);
-            let mut pressed = false;
-            if url.is_some() || !seen.is_empty() {
-                if let Some(manager) = crate::plugins::syndicate::open_manager(&self.app) {
-                    if let Some(url) = url { manager.draft_at(&self.plugin, url) }
-                    pressed = manager.pressed(&self.plugin, &seen);
-                }
-            }
+            let pressed = (url.is_some() || !seen_in(&answer, filled).is_empty())
+                && crate::plugins::syndicate::open_manager(&self.app).is_some_and(|m| look(&m, &self.plugin, &answer, filled));
             missed = answer["missed"].as_u64().unwrap_or(missed);
             if ends(&answer, pressed) {
                 break;
@@ -146,6 +141,15 @@ impl Watch {
         }
         was_filled
     }
+}
+
+/// Tell the channel's copy the draft's address, then whether a finished press
+/// in the answer ended it.
+fn look(manager: &PluginManager, plugin: &str, answer: &Value, filled: Option<f64>) -> bool {
+    if let Some(url) = filled_at(answer, filled) {
+        manager.draft_at(plugin, url)
+    }
+    manager.pressed(plugin, &seen_in(answer, filled))
 }
 
 /// Whether the document is done with: it went, it asks to sign in, or the
