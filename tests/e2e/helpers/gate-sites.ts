@@ -5020,11 +5020,35 @@ https://example.org/a/very/long/address/with/no/break/points/at/all/that/runs/pa
 body[data-path="/narrow-note/"] { --moss-font-section: ui-monospace, monospace; }
 body[data-path="/reading-face/"] { --moss-font-reading: ui-monospace, monospace; }
 body[data-path="/body-face/"] { font-family: "Body Probe", fantasy; }
+body[data-path="/reading-stream/"] { --moss-font-reading: ui-monospace, monospace; }
+body[data-path="/body-stream/"] { font-family: "Body Probe", fantasy; }
+`,
+    // A stream of one page drawn whole and one row (a page that lists a folder).
+    "reading-stream.md": `---
+title: Reading Stream
+uid: "clg00167"
+---
+
+![[stream-face/|style:stream]]
+`,
+    "body-stream.md": `---
+title: Body Stream
+uid: "clg00168"
+---
+
+![[stream-face/|style:stream]]
+`,
+    "stream-face/2026-01-02 0910.md": `The tide turns at noon.
+`,
+    "stream-face/2026-01-03 0910.md": `Lists the mixed notes.
+
+![[mixed/]]
 `,
     // A theme that sets the body's face directly rather than through a token.
     "body-face.md": `---
 title: Body Face
 uid: "clg00166"
+date: 2026-01-02
 ---
 
 The river bends twice.

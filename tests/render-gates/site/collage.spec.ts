@@ -784,8 +784,9 @@ test.describe("the phone gutter and the section face", () => {
     const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
     const text = await page.locator("article p", { hasText: "climbs through birch" }).evaluate((el) => getComputedStyle(el).fontFamily);
     expect(text).toMatch(/monospace/);
+    // The interface parts carry the reading stack as a tail that is never reached; the first family is what renders.
     for (const sel of [".moss-article-title", ".date-line", ".moss-byline", ".moss-card-title", ".moss-btn"]) {
-      expect(await face(sel), sel).not.toMatch(/monospace/);
+      expect((await face(sel)).split(",")[0], sel).not.toMatch(/monospace/);
     }
   });
 
@@ -793,8 +794,27 @@ test.describe("the phone gutter and the section face", () => {
     await page.goto("/body-face/");
     const text = await page.locator("article p", { hasText: "river bends twice" }).evaluate((el) => getComputedStyle(el).fontFamily);
     expect(text).toMatch(/Body Probe/);
-    const card = await page.locator("article.moss-card").first().evaluate((el) => getComputedStyle(el).fontFamily);
-    expect(card).toMatch(/Body Probe/);
+    for (const sel of ["article .moss-card", ".date-line"]) {
+      expect(await page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily), sel).toMatch(/Body Probe/);
+    }
+  });
+
+  test("in a stream under --moss-font-reading, a page drawn whole reads in it, and a row and a page's date keep the body face", async ({ page }) => {
+    await page.goto("/reading-stream/");
+    const first = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]);
+    expect(await page.locator(".moss-stream-item p", { hasText: "tide turns" }).evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0])).toMatch(/monospace/);
+    for (const sel of [".moss-stream-row", ".moss-stream-item:not(.moss-stream-row) .moss-stream-date"]) {
+      expect(await first(sel), sel).not.toMatch(/monospace/);
+    }
+  });
+
+  test("in a stream with no --moss-font-reading, a page drawn whole, a row and a page's date inherit a face the theme sets on body", async ({ page }) => {
+    await page.goto("/body-stream/");
+    const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(await page.locator(".moss-stream-item p", { hasText: "tide turns" }).evaluate((el) => getComputedStyle(el).fontFamily)).toMatch(/Body Probe/);
+    for (const sel of [".moss-stream-row", ".moss-stream-item:not(.moss-stream-row) .moss-stream-date"]) {
+      expect(await face(sel), sel).toMatch(/Body Probe/);
+    }
   });
 });
 test.describe("a quote inside a tile does not read the page's column against the tile", () => {
