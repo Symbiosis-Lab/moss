@@ -30,7 +30,7 @@ use super::writer::{OutputPaths, PendingPage};
 use super::crawl_state::{AssetMap, HostPacer};
 use crate::vault::import::items::{ImportedPages, Progress};
 use crate::vault::import::widgets::WidgetCount;
-use crate::vault::import::page::{ImportedPage, PageStyle, media::MediaWriter};
+use crate::vault::import::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 
 // Re-exported at this module's old path: a consumer outside this crate
 // already names `refuse_unsafe_scrape_url` here, from before the SSRF/fetch
@@ -564,7 +564,7 @@ pub(crate) async fn scrape_into(
             article.media_urls.iter().chain(&linked_files).filter(|u| !state.assets.is_settled(u)).collect();
         let mut progress = FileProgress::new(pending.len());
 
-        let images: Vec<_> = article.media_urls.iter().map(|u| (u.clone(), u.clone())).collect();
+        let images = pictures_in_order(&article.markdown, &article.media_urls);
         let media = MediaWriter {
             directory: &assets_dir, prefix: ASSETS_PREFIX,
             client: &config.client, referer: Some(&url),
@@ -743,6 +743,22 @@ pub(crate) async fn scrape_into(
         error: None,
     };
     Ok(Crawl { result, fetched: state.tally.scraped(), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+}
+
+/// The page's pictures in document order with their alt text, then the
+/// other media it queued (the cover, file embeds) sorted, so names are
+/// claimed the same way on every import.
+fn pictures_in_order(markdown: &str, media_urls: &std::collections::HashSet<String>) -> Vec<Picture> {
+    let mut seen = std::collections::HashSet::new();
+    let mut pictures: Vec<Picture> = super::converter::extract_images_in_markdown(markdown)
+        .into_iter()
+        .filter(|(url, _)| media_urls.contains(url) && seen.insert(url.clone()))
+        .map(|(url, alt)| Picture { raw: url.clone(), url, alt })
+        .collect();
+    let mut rest: Vec<&String> = media_urls.iter().filter(|u| !seen.contains(*u)).collect();
+    rest.sort();
+    pictures.extend(rest.into_iter().map(|u| Picture::at(u)));
+    pictures
 }
 
 #[cfg(test)]

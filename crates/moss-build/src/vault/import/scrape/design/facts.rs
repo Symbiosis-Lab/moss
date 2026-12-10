@@ -284,10 +284,14 @@ fn read_favicon(doc: &Html, base: &Url) -> Option<Icon> {
         let Some(url) = v.attr("href").and_then(|h| base.join(h.trim()).ok()) else {
             continue;
         };
-        if !matches!(url.scheme(), "http" | "https") || is_platform_default(url.as_str()) {
+        if !matches!(url.scheme(), "http" | "https" | "data") || is_platform_default(url.as_str()) {
             continue;
         }
-        let ty = v.attr("type").unwrap_or("").to_lowercase();
+        // A `data:` URL names its own type before the comma.
+        let ty = match url.scheme() {
+            "data" => url.path().split([';', ',']).next().unwrap_or("").to_lowercase(),
+            _ => v.attr("type").unwrap_or("").to_lowercase(),
+        };
         let path = url.path().to_lowercase();
         let kind = if ty.contains("svg") || path.ends_with(".svg") {
             IconKind::Svg

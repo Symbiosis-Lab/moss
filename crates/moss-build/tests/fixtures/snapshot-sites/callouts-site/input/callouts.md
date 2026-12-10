@@ -111,3 +111,8 @@ uid: "6b6e1d77"
 
 > [!pending]
 > Example content.
+
+## A heading as the title
+
+> [!faq]- ### What is it?
+> The title is a heading in the outline, and the answer is the text under it.

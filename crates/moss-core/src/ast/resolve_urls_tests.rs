@@ -1040,3 +1040,38 @@ fn a_missing_picture_is_not_an_outgoing_link() {
     let outgoing = resolve_urls(&mut doc, &graph_with(&["index.md"]), "articles/post.md").outgoing;
     assert!(outgoing.is_empty());
 }
+
+#[test]
+fn a_link_in_any_uri_scheme_is_external_not_an_unresolved_page() {
+    let graph = graph_with(&["index.md"]);
+    for link in ["ipns://k51example.example/", "hyper://abc123example/", "<ipns://k51example.example/>", "gemini://example.org/", "web+ap://example.org/"] {
+        let mut doc = parse(&format!("[mirror]({link})"));
+        let found = resolve_urls(&mut doc, &graph, "index.md");
+        assert!(found.diagnostics.is_empty(), "{link}: {:?}", found.diagnostics);
+        assert!(found.outgoing.is_empty(), "{link}");
+    }
+}
+
+#[test]
+fn a_scheme_is_letters_then_a_colon_and_a_windows_drive_is_not_one() {
+    use crate::resolve::link_class::has_scheme;
+    for yes in ["ipns://x", "hyper://x", "mailto:a@b", "tel:+1", "data:image/png;base64,x", "web+ap://x", "coap+tcp://x"] {
+        assert!(has_scheme(yes), "{yes}");
+    }
+    for no in ["C:\\notes\\a.md", "c:/a.md", "page.md", "/a:b", "1abc://x", "#top", "//cdn.example/x", "notes/a:b.md", ""] {
+        assert!(!has_scheme(no), "{no}");
+    }
+}
+
+#[test]
+fn a_script_link_is_never_external_and_still_fails_as_unresolved() {
+    use crate::resolve::link_class::is_external;
+    for no in ["javascript:alert(1)", "JavaScript:alert(1)", "vbscript:x", "data:text/html,<script>x</script>", "moss-resolved:/a/", "wikilink:/a/"] {
+        assert!(!is_external(no), "{no}");
+    }
+    assert!(is_external("data:image/png;base64,AAAA"));
+    let graph = graph_with(&["index.md"]);
+    let mut doc = parse("[x](javascript:alert(1))");
+    let found = resolve_urls(&mut doc, &graph, "index.md");
+    assert_eq!(found.diagnostics.len(), 1, "a script link is reported, as before: {:?}", found.diagnostics);
+}

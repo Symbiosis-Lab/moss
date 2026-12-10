@@ -138,3 +138,15 @@ fn a_bare_page_has_no_chrome() {
     assert!(facts.nav.is_empty() && facts.logo.is_none() && facts.footer.is_none());
     assert_eq!(facts.favicon, None);
 }
+
+#[test]
+fn a_favicon_written_as_a_data_url_is_read_by_its_own_type() {
+    for href in [
+        "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=",
+        "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'/%3E",
+    ] {
+        let icon = read_page(&format!(r#"<head><link rel="icon" href="{href}"></head>"#)).favicon.unwrap();
+        assert_eq!(icon.kind, IconKind::Svg, "{href}");
+        assert!(icon.url.starts_with("data:image/svg+xml"), "{href}");
+    }
+}

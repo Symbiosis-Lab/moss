@@ -28,7 +28,7 @@ use super::footnotes::FootnoteIndex;
 use super::math_text::{math_inline, math_source};
 use super::nesting::{cap_nesting, MAX_BLOCK_NESTING};
 use super::plain_text::inlines_to_plain_text;
-use super::node::{Block, CalloutKind, ColumnAlignment, Fold, HeadingNumber, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Fold, HeadingNumber, CalloutHeading, Inline};
 use super::shortcode::Shortcode;
 use super::shortcode_extract::{extract_shortcodes_with_config, ExtractedShortcode};
 use super::url::Url;
@@ -1974,6 +1974,14 @@ fn detect_and_assemble_callout(
             format!("{head}{}", inlines_to_plain_text(&tail)).trim().to_string()
         })
         .filter(|s| !s.is_empty());
+    let (title, heading) = match title.as_deref().and_then(split_heading_marker) {
+        Some((level, text)) => {
+            let (id, legacy_id) = crate::heading::anchor::derived_heading_ids(&[Inline::Text(text.to_string())]);
+            let heading = CalloutHeading { level, id: Some(id), legacy_id, numbered_from: None };
+            (Some(text.to_string()), Some(heading))
+        }
+        None => (title, None),
+    };
 
     // With a title, `i` is at the marker line's end; without one, at the
     // first event after the marker in the (still-open) marker paragraph.
@@ -2050,9 +2058,18 @@ fn detect_and_assemble_callout(
         title,
         unknown_kind,
         group: None,
+        heading,
         children: body_blocks,
     };
     Some((block, i))
+}
+
+/// `### Text` → `(3, "Text")`: the ATX heading marker, one to six `#` and a
+/// space, with text after it.
+fn split_heading_marker(title: &str) -> Option<(u8, &str)> {
+    let hashes = title.len() - title.trim_start_matches('#').len();
+    let text = title.get(hashes..)?.strip_prefix(' ')?.trim();
+    ((1..=6).contains(&hashes) && !text.is_empty()).then_some((hashes as u8, text))
 }
 
 /// Parse the leading text of a callout-shaped paragraph.
@@ -2364,10 +2381,15 @@ fn collect_heading_id_slots<'a>(
             // `#slug` resolves to whichever copy the browser meets first.
             // LinkCard counts: it is the compound-link grid cell, and its
             // children include headings.
+            Block::Callout { heading, children, .. } => {
+                if let Some(CalloutHeading { level, id, legacy_id, numbered_from }) = heading {
+                    sink.push(HeadingSlot { level, id, legacy_id, numbered_from });
+                }
+                collect_heading_id_slots(children, sink, hoisted, notes, scope);
+            }
             Block::BlockQuote(children)
             | Block::DefinitionList(children)
             | Block::DefinitionDefinition(children)
-            | Block::Callout { children, .. }
             | Block::LinkCard { children, .. } => {
                 collect_heading_id_slots(children, sink, hoisted, notes, scope);
             }

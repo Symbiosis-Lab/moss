@@ -257,6 +257,7 @@ pub const REFUSALS: &[&str] = &[
     "unresolved_inputs", "missing_references", "drafts_linked", "links_in_cloud", "links_in_flight",
     "pending_derivations", "build_unfinished", "removals", "stale_content", "output_collision",
     "no_environment", "foreign_inputs", "not_owner", "stale_copy", "not_signed_in", "moderation_unverified",
+    "name_taken",
     "access", "conflict", "in_progress", "incomplete_generation", "mass_removal", "missing_plugin",
     "needs_setup", "output_collisions", "place_map_pack", "plugin_setup", "site_limit",
     "size_limit", "stale_generation", "subpath_hosting", "unsealed",

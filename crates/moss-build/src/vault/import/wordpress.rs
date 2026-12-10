@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, HashMap}, path::Path, sync::LazyLock};
 use moss_core::frontmatter_typed::FrontMatter;
 use super::items::{base_of, write_items, ImportedPages, Progress};
-use super::page::{ImportedPage, PageStyle, media::MediaWriter};
+use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::ImportResult;
 use super::scrape::{
     converter::rewrite_file_links, crawl_state::{AssetMap, HostPacer}, design::{self, norm_url, NavEntry},
@@ -221,13 +221,13 @@ fn convert(content: &str, base: &url::Url) -> Result<String, String> {
 }
 
 /// Download the media library through the crawl's own record of what it
-/// saved: pictures named by their address's hash like the crawl's, other
+/// saved: pictures named like the crawl's, other
 /// files under their own names, capped like a page's linked files.
 /// Returns how many landed and how many stayed at their addresses.
 async fn fetch_library(items: &[Item], media: &MediaWriter<'_>, assets: &mut AssetMap, pacer: &mut HostPacer) -> (usize, usize) {
     let library: Vec<&Item> = items.iter().filter(|i| i.attachment_url.as_deref().is_some_and(|u| !assets.is_settled(u))).collect();
     let (pictures, files): (Vec<&Item>, Vec<&Item>) = library.into_iter().partition(|i| i.mime.starts_with("image/"));
-    let pictures: Vec<(String, String)> = pictures.iter().filter_map(|i| i.attachment_url.clone()).map(|u| (u.clone(), u)).collect();
+    let pictures: Vec<Picture> = pictures.iter().filter_map(|i| i.attachment_url.as_deref()).map(Picture::at).collect();
     let mut progress = FileProgress::new(pictures.len() + files.len());
     let done = media.download(&pictures, assets, Some((pacer, &mut progress))).await;
     let (mut landed, mut remote) = (done.media_downloaded, done.media_failed);
@@ -244,7 +244,7 @@ async fn fetch_library(items: &[Item], media: &MediaWriter<'_>, assets: &mut Ass
 /// downloading the pictures the library did not hold.
 async fn localize(page: &mut ImportedPage, media: &MediaWriter<'_>, assets: &mut AssetMap, pacer: &mut HostPacer, source: &url::Url, scope: &UrlScope) {
     let mut images = page.images();
-    if let Some(cover) = &page.frontmatter.cover { images.push((cover.clone(), cover.clone())); }
+    if let Some(cover) = &page.frontmatter.cover { images.push(Picture::at(cover)); }
     let mut progress = FileProgress::new(images.len());
     media.download(&images, assets, Some((pacer, &mut progress))).await;
     let local = assets.local_map();

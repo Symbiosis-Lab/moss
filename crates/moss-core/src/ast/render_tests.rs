@@ -261,6 +261,7 @@ fn renders_basic_callout_with_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Note,
         fold: None,
         title: Some("Heads up".into()),
@@ -286,6 +287,7 @@ fn renders_callout_falls_back_to_default_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Warning,
         fold: None,
         title: None,
@@ -302,6 +304,7 @@ fn folded_callout_renders_closed_details_with_summary_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Tip,
         fold: Some(Fold::Closed),
         title: Some("More".into()),
@@ -327,6 +330,7 @@ fn unfolded_plus_callout_renders_open_details() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Tip,
         fold: Some(Fold::Open),
         title: None,
@@ -349,6 +353,7 @@ fn callout_alias_renders_canonical_data_type_slug() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Abstract,
         fold: None,
         title: Some("TL;DR".into()),
@@ -369,6 +374,7 @@ fn callout_title_is_html_escaped() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Warning,
         fold: None,
         title: Some(r#"Use <script> & "quotes""#.into()),
@@ -1801,4 +1807,12 @@ fn a_paragraph_that_is_one_code_span_is_a_code_line() {
     for sentence in ["Run `npm i`\n", "`a` `b`\n", "**`a`**\n", "[`a`](https://example.com)\n"] {
         assert!(!html(sentence).contains("moss-code-line"), "{sentence}");
     }
+}
+
+#[test]
+fn a_callout_heading_title_renders_as_a_heading_in_the_summary() {
+    let doc = super::super::parser::parse("> [!faq]- ### What is it?\n> Body.\n");
+    let html = render_document(&doc, &DefaultHooks::new());
+    assert!(html.contains(r#"<summary class="callout-title"><h3 id="what-is-it">"#), "{html}");
+    assert!(html.contains("What is it?<a") && html.contains("</h3></summary>"), "{html}");
 }

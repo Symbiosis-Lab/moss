@@ -334,6 +334,7 @@ impl Restore<'_> {
             Block::Callout {
                 unknown_kind: _,
                 group: _,
+                heading: _,
                 title,
                 children,
                 kind: _,

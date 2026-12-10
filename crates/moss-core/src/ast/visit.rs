@@ -823,6 +823,7 @@ mod tests {
         let callout = || Block::Callout {
             unknown_kind: None,
             group: None,
+            heading: None,
             kind: super::super::node::CalloutKind::Note,
             fold: None,
             title: None,
@@ -921,6 +922,7 @@ mod tests {
         let mut doc = Document::from_blocks(vec![Block::Callout {
             unknown_kind: None,
             group: None,
+            heading: None,
             kind: super::super::node::CalloutKind::Note,
             fold: None,
             title: None,
@@ -1124,6 +1126,7 @@ mod tests {
             Block::Callout {
                 unknown_kind: None,
                 group: None,
+                heading: None,
                 kind: CalloutKind::Note,
                 fold: None,
                 title: None,
