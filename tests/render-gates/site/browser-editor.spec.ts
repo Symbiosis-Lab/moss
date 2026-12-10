@@ -885,6 +885,12 @@ const pictureOnScreen = (tile: Locator) => expect(async () => {
   await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 2_000 });
 }).toPass({ timeout: 60_000 });
 
+/** Resolves once `read` gives the same value twice, 300 ms apart: a layout still settling moves under a measure. */
+async function untilStill(read: () => Promise<number>, message: string) {
+  let last = NaN;
+  await expect.poll(async () => last === (last = await read()), { intervals: [300], timeout: 15_000, message }).toBe(true);
+}
+
 /** The margin page, open in the editor, with the rows' measurements. */
 async function openMargin(page: Page) {
   const { editor } = await openEditor(page);
@@ -1039,6 +1045,8 @@ test.describe('a phone', () => {
         await own.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
         const area = await own.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
         expect(area.h, `${name}: its touch area is never under 24 high`).toBeGreaterThanOrEqual(24);
+        // The editor re-measures after a text-size change and restores its scroll anchor, moving the tile.
+        await untilStill(async () => (await own.boundingBox())!.y, `${name}: the editor has stopped scrolling`);
         const box = (await own.boundingBox())!;
         await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + area.h / 2 - 2);
         await expect(popover.locator('.moss-popover-title'), `scale ${scale}: a tap near the lower edge of ${name}`).toHaveText(name);
@@ -1115,8 +1123,7 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   const box = async (text: string | RegExp) => (await line(text).first().boundingBox())!;
   const grip = async (text: string) => { const b = (await line(text).locator('.cm-hang').boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   // The new width reaches the editor over a few frames, and the drop point is measured once.
-  let last = NaN;
-  await expect.poll(async () => { const y = (await box('Middle.')).y, still = y === last; last = y; return still; }, { intervals: [300], timeout: 15_000, message: 'the page has stopped moving' }).toBe(true);
+  await untilStill(async () => (await box('Middle.')).y, 'the page has stopped moving');
   const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   const move = async (from: { x: number; y: number }, to: number, release = true) => {
     await page.mouse.move(from.x, from.y);
