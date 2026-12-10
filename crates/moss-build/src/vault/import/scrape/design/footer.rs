@@ -22,6 +22,9 @@ const BLOCKS: &[&str] = &["p", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "
 /// Inline emphasis, kept only around some text.
 const INLINE: &[&str] = &["strong", "b", "em", "i"];
 
+/// How a site builder's or theme's footer credit opens.
+const CREDIT_LEADS: &[&str] = &["powered by", "proudly powered by", "published with", "made with", "built with", "created with"];
+
 /// Hosts whose links are a site's social presence. Rows are matched as the
 /// whole host or a parent domain of it.
 const SOCIAL_HOSTS: &[&str] = &[
@@ -74,7 +77,7 @@ impl Walk<'_> {
 
     fn element(&mut self, el: ElementRef, in_nav: bool) -> String {
         let name = el.value().name();
-        if DROPPED.contains(&name) {
+        if DROPPED.contains(&name) || (name != "a" && self.is_platform_credit(el)) {
             return String::new();
         }
         match name {
@@ -91,6 +94,30 @@ impl Walk<'_> {
             }
             _ => self.children(el, in_nav),
         }
+    }
+
+    /// "Powered by <a>Builder</a> & <a>Theme</a>": the old platform's credit,
+    /// the lead and off-site links with only joiners between. It no longer
+    /// describes the site once moss builds it. Any other words ("Made with
+    /// support from <a>a funder</a>") make it a person's line, which stays.
+    fn is_platform_credit(&self, el: ElementRef) -> bool {
+        let outside_links: String = el
+            .descendants()
+            .filter(|n| !n.ancestors().take_while(|a| a.id() != el.id()).any(|a| a.value().as_element().is_some_and(|e| e.name() == "a")))
+            .filter_map(|n| n.value().as_text().map(|t| t.to_string()))
+            .collect();
+        let text = collapse(&el.text().collect::<String>()).to_lowercase();
+        let Some(lead) = CREDIT_LEADS.iter().find(|lead| text.starts_with(**lead)) else {
+            return false;
+        };
+        let rest = collapse(&outside_links).to_lowercase();
+        let rest = rest.strip_prefix(lead).unwrap_or(&rest);
+        if rest.split_whitespace().any(|word| word != "and" && word.chars().any(char::is_alphanumeric)) {
+            return false;
+        }
+        let site = |u: &Url| u.host_str().map(|h| h.trim_start_matches("www.").to_lowercase());
+        let hosts: Vec<_> = el.select(&sel("a[href]")).filter_map(|a| self.base.join(a.value().attr("href")?).ok()).map(|u| site(&u)).collect();
+        !hosts.is_empty() && hosts.iter().all(|h| h.is_some() && *h != site(self.base))
     }
 
     fn anchor(&mut self, el: ElementRef, in_nav: bool) -> String {
