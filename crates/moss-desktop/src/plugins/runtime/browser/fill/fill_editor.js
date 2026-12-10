@@ -503,8 +503,8 @@ function watch(job) {
   if (w && job.channel === w.channel) return w;
   if (w) w.stop();
   if (job.step !== "watch-start") return null;
-  var taken = 0, reads = 0, second = 0, inSecond = 0;
-  w = window.__mossWatch = { channel: job.channel, on: true, held: [], signIn: false, counted: 0, timed: 0, wake: null };
+  var taken = 0, reads = 0, second = 0, inSecond = 0, answers = 0;
+  w = window.__mossWatch = { channel: job.channel, on: true, held: [], seen: [], signIn: false, counted: 0, timed: 0, wake: null };
   var host = function () {
     return location.protocol === "https:" && job.domains.some(function (d) {
       return location.hostname === d || location.hostname.slice(-d.length - 1) === "." + d;
@@ -512,7 +512,7 @@ function watch(job) {
   };
   w.open = function () {
     if (!w.on) return false;
-    if (signIn()) { w.signIn = true; w.held = []; w.stop(); return false; }
+    if (signIn()) { w.signIn = true; w.held = []; w.seen = []; w.stop(); return false; }
     return host();
   };
   var heard = {
@@ -529,11 +529,15 @@ function watch(job) {
       w.held.push(detail);
       return true;
     },
+    // Declared answers, on a budget apart from the shapes so they never crowd one out.
+    "-seen": function (detail) {
+      return typeof detail === "string" && detail.length <= 2048 && w.open() && ++answers <= 100 && !!w.seen.push(detail);
+    },
   };
   var listen = function (e) {
     if (!heard[e.type.slice(job.channel.length)](e.detail)) return;
     e.preventDefault();
-    if (w.held.length && w.wake) w.wake();
+    if ((w.held.length || w.seen.length) && w.wake) w.wake();
   };
   Object.keys(heard).forEach(function (kind) { document.addEventListener(job.channel + kind, listen); });
   var timing = new PerformanceObserver(function (list) {
@@ -573,12 +577,12 @@ async function watchStart(job) {
 async function watchTake(job) {
   var w = watch(job);
   if (!w) return { gone: true };
-  for (var until = Date.now() + job.ms; w.on && !w.held.length && Date.now() < until;) {
+  for (var until = Date.now() + job.ms; w.on && !w.held.length && !w.seen.length && Date.now() < until;) {
     await new Promise(function (r) { w.wake = r; setTimeout(r, Math.min(1000, job.ms)); });
   }
   w.wake = null;
   w.open();
-  return { writes: w.held.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: documentId(), missed: Math.max(0, w.timed - w.counted) };
+  return { writes: w.held.splice(0), seen: w.seen.splice(0), signIn: w.signIn, gone: !w.on, url: location.href, page: documentId(), missed: Math.max(0, w.timed - w.counted) };
 }
 
 // What `watch_page.js` kept of this page's load: its matched lines and the

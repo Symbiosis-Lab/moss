@@ -24,6 +24,8 @@ All notable changes to moss will be documented here.
 - Ask an AI agent to "redesign this site with moss" and it follows one loop from `moss guide`, whether the site is a moss folder yet or not: it looks for your mood board and references in the folder and asks you for more, researches similar sites online with helpers working in parallel, then shows you two or three visionary versions as pictures of your key pages and builds only the one you pick, or your mix. Your pages stay in standard Markdown: the redesign changes the theme, not how you write. The design guide also names a few open-access collections of public-domain pictures, each with what it is best for.
 - The header and floating navigation keep the same width across pages. To align them to each page's reading column as before, add `body { --moss-nav-width: var(--moss-content-width); }` to the theme.
 - The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
+- When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
+- **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.
 
 ### Fixed
 

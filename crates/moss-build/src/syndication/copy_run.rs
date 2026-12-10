@@ -182,10 +182,10 @@ impl CopyRuns {
         self.with_copy(holder, |c| if let Some(press) = &mut c.press { press.seen_at(url) });
     }
 
-    /// An answer `holder`'s page got after a fill. Whether it says the author
+    /// Answers `holder`'s page got after a fill. Whether one says the author
     /// published or scheduled the draft, which ends the copy, its page shut or not.
-    pub fn pressed(&self, holder: &Holder, seen: &Seen) -> bool {
-        let out = self.with_copy(holder, |c| c.press.as_ref()?.pressed(seen)).flatten();
+    pub fn pressed(&self, holder: &Holder, seen: &[Seen]) -> bool {
+        let out = self.with_copy(holder, |c| seen.iter().find_map(|s| c.press.as_ref()?.pressed(s))).flatten();
         let Some(out) = out else { return false };
         self.found_standing(holder, out);
         true

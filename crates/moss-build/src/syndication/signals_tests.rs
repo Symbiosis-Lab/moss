@@ -162,7 +162,11 @@ fn a_press_is_read_for_the_one_draft_the_filled_document_showed() {
         ("edit/77", &["edit/78", "edit/77"], None),
         ("new", &["edit/78", "edit/77", "edit/77"], None),
     ] {
-        let mut check = PressCheck { draft: None, two: false, signals: in_force(&recorded(), Some(HOST)).unwrap(), domains: vec!["social.example".into()] };
+        let mut channel = CopyChannel::default();
+        (channel.spec.signals, channel.domains) = (in_force(&recorded(), Some(HOST)), vec!["social.example".into()]);
+        let mut check = PressCheck::of(&CopyRecord::due("page-a", "social", "post.md", "post/"), &channel).unwrap();
+        check.seen_at(&at("edit/77"));
+        assert!(check.pressed(&published).is_none(), "an answer before the fill");
         check.filled_at(&at(filled));
         then.iter().for_each(|path| check.seen_at(&at(path)));
         assert_eq!(check.draft().map(|(id, _)| id.as_str()), draft, "{filled} {then:?}");
