@@ -8,6 +8,25 @@ fn footer_of(html: &str, primary_nav: &[&str]) -> Option<String> {
 }
 
 #[test]
+fn a_div_classed_footer_is_the_footer_when_the_page_has_no_footer_element() {
+    let md = footer_of(
+        r#"<body><main><article><div class="footer"><p>Article footnote</p></div></article></main>
+        <div class="footer"><div class="footer__text">A network of builders.</div>
+            <div class="footer__copyright">© Studio</div></div></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("A network of builders."), "{md}");
+    assert!(md.contains("© Studio"), "{md}");
+    assert!(!md.contains("Article footnote"), "{md}");
+
+    let near_misses = r#"<body><div class="site-footer"><p>Theirs</p></div>
+        <div class="footer__text"><p>Part</p></div>
+        <article><div id="footer"><p>Inside</p></div></article></body>"#;
+    assert_eq!(footer_of(near_misses, &[]), None);
+}
+
+#[test]
 fn text_links_and_a_list_of_social_links_labelled_by_text_or_host() {
     let md = footer_of(
         r#"<body><footer>
