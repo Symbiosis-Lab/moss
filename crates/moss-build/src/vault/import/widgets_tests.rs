@@ -53,6 +53,14 @@ fn hosted_page_iframe_becomes_a_titled_link() {
 }
 
 #[test]
+fn an_iframe_that_fades_in_is_carried() {
+    let html = page("", r#"<iframe src="https://letters.example/archive" title="Letter archive" style="border:none;opacity:0;transition:opacity 0.3s"></iframe>"#);
+    let (md, count) = run(&html);
+    assert!(md.contains("[Letter archive](https://letters.example/archive)"), "{md}");
+    assert_eq!(count.carried, 1);
+}
+
+#[test]
 fn hosted_page_iframe_with_pixel_size_becomes_a_sized_frame_above_its_link() {
     let html = page("", r#"<iframe src="https://forms.example/f/2" title="Sign-up form" width="420" height="620"></iframe>"#);
     let md = run(&html).0;
