@@ -1556,6 +1556,33 @@ Marks a paragraph that is one bold run and nothing else, whatever the bold holds
 <p class="moss-bold-line"><strong>Opening hours</strong></p>
 ```
 
+### `.moss-section`
+
+**Kind:** instance | **Status:** Confirmed | **Since:** 0
+
+**Parent:** `.article`
+
+One section of a page with `sections: true`: a `##` heading and what follows it up to the next, or the lead before the first. As wide as the window, its blocks in the page's column. moss draws nothing for it; it is a hook for themes. `.moss-section:nth-child(even of .moss-section)` is every other section. The endnotes and what moss adds after the page's own text stay outside it.
+
+**Markdown:**
+
+```markdown
+---
+sections: true
+---
+
+## Hours
+
+Open daily.
+
+```
+
+**HTML:**
+
+```html
+<section class="moss-section" data-width="screen"><h2 id="hours">Hours</h2><p>Open daily.</p></section>
+```
+
 ### `.moss-hero-actions`
 
 **Kind:** instance | **Status:** Confirmed | **Since:** 0
@@ -4056,26 +4083,12 @@ Button cluster at the island's end edge. Holds the sections button only, and is 
 
 **Parent:** `.moss-nav-island-actions`
 
-Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = "none"`, where the island stays and the button always names the section).
+Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler, and the button's name is its `aria-label`. The site runtime hides the button while the contents ruler is on screen (not under `[site].header = "none"`, where the island stays).
 
 **HTML:**
 
 ```html
 <button class="moss-nav-island-sections" aria-expanded="false"><svg>…</svg></button>
-```
-
-### `.moss-nav-island-section-name`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-sections`
-
-The current section's title on the sections button, cut in the middle to a fixed 6em box and empty before the first section. Written by the site runtime; absent from emitted HTML.
-
-**HTML:**
-
-```html
-<span class="moss-nav-island-section-name">Method…results</span>
 ```
 
 ### `.moss-nav-island-menu`
@@ -7427,6 +7440,7 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 | `lang` | `string` | `—` | — | Language code (e.g. en, zh) |
 | `order` | `integer` | `—` | — | The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads. |
 | `nav_label` | `string` | `—` | — | A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, <title>, listing cards and feeds keep the title. |
+| `nav_cta` | `boolean` | `—` | — | Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`. |
 | `members` | `string` | `—` | `public`, `subscribers`, `paid` | Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed. |
 | `draft` | `boolean` | `—` | — | Shown in the preview only: never published, and hidden from all listings, feeds, and navigation |
 | `listed` | `boolean` | `—` | — | When off, hidden from listings, feeds, and sitemap — but still indexed and reachable at its URL |
@@ -7440,6 +7454,8 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 | `breadcrumb` | `one_of` | `—` | — | Breadcrumb style. Home page: true shows the trail in the header on every page, false hides it, and label hides the trail and shows each page's parent section as a small link above its title instead. Other pages: false hides the breadcrumb on this page only; true and label do nothing. |
 | `typesetting` | `string` | `"horizontal"` | `horizontal`, `vertical` | Typesetting direction: horizontal (default) or vertical (right-to-left columns for CJK content) |
 | `content_width` | `string` | `—` | `wide`, `full`, `screen` | Page width: default (42 reading sizes, 756px at 18px) for prose, wide (50 reading sizes, 900px at 18px) for grids/tables, full (the site max width) for dashboards, screen (the full column, with top-level grids and bands as wide as the window) |
+| `block_width` | `string` | `—` | `body`, `wide`, `page`, `screen` | The width a top-level grid or fenced-div band takes when it has no width word of its own: body (the text column), wide, page (the site max width) or screen (the window). The text column and its margin notes stay as they are. A folder sets it for its pages with cascade. |
+| `sections` | `boolean` | `—` | — | `true` wraps each `##` heading of the page and what follows it, up to the next, in a `<section>` as wide as the window, its text in the column; what comes before the first is a section of its own. A theme selects them with `article > section`. A folder sets it for its pages with cascade. |
 | `title_block` | `string` | `—` | `after-picture`, `beside-picture` | Where the title block (eyebrow, title, subtitle, date, byline, key figures, facts) goes: after-picture puts it under the body's leading picture, beside-picture next to it (two columns on a wide screen, stacked on a phone). Absent keeps it first. A folder sets it for its pages with cascade. |
 | `chrome` | `string` | `—` | `site`, `none` | `none` draws this page without the site's header, floating nav island and footer, for a landing page that stands alone. The page keeps its title, the language, search and theme controls at its top, and the colophon. Absent or `site` keeps the site's frame. |
 | `contents` | `string` | `—` | `pictures` | `pictures` puts a small picture of each section in the contents list in the left margin of a wide screen. At rest the list is the usual ruler of short dashes; hovering it (or tabbing into it) magnifies it in place, each name on one line, and the row under the pointer shows its section's picture after its name and is the one a click follows. Where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, the text column narrows to keep a lane free for the list and the floating bar stays away; elsewhere the column is unchanged and the bar is the contents. The nav island's sections panel carries the same pictures. Absent keeps the plain ruler. Independently of this field, `contents=end` on a fenced div (`::: {screen contents=end}`) or a heading (`## Proposals {contents=end}`) marks where the main sections stop: the ruler lists only the sections before it and steps aside once it passes the middle of the window |

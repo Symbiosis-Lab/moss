@@ -1261,6 +1261,8 @@ pub fn process_markdown_file(
     });
 
     // Extract date from frontmatter
+    let nav_label = frontmatter.nav_label_text();
+    let nav_cta = frontmatter.draws_nav_cta();
     let date = frontmatter.date;
 
     let order = frontmatter.order;
@@ -1323,12 +1325,6 @@ pub fn process_markdown_file(
     let series = frontmatter.series;
     let breadcrumb = frontmatter.breadcrumb;
     let footer = frontmatter.footer;
-    let nav_label = frontmatter
-        .nav_label
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_string);
     // BTreeMap, not HashMap (PageFacade determinism — see the doc
     // comment on ParsedDocument::cascade); moss_core's typed FrontMatter
     // keeps HashMap since it's a broader public/frontend-facing type.
@@ -1406,6 +1402,7 @@ pub fn process_markdown_file(
         card_actions: Vec::new(),
         label,
         nav_label,
+        nav_cta,
         title,
         content: markdown_content_raw,
         html_content,

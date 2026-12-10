@@ -120,6 +120,8 @@ pub struct ParsedDocument {
     /// [`ParsedDocument::nav_text`]; everything that names the page as content
     /// keeps `label`/`title`.
     pub nav_label: Option<String>,
+    /// Frontmatter `nav_cta: true`: the nav bar draws the link as a button.
+    pub nav_cta: bool,
     /// Navigation order for ordering (lower numbers = higher priority)
     pub order: Option<i32>,
     /// Analytics configuration for privacy-focused analytics
@@ -1372,6 +1374,7 @@ impl moss_core::page::site_page::SitePage for ParsedDocument {
     fn footer(&self) -> Option<bool> { self.footer }
     fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
+    fn nav_cta(&self) -> bool { self.nav_cta }
     fn nav_link(&self) -> Option<&str> { crate::build::scan::page_map::nav_external_href(&self.raw_frontmatter) }
     fn breadcrumb(&self) -> Option<moss_core::frontmatter_typed::BreadcrumbSetting> { self.breadcrumb }
     fn translates_home(&self) -> bool { self.translations.iter().any(|t| t.url_path == "index.html") }

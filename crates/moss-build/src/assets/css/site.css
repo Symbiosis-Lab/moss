@@ -6948,6 +6948,22 @@ article a:where(:not(.moss-btn)):focus {
   }
 }
 
+/* A page marked `nav_cta: true` is the bar's button, in the phone sheet too.
+   After 12b so it wins the sheet's equal-specificity link rules; the padding
+   sits inside the row's own line height so the bar does not grow. */
+.main-nav .nav-links a[data-nav-cta] {
+  padding: 0.15em 0.75em;
+  border: 1px solid var(--moss-color-text);
+  background: var(--moss-color-text);
+  color: var(--moss-color-bg);
+}
+
+.main-nav .nav-links a[data-nav-cta]:is(:hover, :focus-visible, .active) {
+  border-color: var(--moss-color-ui-accent);
+  background: var(--moss-color-ui-accent);
+  color: var(--moss-color-bg);
+}
+
 /* ==========================================================================
    12. Collection Listing (Homepage)
    ========================================================================== */

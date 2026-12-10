@@ -16,7 +16,7 @@
  * `MOBILE_MENU_QUERY` in crates/moss-build/src/js-src/site/theme.ts mirrors
  * to decide when the closed menu is `inert`.
  */
-import { test, expect } from '../../support/browser-test';
+import { test, expect, Page } from '../../support/browser-test';
 
 /** Rounded left edge of each nav link — one distinct value means one column. */
 async function linkColumns(page) {
@@ -277,5 +277,41 @@ test.describe('Medium Breakpoint Navigation (600px)', () => {
 
     // Nav links should be visible
     await expect(navLinks).toBeVisible();
+  });
+});
+
+// `nav_cta: true` (Contact) draws its link as the bar's button: text-coloured
+// ground, page-coloured ink. The sheet's own link rules must not undo it.
+test.describe('nav_cta link', () => {
+  /** The link's paint next to the colours it should carry, resolved in its own scope. */
+  async function ctaPaint(page: Page) {
+    return page.locator('.nav-links a[data-nav-cta]').evaluate((a) => {
+      const probe = document.createElement('span');
+      probe.style.cssText = 'color: var(--moss-color-bg); background: var(--moss-color-text)';
+      a.parentElement!.appendChild(probe);
+      const want = getComputedStyle(probe);
+      const got = getComputedStyle(a);
+      const out = { bg: got.backgroundColor, ink: got.color, wantBg: want.backgroundColor, wantInk: want.color };
+      probe.remove();
+      return out;
+    });
+  }
+
+  test('is a button in the bar at 390px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    const p = await ctaPaint(page);
+    expect(p.bg).toBe(p.wantBg);
+    expect(p.ink).toBe(p.wantInk);
+  });
+
+  test('stays a button in the open phone sheet at 320px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/');
+    await page.locator('.mobile-menu-button').click();
+    await expect(page.locator('.nav-links')).toHaveCSS('opacity', '1');
+    const p = await ctaPaint(page);
+    expect(p.bg).toBe(p.wantBg);
+    expect(p.ink).toBe(p.wantInk);
   });
 });

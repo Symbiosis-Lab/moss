@@ -1217,6 +1217,19 @@
         "type": "boolean",
         "widget": "checkbox"
       },
+      "nav_cta": {
+        "default": null,
+        "description": "Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label_key": "chip.nav_cta.label",
+        "priority": 40,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
       "nav_label": {
         "default": null,
         "description": "A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled \"Course of Reading\"). The page's own heading, <title>, listing cards and feeds keep the title.",

@@ -790,6 +790,16 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
+        name: "nav_cta",
+        field_type: FieldType::Boolean,
+        widget: Widget::Checkbox,
+        score: 40,
+        description: "Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`.",
+        label_key: "chip.nav_cta.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
         name: "members",
         field_type: FieldType::String,
         widget: Widget::Select,

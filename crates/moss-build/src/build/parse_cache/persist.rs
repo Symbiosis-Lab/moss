@@ -215,6 +215,7 @@ impl SavedDoc {
             permalink: _,
             label: _,
             nav_label: _,
+            nav_cta: _,
             order: _,
             analytics: _,
             logo,

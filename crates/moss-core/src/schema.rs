@@ -572,6 +572,7 @@ mod tests {
         // (`start`/`end`/`timezone`/`status`/`tickets`/`online` added 2026-10 — the
         // event fields; see moss_core::event.)
         // (`nav_label` added 2026-10 — a shorter nav-bar name than `title`.)
+        // (`nav_cta` — the nav bar draws the page's link as a button.)
         // (`inferred` is internal: skip_schema, so absent from `fields`.)
         // (`color` added 2026-10 — a folder home's section accent.)
         // (`partial` added 2026-10 — a transclusion source that is never built.)
@@ -580,7 +581,7 @@ mod tests {
         // (`members` — who may read a page's body.)
         // (`in_reply_to` — the page this one answers.)
         // (`block_width`, `sections` — the frame around a page's blocks.)
-        assert_eq!(schema.frontmatter.fields.len(), 78);
+        assert_eq!(schema.frontmatter.fields.len(), 79);
     }
 
     #[test]
