@@ -453,6 +453,7 @@ fn render_block(
             kind,
             fold,
             title,
+            heading,
             children,
         } => {
             let body = render_blocks_to_string(children, index, hoisted, list_depth);
@@ -462,6 +463,10 @@ fn render_block(
             let mut marker_line = callout_marker(*kind, *fold);
             if let Some(t) = title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                 marker_line.push(' ');
+                if let Some(h) = heading {
+                    marker_line.push_str(&"#".repeat(h.level.into()));
+                    marker_line.push(' ');
+                }
                 marker_line.push_str(t);
             }
             let mut full = marker_line;
@@ -899,6 +904,12 @@ mod tests {
     fn callout_reconstructs_marker_line() {
         let out = render("> [!note] Heads up\n> Body text.\n");
         assert_eq!(out, "> [!note] Heads up\n> Body text.\n\n");
+    }
+
+    #[test]
+    fn callout_heading_title_keeps_its_marker() {
+        let out = render("> [!question]- ### What is it?\n> Body.\n");
+        assert_eq!(out, "> [!question]- ### What is it?\n> Body.\n\n");
     }
 
     #[test]

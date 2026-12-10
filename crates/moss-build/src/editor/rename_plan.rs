@@ -320,12 +320,10 @@ fn resolve_by_route(
     }
 }
 
-/// Whether a destination names an address outside this tree: a scheme and
-/// host, a protocol-relative `//host`, or a non-path scheme. Mirrors the
-/// external short-circuit in `classify_reference`, which the page-graph route
-/// does not call.
+/// Whether a destination names an address outside this tree: any URI
+/// scheme or a protocol-relative `//host`.
 fn is_external_destination(text: &str) -> bool {
-    ["http://", "https://", "//", "mailto:", "tel:", "data:"].iter().any(|p| text.starts_with(p))
+    moss_core::resolve::link_class::has_scheme(text) || text.starts_with("//")
 }
 
 /// Split a reference's `?query`/`#anchor` suffix off its path (earliest of

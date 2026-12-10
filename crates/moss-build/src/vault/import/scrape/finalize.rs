@@ -30,7 +30,7 @@ use std::sync::LazyLock;
 
 use super::metadata::{same_name, strip_edge_name, strip_site_name, SEPARATOR};
 use moss_core::frontmatter_typed::FrontMatter;
-use crate::vault::import::page::{with_fields_absent, with_title};
+use crate::vault::import::page::{with_fields_absent, with_title, without_title};
 
 /// A shared site name is only trusted over at least this many pages besides
 /// the home page; one other page proves nothing.
@@ -74,7 +74,17 @@ pub(crate) fn finalize_written_pages(
         }
         if let (Some(name), Some(title)) = (&site_name, &page.title) {
             let stripped = strip_site_name(title, &[name]);
-            if stripped != *title {
+            if page.relative != "index.md" && same_name(title, name) {
+                // The site's name is not this page's: its one `# ` heading
+                // is, and with none the file name is.
+                let body = moss_core::frontmatter::frontmatter_span(&updated).and_then(|s| updated.get(s.body..)).unwrap_or("");
+                if let Some(next) = match only_h1(body) {
+                    Some(heading) => with_title(&updated, &heading),
+                    None => without_title(&updated),
+                } {
+                    updated = next;
+                }
+            } else if stripped != *title {
                 if let Some(next) = with_title(&updated, &stripped) {
                     updated = next;
                 }
@@ -177,10 +187,33 @@ fn is_folder_index(written: &[String], relative: &str) -> bool {
         .any(|other| other != relative && Path::new(other).starts_with(&folder))
 }
 
-/// The home page's own name (its `title:` or `publisher:`) when every other
-/// titled page carries it at an edge behind a separator.
-/// `None` when there is no home page, no such name, or too few pages.
+/// The text of the page's one level-one heading; `None` with none or several.
+fn only_h1(body: &str) -> Option<String> {
+    let mut fenced = false;
+    let mut found = None;
+    for line in body.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+        } else if !fenced && trimmed.starts_with("# ") {
+            if found.is_some() {
+                return None;
+            }
+            found = ATX_HEADING.captures(line).map(|caps| heading_text(&caps[1]));
+        }
+    }
+    found.filter(|h| !h.trim().is_empty())
+}
+
+/// The site's name: the one `<title>` every page was given, or else the home
+/// page's own name (its `title:` or `publisher:`) when every other titled page
+/// carries it at an edge behind a separator.
+/// `None` when there is no such name or too few pages.
 fn shared_site_name(pages: &[Page]) -> Option<String> {
+    let titles: Vec<&str> = pages.iter().filter_map(|p| p.title.as_deref()).collect();
+    if titles.len() > MIN_OTHER_PAGES && titles.iter().all(|t| same_name(t, titles[0])) {
+        return Some(titles[0].to_string());
+    }
     let home = pages.iter().find(|p| p.relative == "index.md")?;
     let others: Vec<&str> = pages
         .iter()
@@ -398,21 +431,21 @@ mod tests {
         let root = tmp.path();
         let pages = ["index.md", "events.md", "events/2026/one.md", "about.md"];
         for p in pages {
-            put(root, p, &page("T"));
+            put(root, p, &page(p));
         }
 
         run(root, &pages);
 
-        let marked = "---\ntitle: \"T\"\norigin: \"https://example.com/\"\nchildren: false\n---\n\nBody\n";
+        let marked = |p: &str| page(p).replace("/\"\n---", "/\"\nchildren: false\n---");
         for p in ["index.md", "events.md"] {
-            assert_eq!(read(root, p), marked, "{p}");
+            assert_eq!(read(root, p), marked(p), "{p}");
         }
         for p in ["about.md", "events/2026/one.md"] {
-            assert_eq!(read(root, p), page("T"), "leaf {p}");
+            assert_eq!(read(root, p), page(p), "leaf {p}");
         }
 
         run(root, &pages);
-        assert_eq!(read(root, "index.md"), marked);
+        assert_eq!(read(root, "index.md"), marked("index.md"));
     }
 
     #[test]
@@ -421,10 +454,10 @@ mod tests {
         let root = tmp.path();
         let pages = ["index.md", "events.md", "events/2026/one.md", "about.md", "2026/09/slug/index.md"];
         for p in pages {
-            put(root, p, &page("T"));
+            put(root, p, &page(p));
         }
         fs::write(root.join("2026/09/slug/cover.png"), b"png").unwrap();
-        put(root, "empty.md", &page("T"));
+        put(root, "empty.md", &page("empty.md"));
         fs::create_dir_all(root.join("empty")).unwrap();
 
         run(root, &[&pages[..], &["empty.md"]].concat());
@@ -433,7 +466,7 @@ mod tests {
             assert!(read(root, p).contains("children: false\n"), "{p}");
         }
         for p in ["about.md", "2026/09/slug/index.md", "empty.md", "events/2026/one.md"] {
-            assert_eq!(read(root, p), page("T"), "{p}");
+            assert_eq!(read(root, p), page(p), "{p}");
         }
     }
 
@@ -537,6 +570,26 @@ mod tests {
 
         assert!(read(root, "a.md").contains("title: \"Alpha\"\n"));
         assert!(read(root, "b.md").contains("title: \"Beta\"\n"));
+    }
+
+    #[test]
+    fn a_title_every_page_shares_is_the_site_name_and_each_page_takes_its_own_heading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let shared = |body: &str| format!("---\ntitle: \"Lantern Collective\"\n---\n\n{body}");
+        put(root, "index.md", &shared("Welcome.\n"));
+        put(root, "values.md", &shared("# Our Values\n\nWe meet monthly.\n"));
+        put(root, "events.md", &shared("Intro line.\n\n## Upcoming\n\nSoon.\n"));
+        put(root, "faq.md", &shared("FAQ\n\nHow do I join?\n"));
+
+        run(root, &["index.md", "values.md", "events.md", "faq.md"]);
+
+        assert!(read(root, "index.md").contains("title: \"Lantern Collective\"\n"), "the home page is the site");
+        let values = read(root, "values.md");
+        assert!(values.contains("title: \"Our Values\"\n") && !values.contains("# Our Values"), "{values}");
+        assert!(!read(root, "events.md").contains("title:"), "a section heading is not the page's name");
+        let faq = read(root, "faq.md");
+        assert!(!faq.contains("title:"), "no heading to take: the file names the page, never the site's name\n{faq}");
     }
 
     #[test]

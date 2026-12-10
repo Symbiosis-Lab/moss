@@ -66,8 +66,8 @@ impl SiteFields {
     }
 
     /// A cell as the value its column holds, `None` when empty. A name list
-    /// splits on `;`; a declared field's value is checked against its type,
-    /// and kept as written when it fails, with the problem reported.
+    /// splits on `;`; a declared or built-in field's value is written as its
+    /// type, and kept as written when it fails, with the problem reported.
     fn value(&self, key: &str, cell: &str, row: usize, report: &mut Vec<String>) -> Option<Value> {
         if cell.is_empty() {
             return None;
@@ -75,19 +75,36 @@ impl SiteFields {
         if self.name_lists.iter().any(|f| f == key) {
             return Some(Value::Sequence(cell.split(';').map(str::trim).filter(|n| !n.is_empty()).map(|n| Value::String(n.into())).collect()));
         }
-        let Some(decl) = self.decls.iter().find(|d| d.name == key) else { return Some(Value::String(cell.into())) };
+        use moss_core::schema::FieldType;
+        let decl = self.decls.iter().find(|d| d.name == key);
+        let builtin = moss_core::schema_fields::builtin_field(key).map(|f| f.field_type.clone());
+        let (number, boolean) = match (decl, builtin) {
+            (Some(decl), _) => (matches!(decl.kind, FieldKind::Number | FieldKind::Count), false),
+            (None, Some(FieldType::Number | FieldType::Integer)) => (true, false),
+            (None, Some(FieldType::Boolean)) => (false, true),
+            (None, _) => return Some(Value::String(cell.into())),
+        };
         let decimal = crate::i18n::Language::from_code(&self.lang).map_or(moss_core::fields::DecimalMark::Point, crate::build::components::field_text::decimal_mark);
         let written = cell.replace(if decimal == moss_core::fields::DecimalMark::Comma { ',' } else { '.' }, ".");
-        let number = matches!(decl.kind, FieldKind::Number | FieldKind::Count)
-            .then(|| written.parse::<i64>().map(Value::from).or_else(|_| written.parse::<f64>().map(Value::from)).ok())
-            .flatten();
-        let value = number.unwrap_or_else(|| Value::String(cell.into()));
-        let checked = serde_json::to_value(&value).map_err(|e| e.to_string())
-            .and_then(|json| moss_core::fields::parse_value(decl, &json, PageFormat { lang: &self.lang, decimal }));
-        if let Err(problem) = checked {
+        let typed = if number {
+            written.parse::<i64>().map(Value::from).or_else(|_| written.parse::<f64>().map(Value::from)).ok()
+        } else if boolean {
+            ["true", "false"].iter().find(|b| cell.eq_ignore_ascii_case(b)).map(|b| Value::Bool(*b == "true"))
+        } else {
+            None
+        };
+        let problem = match decl {
+            Some(decl) => {
+                let value = typed.clone().unwrap_or_else(|| Value::String(cell.into()));
+                serde_json::to_value(&value).map_err(|e| e.to_string())
+                    .and_then(|json| moss_core::fields::parse_value(decl, &json, PageFormat { lang: &self.lang, decimal })).err()
+            }
+            None => typed.is_none().then(|| format!("expected {}", if boolean { "true or false" } else { "a number" })),
+        };
+        if let Some(problem) = problem {
             report.push(format!("Row {row}, {key}: {problem}"));
         }
-        Some(value)
+        Some(typed.unwrap_or_else(|| Value::String(cell.into())))
     }
 }
 

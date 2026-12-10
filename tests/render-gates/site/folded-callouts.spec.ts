@@ -78,3 +78,18 @@ test('under reduced motion the full height is there on the first frame, opening 
   const closing = await toggle(page, 0);
   expect(closing.samples[0]).toBeCloseTo(opening.before, 0);
 });
+
+test('a title written as a heading is a heading that looks like the plain title and still toggles', async ({ page }) => {
+  await page.goto('/');
+  const plain = page.locator('details.callout:not(.moss-accordion details)').first().locator('summary');
+  const callout = page.locator('details.callout:has(summary h3)');
+  const heading = callout.locator('summary > h3');
+  await expect(heading).toHaveAttribute('id', 'where-do-i-buy-a-ticket');
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.fontSize, s.fontWeight, s.fontFamily, s.color, el.getBoundingClientRect().height];
+  };
+  expect(await callout.locator('summary').evaluate(look)).toEqual(await plain.evaluate(look));
+  await heading.click();
+  await expect(callout).toHaveAttribute('open', '');
+});

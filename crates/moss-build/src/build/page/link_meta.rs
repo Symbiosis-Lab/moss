@@ -185,20 +185,6 @@ fn extract_origin(url: &str) -> Option<String> {
     }
 }
 
-/// True when `href` already carries a URI scheme (`data:`, `mailto:`,
-/// `blob:`, `https:`, ...) per RFC 3986 §3.1: a letter, then letters,
-/// digits, `+`, `-`, or `.`, then `:`. Anything matching this is already
-/// absolute and must never be joined to an origin. Protocol-relative
-/// (`//host/...`) has no scheme and is handled separately.
-fn has_uri_scheme(href: &str) -> bool {
-    let Some(colon) = href.find(':') else {
-        return false;
-    };
-    let scheme = &href[..colon];
-    scheme.starts_with(|c: char| c.is_ascii_alphabetic())
-        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-}
-
 /// Raster favicon MIME types kept verbatim as a `data:` URL. SVG is
 /// deliberately excluded even though it is `image/*`: an SVG payload can
 /// carry `<script>` or an `onload` handler, and while every current
@@ -241,7 +227,7 @@ fn is_safe_favicon_url(url: &str) -> bool {
 
 /// Resolve a potentially relative URL against an origin.
 fn resolve_url(href: &str, origin: &Option<String>) -> String {
-    if has_uri_scheme(href) {
+    if moss_core::resolve::link_class::has_scheme(href) {
         // Already absolute: https:, http:, data:, mailto:, blob:, ... A
         // scheme means the href is opaque and self-contained — joining it
         // onto an origin produced `https://example.org/data:,` for a
@@ -1250,7 +1236,7 @@ mod tests {
     // page that links out to the fetched site (`render_external_card`). A
     // fetched page is untrusted input, so any scheme other than http(s) or
     // a small raster `data:` image must be dropped to `None` rather than
-    // handed to the sink — `has_uri_scheme`/`resolve_url` only decide
+    // handed to the sink — `has_scheme`/`resolve_url` only decide
     // whether to join to an origin, not whether the result is safe to emit.
     #[test]
     fn favicon_javascript_scheme_is_dropped() {

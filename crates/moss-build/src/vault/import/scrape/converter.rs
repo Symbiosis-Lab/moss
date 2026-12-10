@@ -266,7 +266,8 @@ pub fn rewrite_embed_links(
 }
 
 /// Rewrite every `![alt](URL)` in the markdown using a `remote → local`
-/// lookup map. References whose URL isn't in the map are left untouched.
+/// lookup map. References whose URL isn't in the map are left untouched. A
+/// local path is escaped as a destination; an address is written as given.
 pub fn rewrite_image_links(
     markdown: &str,
     remote_to_local: &std::collections::HashMap<String, String>,
@@ -276,7 +277,8 @@ pub fn rewrite_image_links(
             let alt = &caps[1];
             let url = &caps[2];
             match remote_to_local.get(url) {
-                Some(local) => format!("![{}]({})", alt, local),
+                Some(remote) if remote.contains("://") => format!("![{alt}]({remote})"),
+                Some(local) => format!("![{}]({})", alt, moss_core::resolve::fuzzy_path::escape_md_destination(local, false)),
                 None => caps[0].to_string(),
             }
         })
@@ -352,10 +354,15 @@ pub(crate) fn rewrite_file_links(
 }
 
 pub(crate) fn extract_image_urls_in_markdown(md: &str) -> Vec<String> {
+    extract_images_in_markdown(md).into_iter().map(|(url, _)| url).collect()
+}
+
+/// Each `![alt](url)` in document order, as `(url, alt)`.
+pub(crate) fn extract_images_in_markdown(md: &str) -> Vec<(String, String)> {
     IMG_PATTERN
         .captures_iter(md)
-        .map(|c| c[2].to_string())
-        .filter(|u| !u.is_empty() && !u.starts_with("data:"))
+        .map(|c| (c[2].to_string(), c[1].to_string()))
+        .filter(|(u, _)| !u.is_empty() && !u.starts_with("data:"))
         .collect()
 }
 

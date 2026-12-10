@@ -19,7 +19,7 @@
         "crates/moss-build/src/build/render/html.rs": 900,
         "crates/moss-build/src/build/scan/scan.rs": 1000,
         "crates/moss-build/src/build.rs": 1200,
-        "crates/moss-core/src/ast/parser.rs": 1400,
+        "crates/moss-core/src/ast/parser.rs": 1500,
         "crates/moss-core/src/ast/shortcode_extract.rs": 1500,
         "packages/moss-api/src/testing/mock-tauri.ts": 900,
         "crates/moss-core/src/contract/custom_props.rs": 1000,
@@ -200,7 +200,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "moss-build": 202,
+        "moss-build": 200,
         "moss-cli": 0
       }
     },

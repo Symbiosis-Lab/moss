@@ -10,6 +10,7 @@ All notable changes to moss will be documented here.
 - A picture takes a size in pixels, written as Obsidian writes it, after the last `|`: `![Partner|120](logo.svg)` or `![[logo.svg|200x150]]`. The picture shows at that width (and height), and the number no longer turns up as its alt or caption: a page that wrote `![[logo.svg|Partner|120]]` showed the caption "Partner|120" and now shows the picture 120 pixels wide with "Partner" as its alt. A paragraph of pictures that all carry a size, each on its own line or inside a link, stays a row at those sizes instead of becoming a gallery, so a row of partner logos is plain markdown; a percent (`|30%`) counts as a size in such a paragraph, and a theme sets a common height with `p[data-pictures="sized"] img`. Such pictures do not open the full-screen viewer. A number of 1000 or more is read as a width and named in the build notes.
 - `sections: true` (in a page's frontmatter, a folder's `cascade:` or under `[site]`) wraps each `##` heading of a page and what follows it, up to the next, in a `<section class="moss-section">` as wide as the window, with its text in the page's column; what comes before the first heading is a section of its own. A theme paints alternate sections with `.moss-section:nth-child(even of .moss-section)`, and the pages stay plain Markdown. Margin notes stay in the margin, and the endnotes and listings stay after the last section.
 - `block_width` (same three places) sets the width a page's top-level grids and fenced-div bands take when they carry no width word: `body`, `wide`, `page` or `screen`. The text column and its margin notes stay as they are, and the pictures in a widened block are fetched for its width. `content_width: screen` is now shorthand for `content_width: full` with `block_width: screen` and builds as before.
+- A callout title written as a heading (`> [!faq]- ### What is it?`) is that heading: it shows inside the callout's summary in the callout's own type size, takes an id from the page's heading ids like any other heading, and is listed in the page's contents.
 
 ### Changed
 
@@ -41,6 +42,13 @@ All notable changes to moss will be documented here.
 - A Ghost site whose theme draws its own members-only lock box now imports those posts as members-only and empty, ready for the export, instead of with the lock text as their body. The old platform's footer credit ("Published with …", "Powered by …") no longer comes across.
 - `moss guide <topic> "<start of a heading>"` opens the section when one heading starts that way.
 - `moss import <site> --recursive`: posts without a picture of their own no longer all take the home page's share image as their cover; they come in with no cover.
+- A link in any URI scheme (`ipns:`, `hyper:`, `mailto:` and the rest) is an external link instead of an unresolved page; `javascript:` and `vbscript:` links are still refused.
+- A spreadsheet import types a built-in column (`partial`, `listed`) by the field's own type, so a yes/no cell is written as a boolean and the row stays listed.
+- `moss import` reads a title every page shares as the site's name, and each page takes its own heading as its title.
+- `moss publish --site-id` refuses an id naming another site than the folder's.
+- A publish dry run of a new site asks the server whether its name is free and refuses a taken one; when the server does not answer, the check reads "not complete" instead of passing.
+- `moss import` names a picture by its address's file name, or by its alt text where that name says nothing (none, `image.png`, a hash), instead of a hash. Names are given in page order, so importing again gives the same names, and a name with spaces stays a valid link.
+- `moss import` writes a favicon given inline as a `data:` URL to `assets/favicon.<ext>` instead of trying to download it.
 
 ## [0.15.34] - 2026-12-08
 

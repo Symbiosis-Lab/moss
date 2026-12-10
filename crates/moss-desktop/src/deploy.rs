@@ -699,6 +699,7 @@ pub async fn check_site_id_available(
     client
         .check_site_id_available(&site_id)
         .await
+        .map(|answer| answer.available)
         .map_err(|e| e.to_string())
 }
 

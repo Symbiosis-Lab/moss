@@ -198,6 +198,19 @@ pub struct HeadingNumber {
     pub place: usize,
 }
 
+/// A callout title written as a heading (`> [!faq]- ### Question`): it renders
+/// as that heading, numbered and outlined with the page's other headings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CalloutHeading {
+    pub level: u8,
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbered_from: Option<HeadingNumber>,
+}
+
 /// A block-level AST node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -255,6 +268,9 @@ pub enum Block {
         /// directly inside `::: {accordion}`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<String>,
+        /// Set when the title was written as a heading; `title` holds its text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heading: Option<CalloutHeading>,
         children: Vec<Block>,
     },
     /// `- item` / `1. item`. Each item is a list of blocks (so list items
@@ -912,6 +928,7 @@ mod tests {
         let original = Block::Callout {
             unknown_kind: None,
             group: None,
+            heading: None,
             kind: CalloutKind::Warning,
             fold: Some(Fold::Open),
             title: Some("Hey".to_string()),

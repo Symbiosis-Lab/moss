@@ -384,7 +384,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             group,
             kind,
             fold,
-            title,
+            title, heading,
             children,
         } => {
             // Byte shape that production HTML assumes —
@@ -438,7 +438,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             out.push_str(r#"  <"#);
             out.push_str(title_tag);
             out.push_str(r#" class="callout-title">"#);
-            out.push_str(&display_title);
+            if let Some(h) = heading { hooks.render_heading(out, h.level, HeadingMarks { id: h.id.as_deref(), legacy_id: h.legacy_id.as_deref(), contents_end: false, contents_label: None, named: false }, None, &display_title) } else { out.push_str(&display_title) }
             out.push_str("</");
             out.push_str(title_tag);
             out.push_str(">\n");

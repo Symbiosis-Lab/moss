@@ -246,7 +246,7 @@ impl<R: FnMut(&str) -> Option<Vec<u8>>> Rewriter<R> {
 
     fn reference(&mut self, raw: &str, sheet_dir: &str) -> Option<String> {
         let raw = raw.trim();
-        if raw.is_empty() || raw.starts_with(['/', '#']) || raw.contains(['\\', '(', ')']) || has_scheme(raw) {
+        if raw.is_empty() || raw.starts_with(['/', '#']) || raw.contains(['\\', '(', ')']) || moss_core::resolve::link_class::has_scheme(raw) {
             return None;
         }
         let cut = raw.find(['?', '#']).unwrap_or(raw.len());
@@ -318,18 +318,6 @@ pub(crate) fn normalize(path: &str) -> Option<String> {
         }
     }
     (!parts.is_empty()).then(|| parts.join("/"))
-}
-
-/// `scheme:` before any `/`, per RFC 3986.
-fn has_scheme(s: &str) -> bool {
-    match s.find(':') {
-        Some(c) => {
-            let head = &s[..c];
-            head.starts_with(|ch: char| ch.is_ascii_alphabetic())
-                && head.chars().all(|ch| ch.is_ascii_alphanumeric() || "+-.".contains(ch))
-        }
-        None => false,
-    }
 }
 
 fn starts_with_ci(b: &[u8], i: usize, needle: &[u8]) -> bool {
