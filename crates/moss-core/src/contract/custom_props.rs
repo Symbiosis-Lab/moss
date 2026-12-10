@@ -317,6 +317,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Face of the section headings in a page's text (`#`, `##`, `###` in the body). They use the body face; `--moss-font-heading` sets the page's title, a folder's title and a card's title. Set this to give the section headings a face of their own, for example `var(--moss-font-heading)` for serif sections.",
     },
     CustomProp {
+        name: "--moss-font-reading",
+        owner: "article",
+        default: "unset (the article inherits the page's face)",
+        description: "Face of a page's running text: its paragraphs, lists, quotes, tables and captions. Unset, the article inherits the page's face; set this for a reading face apart from the interface, for example `var(--moss-font-heading)` for a serif text under a sans interface. The date line, byline, cards, forms and section headings keep their own faces.",
+    },
+    CustomProp {
         name: "--moss-collage-gap",
         owner: "moss-grid",
         default: "6px",

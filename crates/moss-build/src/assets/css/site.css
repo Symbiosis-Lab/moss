@@ -664,6 +664,27 @@ article h6 {
   font-family: var(--moss-font-section, var(--moss-font-body));
 }
 
+/* When --moss-font-reading is set, an article's running text takes it and its
+   interface parts keep the body face, whether they sit inside an article or
+   are one. Unset, both rules leave font-family to inherit, so a theme's own
+   face on body still reaches the article: the article takes the `inherit`
+   fallback, and the interface rule's list of a stack and `inherit` is invalid
+   at computed-value time, which for an inherited property means inherit too.
+   The reading stack after the body's is never reached (moss's stacks end in a
+   generic family): it is only there to make that rule conditional. These
+   selectors weigh no more than what they override (`.moss-btn` inherits, so a
+   button block would take the reading face), so a theme's own rule still
+   wins. */
+article {
+  font-family: var(--moss-font-reading, inherit);
+}
+
+article:where(.moss-card),
+article :where(.moss-card, .date-line, .moss-byline, .moss-embed-more, .moss-subscribe-form, form),
+:where(article) .moss-btn {
+  font-family: var(--moss-font-body), var(--moss-font-reading, inherit);
+}
+
 /* A number range in a heading ("1626–1705") never breaks across lines; the
    build wraps each such run in this span. */
 .moss-nobreak {

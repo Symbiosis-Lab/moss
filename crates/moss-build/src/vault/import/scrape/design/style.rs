@@ -72,6 +72,8 @@ pub(crate) struct StyleFacts {
     pub body_family: Option<Family>,
     pub heading_family: Option<Family>,
     pub mono_family: Option<Family>,
+    /// The reading paragraph's family, only when it is not the body's.
+    pub reading_family: Option<Family>,
     pub light: Colours,
     /// `None` when the source has no dark scheme.
     pub dark: Option<Colours>,
@@ -141,8 +143,14 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
     };
     let light_colours = colours(&light);
     let dark_colours = colours(&Cascade { rules: &rules, dark: true });
+    let body_family = body_style.inherited.get("font-family").and_then(|f| family(f));
+    let reading_family = paragraph
+        .and_then(|_| reading.inherited.get("font-family"))
+        .and_then(|f| family(f))
+        .filter(|r| body_family.as_ref().is_none_or(|b| !b.name.eq_ignore_ascii_case(&r.name)));
     StyleFacts {
-        body_family: body_style.inherited.get("font-family").and_then(|f| family(f)),
+        body_family,
+        reading_family,
         heading_family: heading.as_ref().and_then(|h| h.inherited.get("font-family")).and_then(|f| family(f)),
         mono_family: code.map(|c| light.style(c)).and_then(|c| c.inherited.get("font-family").and_then(|f| family(f))),
         base_size_px: reading.font_px,

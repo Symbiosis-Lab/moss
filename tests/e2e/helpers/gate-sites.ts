@@ -5014,9 +5014,30 @@ https://example.org/a/very/long/address/with/no/break/points/at/all/that/runs/pa
 
 - [![](../t1.svg) An item with a picture in a link](/mixed/)
 `,
-    // A theme that sets only the phone gutter and gives the section headings a face.
+    // A theme that sets only the phone gutter, gives the section headings a face
+    // and gives one page's running text a reading face apart from the body's.
     ".moss/theme/style.css": `:root:has(body[data-path="/narrow-note/"]) { --moss-container-padding-narrow: 1rem; }
 body[data-path="/narrow-note/"] { --moss-font-section: ui-monospace, monospace; }
+body[data-path="/reading-face/"] { --moss-font-reading: ui-monospace, monospace; }
+`,
+    "reading-face.md": `---
+title: Reading Face
+uid: "clg00165"
+date: 2026-01-02
+byline: "Field notes"
+---
+
+The path climbs through birch.
+
+:::grid 2
+[[narrow-note]]
++++
+[[mixed/index]]
+:::
+
+:::buttons
+[Read the notes](/narrow-note/)
+:::
 `,
     "narrow-note.md": `---
 title: Narrow

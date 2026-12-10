@@ -778,6 +778,16 @@ test.describe("the phone gutter and the section face", () => {
     expect(title).not.toMatch(/monospace/);
     expect(title).toMatch(/serif/i);
   });
+
+  test("--moss-font-reading sets the running text and the article's interface parts keep the body face", async ({ page }) => {
+    await page.goto("/reading-face/");
+    const face = (sel: string) => page.locator(sel).first().evaluate((el) => getComputedStyle(el).fontFamily);
+    const text = await page.locator("article p", { hasText: "climbs through birch" }).evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(text).toMatch(/monospace/);
+    for (const sel of [".moss-article-title", ".date-line", ".moss-byline", ".moss-card-title", ".moss-btn"]) {
+      expect(await face(sel), sel).not.toMatch(/monospace/);
+    }
+  });
 });
 test.describe("a quote inside a tile does not read the page's column against the tile", () => {
   test("a full-width page with a contents lane sets its quotes as wide as their tiles at 1360px", async ({ page }) => {
