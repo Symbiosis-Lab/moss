@@ -25,6 +25,7 @@ import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badg
 import { channelMark, channelQuestion, type ChannelAsk, type ChannelMark } from './channel-mark';
 import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
+import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
 import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
 import { postAudience } from '../email/composer-context';
 import {
@@ -136,6 +137,7 @@ export class PublicationManager {
   private emailSent: Map<string, boolean> = new Map();
   private unsubscribeUrlChanged: (() => void) | null = null;
   private unsubscribeEmailSubscribersChanged: (() => void) | null = null;
+  private fileChanged: Promise<() => void> | null = null;
 
   // Project path for backend commands that need it (e.g. email channel
   // tooltip needs to know which folder to query). Set via setFolderPath()
@@ -195,6 +197,12 @@ export class PublicationManager {
 
     // Subscribe to preview URL changes to enable/disable syndicator buttons
     this.setupPreviewUrlListener();
+    // A `syndicated:` edited on disk changes the page's channels with no navigation.
+    // Not while a click's own write is in flight: its answer paints, and a read now sees the file before it.
+    this.fileChanged = onMossEvent('FileChanged', ({ payload }) => {
+      const page = this.choicePage();
+      if (page && !this.choices.writing && payload.modified_paths?.includes(page.source)) void this.choices.refresh();
+    });
 
     // Subscribe to email-channel state changes so the email button tooltip
     // (audience count / send mode) refreshes without polling.
@@ -1197,6 +1205,8 @@ export class PublicationManager {
     this.unsubscribeTrust = null;
     this.unsubscribeUrlChanged?.();
     this.unsubscribeUrlChanged = null;
+    void this.fileChanged?.then((off) => off());
+    this.fileChanged = null;
     this.unsubscribeEmailSubscribersChanged?.();
     this.unsubscribeEmailSubscribersChanged = null;
     this.unsubscribeEmailSendResult?.();
