@@ -177,7 +177,7 @@ Use this when neither the person's references nor the research gives a direction
 
 ## 5. Build it in moss
 
-Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). Keep the pages plain (`moss guide`, "Pages stay plain") and the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less. Before deleting styling, the site's own or moss's default, screenshot the page with it and without it side by side, and keep the better one.
+Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). A redesign changes the theme, not how the pages are written: the writer keeps standard Markdown, with wikilinks for pages and pictures, and a shortcode only where those cannot say the choice, so the folder still reads in any Markdown editor (`moss guide`, "Pages stay plain"). Keep the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less. Before deleting styling, the site's own or moss's default, screenshot the page with it and without it side by side, and keep the better one.
 
 ## 6. Review the result
 
