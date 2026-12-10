@@ -5019,6 +5019,21 @@ https://example.org/a/very/long/address/with/no/break/points/at/all/that/runs/pa
     ".moss/theme/style.css": `:root:has(body[data-path="/narrow-note/"]) { --moss-container-padding-narrow: 1rem; }
 body[data-path="/narrow-note/"] { --moss-font-section: ui-monospace, monospace; }
 body[data-path="/reading-face/"] { --moss-font-reading: ui-monospace, monospace; }
+body[data-path="/body-face/"] { font-family: "Body Probe", fantasy; }
+`,
+    // A theme that sets the body's face directly rather than through a token.
+    "body-face.md": `---
+title: Body Face
+uid: "clg00166"
+---
+
+The river bends twice.
+
+:::grid 2
+[[narrow-note]]
++++
+[[mixed/index]]
+:::
 `,
     "reading-face.md": `---
 title: Reading Face

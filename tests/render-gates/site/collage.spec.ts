@@ -788,6 +788,14 @@ test.describe("the phone gutter and the section face", () => {
       expect(await face(sel), sel).not.toMatch(/monospace/);
     }
   });
+
+  test("with no --moss-font-reading, an article and its cards inherit a face the theme sets on body", async ({ page }) => {
+    await page.goto("/body-face/");
+    const text = await page.locator("article p", { hasText: "river bends twice" }).evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(text).toMatch(/Body Probe/);
+    const card = await page.locator("article.moss-card").first().evaluate((el) => getComputedStyle(el).fontFamily);
+    expect(card).toMatch(/Body Probe/);
+  });
 });
 test.describe("a quote inside a tile does not read the page's column against the tile", () => {
   test("a full-width page with a contents lane sets its quotes as wide as their tiles at 1360px", async ({ page }) => {
