@@ -30,7 +30,8 @@ function readyDeps(over: Partial<GateDeps> = {}): GateDeps {
     retry: vi.fn(),
     publishPreflight: vi.fn(async () => false),
     staleSources: vi.fn(async () => []),
-    pendingRemovals: vi.fn(async () => []),
+    pendingRemovals: vi.fn(async () => ({ removals: [], redirects: [] })),
+    addRedirect: vi.fn(async () => null),
     acceptRemovedAddresses: vi.fn(async () => [] as string[] | null),
     deployConfig: vi.fn(async () => ({ deploy_method: 'ipfs', site_url: 'https://x.example' })),
     setupNeeds: vi.fn(async () => null),
@@ -77,7 +78,7 @@ describe('the pre-publish gate list', () => {
   it('holds the publish on an unexplained removal, and accepting re-fires the click', async () => {
     document.body.innerHTML = '';
     const lost = { path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } };
-    const deps = readyDeps({ pendingRemovals: async () => [lost] });
+    const deps = readyDeps({ pendingRemovals: async () => ({ removals: [lost], redirects: [] }) });
     const outcome = await runPrePublishGates(deps);
     expect(outcome.stoppedBy?.gate).toBe('removed-addresses');
     // Nothing is on screen until the caller opens the way out.
@@ -94,10 +95,29 @@ describe('the pre-publish gate list', () => {
     document.body.innerHTML = '';
   });
 
+  it.each([
+    ['clears the last pending row, re-fires the click once', { removals: [], redirects: [] }, 1],
+    ['fails, leaves the publish held', null, 0],
+  ])('a redirect that %s', async (_, answer, retries) => {
+    document.body.innerHTML = '';
+    const moved = { path: 'old/index.html', address: '/old/', cause: { kind: 'moved' as const, to: '/new/' } };
+    const deps = readyDeps({
+      pendingRemovals: async () => ({ removals: [moved], redirects: [{ from: '/old/', to: '/new/', paths: [moved.path] }] }),
+      addRedirect: vi.fn(async () => answer),
+    });
+    (await runPrePublishGates(deps)).stoppedBy!.open();
+    document.querySelector<HTMLButtonElement>('[data-action="redirect"]')!.click();
+    await vi.waitFor(() => expect(deps.addRedirect).toHaveBeenCalledWith('/old/', '/new/'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(deps.retry).toHaveBeenCalledTimes(retries);
+    expect(deps.acceptRemovedAddresses).not.toHaveBeenCalled();
+    document.body.innerHTML = '';
+  });
+
   it('does not re-fire the click when the acceptance could not be recorded', async () => {
     document.body.innerHTML = '';
     const deps = readyDeps({
-      pendingRemovals: async () => [{ path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } }],
+      pendingRemovals: async () => ({ removals: [{ path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } }], redirects: [] }),
       acceptRemovedAddresses: vi.fn(async () => null),
     });
     (await runPrePublishGates(deps)).stoppedBy!.open();
@@ -111,7 +131,7 @@ describe('the pre-publish gate list', () => {
   it('asks the removal gate only after the target is known', async () => {
     const deps = readyDeps({
       deployConfig: async () => null,
-      pendingRemovals: async () => [{ path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } }],
+      pendingRemovals: async () => ({ removals: [{ path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } }], redirects: [] }),
     });
     expect((await runPrePublishGates(deps)).stoppedBy?.gate).toBe('no-deploy-config');
   });
@@ -250,7 +270,7 @@ describe('the pre-publish gate list', () => {
 describe('a channels-only publish uploads no website', () => {
   it('skips the gates about the website: no removal or stale-source stop', async () => {
     const lost = { path: 'feed.xml', address: '/feed.xml', cause: { kind: 'generated' as const } };
-    const deps = readyDeps({ pendingRemovals: vi.fn(async () => [lost]), staleSources: async () => ['keeper.md'] });
+    const deps = readyDeps({ pendingRemovals: vi.fn(async () => ({ removals: [lost], redirects: [] })), staleSources: async () => ['keeper.md'] });
     const outcome = await runPrePublishGates(deps, true);
     expect(outcome.stoppedBy).toBeNull();
     expect(deps.pendingRemovals).not.toHaveBeenCalled();
@@ -305,7 +325,9 @@ describe('stale-sources gate clears its own rows on every evaluation', () => {
 describe('removalGateDeps', () => {
   it('binds the folder, and reads an error as "not recorded"', async () => {
     const commands = {
-      getPendingRemovals: vi.fn(async () => []),
+      getPendingRemovals: vi.fn(async () => ({ removals: [], redirects: [] })),
+      addRedirect: vi.fn(),
+      readyToPublishFolder: vi.fn(),
       acceptRemovedAddresses: vi.fn()
         .mockResolvedValueOnce({ status: 'ok' as const, data: ['gone.xml'] })
         .mockResolvedValueOnce({ status: 'error' as const, error: 'no' }),
@@ -316,5 +338,27 @@ describe('removalGateDeps', () => {
     expect(await deps.acceptRemovedAddresses(['a.xml'])).toEqual(['gone.xml']);
     expect(commands.acceptRemovedAddresses).toHaveBeenCalledWith('/site', ['a.xml']);
     expect(await deps.acceptRemovedAddresses(['a.xml'])).toBeNull();
+  });
+
+  it('answers a redirect with what is pending after the rebuild its write needs', async () => {
+    const ok = { status: 'ok' as const, data: null };
+    const failed = { status: 'error' as const, error: 'no' };
+    const still = { removals: [{ path: 'old/index.html', address: '/old/', cause: { kind: 'generated' as const } }], redirects: [] };
+    const none = { removals: [], redirects: [] };
+    let written = false;
+    let built = false;
+    const commands = {
+      getPendingRemovals: vi.fn(async () => (built ? none : still)),
+      addRedirect: vi.fn(async () => { written = true; return ok; }),
+      readyToPublishFolder: vi.fn(async () => { built = written; return ok; }),
+      acceptRemovedAddresses: vi.fn(),
+    };
+    const deps = removalGateDeps('/site', commands as Parameters<typeof removalGateDeps>[1]);
+    expect(await deps.addRedirect('/old/', '/new/')).toEqual(none);
+    expect(commands.addRedirect).toHaveBeenCalledWith('/site', '/old/', '/new/');
+    commands.readyToPublishFolder.mockResolvedValueOnce(failed as never);
+    expect(await deps.addRedirect('/old/', '/new/')).toBeNull();
+    commands.addRedirect.mockResolvedValueOnce(failed as never);
+    expect(await deps.addRedirect('/old/', '/new/')).toBeNull();
   });
 });

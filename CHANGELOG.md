@@ -6,6 +6,7 @@ All notable changes to moss will be documented here.
 
 ### New
 
+- In the app, the publish check's "old link has no redirect" row for a moved page has a Redirect button. It writes the `[redirects]` line moss proposes (one per folder moved together, one per other move), rebuilds, and the publish carries on once nothing is left. Before, the only ways out were Cancel and Publish anyway.
 - `moss provider connect` ends with what the switch did with the records: the newsletter line says how many subscribers the service has, and what stays only in the folder is counted from it (page views, bookings, comments, form entries), as "Your 2,310 past visits stay in your folder; GoatCounter counts from today." `--json` adds `carried` and `kept`.
 - `moss plugin update <id> [<folder>]` takes the newer version the plugin catalog offers for a plugin already in the site, as the app's update button does, and keeps the files the plugin wrote beside its code. It also replaces a copy this moss no longer runs. `moss plugin install` on a folder that already has the plugin keeps that copy and says so, with its version, the newer published one if there is one, and the `moss plugin update` line that takes it; it used to print "Installed" and change nothing.
 - `moss import` takes a table: a CSV or TSV file, or a spreadsheet's CSV export address, becomes one page per row, with the title from the first column (or `--title`) and every other column as a field, typed where the site declares it. Importing the edited table again updates each page in place by `--key` and keeps its text.

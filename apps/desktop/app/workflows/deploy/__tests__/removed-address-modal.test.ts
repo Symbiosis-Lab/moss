@@ -1,15 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { RemovedAddressModal, hostOf } from '../publish-preflight-modal';
-import type { PendingRemoval } from '../../../platform/fs';
+import type { PendingRemoval, PendingRemovals, ProposedRedirect } from '../../../platform/fs';
 
 const generated: PendingRemoval = { path: 'essay/index.html', address: '/essay/', cause: { kind: 'generated' } };
 const moved: PendingRemoval = { path: 'old/index.html', address: '/old/', cause: { kind: 'moved', to: '/new/' } };
 const kept: PendingRemoval = { path: 'notes.html', address: '/notes.html', cause: { kind: 'still_in_folder', source: 'notes.md' } };
 const opened: PendingRemoval = { path: 'letters/index.html', address: '/letters/', cause: { kind: 'opened' } };
 
-function open(removals: PendingRemoval[], host = 'www.example.com', onAccept: (p: string[]) => Promise<boolean> = async () => true): RemovedAddressModal {
-  const modal = new RemovedAddressModal({ removals, host, onAccept });
+/** The engine's answer for `removals`: one redirect per moved page unless `redirects` groups them. */
+function pendingOf(removals: PendingRemoval[], redirects?: ProposedRedirect[]): PendingRemovals {
+  return {
+    removals,
+    redirects: redirects ?? removals.flatMap((r) => r.cause.kind === 'moved' ? [{ from: r.address, to: r.cause.to, paths: [r.path] }] : []),
+  };
+}
+
+type Redirect = (from: string, to: string) => Promise<PendingRemovals | null>;
+
+function open(
+  removals: PendingRemoval[] | PendingRemovals,
+  host = 'www.example.com',
+  onAccept: (p: string[]) => Promise<boolean> = async () => true,
+  onRedirect: Redirect = async () => null,
+  onCleared: () => void = () => {},
+): RemovedAddressModal {
+  const pending = Array.isArray(removals) ? pendingOf(removals) : removals;
+  const modal = new RemovedAddressModal({ pending, host, onAccept, onRedirect, onCleared });
   modal.open();
   return modal;
 }
@@ -161,5 +178,76 @@ describe('RemovedAddressModal', () => {
     expect(modal.isOpen()).toBe(true);
     key('Escape');
     expect(modal.isOpen()).toBe(false);
+  });
+
+  describe('Redirect', () => {
+    const movedB: PendingRemoval = { path: 'old/b/index.html', address: '/old/b/', cause: { kind: 'moved', to: '/new/b/' } };
+    const folder: ProposedRedirect = { from: '/old/', to: '/new/', paths: ['old/index.html', 'old/b/index.html'] };
+    const redirectButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[data-action="redirect"]')];
+
+    it('offers one Redirect per proposed line, and none where there is nowhere to send', () => {
+      open(pendingOf([generated, moved, movedB, kept], [folder]));
+      expect(document.querySelector('.moss-modal-title')?.textContent).toBe('4 pages will go offline');
+      expect(rows().map((row) => text(row, 'code'))).toEqual(['www.example.com/essay/', 'www.example.com/old/', 'www.example.com/notes.html']);
+      expect(text(rows()[1]!, '.moss-publish-preflight-cause')).toBe('2 pages moved to /new/, and the old links have no redirect');
+      expect(redirectButtons()).toHaveLength(1);
+      expect(rows()[1]!.contains(redirectButtons()[0]!)).toBe(true);
+    });
+
+    it('writes the line and, once nothing is pending, closes and carries on with the publish, accepting nothing', async () => {
+      let finish!: (fresh: PendingRemovals) => void;
+      const onRedirect = vi.fn<Redirect>(() => new Promise((r) => { finish = r; }));
+      const onAccept = vi.fn(async () => true);
+      const onCleared = vi.fn();
+      const modal = open(pendingOf([moved, movedB], [folder]), 'www.example.com', onAccept, onRedirect, onCleared);
+      const button = redirectButtons()[0]!;
+      button.click();
+      expect(onRedirect).toHaveBeenCalledWith('/old/', '/new/');
+      expect(button.disabled).toBe(true);
+      expect(button.getAttribute('aria-busy')).toBe('true');
+      expect(onCleared).not.toHaveBeenCalled();
+      finish(pendingOf([]));
+      await vi.waitFor(() => expect(modal.isOpen()).toBe(false));
+      expect(onCleared).toHaveBeenCalledTimes(1);
+      expect(onAccept).not.toHaveBeenCalled();
+    });
+
+    it('carries on once when two redirects in flight both leave nothing pending', async () => {
+      const finishes: Array<(fresh: PendingRemovals) => void> = [];
+      const onCleared = vi.fn();
+      open([moved, movedB], 'www.example.com', async () => true, () => new Promise((r) => { finishes.push(r); }), onCleared);
+      redirectButtons().forEach((b) => b.click());
+      expect(finishes).toHaveLength(2);
+      finishes.forEach((finish) => finish(pendingOf([])));
+      await vi.waitFor(() => expect(onCleared).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(onCleared).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps Publish anyway, and accepts only what is still lost, while other rows remain', async () => {
+      const onAccept = vi.fn(async () => true);
+      open([generated, moved], 'www.example.com', onAccept, async () => pendingOf([generated]));
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(redirectButtons()).toHaveLength(0));
+      const go = document.querySelector<HTMLButtonElement>('[data-action="publish-anyway"]')!;
+      expect(go.textContent).toBe('Publish anyway');
+      go.click();
+      await vi.waitFor(() => expect(onAccept).toHaveBeenCalledWith(['essay/index.html']));
+    });
+
+    it.each([
+      ['still pending', pendingOf([moved])],
+      ['not written', null],
+    ])('stays open and offers the button again when the redirect was %s', async (_, answer) => {
+      const onCleared = vi.fn();
+      const modal = open([moved], 'www.example.com', async () => true, async () => answer, onCleared);
+      const button = redirectButtons()[0]!;
+      button.click();
+      await vi.waitFor(() => expect(button.disabled).toBe(false));
+      expect(button.isConnected).toBe(true);
+      expect(text(rows()[0]!, '.moss-publish-preflight-cause')).toBe('Moved to /new/, and the old link has no redirect');
+      expect(modal.isOpen()).toBe(true);
+      expect(onCleared).not.toHaveBeenCalled();
+    });
   });
 });
