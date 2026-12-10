@@ -87,6 +87,24 @@ fn a_renamed_folder_keeps_its_store_and_id() {
 }
 
 #[test]
+fn a_folder_renamed_onto_a_deleted_sites_place_keeps_its_own_store() {
+    let w = World::new();
+    let stores = w.stores(volume_a);
+    let gone = w.site("journal");
+    let left = stores.resolve(&gone).unwrap();
+    std::fs::remove_dir_all(&gone).unwrap();
+    let site = w.site("blog");
+    let before = stores.resolve(&site).unwrap();
+    mark(&before);
+    let renamed = site.with_file_name("journal");
+    std::fs::rename(&site, &renamed).unwrap();
+    let after = stores.resolve(&renamed).unwrap();
+    assert_eq!(after.id, before.id);
+    assert_ne!(after.id, left.id);
+    assert!(marked(&after), "the cache moved with the record");
+}
+
+#[test]
 fn a_copy_beside_its_original_gets_its_own_id() {
     let w = World::new();
     let stores = w.stores(volume_a);
@@ -229,8 +247,13 @@ fn a_folder_replaced_in_place_never_sees_the_old_store() {
     let after = stores.resolve(&site).unwrap();
     assert_ne!(after.id, before.id);
     assert!(!marked(&after), "the old cache was set aside, not reused");
+    mark(&after);
+    std::fs::remove_dir_all(&site).unwrap();
+    let site = w.site("blog");
+    let again = stores.resolve(&site).expect("replaced again within the same second");
+    assert!(!marked(&again));
     let aside = std::fs::read_dir(w.tmp.path().join("cache")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".replaced-")).count();
-    assert_eq!(aside, 1, "left for the collector");
+    assert_eq!(aside, 2, "both left for the collector");
 }
 
 #[test]

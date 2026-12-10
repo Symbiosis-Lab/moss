@@ -49,6 +49,9 @@ All notable changes to moss will be documented here.
 - A publish dry run of a new site asks the server whether its name is free and refuses a taken one; when the server does not answer, the check reads "not complete" instead of passing.
 - `moss import` names a picture by its address's file name, or by its alt text where that name says nothing (none, `image.png`, a hash), instead of a hash. Names are given in page order, so importing again gives the same names, and a name with spaces stays a valid link.
 - `moss import` writes a favicon given inline as a `data:` URL to `assets/favicon.<ext>` instead of trying to download it.
+- In the editor, a click on the page just after a rebuild reloads it now brings that page's file back.
+- A PDF opened in the editor while a folder's first build is still finishing is shown in the preview once it is there; the preview stayed on the page before it.
+- A site folder renamed to where a deleted site's folder used to be keeps its own plugin secrets, its trust answer and its caches. Before, it started over as a new folder on this computer, and its plugins asked for trust again.
 
 ## [0.15.34] - 2026-12-08
 

@@ -1906,8 +1906,8 @@ fn the_show_event_names_only_keys_whose_bytes_are_already_shown() {
 /// The seal tail names what changed since the last seal and since the show:
 /// a page the render wrote and left alone after is left out, a file the
 /// background wrote is named, a page the repair rewrote is named again, and
-/// search shards never are. A first build names only the repairs; a render
-/// the show did not announce names every change.
+/// search shards never are. A first build leaves the image and video outputs
+/// to `AssetsSettled`; a render the show did not announce names every change.
 #[test]
 fn the_tail_names_only_bytes_that_landed_after_the_show() {
     let mut last_seal = SiteHashes::new();
@@ -1921,9 +1921,17 @@ fn the_tail_names_only_bytes_that_landed_after_the_show() {
     let late = |key: &str| key == "notes/handout.css" || key.starts_with("_moss/pagefind/");
     let repaired = || vec!["gallery/index.html".to_string()];
 
-    assert_eq!(changed_after_show(&sealed, Some(&last_seal), late, repaired()), ["gallery/index.html", "notes/handout.css"]);
-    assert_eq!(changed_after_show(&sealed, None, late, repaired()), ["gallery/index.html"]);
-    assert_eq!(changed_after_show(&sealed, Some(&last_seal), |_| true, repaired()), ["gallery/index.html", "note/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, late, repaired()), ["gallery/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, |_| true, repaired()), ["gallery/index.html", "note/index.html", "notes/handout.css"]);
+
+    for key in ["photo.w800.webp", "clip.mp4"] {
+        sealed.insert(key.into(), "100644:m1".into());
+    }
+    sealed.image_outputs.insert("photo.w800.webp".into());
+    sealed.video_outputs.insert("clip.mp4".into());
+    let late = |key: &str| late(key) || key.starts_with("photo") || key.starts_with("clip");
+    assert_eq!(changed_after_show(&sealed, &SiteHashes::new(), late, repaired()), ["gallery/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, late, repaired()), ["clip.mp4", "gallery/index.html", "notes/handout.css", "photo.w800.webp"]);
 }
 
 /// In-memory carry-forward deletion. With the stale-hash-race fix the
@@ -3622,6 +3630,73 @@ async fn announce_one_save(evict_another_page: bool) {
     let tail = wait_for_tail("notes/handout.css", 1).await;
     assert!(!names_note(&tail), "the tail does not name the page the show announced: {tail:?}");
     assert_eq!(tail.render_seq, show.render_seq, "the tail carries the shown render's number");
+}
+
+/// A PDF opened in the editor before any build has sealed has no address yet,
+/// so the editor asks again at each `FileChanged`: one must come once the
+/// address can be read, though nothing after the show changed a page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_seal_tells_the_editor_when_a_pdf_has_its_address() {
+    use crate::build::progress::PipelineEvent;
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+
+    /// The answer the editor would get at each `FileChanged`.
+    struct AsksAgain(std::path::PathBuf, std::sync::Mutex<Vec<Option<String>>>);
+    impl crate::build::ports::reporter::BuildReporter for AsksAgain {
+        fn report(&self, event: &PipelineEvent) {
+            if let PipelineEvent::FileChanged(_) = event {
+                let address = crate::ops::watch::sweep::walk::read_baseline_from_disk(&self.0)
+                    .and_then(|hashes| crate::editor::resolve::links::resolve_asset_url_inner("doc.pdf", &hashes, &Default::default()));
+                self.1.lock().unwrap().push(address);
+            }
+        }
+    }
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp");
+    std::fs::create_dir_all(&base).unwrap();
+    let tmp = tempfile::Builder::new().prefix("first-seal-pdf-").tempdir_in(&base).unwrap();
+    let folder = tmp.path().canonicalize().unwrap();
+    std::fs::write(folder.join("index.md"), "# Home\n\n![[doc.pdf]]\n").unwrap();
+    std::fs::write(folder.join("doc.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
+
+    let root = crate::vault::paths::VaultRoot::resolve(&folder);
+    let folder_key = root.as_str().to_string();
+    let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
+    let mut services = crate::types::services::BuildServices::headless();
+    services.session = Some(crate::system::folder_session::FolderSession::new(folder.clone()));
+    let editor = std::sync::Arc::new(AsksAgain(folder.clone(), Default::default()));
+    run_pipeline(PipelineConfig {
+        root,
+        progress: crate::build::null_sink(),
+        plugins: PluginMode::Skip,
+        watch: false,
+        start_server: false,
+        host: crate::build::ports::host::HostPorts {
+            events: editor.clone(),
+            spawner: std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner),
+            services,
+            ..crate::build::ports::host::test_host_ports()
+        },
+        trigger: BuildTrigger::Full, reason: None,
+        exits_after_build: false,
+        site_url_override: None,
+        server_port: None,
+        admission_epoch: None,
+        live_port: None,
+        rename_pairs: Vec::new(),
+    })
+    .await
+    .expect("build 1");
+
+    // The seal stashes its hashes after its last event, so the events are all in by then.
+    let sealed = || crate::system::build_records::records().content_hashes(&folder_key).is_some_and(|h| h.files.contains_key("doc.pdf"));
+    for _ in 0..1500 {
+        if sealed() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(sealed(), "premise: the seal finished");
+    let answers = editor.1.lock().unwrap().clone();
+    assert_eq!(answers.last(), Some(&Some("/doc.pdf".to_string())), "the answers at each FileChanged: {answers:?}");
 }
 
 /// Same producer as the page test above, for `.moss/theme/style.css` — the
