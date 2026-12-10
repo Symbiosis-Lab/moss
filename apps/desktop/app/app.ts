@@ -1175,21 +1175,16 @@ export class MossApp {
    * Start (or re-start) the live deployment tab-dot subscription.
    *
    * Tears down any previous subscription so a folder switch doesn't leak
-   * a listener pointed at the old project's snapshots. The dot color is
-   * derived from the live `deployment-setup-state` event when a setup
-   * session is active, falling back to the persisted deploy/domain config
-   * when no session exists (dismissed or never started).
+   * a listener pointed at the old project's snapshots.
    */
   private async startDeploymentTabDot(): Promise<void> {
     if (!this.settingsModal) return;
-    const config = getBuildConfig();
-    const projectPath = config?.folder_path ?? '';
 
     // Replace any previous subscription. Calling stop() on a not-yet-started
     // controller is a no-op, so this is safe at first init too.
     this.deploymentTabDot?.stop();
     const tabs = this.settingsModal.getTabs();
-    this.deploymentTabDot = new DeploymentTabDot(projectPath, (color) => {
+    this.deploymentTabDot = new DeploymentTabDot((color) => {
       tabs.updateDot('deployment', color);
     });
     await this.deploymentTabDot.start();

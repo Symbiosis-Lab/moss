@@ -58,6 +58,7 @@ All notable changes to moss will be documented here.
 - A file saved while the preview was moving to another page, as when it is saved just as Publish is pressed, shows its new text once that move ends, including when the move is given up and the page stays on screen. It kept the old text until the page was opened again.
 - A save made in a folder just opened, while its first pictures are still being made, shows in the preview within the folder check's 20 seconds when the file watcher misses it. It showed only after every picture was done.
 - `moss migrate` on a site with a video says only what it changes. It sometimes printed its scratch build's own summary, and a "1 problem reported above" line with no problem above it.
+- The Publishing tab in Settings no longer shows a check just because the site was published once. It shows a check or an amber mark only while a domain setup is running, where they mean the address is live or a check failed.
 
 ## [0.15.34] - 2026-12-08
 
