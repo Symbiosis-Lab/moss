@@ -35,6 +35,7 @@ A fact is a field, and moss places it. Before writing CSS, a classed div or HTML
 3. Several facts read as one line: a group field, `type = "group"` with `of = [...]`, draws the parts that have a value, in order.
 4. A picture needs its crop or framing: display words on the embed, `![[photo.jpg|focus:30%,20%]]` keeps that point in view, `|contain` shows it whole (Embedding media, below).
 5. A section a link must reach: a heading's own words already give a clean id (`## Opening hours` is `#opening-hours`, punctuation dropped); add `{#hours}` only to give it a different name, linked as `[[Page#hours]]`.
+6. A place a link must reach that has no heading: a block id, written as Obsidian writes it, names the block's own element. `Text. ^nodes` at the end of a paragraph names that `<p>`; at the end of a list item's text (`- item ^nodes`) it names that `<li>`. A line that is only `^nodes`, after a blank line, names the whole block before it: a list, quote, callout or table. Link it as `[[Page#^nodes]]` or `/page/#nodes`; `![[Page#^nodes]]` embeds that block; an id inside a quote or callout embeds the whole quote or callout. An id a heading on the page also has stays with the heading, and a `^id` on a heading line is dropped (link a heading by its name); the build warns for both.
 
 Only then style it, with the rungs below. Never write `{.class}` on an image, link or inline span: other markdown tools print it as text.
 

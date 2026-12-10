@@ -461,7 +461,7 @@ fn resolve_shortcode_image_urls(
         | Block::Figure { .. }
         | Block::CodeBlock { .. }
         | Block::ThematicBreak
-        | Block::SourceMark { .. }
+        | Block::SourceMark { .. } | Block::BlockId(_)
         | Block::Other(_) => {}
     }
 }
@@ -777,7 +777,7 @@ where
                 walk_images_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
     }
 }
 
@@ -931,7 +931,7 @@ where
                 walk_links_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
     }
 }
 

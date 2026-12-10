@@ -673,7 +673,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             flush(&mut buf, &mut segments);
             let mut render = |at: usize| {
                 let mut html = String::new();
-                let meta = doc.block_meta.get(at).copied().unwrap_or_default();
+                let meta = doc.block_meta.get(at).cloned().unwrap_or_default();
                 moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &doc.source_files, &mut fnotes);
                 html
             };
@@ -681,7 +681,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             section_until = end;
             continue;
         }
-        let meta = doc.block_meta.get(i).copied().unwrap_or_default();
+        let meta = doc.block_meta.get(i).cloned().unwrap_or_default();
         match block {
             Block::Shortcode(Shortcode::Grid(args)) => {
                 flush(&mut buf, &mut segments);

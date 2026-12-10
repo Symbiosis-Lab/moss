@@ -243,7 +243,7 @@ fn renders_thematic_break() {
 #[test]
 fn a_block_over_several_lines_gets_its_end_beside_its_line_and_only_there() {
     let spans = BlockMeta { source_line: Some(4), source_end_line: Some(6), ..Default::default() };
-    let para = render_with_meta(vec![Block::Paragraph(vec![Inline::Text("hi".into())])], vec![spans]);
+    let para = render_with_meta(vec![Block::Paragraph(vec![Inline::Text("hi".into())])], vec![spans.clone()]);
     assert_eq!(para, "<p data-source-line=\"4\" data-source-end=\"6\">hi</p>\n");
     let mut unlined = String::from("<div class=\"moss-chrome\"></div>");
     super::push_source_end_attr(&mut unlined, 0, &spans);
@@ -1815,4 +1815,43 @@ fn a_callout_heading_title_renders_as_a_heading_in_the_summary() {
     let html = render_document(&doc, &DefaultHooks::new());
     assert!(html.contains(r#"<summary class="callout-title"><h3 id="what-is-it">"#), "{html}");
     assert!(html.contains("What is it?<a") && html.contains("</h3></summary>"), "{html}");
+}
+
+fn page_html(markdown: &str) -> String {
+    render_document(&super::super::parser::parse(markdown), &DefaultHooks::new())
+}
+
+#[test]
+fn a_trailing_block_id_names_the_paragraph() {
+    let html = page_html("Intro.\n\nPara text ^nodes\n");
+    assert!(html.contains(r#"<p id="nodes">Para text</p>"#), "{html}");
+    assert!(!html.contains("<span") && !html.contains("^nodes"), "{html}");
+}
+
+#[test]
+fn an_own_line_block_id_after_a_list_names_the_whole_list() {
+    let html = page_html("- one\n- two\n\n^nodes\n");
+    assert!(html.contains(r#"<ul id="nodes">"#), "{html}");
+    assert!(!html.contains("^nodes") && !html.contains("<p"), "{html}");
+}
+
+#[test]
+fn a_block_id_ending_a_list_item_names_the_item() {
+    let html = page_html("- item ^a\n- other\n");
+    assert!(html.contains(r#"<li id="a">item</li>"#), "{html}");
+    assert!(html.contains("<ul>"), "the list itself stays unnamed: {html}");
+}
+
+#[test]
+fn a_block_id_in_a_quoted_paragraph_names_that_paragraph() {
+    let html = page_html("> First.\n>\n> Quoted ^q\n");
+    assert!(html.contains(r#"<p id="q">Quoted</p>"#), "{html}");
+    assert_eq!(html.matches(r#"id="q""#).count(), 1, "{html}");
+}
+
+#[test]
+fn a_block_id_inside_a_code_fence_stays_code() {
+    let html = page_html("```\ncode ^nodes\n```\n");
+    assert!(html.contains("code ^nodes"), "{html}");
+    assert!(!html.contains(r#"id="nodes""#), "{html}");
 }

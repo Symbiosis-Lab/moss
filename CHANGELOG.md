@@ -32,6 +32,7 @@ All notable changes to moss will be documented here.
 - The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 - When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
 - **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.
+- An Obsidian block id names the block it ends: `Text. ^nodes` puts `id="nodes"` on the paragraph, `- item ^nodes` on that list item, and a line that is only `^nodes` after a list, quote, callout or table on that whole block, where it used to leave an empty `<span id>` at the paragraph's end (and showed the own-line form as text). A `/#nodes` link now scrolls to the start of the block and `:target` styles it; the id is the same, so stored links keep working. `![[Page#^nodes]]` after a list embeds the whole list. An id a heading on the same page also has stays with the heading, a `^id` on a heading line is dropped without changing the heading's id, and the build warns for both.
 
 ### Fixed
 

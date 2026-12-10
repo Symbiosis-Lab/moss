@@ -1050,7 +1050,8 @@ fn heading_id_cjk_preserved() {
 #[test]
 fn heading_id_obsidian_strip_chars() {
     // Pipes / brackets / hashes / backslashes / carets are stripped.
-    assert_eq!(heading_id("# Note ^ref\n"), Some("note-ref".to_string()));
+    // A caret mid-heading; at the end, ` ^ref` is a block id and is dropped.
+    assert_eq!(heading_id("# Note ^ref here\n"), Some("note-ref-here".to_string()));
     assert_eq!(heading_id("# A | B\n"), Some("a-b".to_string()));
 }
 
@@ -2892,4 +2893,32 @@ fn a_block_over_several_lines_names_its_last_line_beside_its_first() {
     assert!(html.contains(r#"<ul data-source-line="4" data-source-end="5">"#), "{html}");
     assert!(html.contains(r#"<p data-source-line="7">One."#), "a one-line block has no end: {html}");
     assert!(html.contains(r#"data-source-line="9" data-source-end="11""#), "a fence ends on its closing line: {html}");
+}
+
+#[test]
+fn a_block_id_equal_to_a_heading_id_goes_to_the_heading() {
+    let doc = parse("## Nodes\n\nPara ^nodes\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert_eq!(html.matches(r#"id="nodes""#).count(), 1, "{html}");
+    assert!(html.contains(r#"<h2 id="nodes""#), "the heading came first: {html}");
+    assert!(doc.warnings.iter().any(|w| w.contains("^nodes")), "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_heading_keeps_its_id_against_an_earlier_block_id() {
+    let doc = parse("Para ^nodes\n\n## Nodes\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert!(html.contains(r#"<h2 id="nodes""#), "{html}");
+    assert!(html.contains("<p>Para</p>"), "the paragraph goes unnamed: {html}");
+    assert_eq!(html.matches(r#"id="nodes""#).count(), 1, "{html}");
+    assert_eq!(doc.warnings.iter().filter(|w| w.contains("^nodes")).count(), 1, "{:?}", doc.warnings);
+}
+
+#[test]
+fn a_block_id_on_a_heading_is_dropped_before_the_slug() {
+    let doc = parse("## Title ^id\n");
+    let html = super::super::render::render_document(&doc, &super::super::hooks::DefaultHooks::new());
+    assert!(html.contains(r#"<h2 id="title">"#) && html.contains(">Title<a"), "{html}");
+    assert!(!html.contains("^id") && !html.contains(r#"id="id""#), "{html}");
+    assert_eq!(doc.warnings.iter().filter(|w| w.contains("^id")).count(), 1, "{:?}", doc.warnings);
 }

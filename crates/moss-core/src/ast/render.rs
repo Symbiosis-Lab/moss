@@ -143,7 +143,7 @@ pub fn render_document<H: RenderHooks>(doc: &Document, hooks: &H) -> String {
     );
     let mut fnotes = FootnoteCtx::for_document(&doc.blocks);
     for (i, block) in doc.blocks.iter().enumerate() {
-        let meta = doc.block_meta.get(i).copied().unwrap_or_default();
+        let meta = doc.block_meta.get(i).cloned().unwrap_or_default();
         render_located_block(hooks, &mut out, block, &meta, &doc.source_files, &mut fnotes);
     }
     footnotes::render_section(hooks, &mut out, &doc.blocks, &mut fnotes);
@@ -234,7 +234,7 @@ pub fn render_blocks_with_meta<H: RenderHooks + ?Sized>(
     let _scope = hooks.passages().map(|marks| marks.inside());
     let mut fnotes = FootnoteCtx::default();
     for (i, block) in blocks.iter().enumerate() {
-        let meta = metas.get(i).copied().unwrap_or_default();
+        let meta = metas.get(i).cloned().unwrap_or_default();
         render_located_block(hooks, out, block, &meta, &[], &mut fnotes);
     }
 }
@@ -250,10 +250,12 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
 ) {
     let _scope = hooks.passages().map(|marks| marks.inside());
     let mut mark: Option<&Block> = None;
+    let mut id: Option<&str> = None;
     for block in blocks {
-        if matches!(block, Block::SourceMark { .. }) {
-            mark = Some(block);
-            continue;
+        match block {
+            Block::SourceMark { .. } => { mark = Some(block); continue }
+            Block::BlockId(named) => { id = id.or(Some(named)); continue }
+            _ => {}
         }
         let start = out.len();
         // Nested blocks render without source-line annotations (the
@@ -270,6 +272,9 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
             }
             attrs.push_str(&file_attrs(file, *host));
             insert_on_first_tag(out, start, &attrs);
+        }
+        if let Some(id) = id.take() {
+            push_id_attr(out, start, id);
         }
     }
 }
@@ -296,6 +301,14 @@ fn render_located_block<H: RenderHooks + ?Sized>(
     render_block(hooks, out, block, meta, fnotes);
     push_source_end_attr(out, start, meta);
     push_source_file_attr(out, start, meta, files);
+    if let Some(id) = &meta.id {
+        push_id_attr(out, start, id);
+    }
+}
+
+/// Name the first element the block emitted with its block id.
+fn push_id_attr(out: &mut String, start: usize, id: &str) {
+    insert_on_first_tag(out, start, &format!(r#" id="{}""#, escape_attr(id)));
 }
 
 /// Name the file a block was written in, and the page line of the embed that
@@ -484,6 +497,10 @@ fn render_block<H: RenderHooks + ?Sized>(
             let mut body = String::new();
             let mut kept = 0usize;
             for (idx, item_blocks) in items.iter().enumerate() {
+                let (li_id, item_blocks) = match item_blocks.split_first() {
+                    Some((Block::BlockId(id), rest)) => (Some(id), rest),
+                    _ => (None, item_blocks.as_slice()),
+                };
                 let mut item = String::new();
                 // Single-paragraph items render their inline content inline
                 // (no extra <p>). Mirrors pulldown-cmark's "tight list" output.
@@ -513,6 +530,9 @@ fn render_block<H: RenderHooks + ?Sized>(
                 // emitted `data-source-line` on `<li>` for proportional
                 // scroll-sync interpolation between editor and preview.
                 body.push_str("<li");
+                if let Some(id) = li_id {
+                    body.push_str(&format!(r#" id="{}""#, escape_attr(id)));
+                }
                 body.push_str(&passage.attrs);
                 let item_line = item_source_lines.get(idx).copied().flatten();
                 push_source_line_attr(&mut body, item_line);
@@ -676,7 +696,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             hooks.render_shortcode(out, sc, meta.source_line);
             out.push('\n');
         }
-        Block::SourceMark { .. } => {}
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::ThematicBreak => {
             out.push_str("<hr");
             push_source_line_attr(out, meta.source_line);
