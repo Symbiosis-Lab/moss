@@ -243,7 +243,9 @@ fn a_page_still_in_the_cloud_is_named_not_skipped() {
     let dir = unbuilt_site();
     let p = dir.path();
     fs::write(p.join("away.md"), "[b](notes/beta.md)\n").unwrap();
-    let _away = crate::build::icloud::pretend::evicted(&p.join("away.md"));
+    // The scan asks about the canonical path (macOS: /private/var), and the
+    // pretend seam is keyed by exact path.
+    let _away = crate::build::icloud::pretend::evicted(&p.join("away.md").canonicalize().unwrap());
 
     let line = rename_in(&args("notes/beta.md", "notes/gamma.md"), p, None).unwrap();
 
