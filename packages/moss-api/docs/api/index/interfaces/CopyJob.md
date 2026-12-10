@@ -2,7 +2,7 @@
 
 # Interface: CopyJob
 
-The one copy a channel's `publish_copy`, `update_copy` or `find_copy`
+The one copy a channel's `publish_copy`, `update_copy`, `find_copy` or `delete_copy`
 receives, already shaped to the limits its manifest declares
 under `contributes.channel.syndication`.
 
@@ -147,7 +147,7 @@ Pictures omitted by the channel's image limit.
 ### op
 
 ```ts
-op: "publish" | "update" | "find";
+op: "publish" | "update" | "find" | "delete";
 ```
 
 ***
