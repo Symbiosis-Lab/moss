@@ -4159,8 +4159,8 @@ html.scale-xlarge { --moss-reading-step: 1.25; }
   }
 }
 
-/* Invisible 44px hit area over the 32px icon. Only ever shown below the
-   20rem hamburger breakpoint (below), where it sits at least 24px from both
+/* Invisible 44px hit area over the 32px icon. Shown only while the phone
+   menu is on (12b), where it sits at least 24px from both
    .nav-left and .nav-icons (the row's own `gap: var(--moss-space-md)`), so a
    uniform -6px never reaches a neighbour. Vertical typesetting drops this
    button entirely (site/vertical.css), so there is no rotated-row case to
@@ -6709,7 +6709,7 @@ article a:where(:not(.moss-btn)):focus {
    work covers every OTHER header control in the same `::before` +
    gap-splitting idiom this follows, so nothing here duplicates it.
 
-   Below the 20rem hamburger threshold `.nav-links` is a hidden overlay panel
+   Where the phone menu is on, `.nav-links` is a hidden overlay panel
    (12b, below), but from 20rem up to this 48rem mobile/desktop boundary — the
    same one the hero and place-locator already treat as the split — its links
    render inline with no padding at all: 39 by 24.5px on a real build, under
@@ -6786,10 +6786,20 @@ article a:where(:not(.moss-btn)):focus {
 }
 
 /* ==========================================================================
-   12b. Responsive - Narrow (<20rem): Hamburger with natural expand
+   12b. Phone menu: the links fold into a sheet behind the menu button
    ========================================================================== */
 
+/* Narrower than 20rem the nav is a sheet. A theme turns the sheet on at its own
+   breakpoint with one line in its own media query,
+   `:root { --moss-nav-menu: sheet }`, or off with any other value. A browser
+   without style queries keeps the links in the header row, wrapping. */
 @media (max-width: 20rem) {
+  :root {
+    --moss-nav-menu: sheet;
+  }
+}
+
+@container style(--moss-nav-menu: sheet) {
   .mobile-menu-button {
     display: block;
   }
@@ -6834,6 +6844,9 @@ article a:where(:not(.moss-btn)):focus {
      `.nav-right` row above, and current Chromium applies that to a fixed
      child too, which then shrinks to its content and floats mid-screen. */
   .nav-links {
+    /* theme.ts reads this to know the sheet rules applied, which the
+       property alone cannot tell where style queries are unsupported. */
+    --_nav-sheet: on;
     position: fixed;
     bottom: 0;
     left: 0;
@@ -6940,21 +6953,25 @@ article a:where(:not(.moss-btn)):focus {
   }
 }
 
-@media (max-width: 20rem) and (hover: hover) {
-  .main-nav .nav-links a:hover {
-    background-size: 100% 1.5px;
+@media (hover: hover) {
+  @container style(--moss-nav-menu: sheet) {
+    .main-nav .nav-links a:hover {
+      background-size: 100% 1.5px;
+    }
   }
 }
 
 /* Reduced motion keeps the fade and the colour change and drops the slide and
    the drawn underline. */
-@media (prefers-reduced-motion: reduce) and (max-width: 20rem) {
-  .nav-links {
-    transform: none;
-  }
+@media (prefers-reduced-motion: reduce) {
+  @container style(--moss-nav-menu: sheet) {
+    .nav-links {
+      transform: none;
+    }
 
-  .main-nav .nav-links a {
-    transition-property: color;
+    .main-nav .nav-links a {
+      transition-property: color;
+    }
   }
 }
 

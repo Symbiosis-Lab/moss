@@ -18,6 +18,7 @@ All notable changes to moss will be documented here.
 - An embed of a folder that names no style (`![[voices/]]`) draws it in the `children_style` the folder's home page declares, as it already took that page's sort. The embed's own `style:` still wins.
 - `moss doctor --templates` (and bare `moss doctor`) names a folder with three or more dated pages that no template's `_template_folder` names, so the next page of that kind starts from a template. Where a template names no folder, the note names it and says to add the folder to it. It is information: the exit code stays 0, as with `--math`, and `--json` prints it under `templates`.
 - `date_style = "written-day"` under `[site]` keeps a full date's day on cards and listing rows ("Dec 3, 2026" where they showed "Dec 2026"), in the form the page's own date line uses, so a site no longer needs a theme script to rewrite them. A month or a year date shows as before, and `datetime` attributes and feeds do not change. `written`, the default, builds as before; an unknown value warns and builds as `written`.
+- A theme can keep moss's phone menu up to its own breakpoint with one line in its own media query, `@media (max-width: 48rem) { :root { --moss-nav-menu: sheet; } }`, instead of copying the menu's styles. The menu button, the sheet, and the closed links leaving the tab order all follow. Browsers without CSS style queries (Firefox before 151, Safari before 18) keep the links in the header row.
 
 ### Changed
 

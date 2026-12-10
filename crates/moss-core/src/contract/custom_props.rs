@@ -641,6 +641,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced.",
     },
     CustomProp {
+        name: "--moss-nav-menu",
+        owner: ":root",
+        default: "sheet below 20rem, unset above",
+        description: "`sheet` folds the header's links into a sheet behind a menu button. moss sets it below 20rem; a theme turns the sheet on at its own breakpoint with one line in its own media query, `@media (max-width: 48rem) { :root { --moss-nav-menu: sheet; } }`, or off with any other value, and writes no sheet rules. A browser without style queries keeps the links in the header row.",
+    },
+    CustomProp {
         name: "--moss-nav-phone",
         owner: ".nav-content",
         default: "unset",

@@ -12,9 +12,7 @@
  * nothing out; "how many columns is this menu" has an answer only in an engine.
  *
  * The three breakpoint-visibility tests below are the older contract and stay:
- * hamburger appears only under 20rem, which is the same string
- * `MOBILE_MENU_QUERY` in crates/moss-build/src/js-src/site/theme.ts mirrors
- * to decide when the closed menu is `inert`.
+ * with no theme, the hamburger appears only under 20rem.
  */
 import { test, expect, Page } from '../../support/browser-test';
 

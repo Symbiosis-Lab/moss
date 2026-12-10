@@ -1937,6 +1937,19 @@ nav_cta: true
   },
 };
 
+/** The nav-mobile site with a theme that wants the phone menu up to its own
+ *  48rem breakpoint: one line in its own media query, no sheet rules. */
+export const NAV_MENU_SHEET_GATE: ScratchSiteSpec = {
+  name: "nav-menu-sheet-gate",
+  files: {
+    ...NAV_MOBILE_GATE.files,
+    ".moss/theme/style.css": `@media (max-width: 48rem) {
+  :root { --moss-nav-menu: sheet; }
+}
+`,
+  },
+};
+
 // ── Header submenu ──
 // `Services` is the last header entry, so its toggle sits at the end edge of
 // the row, where an open panel is most likely to overflow. Its label is CJK

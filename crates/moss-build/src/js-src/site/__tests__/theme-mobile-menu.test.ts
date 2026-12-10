@@ -4,36 +4,25 @@
  * its invisible links leave the tab order (WCAG 4.1.2 / 2.4.7 / 2.4.3,
  * a hidden-menu keyboard-focus regression caught on the desktop app).
  *
- * jsdom does no layout, so "is the mobile-menu CSS actually hiding the
- * links" is simulated via a `matchMedia` mock rather than measured — the real
- * cascade is covered by a render gate, not here (see CLAUDE.md's render-gates
- * section: "put an assertion here only if it needs an engine").
+ * jsdom has no style queries, so "do site.css's sheet rules apply" is
+ * simulated by setting the marker they set, `--_nav-sheet: on`, inline on
+ * `.nav-links`; the real cascade is covered by the nav-menu-sheet and
+ * nav-mobile render gates.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-function mockMatchMedia(initial: boolean): { set(matches: boolean): void; fire(): void } {
-  let matches = initial;
-  let onChange: (() => void) | undefined;
-  Object.defineProperty(window, "matchMedia", {
-    writable: true,
-    configurable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      get matches() {
-        return matches;
-      },
-      media: query,
-      addEventListener: (_: string, fn: () => void) => {
-        onChange = fn;
-      },
-      removeEventListener: vi.fn(),
-    })),
-  });
+let sheetOn = false;
+
+/** Whether the sheet rules apply; `set` changes it and `fire` is the resize. */
+function sheetRules(initial: boolean): { set(on: boolean): void; fire(): void } {
+  sheetOn = initial;
   return {
-    set: (next) => {
-      matches = next;
+    set: (on) => {
+      sheetOn = on;
+      document.querySelector<HTMLElement>(".nav-links")?.style.setProperty("--_nav-sheet", on ? "on" : "");
     },
-    fire: () => onChange?.(),
+    fire: () => window.dispatchEvent(new Event("resize")),
   };
 }
 
@@ -42,8 +31,10 @@ function renderNav(): { navLinks: HTMLElement; button: HTMLElement } {
     <header><button class="mobile-menu-button" onclick="toggleMobileMenu()" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"></button></header>
     <div class="nav-links" id="nav-links"><a href="/about/">About</a><a href="/work/">Work</a></div>
   `;
+  const navLinks = document.querySelector<HTMLElement>(".nav-links")!;
+  if (sheetOn) navLinks.style.setProperty("--_nav-sheet", "on");
   return {
-    navLinks: document.querySelector<HTMLElement>(".nav-links")!,
+    navLinks,
     button: document.querySelector<HTMLElement>(".mobile-menu-button")!,
   };
 }
@@ -80,7 +71,7 @@ afterEach(() => {
 
 describe("mobile menu — under the mobile breakpoint", () => {
   beforeEach(() => {
-    mockMatchMedia(true); // simulates matchMedia("(max-width: 20rem)").matches
+    sheetRules(true);
   });
 
   test("closed on load is inert", async () => {
@@ -130,7 +121,7 @@ describe("mobile menu — under the mobile breakpoint", () => {
 
 describe("mobile menu — keyboard, focus and scroll lock", () => {
   beforeEach(() => {
-    mockMatchMedia(true);
+    sheetRules(true);
     document.documentElement.style.overflow = "";
   });
 
@@ -174,7 +165,7 @@ describe("mobile menu — keyboard, focus and scroll lock", () => {
 
 describe("mobile menu — sharing the page scroll lock", () => {
   test("closing the menu leaves another holder's lock in place", async () => {
-    mockMatchMedia(true);
+    sheetRules(true);
     renderNav();
     await loadTheme();
     const { holdPageScroll } = await import("../viewport");
@@ -189,7 +180,7 @@ describe("mobile menu — sharing the page scroll lock", () => {
   });
 
   test("a morph that drops the open class releases the menu's lock", async () => {
-    mockMatchMedia(true);
+    sheetRules(true);
     const { navLinks } = renderNav();
     await loadTheme();
     window.toggleMobileMenu();
@@ -203,7 +194,7 @@ describe("mobile menu — sharing the page scroll lock", () => {
 
 describe("mobile menu — crossing the breakpoint while open", () => {
   test("widening past the breakpoint closes the sheet and releases the scroll lock", async () => {
-    const media = mockMatchMedia(true);
+    const media = sheetRules(true);
     const { navLinks, button } = renderNav();
     await loadTheme();
     window.toggleMobileMenu();
@@ -221,7 +212,7 @@ describe("mobile menu — crossing the breakpoint while open", () => {
 
 describe("mobile menu — above the mobile breakpoint", () => {
   beforeEach(() => {
-    mockMatchMedia(false); // desktop: .nav-links is the plain, always-visible row
+    sheetRules(false); // .nav-links is the plain, always-visible row
   });
 
   test("never inert, even while closed", async () => {
