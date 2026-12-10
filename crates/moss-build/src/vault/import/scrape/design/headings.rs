@@ -122,7 +122,7 @@ impl HeadingScale {
         }
         let at = [WIDTHS[0], WIDTHS[1]].map(|width| {
             let cascade = Cascade { rules: &rules, dark: false, width: Some(width) };
-            Some(AtWidth { width, levels: levels(&cascade), reading: reading_size(&doc, &cascade)? })
+            Some(AtWidth { width, levels: levels(&cascade), reading: reading_size(doc, &cascade)? })
         });
         let [Some(narrow), Some(wide)] = at else { return None };
         Some(Self { rules, at: [narrow, wide] })
@@ -283,12 +283,10 @@ fn promote_sized_blocks(mut doc: Html, scale: &HeadingScale) -> (Option<String>,
             None => {}
         }
     }
-    let mut written = 0;
-    for (_, level, _) in found.iter_mut().filter(|(_, l, _)| *l > 0) {
+    for (written, (_, level, _)) in found.iter_mut().filter(|(_, l, _)| *l > 0).enumerate() {
         if *level == 1 && written > 0 {
             *level = 2;
         }
-        written += 1;
     }
     let reports: Vec<SizedHeading> = found.iter().map(|(_, l, t)| SizedHeading { text: t.clone(), level: (*l > 0).then_some(*l) }).collect();
     let promoted: Vec<(ego_tree::NodeId, u8)> = found.iter().filter(|(_, l, _)| *l > 0).map(|(id, l, _)| (*id, *l)).collect();
