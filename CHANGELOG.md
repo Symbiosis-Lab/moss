@@ -38,6 +38,8 @@ All notable changes to moss will be documented here.
 - `also_in:` takes an address relative to the page's own folder (`also_in: [../works]` in a notes folder lists the page in `works`), where it matched nothing before.
 - In the editor's preview, a page listed in a style that a plugin of its own folder draws, while the folder is not trusted, says so where the list would be: a notice names the plugin, with a Trust button that opens the folder's trust question. It showed moss's own list with no word of why. The published page and `moss build` keep moss's own list, now marked `data-moss-style-off`, and the warning names the plugin.
 - A refused form at the very end of a page, such as the subscribe form in the footer, now lifts its reason above an iPhone's keyboard and Safari's address bar.
+- A Ghost site whose theme draws its own members-only lock box now imports those posts as members-only and empty, ready for the export, instead of with the lock text as their body. The old platform's footer credit ("Published with …", "Powered by …") no longer comes across.
+- `moss guide <topic> "<start of a heading>"` opens the section when one heading starts that way.
 
 ## [0.15.34] - 2026-12-08
 

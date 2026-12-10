@@ -215,12 +215,6 @@ pub(in crate::cli) struct GuideSection<'a> {
     pub text: &'a str,
 }
 
-impl GuideSection<'_> {
-    pub fn matches_heading(&self, query: &str) -> bool {
-        self.name.to_lowercase() == query
-    }
-}
-
 /// Read the opening paragraph and split at every Markdown heading. Parser
 /// offsets keep the section text as written and leave fenced examples intact.
 pub(in crate::cli) fn guide_sections(text: &str) -> (Option<&str>, Vec<GuideSection<'_>>) {
