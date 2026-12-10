@@ -2597,12 +2597,11 @@ pub fn generate_blocking_content_for_build(
         (crate::build::scan::article_map::to_pretty_url(&doc.url_path), render_context.chrome.site_title(Some(doc)))
     }).collect();
     let article_map = std::sync::Arc::new(article_map);
-    if let Err(e) = article_map.save(&moss_dir) {
-        log::info!("⚠️ Failed to save article map: {}", e);
-    }
+    let link = article_map.save_linked(&moss_dir)
+        .inspect_err(|e| log::info!("⚠️ Failed to save article map: {}", e)).ok().flatten();
     // The publish of this render's generation reads this map, never the file
     // above, which the next render replaces.
-    pending.record_articles(article_map.clone());
+    pending.record_articles(article_map.clone(), link);
 
     // `.moss/build.nosync/inventory.json` — what `moss list` reads back. Written here
     // rather than derived from the article map because the signals that answer
