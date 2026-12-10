@@ -667,6 +667,19 @@ mod tests {
     }
 
     #[test]
+    fn a_block_width_that_is_not_a_width_word_is_reported() {
+        let schema = builtin_schema();
+        let errs = |value: &str| -> Vec<String> {
+            let fm = make_fm(&[("title", str_val("Test")), ("block_width", str_val(value))]);
+            validate_frontmatter(&fm, &schema).into_iter().filter(|d| d.severity == Severity::Error).map(|d| d.message).collect()
+        };
+        assert!(errs("huge").iter().any(|m| m.contains("invalid value 'huge'")), "{:?}", errs("huge"));
+        for word in ["body", "wide", "page", "screen"] {
+            assert!(errs(word).is_empty(), "{word}: {:?}", errs(word));
+        }
+    }
+
+    #[test]
     fn test_invalid_date_format() {
         let schema = builtin_schema();
         let fm = make_fm(&[

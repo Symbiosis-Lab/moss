@@ -34,6 +34,13 @@ import {
 
 import { applyMorph } from "./apply-morph";
 
+// jsdom fetches no import, and models every import rule as loaded: a test marks the styles whose import has.
+const importLoaded = vi.hoisted(() => new WeakSet<Element>());
+vi.mock("../source-target", async (original) => ({
+  ...(await original<typeof import("../source-target")>()),
+  importsLoaded: (style: Element) => importLoaded.has(style),
+}));
+
 /** The shipped bridge bundle — the exact bytes Rust injects into every preview
  *  page as `<script id="moss-bridge" data-moss-permanent>`. Read from disk (not
  *  approximated) because the second-<body>-nesting regression was a property of the REAL bundle's text. */
@@ -234,6 +241,37 @@ describe("iframe-bridge morph handler (local harness)", () => {
     expect(hrefs()).toEqual(["/t.B.css", "/t.C.css"]);
     document.head.querySelector('link[href="/t.C.css"]')!.dispatchEvent(new Event("error"));
     expect(hrefs()).toEqual(["/t.C.css"]);
+  });
+
+  describe("a theme layered with <style>@import", () => {
+    const layered = (name: string) => `<style>@import url("/_moss/theme/${name}.css") layer(themes);</style>`;
+    const imports = () => Array.from(document.head.querySelectorAll("style"), (s) => /theme\/([\w.]+)\.css/.exec(s.textContent!)![1]);
+    test("keeps the old theme applied until the new one has loaded", () => {
+      document.head.innerHTML = `<link rel="stylesheet" href="/_moss/style.c1.css">${layered("style.A")}`;
+      const old = document.head.querySelector("style");
+      applyMorph(`<html><head><link rel="stylesheet" href="/_moss/style.c1.css">${layered("style.B")}</head><body></body></html>`);
+      expect(imports()).toEqual(["style.A", "style.B"]);
+      expect(document.head.querySelector("style")).toBe(old);
+      const incoming = document.head.querySelectorAll("style")[1];
+      importLoaded.add(incoming);
+      incoming.dispatchEvent(new Event("load"));
+      expect(imports()).toEqual(["style.B"]);
+    });
+
+    test("lets the old theme go when the new one fails, and a rebuild before the load replaces it", () => {
+      document.head.innerHTML = layered("style.A");
+      applyMorph(`<html><head>${layered("style.B")}</head><body></body></html>`);
+      applyMorph(`<html><head>${layered("style.C")}</head><body></body></html>`);
+      expect(imports()).toEqual(["style.B", "style.C"]);
+      document.head.querySelectorAll("style")[1].dispatchEvent(new Event("error"));
+      expect(imports()).toEqual(["style.C"]);
+    });
+
+    test("leaves an inline style with no import alone", () => {
+      document.head.innerHTML = `<style>h1{color:red}</style>${layered("style.A")}`;
+      applyMorph(`<html><head><style>h1{color:red}</style>${layered("style.A")}</head><body></body></html>`);
+      expect(document.head.querySelectorAll("style")).toHaveLength(2);
+    });
   });
 
   test("recreated elements keep correct-case localNames in every namespace (createNode uses localName, not tagName)", () => {

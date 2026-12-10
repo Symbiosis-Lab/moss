@@ -126,7 +126,8 @@ test.describe("a subtitle beside the title", () => {
       range.selectNodeContents(title);
       const text = range.getBoundingClientRect();
       const controls = document.querySelector(".nav-icons")!.getBoundingClientRect();
-      const lines = [...title.getClientRects(), ...sub.getClientRects(), ...range.getClientRects()];
+      // Line boxes only: an inline-block title's own rect is its whole multi-line block, not a line.
+      const lines = [...sub.getClientRects(), ...range.getClientRects()];
       return {
         gap: sub.getBoundingClientRect().left - text.right,
         sameLine: Math.abs(sub.getBoundingClientRect().top - text.top) < 40,

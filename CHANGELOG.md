@@ -7,6 +7,9 @@ All notable changes to moss will be documented here.
 ### New
 
 - `moss new <folder> --template <id>` works with a template saved from a folder's home page: it makes a folder named after the title with the page inside, as the app does, where it used to refuse.
+- A picture takes a size in pixels, written as Obsidian writes it, after the last `|`: `![Partner|120](logo.svg)` or `![[logo.svg|200x150]]`. The picture shows at that width (and height), and the number no longer turns up as its alt or caption: a page that wrote `![[logo.svg|Partner|120]]` showed the caption "Partner|120" and now shows the picture 120 pixels wide with "Partner" as its alt. A paragraph of pictures that all carry a size, each on its own line or inside a link, stays a row at those sizes instead of becoming a gallery, so a row of partner logos is plain markdown; a percent (`|30%`) counts as a size in such a paragraph, and a theme sets a common height with `p[data-pictures="sized"] img`. Such pictures do not open the full-screen viewer. A number of 1000 or more is read as a width and named in the build notes.
+- `sections: true` (in a page's frontmatter, a folder's `cascade:` or under `[site]`) wraps each `##` heading of a page and what follows it, up to the next, in a `<section class="moss-section">` as wide as the window, with its text in the page's column; what comes before the first heading is a section of its own. A theme paints alternate sections with `.moss-section:nth-child(even of .moss-section)`, and the pages stay plain Markdown. Margin notes stay in the margin, and the endnotes and listings stay after the last section.
+- `block_width` (same three places) sets the width a page's top-level grids and fenced-div bands take when they carry no width word: `body`, `wide`, `page` or `screen`. The text column and its margin notes stay as they are, and the pictures in a widened block are fetched for its width. `content_width: screen` is now shorthand for `content_width: full` with `block_width: screen` and builds as before.
 
 ### Changed
 
@@ -18,6 +21,8 @@ All notable changes to moss will be documented here.
 - The sections button in the floating nav island is its ruler glyph alone: the current section's name no longer stands beside it, on any site and under `header = "none"`. A screen reader still hears "Sections on this page".
 - A build of a large site with search is faster after an edit: the search index's word list is put together on every core instead of one. On 10,000 pages, writing the index takes less than half as long.
 - Ask an AI agent to "redesign this site with moss" and it follows one loop from `moss guide`, whether the site is a moss folder yet or not: it looks for your mood board and references in the folder and asks you for more, researches similar sites online with helpers working in parallel, then shows you two or three visionary versions as pictures of your key pages and builds only the one you pick, or your mix. Your pages stay in standard Markdown: the redesign changes the theme, not how you write. The design guide also names a few open-access collections of public-domain pictures, each with what it is best for.
+- The header and floating navigation keep the same width across pages. To align them to each page's reading column as before, add `body { --moss-nav-width: var(--moss-content-width); }` to the theme.
+- The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 
 ### Fixed
 
@@ -32,6 +37,7 @@ All notable changes to moss will be documented here.
 - A `style:list` row under year headings with `dates:none` shows a folder's `card = true` fields, as a card does; it showed the title alone.
 - `also_in:` takes an address relative to the page's own folder (`also_in: [../works]` in a notes folder lists the page in `works`), where it matched nothing before.
 - In the editor's preview, a page listed in a style that a plugin of its own folder draws, while the folder is not trusted, says so where the list would be: a notice names the plugin, with a Trust button that opens the folder's trust question. It showed moss's own list with no word of why. The published page and `moss build` keep moss's own list, now marked `data-moss-style-off`, and the warning names the plugin.
+- A refused form at the very end of a page, such as the subscribe form in the footer, now lifts its reason above an iPhone's keyboard and Safari's address bar.
 
 ## [0.15.34] - 2026-12-08
 

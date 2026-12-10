@@ -217,8 +217,11 @@ fn standard_embeds_outside_the_typed_site_file_rule_are_unchanged() {
     assert!(!alone.contains("moss-embed"), "{alone}");
     let mid = render(&s, "Before ![](photos/photo.jpg) after.\n");
     assert!(mid.contains("<img") && !mid.contains("moss-embed"), "{mid}");
-    let captioned = render(&s, "![cap|400](photos/photo.jpg)\n");
+    let captioned = render(&s, "![cap](photos/photo.jpg)\n");
     assert!(captioned.contains("<figure"), "{captioned}");
+    // A size makes the bracket text the alt, and the picture stays in its paragraph.
+    let sized = render(&s, "![cap|400](photos/photo.jpg)\n");
+    assert!(sized.starts_with("<p data-pictures=\"sized\"><img") && sized.contains("width=\"400\" alt=\"cap\""), "{sized}");
     assert!(render(&s, "![](photos/photo.jpg?v=2)\n").contains("<img"));
     // External URLs of any extension, data URIs and unknown extensions are
     // not site files of a typed kind.

@@ -142,6 +142,32 @@ function widthFromPipe(text) {
 	}
 }
 /**
+* Recognize a pipe segment that is wholly a pixel size, Obsidian's `N` or
+* `NxM` (ASCII digits, each at least 1). MIRROR of moss-core
+* `media::parse_pixel_size`.
+*/
+function parsePixelSize(seg) {
+	const m = /^(\d+)(?:x(\d+))?$/.exec(seg.trim());
+	if (!m) return void 0;
+	const fits = (n) => n >= 1 && n <= 4294967295;
+	const width = Number(m[1]);
+	const height = m[2] === void 0 ? void 0 : Number(m[2]);
+	if (!fits(width) || height !== void 0 && !fits(height)) return void 0;
+	return height === void 0 ? { width } : {
+		width,
+		height
+	};
+}
+/**
+* Pipe text without its pixel size, read off the last segment as Obsidian
+* reads it. MIRROR of moss-core `media::split_pixel_size`.
+*/
+function withoutPixelSize(text) {
+	const segs = text.split("|");
+	if (parsePixelSize(segs[segs.length - 1])) segs.pop();
+	return segs.join("|");
+}
+/**
 * Read an embed node's target, display text and width FROM THE TREE.
 *
 * This is the single accessor that replaced four independent hand-rolled
@@ -187,7 +213,7 @@ function embedParts(node, doc) {
 		target,
 		targetFrom,
 		targetTo: targetFrom + target.length,
-		alt: hasPothole ? pothole.trim() : target,
+		alt: hasPothole ? withoutPixelSize(pothole).trim() : target,
 		pothole: hasPothole ? pothole : null,
 		width: hasPothole ? widthFromPipe(pothole) : void 0
 	};
@@ -2538,4 +2564,4 @@ const colourAidTheme = EditorView.baseTheme({
 });
 
 //#endregion
-export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe };
+export { PICK_SETTLE_MS, buildLinkDecorations, childrenNamed, collectColourValues, collectContrastMarks, collectShortcodeBlocks, colourValueAtCaret, criticmarkupExtension, dividesCellsAt, embedNodeAt, embedParts, extractImageTargets, extractLinkTargets, flattenBlocks, folderParamsFromEmbed, footnoteDecorations, footnoteExtension, footnoteIndex, footnoteJumpTarget, footnoteTheme, footnoteViewPluginForTest, imageNodeAtWidget, inShortcodeBody, isCellDividerLine, isEmbedNode, isLegacyDividerLine, legacyDividesCellsAt, linkClickableExtension, linkUnitOfEmbed, linkedEmbedOf, mossHighlight, mossHighlightExtension, nodeTouchesSelection, openStyleAid, ownDividerLines, parseFolderParams, parseMarks, parsePixelSize, shortcodeBlockExtension, shortcodeBlockField, shortcodeBlocksIn, shortcodeBodyRanges, shortcodeDividers, shortcodeFences, styleAid, styleAidCommand, topLevelLegacyDividerCount, widthFromPipe, withoutPixelSize };

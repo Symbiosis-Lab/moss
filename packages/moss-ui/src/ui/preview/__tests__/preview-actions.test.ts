@@ -362,6 +362,14 @@ describe('linkedPaths', () => {
     expect([...paths]).toEqual(['關於/頭像.webp']);
   });
 
+  test('sees the stylesheets a <style> imports, the theme among them', () => {
+    const paths = linkedPaths([
+      { attributes: {}, textContent: '@import url("/_moss/theme/style.abc.css?v=2") layer(themes);' },
+      { attributes: {}, textContent: 'h1 { color: red }' },
+    ], page);
+    expect([...paths]).toEqual(['_moss/theme/style.abc.css']);
+  });
+
   test('leaves out off-site URLs', () => {
     expect(linkedPaths([{ attributes: { href: 'https://fonts.example.com/a.css' } }], page).size).toBe(0);
   });

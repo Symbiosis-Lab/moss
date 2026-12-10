@@ -305,6 +305,12 @@ impl PlaceMapRenderContext {
         self.explorer && self.draws_own_root_map_for_doc(doc)
     }
 
+    /// [`Self::is_explorer_root_for_doc`] for a page that may have neither a
+    /// document nor a site with place maps.
+    pub(crate) fn is_explorer_root_page(maps: Option<&Self>, doc: Option<&crate::build::types::ParsedDocument>) -> bool {
+        doc.is_some_and(|d| maps.is_some_and(|maps| maps.is_explorer_root_for_doc(d)))
+    }
+
     /// Compose a SYNTHETIC term-listing folder's lead content whole: the
     /// (possibly `.visually-hidden`) heading, this key's own map in
     /// explorer-root order, the place children, and the

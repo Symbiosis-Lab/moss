@@ -1440,10 +1440,7 @@ pub fn generate_blocking_content_for_build(
             Some(ref ts) => layout_config.with_typesetting(ts.clone()),
             None => layout_config,
         };
-        let layout_config = match site_config.content_width {
-            Some(ref cw) => layout_config.with_content_width(cw.clone()),
-            None => layout_config,
-        };
+        let layout_config = layout_config.with_content_width(site_config.content_width.clone()).with_block_width(site_config.block_width.clone()).with_sections(site_config.sections);
         let layout_config = match site_config.comments {
             Some(c) => layout_config.with_comments(c),
             None => layout_config,
@@ -2347,7 +2344,7 @@ pub fn generate_blocking_content_for_build(
             );
 
             let chrome = render_context.chrome.shell_vars(
-                Some(folder_doc), PageFamily::GeneratedFolder, false, is_explorer_root, &site_url,
+                Some(folder_doc), PageFamily::GeneratedFolder, false, is_explorer_root, crate::build::page::default_width::of_page(Some(folder_doc), &layout_config).column, &site_url,
             );
             // Generated bodies keep their term sections and place-map layout;
             // they do not enter the authored children or metadata branches.

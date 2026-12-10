@@ -98,15 +98,21 @@ pub fn marked_media_at(blocks: &[&Block], i: usize) -> Option<MarkedMedia> {
 /// word, as [`crate::media::display_word_warning`] words it (the text stays the
 /// caption), and each width word (`![alt|wide|](x.png)`) dropped because the
 /// image shares its paragraph with other content: only an image alone in its
-/// paragraph becomes a figure that carries the word.
+/// paragraph becomes a figure that carries the word. A pixel size of 1000 or
+/// more is named too, since it is more likely a caption that is a number.
 pub fn image_word_warnings(doc: &Document) -> Vec<String> {
     fn check(inlines: &[Inline], out: &mut Vec<String>) {
         for inline in inlines {
             match inline {
                 // A standard image's words count only after its first pipe.
-                Inline::Image { alt, is_wikilink, .. } => out.extend(
-                    alt.split('|').skip(usize::from(!is_wikilink)).filter_map(crate::media::display_word_warning),
-                ),
+                Inline::Image { src, alt, is_wikilink, size, .. } => {
+                    out.extend(alt.split('|').skip(usize::from(!is_wikilink)).filter_map(crate::media::display_word_warning));
+                    if let Some(crate::media::PictureSize::Pixels(px)) = size {
+                        if px.width >= 1000 {
+                            out.push(format!("'{}': read {} as a width in pixels; a caption goes on the next line in italics", src.href(), px.width));
+                        }
+                    }
+                }
                 Inline::Link { children, .. } => check(children, out),
                 _ => {}
             }
@@ -117,8 +123,7 @@ pub fn image_word_warnings(doc: &Document) -> Vec<String> {
         match block {
             Block::Paragraph(inlines) => {
                 check(inlines, &mut out);
-                let shown = |i: &&Inline| !matches!(i, Inline::LineBreak) && !matches!(i, Inline::Text(t) if t.trim().is_empty());
-                if inlines.iter().filter(shown).count() > 1 {
+                if inlines.iter().filter(|i| super::picture_row::shown(i)).count() > 1 {
                     for inline in inlines {
                         let Inline::Image { src, alt, is_wikilink, wikilink_pothole, .. } = inline else { continue };
                         // A wikilink's words are its whole pothole; a standard image's follow its alt.
@@ -431,6 +436,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         }
     }
 

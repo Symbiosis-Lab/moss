@@ -13,7 +13,7 @@
  */
 import './localhost-no-proxy';
 import { buildScratchSite } from '../tests/e2e/helpers/scratch-site';
-import { BAND_GATE, ONE_PAGE_GATE } from '../tests/e2e/helpers/header-none-site';
+import { BAND_GATE, BARE_GATE, ONE_PAGE_GATE } from '../tests/e2e/helpers/header-none-site';
 import { defineGateConfig } from './define-gate-config';
 import { gatePort } from './gate-ports';
 
@@ -25,5 +25,6 @@ export default defineGateConfig({
   webServer: [
     { serveDir: buildScratchSite(ONE_PAGE_GATE), port: PORT },
     { serveDir: buildScratchSite(BAND_GATE), port: gatePort('header-none:band') },
+    { serveDir: buildScratchSite(BARE_GATE), port: gatePort('header-none:bare') },
   ],
 });

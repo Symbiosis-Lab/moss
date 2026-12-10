@@ -24,6 +24,22 @@ use super::url::{ResolvedUrl, UrlKind};
 use crate::render::image::Loading;
 pub(super) use crate::media::{html_escape_attr as escape_attr, html_escape_text as escape_text};
 
+/// What an image carries beside its source and alt text.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct ImageAttrs<'a> {
+    pub title: Option<&'a str>,
+    /// A `style=` fragment for the `<img>`: display words (`object-fit:cover`)
+    /// or a percent width.
+    pub img_style: Option<&'a str>,
+    /// The enclosing figure's width (`wide|page|screen|body`, or a percent),
+    /// from which a snapshot-aware impl declares `sizes=`.
+    pub width: Option<&'a str>,
+    /// The size the author wrote (`![Org|120](logo.svg)`), emitted as the
+    /// `width`/`height` attributes in place of the intrinsic ones.
+    pub pixels: Option<crate::media::Pixels>,
+}
+
 /// Per-node-type HTML emission hooks. All methods have default
 /// implementations; consumers override only the ones they need.
 ///
@@ -82,35 +98,11 @@ pub trait RenderHooks {
         out.push_str("</a>");
     }
 
-    /// Emit `<img src="..." alt="...">` for an image.
-    ///
-    /// `img_style` is an inline `style=` fragment for the image element
-    /// (fit/position from a parameterized wikilink embed, e.g.
-    /// `object-fit:cover`); `width` is the enclosing figure's `data-width`
-    /// token (`wide|page|screen|body`, or a percent) so snapshot-aware impls
-    /// can declare an honest `sizes=` for the escape band the figure renders
-    /// in. Both are `None` on the inline-image and
-    /// CommonMark `![](url)` figure paths, which MUST stay byte-identical to
-    /// what this trait emitted before those params existed.
-    ///
-    /// This is deliberately ONE method rather than a styled/unstyled pair: a
-    /// past regression came from a wrapper impl forwarding only the
-    /// styleless half, silently dropping embed styles inside `:::hero`
-    /// overlays. With a single entry point a delegating impl cannot forward
-    /// half the concept.
-    fn render_image(
-        &self,
-        out: &mut String,
-        src: &ResolvedUrl,
-        alt: &str,
-        title: Option<&str>,
-        img_style: Option<&str>,
-        width: Option<&str>,
-    ) {
-        // `width` only informs `sizes=` on a srcset ladder, which the bare
-        // fallback shape has no way to emit.
-        let _ = width;
-        push_bare_img(out, src, alt, title, img_style);
+    /// Emit `<img src="..." alt="...">` for an image. Everything else the
+    /// image carries travels in one [`ImageAttrs`], so an impl that delegates
+    /// forwards all of it or none.
+    fn render_image(&self, out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
+        push_bare_img(out, src, alt, attrs);
     }
 
     /// Scope marker: the Grid arm of [`render_shortcode`]'s default impl
@@ -1100,15 +1092,8 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
     ///
     /// `sizes=` is the synthesizer's decision; this hands it the `data-width`
     /// token, the grid cell scope ([`begin_grid_cells`]) and the typesetting.
-    fn render_image(
-        &self,
-        out: &mut String,
-        src: &ResolvedUrl,
-        alt: &str,
-        title: Option<&str>,
-        img_style: Option<&str>,
-        width: Option<&str>,
-    ) {
+    fn render_image(&self, out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
+        let ImageAttrs { title, img_style, width, pixels } = attrs;
         let assets = match self.assets {
             Some(a) => a,
             None => {
@@ -1117,7 +1102,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
                 // the production path always provides a snapshot via
                 // `PipelineHooks::render_image`. The style fragment, when
                 // present, still rides on the `<img>`.
-                push_bare_img(out, src, alt, title, img_style);
+                push_bare_img(out, src, alt, attrs);
                 return;
             }
         };
@@ -1141,6 +1126,7 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
             // own `ImageContext` variants, never this method.
             scroll_shape: true,
             loading: if self.eager_image { Loading::Priority } else { Loading::Lazy },
+            pixels,
             ..Default::default()
         };
         let html = crate::render::image::synthesize_image_html(
@@ -1168,16 +1154,17 @@ impl<'a> RenderHooks for DefaultHooks<'a> {
 /// `visit_urls_mut` has failed to run, and they have no resolved URL to hand
 /// this function. Snapshot-aware impls emit a `<picture>` ladder instead and
 /// do not call this either.
-fn push_bare_img(
-    out: &mut String,
-    src: &ResolvedUrl,
-    alt: &str,
-    title: Option<&str>,
-    img_style: Option<&str>,
-) {
+fn push_bare_img(out: &mut String, src: &ResolvedUrl, alt: &str, attrs: ImageAttrs<'_>) {
+    // `width` only informs `sizes=` on a srcset ladder, which this shape cannot emit.
+    let ImageAttrs { title, img_style, pixels, width: _ } = attrs;
     out.push_str(r#"<img src=""#);
     out.push_str(&escape_attr(&src.href));
-    out.push_str(r#"" alt=""#);
+    out.push('"');
+    if let Some(px) = pixels {
+        // No snapshot here, so no intrinsic ratio: a height only when written.
+        out.push_str(&crate::render::image::pixel_attrs(px, None));
+    }
+    out.push_str(r#" alt=""#);
     out.push_str(&escape_attr(alt));
     out.push('"');
     if let Some(t) = title {
@@ -1478,9 +1465,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new("cat.jpg", UrlKind::Asset),
             "A cat",
-            None,
-            None,
-            None,
+            ImageAttrs::default(),
         );
         assert_eq!(out, r#"<img src="cat.jpg" alt="A cat" />"#);
     }
@@ -1493,9 +1478,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new("cat.jpg", UrlKind::Asset),
             "A cat",
-            Some("Photo"),
-            None,
-            None,
+            ImageAttrs { title: Some("Photo"), ..Default::default() },
         );
         assert_eq!(
             out,
@@ -2180,9 +2163,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new(src, UrlKind::Asset),
             "A cat",
-            None,
-            None,
-            None,
+            ImageAttrs::default(),
         );
         assert!(
             !out.contains("<figure"),
@@ -2211,9 +2192,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new(src, UrlKind::Asset),
             "alt-text",
-            Some("Photo caption"),
-            None,
-            None,
+            ImageAttrs { title: Some("Photo caption"), ..Default::default() },
         );
         // No figure wrap; title attribute on inner <img>
         assert!(
@@ -2239,9 +2218,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new("cat.jpg", UrlKind::Asset),
             "A cat",
-            None,
-            None,
-            None,
+            ImageAttrs::default(),
         );
         assert_eq!(out, r#"<img src="cat.jpg" alt="A cat" />"#);
     }
@@ -2289,9 +2266,7 @@ mod tests {
             &mut out,
             &ResolvedUrl::new("cat.jpg", UrlKind::Asset),
             "A cat",
-            None,
-            Some("object-fit:cover"),
-            None,
+            ImageAttrs { img_style: Some("object-fit:cover"), ..Default::default() },
         );
         assert_eq!(
             out,
@@ -2317,6 +2292,7 @@ mod tests {
                 title: None,
                 is_wikilink: true,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: None,
             width: None,
@@ -2356,6 +2332,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         };
         let render = |blocks: Vec<Block>| {
             let hooks = DefaultHooks::with_snapshot(&snap);
@@ -2417,6 +2394,7 @@ mod tests {
                     title: None,
                     is_wikilink: false,
                     wikilink_pothole: None,
+                    size: None,
                 }])]],
                 ..Default::default()
             })
@@ -2546,6 +2524,7 @@ mod tests {
                 title: None,
                 is_wikilink: true,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: None,
             width: width.map(String::from),

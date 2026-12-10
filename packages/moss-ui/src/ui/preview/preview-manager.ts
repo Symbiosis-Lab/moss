@@ -1978,7 +1978,7 @@ export class PreviewManager {
   private async reloadIfLinked(changed: string[], ctx: RefreshDecisionContext, pageChanged: boolean): Promise<void> {
     const pageUrl = this.navigationManager.getCurrentUrl();
     const request = this.navigationManager.getRequestRevision();
-    let elements: Array<{ attributes: Record<string, string> }> = [];
+    let elements: Array<{ attributes: Record<string, string>; textContent?: string | null }> = [];
     try {
       elements = (await this.navigationManager.callBridge('document.querySelectorAll', LINKED_SELECTOR)) as typeof elements;
     } catch {

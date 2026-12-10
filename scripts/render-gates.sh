@@ -92,6 +92,7 @@ GATES_BUILD=(
   hero-pause
   hero-caption-stack
   content-width-escape
+  section-bands
   hero-tone
   theme-floor-hooks
   hero-overlay-legibility
@@ -109,6 +110,7 @@ GATES_BUILD=(
   contents-lens
   header-none
   page-chrome-none
+  header-width
   header-scroll
   folded-callouts
   embed-height
