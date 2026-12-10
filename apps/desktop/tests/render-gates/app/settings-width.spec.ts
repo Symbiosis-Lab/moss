@@ -82,6 +82,19 @@ for (const [region, { window, ...layout }, rail, margin] of STEPS)
     await expect(page.locator('.moss-settings-content')).toHaveCSS('padding-left', `${margin}px`);
   });
 
+// Beside a sign-in page the dialog keeps the divider's grab zone clear on the seam side, even where the band is
+// too narrow for any margin, and never reaches past the window's far edge.
+for (const [region, { window, panel }] of [['the smallest window', signIn(640)], ['a window past the step', signIn(922)], ['a 1280 window', signIn(1280)]] as const)
+  test(`Settings keep the divider's grab zone clear and stay inside the window at ${region}`, async ({ page }) => {
+    await page.setViewportSize({ width: window, height: 760 });
+    await openSettings(page, 'deployment', { locale: 'en', panel, answers });
+    await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
+    const grab = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--moss-divider-width')));
+    const box = (await page.locator('.moss-modal--settings').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(panel + grab - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(window + 0.5);
+  });
+
 const DOMAIN = 'example.com';
 const records = [
   { record_type: 'A', name: '@', value: '203.0.113.24', ttl: null },
