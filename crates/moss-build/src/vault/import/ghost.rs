@@ -70,8 +70,8 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             ids.insert(source.to_string(), (uid.to_string(), id.to_string()));
         }
         let current_url = site.as_ref().map(|_| source.to_string());
-        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, current_url, complete: false });
-        pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html), true)?);
+        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false });
+        pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
     for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal")) {
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
@@ -87,7 +87,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             },
             body: description.unwrap_or("").into(),
         };
-        pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html), true)?);
+        pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
     let home = ImportedPage {
         frontmatter: FrontMatter {
@@ -98,7 +98,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         },
         body: String::new(),
     };
-    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html), true)?);
+    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
     if restricted > 0 {

@@ -186,9 +186,9 @@ async fn a_terminal_rate_limit_paces_the_next_request_to_the_same_host() {
 }
 
 /// Gap 2: a failed fetch of a query-string variant of a path this crawl
-/// has already CONFIRMED a duplicate on must not become a `scrape_error`
-/// stub — the content is already on disk under that path, so the stub
-/// would be a confusing duplicate of a real page. Counted as
+/// has already CONFIRMED a duplicate on must not be reported as a page
+/// that failed — the content is already on disk under that path, so the
+/// report would name a duplicate of a real page. Counted as
 /// `unreachable_variants` instead. `?itemId=1` confirms the duplicate
 /// (rule 2: same path as root, byte-identical body, no canonical of its
 /// own) before `?itemId=2` ever fails — guaranteed by linking `?itemId=2`
@@ -201,16 +201,16 @@ async fn a_terminal_rate_limit_paces_the_next_request_to_the_same_host() {
 /// through `?itemId=1`'s own body instead means `?itemId=2` is not even
 /// IN the queue until the loop iteration that confirms `?itemId=1` a
 /// duplicate has already finished. See
-/// `an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_sibling`
-/// for the case where that precondition is absent and the stub must
-/// survive instead. A genuinely new URL that fails the same way
-/// (`/new-page`, no relation to anything already written) must still
-/// get its stub exactly as before this check existed — both are
+/// `an_old_cms_style_path_with_no_confirmed_duplicate_still_reports_a_failed_sibling`
+/// for the case where that precondition is absent and the failure must
+/// be reported instead. A genuinely new URL that fails (`/new-page`,
+/// no relation to anything already written) must still be reported
+/// exactly as before this check existed — both are
 /// exercised together so an over-broad fix (treating every failure on
 /// a written path as a variant) would be caught by the same test that
 /// proves the real gap is closed.
 #[tokio::test]
-async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_failed_new_page_still_is()
+async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_reported_but_a_failed_new_page_still_is()
 {
     let mut server = test_server().await;
     let base = server.url();
@@ -273,12 +273,13 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
     unreachable_variant.assert_async().await;
 
     assert_eq!(res.total_pages, 1, "only the root page is real content");
-    assert_eq!(res.failed_pages, 1, "the genuinely new failing URL still counts as failed");
+    assert_eq!(res.broken_pages, 1, "the genuinely new failing URL is still reported");
+    assert!(res.failures.iter().all(|f| f.url.ends_with("/new-page")) && res.failures.len() == 1, "{:?}", res.failures);
     assert_eq!(res.duplicate_pages, 1, "?itemId=1 confirms the duplicate");
     assert_eq!(
         res.unreachable_variants, 1,
         "?itemId=2 fails on a path already confirmed to produce duplicates, so it is \
-         counted on its own, not as failed_pages"
+         counted on its own, not reported as a failed page"
     );
 
     let written: Vec<_> = std::fs::read_dir(tmp.path())
@@ -287,21 +288,7 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        2,
-        "the root page and the new-page stub, and nothing for either itemId variant: {written:?}"
-    );
-    let bodies: Vec<String> =
-        written.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
-    assert!(
-        bodies.iter().any(|b| b.contains("new-page")),
-        "the genuinely new failing URL must still get a scrape_error stub: {bodies:?}"
-    );
-    assert!(
-        !bodies.iter().any(|b| b.contains("itemId=2")),
-        "the failed variant of a confirmed-duplicate path must never produce a stub: {bodies:?}"
-    );
+    assert_eq!(written.len(), 1, "only the root page, and nothing for new-page or either itemId variant: {written:?}");
 }
 
 /// Gap 2's narrowing, proven directly: an old-CMS site that routes
@@ -309,16 +296,16 @@ async fn a_failed_variant_of_a_confirmed_duplicate_path_is_not_stubbed_but_a_fai
 /// its own self-canonical, exactly the shape
 /// `distinct_query_string_pages_with_self_canonicals_both_import` above
 /// proves must both import when both fetches succeed) must not lose a
-/// later sibling's stub just because an EARLIER sibling at the same
+/// later sibling's failure just because an EARLIER sibling at the same
 /// path happened to import first. `?p=1` writes successfully and is
 /// never a duplicate of anything; `?p=2` then fails outright. Before
 /// this narrowing, `VariantFetchFailed` matched on "any page already
 /// written at this path" and would have silently dropped `?p=2` with no
-/// stub — the same loss the real variant case (the test above) must
-/// avoid, just triggered by two real pages instead of one real page
+/// report — the loss the real variant case (the test above) is meant to
+/// avoid in the other direction, just triggered by two real pages instead of one real page
 /// and its lightbox/filter echo.
 #[tokio::test]
-async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_sibling() {
+async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_reports_a_failed_sibling() {
     let mut server = test_server().await;
     let base = server.url();
 
@@ -354,7 +341,7 @@ async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_
         res.failed_pages, 1,
         "?p=2 is a genuinely distinct post that failed to fetch, not a confirmed variant \
          of ?p=1 — no Duplicate verdict was ever reached on this path, so it must still \
-         get the ordinary failure stub"
+         be reported as an ordinary failure"
     );
     assert_eq!(
         res.unreachable_variants, 0,
@@ -367,16 +354,13 @@ async fn an_old_cms_style_path_with_no_confirmed_duplicate_still_stubs_a_failed_
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        2,
-        "?p=1's real content and ?p=2's failure stub, both on disk: {written:?}"
-    );
+    assert_eq!(written.len(), 1, "?p=1's real content, and nothing for ?p=2: {written:?}");
+    assert_eq!(res.failures.len(), 1, "?p=2 is in the report: {:?}", res.failures);
 }
 
 /// A page that extracts to nothing is a page failure, not a crawl failure:
-/// the note is replaced by the error placeholder, `failed_pages` counts it,
-/// and the run still succeeds. Before `compose_note` had one owner, only
+/// nothing is written for it, `failed_pages` counts it, and the run still
+/// succeeds. Before `compose_note` had one owner, only
 /// the local-file arm refused an empty body — this arm wrote an empty note
 /// and called it a success.
 #[tokio::test]
@@ -404,14 +388,10 @@ async fn an_unextractable_page_is_counted_as_failed_not_written_empty() {
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(written.len(), 1, "one placeholder, not an empty note");
-    let body = std::fs::read_to_string(&written[0]).unwrap();
-    assert!(
-        body.contains("no article content found"),
-        "the placeholder must say why: {body}"
-    );
+    assert!(written.is_empty(), "no note, empty or otherwise: {written:?}");
+    assert!(res.failures[0].no_content && res.failures[0].reason.contains("no article content found"), "{:?}", res.failures);
 
-    // Once the page imports it replaces the placeholder: a page written, not one the folder had.
+    // Once the page imports it is a page written, not one the folder had.
     empty.remove_async().await;
     let _page = server
         .mock("GET", "/nothing/")
@@ -508,18 +488,14 @@ async fn non_html_responses_are_skipped_not_written_as_pages() {
     );
 }
 
-/// Gap: a failed fetch used to write a `scrape_error` stub for ANY URL,
-/// including one whose own extension already names a file a successful
-/// fetch would have skipped as non-HTML (see
-/// `non_html_responses_are_skipped_not_written_as_pages`) — on at least
-/// one real corpus site, a flaky run produced six stub pages for a PDF
-/// alone. A file this crawl would never have written as a page must not
-/// become a stub page just because its fetch failed. `/s/doc.pdf`
-/// proves that; `/about` and `/page.html` (no extension, and an
-/// HTML-like one) prove the fix is scoped to non-page extensions only —
-/// an ordinary failing link still gets its stub exactly as before.
+/// A failed fetch is reported for ANY URL, except one whose own extension
+/// already names a file a successful fetch would have skipped as non-HTML
+/// (see `non_html_responses_are_skipped_not_written_as_pages`): a flaky
+/// run must not list a PDF as a lost page. `/s/doc.pdf` proves that;
+/// `/about` and `/page.html` (no extension, and an HTML-like one) prove
+/// the exception is scoped to non-page extensions only.
 #[tokio::test]
-async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_failure_still_is()
+async fn a_failed_fetch_of_a_non_page_extension_is_not_reported_but_an_ordinary_failure_still_is()
 {
     let mut server = test_server().await;
     let base = server.url();
@@ -556,8 +532,8 @@ async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_f
 
     assert_eq!(res.total_pages, 1, "only the real HTML page is imported");
     assert_eq!(
-        res.failed_pages, 2,
-        "/about and /page.html are ordinary failed fetches and still count as failed"
+        res.broken_pages, 2,
+        "/about and /page.html are ordinary failed fetches and are still reported"
     );
     assert_eq!(
         res.unreachable_files, 1,
@@ -565,41 +541,16 @@ async fn a_failed_fetch_of_a_non_page_extension_is_not_stubbed_but_an_ordinary_f
          never got to ask"
     );
 
+    let mut reported: Vec<&str> = res.failures.iter().map(|f| f.url.as_str()).collect();
+    reported.sort();
+    assert_eq!(reported, [format!("{base}/about"), format!("{base}/page.html")], "nothing is reported for the PDF");
     let written: Vec<_> = std::fs::read_dir(tmp.path())
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(
-        written.len(),
-        3,
-        "the real page plus two failure stubs (/about, /page.html) — nothing for the PDF: \
-         {written:?}"
-    );
-    // Relative PATHS, not content — the real page's own body legitimately
-    // mentions `doc.pdf` (its link to it got rewritten the same as any
-    // other in-scope URL), so a content grep for "doc.pdf" would catch
-    // that innocent reference instead of proving anything about a stub.
-    let relative_paths: Vec<String> = written
-        .iter()
-        .map(|p| p.strip_prefix(tmp.path()).unwrap().to_string_lossy().into_owned())
-        .collect();
-    assert!(
-        relative_paths.iter().any(|p| p.contains("about")),
-        "an ordinary failing link with no extension must still get its stub: \
-         {relative_paths:?}"
-    );
-    assert!(
-        relative_paths.iter().any(|p| p.contains("page")),
-        "an ordinary failing link with an HTML-like extension must still get its stub: \
-         {relative_paths:?}"
-    );
-    assert!(
-        !relative_paths.iter().any(|p| p.contains("doc")),
-        "a failed fetch of a non-page extension must never produce a stub file: \
-         {relative_paths:?}"
-    );
+    assert_eq!(written.len(), 1, "only the real page is written: {written:?}");
     let index = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
     assert!(
         index.contains(&format!("]({base}/s/doc.pdf)")),
@@ -1363,7 +1314,7 @@ async fn a_page_is_written_when_its_own_canonical_target_later_fails_to_fetch() 
     canonical_target.assert_async().await;
 
     assert_eq!(res.total_pages, 1, "the variant's own real content is written");
-    assert_eq!(res.failed_pages, 1, "the canonical target's own fetch failure is recorded");
+    assert_eq!(res.broken_pages, 1, "the canonical target's own fetch failure is recorded");
     assert_eq!(res.duplicate_pages, 0, "nothing was dropped on a bet that never paid off");
 
     let written: Vec<_> = std::fs::read_dir(tmp.path())
@@ -1372,7 +1323,7 @@ async fn a_page_is_written_when_its_own_canonical_target_later_fails_to_fetch() 
         .map(|e| e.path())
         .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
         .collect();
-    assert_eq!(written.len(), 2, "the real page and the failure placeholder both land on disk");
+    assert_eq!(written.len(), 1, "only the real page lands on disk");
     let bodies: Vec<String> =
         written.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
     assert!(
@@ -2393,8 +2344,8 @@ fn links_in_code_and_to_pages_the_import_did_not_write_are_left_alone() {
     let tmp = tempfile::tempdir().unwrap();
     let body = "---\ntitle: \"First\"\n---\n\n[real](https://example.test/about/) and [mine](./notes.md) and `[x](https://example.test/about/)`.\n\n```\n[y](https://example.test/about/)\n![z](./assets/imported/p.png)\n```\n";
     let pages = vec![
-        PendingPage::new("https://example.test/notes/first/", body, true).unwrap(),
-        PendingPage::new("https://example.test/about/", "About", true).unwrap(),
+        PendingPage::new("https://example.test/notes/first/", body).unwrap(),
+        PendingPage::new("https://example.test/about/", "About").unwrap(),
     ];
     let paths = OutputPaths::reserve(tmp.path(), &UrlScope::new("https://example.test/").unwrap(), &pages).unwrap();
     let written = paths.write(tmp.path(), &pages, &HashMap::new(), true).unwrap();
@@ -2808,7 +2759,7 @@ async fn reserved_paths_ignore_unreadable_unrelated_directories() {
     std::fs::set_permissions(&unrelated, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert_eq!(std::fs::read_dir(&unrelated).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied,
         "the regression requires an actually unreadable directory");
-    let nested = vec![PendingPage::new("https://example.test/post/child", "Nested", true).unwrap()];
+    let nested = vec![PendingPage::new("https://example.test/post/child", "Nested").unwrap()];
     let error = OutputPaths::reserve(tmp.path(), &UrlScope::new("https://example.test/").unwrap(), &nested).err().unwrap();
     assert!(error.contains("Cannot inspect import destination"), "{error}");
 

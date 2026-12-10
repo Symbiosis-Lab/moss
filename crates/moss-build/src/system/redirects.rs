@@ -9,12 +9,40 @@
 /// chain (http to https, then a trailing-slash or www canonicalization) still resolves.
 pub(crate) const MAX_REDIRECT_HOPS: u32 = 5;
 
+/// Why a redirect walk ended without a final response.
+#[derive(Debug)]
+pub(crate) enum RedirectError {
+    /// The request failed, or a hop was refused as a disallowed address (a
+    /// `Status(400, ..)` carrying the reason).
+    Http(ureq::Error),
+    /// A hop led back to an address already visited.
+    Loop,
+    /// The chain was longer than [`MAX_REDIRECT_HOPS`].
+    TooManyHops,
+}
+
+impl std::fmt::Display for RedirectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Http(e) => e.fmt(f),
+            Self::Loop => f.write_str("the site redirects this address to itself in a loop"),
+            Self::TooManyHops => write!(f, "too many redirects (> {MAX_REDIRECT_HOPS})"),
+        }
+    }
+}
+
+impl From<ureq::Error> for RedirectError {
+    fn from(e: ureq::Error) -> Self {
+        Self::Http(e)
+    }
+}
+
 /// `agent.get(start_url)`, resolving each `Location` against the URL that sent
 /// it, passing it through `rewrite`, then to `validate` before it is requested.
 /// `start_url` goes to `validate` too, before the first request: callers fetch
 /// addresses taken from a page's own content.
-/// A refused address or an over-long chain is `Err(Status(400, ..))` carrying the
-/// reason in its status text; a 3xx with no usable `Location` is returned as-is.
+/// A refused address is `Err(Http(Status(400, ..)))` carrying the reason in its
+/// status text; a loop or an over-long chain is its own variant; a 3xx with no usable `Location` is returned as-is.
 ///
 /// `accept` and `referer` are sent on every hop.
 ///
@@ -32,7 +60,7 @@ pub(crate) fn get_following_redirects(
     validate: impl Fn(&str) -> Result<(), String>,
     rewrite: impl Fn(String) -> String,
     reports: impl Fn(&str) -> bool,
-) -> Result<ureq::Response, ureq::Error> {
+) -> Result<ureq::Response, RedirectError> {
     // 400 is a permanent refusal that the retry layer never repeats
     // (`should_retry_status` retries only 429/5xx), and its error text is
     // `"{code} {status_text}"`, so the reason travels in the status text.
@@ -51,7 +79,7 @@ pub(crate) fn get_following_redirects(
     };
 
     if let Err(msg) = validate(start_url) {
-        return Err(refused(&format!("disallowed URL: {msg}")));
+        return Err(refused(&format!("disallowed URL: {msg}")).into());
     }
     let mut current = start_url.to_string();
     let mut visited = vec![current.clone()];
@@ -63,7 +91,7 @@ pub(crate) fn get_following_redirects(
         if let Some(referer) = referer {
             req = req.set("Referer", referer);
         }
-        let response = req.call()?;
+        let response = req.call().map_err(RedirectError::Http)?;
         let Some(target) = redirect_target(&response) else {
             return Ok(response);
         };
@@ -72,15 +100,15 @@ pub(crate) fn get_following_redirects(
             return Ok(response);
         }
         if let Err(msg) = validate(&next) {
-            return Err(refused(&format!("redirected to a disallowed URL: {msg}")));
+            return Err(refused(&format!("redirected to a disallowed URL: {msg}")).into());
         }
         if visited.contains(&next) {
-            return Err(refused("the site redirects this address to itself in a loop"));
+            return Err(RedirectError::Loop);
         }
         visited.push(next.clone());
         current = next;
     }
-    Err(refused(&format!("too many redirects (> {MAX_REDIRECT_HOPS})")))
+    Err(RedirectError::TooManyHops)
 }
 
 /// Where a 3xx response points, resolved against the URL that sent it.

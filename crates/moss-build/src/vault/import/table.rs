@@ -172,7 +172,7 @@ pub(crate) fn import(
         origins.extend(origin_key(origin.as_str()));
         let name = Some(sanitize_filename(title)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("row-{line}"));
         let yaml = serde_yaml::to_string(&fields).map_err(|e| e.to_string())?;
-        pages.push(PendingPage::new(&format!("https://import.invalid/{within}{}?row={line}", urlencoding::encode(&name)), &format!("---\n{yaml}---\n"), true)?);
+        pages.push(PendingPage::new(&format!("https://import.invalid/{within}{}?row={line}", urlencoding::encode(&name)), &format!("---\n{yaml}---\n"))?);
     }
     if seen.values().any(|n| *n > 1) {
         report.push("Some rows share a key with an earlier row, so a re-import finds them by their order; name a column of unique values with --key.".into());

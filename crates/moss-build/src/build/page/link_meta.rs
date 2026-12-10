@@ -467,7 +467,7 @@ thread_local! {
 /// GET `url` through the system proxy, re-checking every redirect target with
 /// [`is_unsafe_fetch_target`] before it is requested. A refused hop is an
 /// `Err`, which every caller already degrades to "no card this build".
-fn get_checked(url: &str, timeout: std::time::Duration) -> Result<ureq::Response, ureq::Error> {
+fn get_checked(url: &str, timeout: std::time::Duration) -> Result<ureq::Response, crate::system::redirects::RedirectError> {
     #[cfg(test)]
     GET_CHECKED_CALLS.with(|n| n.set(n.get() + 1));
     let validate = |next: &str| {
@@ -631,7 +631,7 @@ fn download_og_image(image_url: &str, moss_dir: &Path, timeout: std::time::Durat
         return Err(Gone);
     }
     let resp = get_checked(image_url, timeout).map_err(|e| match e {
-        ureq::Error::Status(404 | 410, _) => Gone,
+        crate::system::redirects::RedirectError::Http(ureq::Error::Status(404 | 410, _)) => Gone,
         _ => Retry,
     })?;
     // An explicit non-image Content-Type is something answering in the
@@ -2036,7 +2036,7 @@ mod tests {
             .unwrap()
             .expect_err("a redirect to a link-local address must be refused");
         match err {
-            ureq::Error::Status(_, resp) => assert!(resp.status_text().contains("disallowed"), "{}", resp.status_text()),
+            crate::system::redirects::RedirectError::Http(ureq::Error::Status(_, resp)) => assert!(resp.status_text().contains("disallowed"), "{}", resp.status_text()),
             other => panic!("expected a refusal, got a transport error: {other}"),
         }
     }

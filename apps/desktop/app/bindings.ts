@@ -5865,6 +5865,22 @@ value: string;
  */
 domain: string }
 /**
+ * Whose breakage a failed page is, which decides whether the import is partial.
+ */
+export type FailureKind = 
+/**
+ * The source site answers this way every time, a browser included: a
+ * 404 or 410, a redirect loop, a chain of too many hops. A re-run
+ * changes nothing, so the import is not partial for it.
+ */
+"SourceBroken" | 
+/**
+ * The import did not finish this page: still refused after retries, the
+ * connection failed or timed out, or the page loaded with no content
+ * found. A re-run may change it, so the import is partial.
+ */
+"Incomplete"
+/**
  * Result of an HTTP fetch operation
  */
 export type FetchResult = { 
@@ -7116,6 +7132,22 @@ auto_renew: boolean;
  * Domain status: active, expiring, expired, redemption
  */
 status?: string }
+/**
+ * One page that did not import.
+ */
+export type PageFailure = { url: string; kind: FailureKind; reason: string; 
+/**
+ * Pages that linked to it, as many as the report names.
+ */
+linked_from: string[]; 
+/**
+ * The site's sitemap declared this address.
+ */
+in_sitemap: boolean; 
+/**
+ * The page loaded, and nothing in it was content.
+ */
+no_content: boolean }
 /**
  * One page that lost widgets with no static form: its address (the URL path,
  * or the source file's name for a local import) and what each lost widget was.
@@ -8758,7 +8790,15 @@ export type Scope =
 /**
  * Progress update emitted while scraping.
  */
-export type ScrapeProgress = { pages_scraped: number; pages_failed: number; current_url: string | null; complete: boolean }
+export type ScrapeProgress = { pages_scraped: number; 
+/**
+ * Pages the import did not finish, which a re-run may bring in.
+ */
+pages_failed: number; 
+/**
+ * Pages the source site itself serves broken.
+ */
+pages_broken?: number; current_url: string | null; complete: boolean }
 /**
  * Result of the scrape operation.
  */
@@ -8770,7 +8810,28 @@ total_pages: number;
 /**
  * Pages this import reached that the folder already had, left as they were.
  */
-kept_pages?: number; failed_pages: number; 
+kept_pages?: number; 
+/**
+ * Pages the import did not finish (still refused after retries, a
+ * failed connection, a page with no content found): the ones that make
+ * the import partial. Nothing is written for them.
+ */
+failed_pages: number; 
+/**
+ * Pages the source site serves broken (404, 410, a redirect loop): not the
+ * import's to finish, so they do not make it partial. Nothing is written
+ * for them, and links to them stay as written.
+ */
+broken_pages?: number; 
+/**
+ * Every page that did not import, with why and who linked to it.
+ */
+failures?: PageFailure[]; 
+/**
+ * Pages an earlier import left as placeholders that were edited since:
+ * kept, by their path in the folder.
+ */
+edited_stubs?: string[]; 
 /**
  * Fetched responses whose Content-Type (declared, or sniffed when
  * missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
@@ -8799,12 +8860,11 @@ duplicate_pages: number;
  * on disk, not a page gone missing. Deliberately narrower than "any
  * page already written at that path": an old-CMS site that routes
  * distinct posts through the same path (`?p=1`, `?p=2`, each with its
- * own self-canonical) must not lose a later sibling's stub just
- * because an earlier sibling at the same path happened to import
+ * own self-canonical) must still report a later sibling that fails
+ * just because an earlier sibling at the same path happened to import
  * first — only a path with a CONFIRMED duplicate on it is treated as
- * one that fails closed. Never written as the `scrape_error` stub
- * `failed_pages` gets, and — like `duplicate_pages` — never counted
- * against `max_pages`.
+ * one that fails closed. Not counted in `failed_pages`, and — like
+ * `duplicate_pages` — never counted against `max_pages`.
  */
 unreachable_variants: number; 
 /**
@@ -8816,8 +8876,8 @@ unreachable_variants: number;
  * successful fetch of the same URL would have been skipped by
  * `skipped_pages` once its response came back; this is that same
  * verdict reached from the URL alone, for a fetch that never got that
- * far. Never written as the `scrape_error` stub `failed_pages` gets,
- * and — like `skipped_pages` — never counted against `max_pages`: the
+ * far. Not counted in `failed_pages`, and — like `skipped_pages` —
+ * never counted against `max_pages`: the
  * URL was never a page candidate to begin with, fetch or no fetch.
  */
 unreachable_files: number; 
