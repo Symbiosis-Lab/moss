@@ -29,6 +29,14 @@ fn a_rule_reads_a_body_block_s_position_or_order_inside_one_block() {
         ("footer.container:has(> p + .moss-buttons) { display: flex }", &[("footer.container:has(> p + .moss-buttons)", Children, true)]),
         ("main > article.container:is(:has(> h1:first-child), .x) { color: red }", &[("main > article.container:is(:has(> h1:first-child), .x)", Children, true)]),
         ("article.container > .moss-article-title:has(+ figure) { display: none }", &[("article.container > .moss-article-title:has(+ figure)", Itself, true)]),
+        // A body inside a leading `:is()` or `:where()` is the body, whatever narrows it after the closing parenthesis.
+        (":is(article.container, :where(article.container > section.moss-section)) > p:first-of-type { color: red }", &[(":is(article.container, :where(article.container > section.moss-section)) > p:first-of-type", Itself, true)]),
+        (":is(article.container):not(.y) > p:first-of-type { color: red }", &[(":is(article.container):not(.y) > p:first-of-type", Itself, true)]),
+        (":is(footer.container)[data-x] > p:first-of-type { color: red }", &[(":is(footer.container)[data-x] > p:first-of-type", Itself, true)]),
+        // A list that names no body is not one, with or without a tail.
+        (":is(x.container):not(.y) > p:first-of-type { color: red }", &[(":is(x.container):not(.y) > p:first-of-type", Itself, false)]),
+        (":is(p, li) > p:first-of-type { color: red }", &[(":is(p, li) > p:first-of-type", Itself, false)]),
+        (":is(.a, footer):not(.y) > p:first-of-type { color: red }", &[(":is(.a, footer):not(.y) > p:first-of-type", Itself, false)]),
         // moss also writes `<article>` for one item of a stream: not certain the page body.
         ("article > h3:first-child { color: red }", &[("article > h3:first-child", Itself, false)]),
         // A descendant combinator leaves the parent unknown: doctor decides on built pages.
@@ -98,8 +106,8 @@ fn placing_a_block_by_number_is_fine_when_the_selector_names_what_it_is() {
 /// with its buttons, and its edition with its colophon (it should become a
 /// footer `:::grid`).
 const CORE_EXCEPTIONS: &[&str] = &[
-    "article.container > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
-    "article.container:has(.moss-sidenote) > .moss-align-right ~ :is(h2, h3, hr)",
+    ":is(article.container, :where(article.container > section.moss-section)) > .moss-article-title:has(+ [data-width=\"screen\"][data-header=\"over\"])",
+    ":is(article.container:has(.moss-sidenote), :where(article.container:has(.moss-sidenote) > section.moss-section)) > .moss-align-right ~ :is(h2, h3, hr)",
     "footer.container > .moss-edition + .moss-colophon",
     "footer.container > .moss-edition:has(+ .moss-colophon)",
     "footer.container > p:has(+ .moss-buttons)",

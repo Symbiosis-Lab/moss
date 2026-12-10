@@ -22,6 +22,7 @@ import {
 } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
+import { refusalWords } from '../deploy/receipt-copies';
 import { channelMark, channelQuestion, copyOf, type ChannelAsk, type ChannelMark } from './channel-mark';
 import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openCopyMenu } from './copy-menu';
@@ -47,7 +48,12 @@ function setLampTooltip(button: HTMLElement, text: string): void {
  * the enable-time account check. Posted and scheduled copies keep their menu. */
 function linkedinToggle(choice?: ChannelChoice): boolean {
   return choice?.channel === 'linkedin' && choice.origin !== 'unavailable'
-    && (!!choice.resume_draft || !!choice.blocked_draft || (choice.rest.at === 'goes' && !choice.rest.second));
+    && (!!choice.resume_draft || unsure(choice) || (choice.rest.at === 'goes' && !choice.rest.second));
+}
+
+/** moss cannot tell whether the copy went out or which draft it is: turning it on sends it again, the user's call. */
+function unsure(choice?: ChannelChoice): boolean {
+  return choice?.rest.at === 'needs' && !choice.rest.failed && !choice.resume_draft && choice.origin !== 'unavailable';
 }
 
 function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | undefined): boolean {
@@ -106,6 +112,8 @@ export class PublicationManager {
    */
   private currentSourcePath: string | null = null;
   private pageGeneration = 0;
+  /** Copy channels whose press is being answered: they read as going while the write settles. */
+  private readonly resending = new Set<string>();
   private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
@@ -647,6 +655,8 @@ export class PublicationManager {
       this.applyStates();
     } else if (second) {
       void this.choices.again(platform, false);
+    } else if (!this.isEnabled(platform) && unsure(choice)) {
+      void this.resend(platform);
     } else {
       this.turn(platform, !this.state[platform]);
     }
@@ -668,19 +678,21 @@ export class PublicationManager {
       account = connected?.status === 'ok' ? await this.account(channel) : null;
       if (this.linkedinIntent !== intent) return;
     }
-    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account) || choice.blocked_draft) {
+    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
         this.openChannelSettings(channel);
       } else if (account.state === 'signed-in') {
-        const message = choice.blocked_draft ? t('pubmgr.ask.draft_unread') : t('pubmgr.linkedin.article_account');
-        void mossAlert(message);
+        void mossAlert(t('pubmgr.linkedin.article_account'));
       }
       return;
     }
+    const resend = unsure(choice);
+    if (resend) await this.choices.again(channel, true);
+    if (this.linkedinIntent !== intent) return;
     const current = this.choices.of(channel);
-    if (!linkedinToggle(current) || current?.blocked_draft || !sameDraft(current?.resume_draft, target)) {
+    if (!(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       return;
@@ -696,6 +708,20 @@ export class PublicationManager {
       this.linkedinIntent = undefined;
     }
     this.applyStates();
+  }
+
+  /** Turn an unread copy on and send it again. The press shows at once; the write follows only while the same page is on screen. */
+  private async resend(platform: string): Promise<void> {
+    const source = this.currentSourcePath;
+    this.resending.add(platform);
+    this.applyStates();
+    try {
+      await this.choices.again(platform, true);
+      if (source === this.currentSourcePath) await this.choices.toggle(platform, true);
+    } finally {
+      this.resending.delete(platform);
+      this.applyStates();
+    }
   }
 
   private turn(platform: string, newState: boolean): void {
@@ -741,11 +767,7 @@ export class PublicationManager {
       this.clearChannelError('email');
       return this.now?.publish();
     }
-    if (act === 'again') {
-      await this.choices.again(platform, true);
-      // A send cut off partway is not started over, only sent again.
-      if (this.markOf(platform).ask?.about !== 'unsure' || source !== this.currentSourcePath) return;
-    }
+    if (act === 'again') return this.choices.again(platform, true);
     this.now?.sendOnly(platform);
   }
 
@@ -879,11 +901,14 @@ export class PublicationManager {
       return;
     }
     const choice = this.choices.of(platform);
-    if (this.isCopyChannel(platform) && !choice?.resume_draft && !choice?.blocked_draft && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
+    if (this.isCopyChannel(platform) && !choice?.resume_draft && !unsure(choice) && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
-      setLampTooltip(button, lampTooltip(name, lamp, this.choices.of(platform)?.resume_draft ? undefined : this.choices.originOf(platform)));
+      const rest = choice?.rest;
+      const refused = rest?.at === 'needs' && rest.failed ? refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name) : '';
+      const lampWords = lampTooltip(name, lamp, choice?.resume_draft ? undefined : this.choices.originOf(platform));
+      setLampTooltip(button, refused ? `${lampWords} · ${refused}` : lampWords);
     }
   }
 
@@ -904,8 +929,8 @@ export class PublicationManager {
       return { lamp: on ? 'pending' : 'off' };
     }
     const choice = this.choices.of(platform);
-    if (linkedinToggle(choice) && !this.isEnabled(platform)) return { lamp: 'off' };
-    if (choice?.blocked_draft) return { lamp: this.state[platform] ? 'attention' : 'off' };
+    if (this.resending.has(platform)) return { lamp: 'pending' };
+    if ((linkedinToggle(choice) || unsure(choice)) && !this.isEnabled(platform)) return { lamp: 'off' };
     if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
     if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
     return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
@@ -978,14 +1003,14 @@ export class PublicationManager {
       copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
       editors: this.isOnArticle ? going.filter((p) => this.choices.of(p)?.opens_editor) : [],
       ...(this.linkedinIntent?.ready && this.linkedinIntent.target && going.includes(this.linkedinIntent.target.channel) ? { resumeDraft: this.linkedinIntent.target } : {}),
-      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || !!linkedin?.blocked_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
+      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
         || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
     });
   }
 
   /** What the next publish is for: the green places. A website already up to date is live for the copies to link to, so it stays home, on or off, as its look says. */
   private goesOut(): string[] {
-    return this.getEnabledPlatforms().filter((p) => this.markOf(p).lamp === 'pending');
+    return this.getEnabledPlatforms().filter((p) => !this.resending.has(p) && this.markOf(p).lamp === 'pending');
   }
 
   /**
@@ -1200,8 +1225,9 @@ export class PublicationManager {
    * Check if a platform is enabled
    */
   isEnabled(platform: string): boolean {
-    if (platform === 'linkedin' && this.linkedinIntent) return true;
-    if (this.choices.of(platform)?.resume_draft) return false;
+    if (this.resending.has(platform) || (platform === 'linkedin' && this.linkedinIntent)) return true;
+    const choice = this.choices.of(platform);
+    if (choice?.resume_draft || unsure(choice)) return false;
     return this.state[platform] ?? false;
   }
 

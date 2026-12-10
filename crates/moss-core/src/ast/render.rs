@@ -12,7 +12,7 @@
 
 use super::document::{BlockMeta, Document};
 use super::footnotes::{self, FootnoteCtx};
-use super::hooks::{escape_attr, escape_text, HeadingMarks, RenderHooks};
+use super::hooks::{escape_attr, escape_text, HeadingMarks, ImageAttrs, RenderHooks};
 use super::node::{Block, ColumnAlignment, Fold, Inline};
 use super::url::Url;
 use crate::i18n::passage::{render_text, Passage, PassageMarks};
@@ -372,9 +372,11 @@ fn render_block<H: RenderHooks + ?Sized>(
                 out.push('"');
             }
             out.push_str(&passage.attrs);
+            let sized = super::picture_row::sized_pictures(children);
+            if sized { out.push_str(r#" data-pictures="sized""#); }
             push_source_line_attr(out, meta.source_line);
             out.push('>');
-            render_passage_inlines(hooks, out, children, fnotes, passage.preserve_han);
+            if sized { super::picture_row::render_row(hooks, out, children, fnotes) } else { render_passage_inlines(hooks, out, children, fnotes, passage.preserve_han) }
             out.push_str("</p>\n");
         }
         Block::Callout {
@@ -726,6 +728,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             out.push_str(r#"<figure class=""#);
             out.push_str(&escape_attr(&class_value));
             out.push('"');
+            let pixels = if let Inline::Image { size: Some(crate::media::PictureSize::Pixels(px)), .. } = image { Some(*px) } else { None };
             if let Some(w) = width {
                 if w.ends_with('%') {
                     // Content-relative percent → inline style on the figure.
@@ -741,6 +744,9 @@ fn render_block<H: RenderHooks + ?Sized>(
                     out.push_str(&escape_attr(w));
                     out.push('"');
                 }
+            } else if let Some(px) = pixels {
+                // The figure is as wide as its sized picture, so the caption wraps to it.
+                out.push_str(&format!(r#" style="width:{}px""#, px.width));
             }
             push_source_line_attr(out, meta.source_line);
             out.push('>');
@@ -770,9 +776,7 @@ fn render_block<H: RenderHooks + ?Sized>(
                             img_out,
                             r,
                             alt,
-                            title.as_deref(),
-                            img_style.as_deref(),
-                            width.as_deref(),
+                            ImageAttrs { title: title.as_deref(), img_style: img_style.as_deref(), width: width.as_deref(), pixels },
                         );
                     }
                     Url::Unresolved(s) => {
@@ -968,7 +972,7 @@ fn render_inlines<H: RenderHooks + ?Sized>(
     }
 }
 
-fn render_inline<H: RenderHooks + ?Sized>(
+pub(super) fn render_inline<H: RenderHooks + ?Sized>(
     hooks: &H,
     out: &mut String,
     inline: &Inline,
@@ -1010,7 +1014,7 @@ fn render_inline<H: RenderHooks + ?Sized>(
             hooks.render_link(out, resolved, *is_wikilink, &content);
         }
         Inline::Image {
-            src, alt, title, is_wikilink, ..
+            src, alt, title, is_wikilink, size, ..
         } => {
             let resolved = match src {
                 Url::Resolved(r) => r,
@@ -1028,14 +1032,9 @@ fn render_inline<H: RenderHooks + ?Sized>(
                 }
             };
             // An image inside a link or running text is not promoted to a
-            // figure, so its `|display words|` are read here, as they are for a
-            // bare image.
-            let words = (!*is_wikilink && alt.contains('|')).then(|| crate::media::read_image_words(alt));
-            let (alt, img_style) = match &words {
-                Some(w) => (w.caption.trim_end_matches('|'), w.img_style()),
-                None => (alt.as_str(), None),
-            };
-            hooks.render_image(out, resolved, alt, title.as_deref(), img_style.as_deref(), None);
+            // figure, so its size and display words are read here.
+            let (alt, img_style, pixels) = super::picture_row::inline_image_attrs(alt, *is_wikilink, size);
+            hooks.render_image(out, resolved, &alt, ImageAttrs { title: title.as_deref(), img_style: img_style.as_deref(), pixels, ..Default::default() });
         }
         Inline::Emphasis(children) => {
             out.push_str("<em>");

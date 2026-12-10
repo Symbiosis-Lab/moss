@@ -66,6 +66,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    browserPanelOpen: vi.fn().mockResolvedValue(false),
     openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
@@ -3299,6 +3300,29 @@ describe("DeployHandler", () => {
       publishReceipt.PublishReceiptModal.getOpen()?.close();
     });
 
+    test("a channel-only send that ends with a network's page open in the panel opens no sheet over it", async () => {
+      vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands as any).sendCopies.mockResolvedValue({
+        status: "ok",
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "held", why: "signed_out", reason: "signed out of linkedin" }]),
+      });
+      (commands as any).browserPanelOpen.mockResolvedValue(true);
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      mockButton.click();
+      await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
+      await vi.waitFor(() => { expect((commands as any).browserPanelOpen).toHaveBeenCalled(); });
+      await new Promise((r) => setTimeout(r, 20));
+      (commands as any).browserPanelOpen.mockResolvedValue(false);
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+    });
+
     test("syndicate-only with an armed email still sends the email (opens the composer)", async () => {
       // Regression: the syndicate-only path (website unchecked) must not skip the
       // email send entirely while shipStart counts + seals an email
@@ -4579,7 +4603,7 @@ describe("DeployHandler", () => {
       const states = () => run().copies.map((c) => [c.channel, c.state]);
       tell("matters", { outcome: "open" });
       expect(states()).toEqual([["matters", "in-editor"], ["substack", "waiting"]]);
-      expect(copiesHeadline(run())).toContain("0 of 2 sent");
+      expect(copiesHeadline(run())).toBe("Matters · Open");
       end([{ source_path: "posts/test.md", channel: "matters", outcome: "posted", url: "https://matters.town/a/1" }]);
       await vi.advanceTimersByTimeAsync(0);
       expect(states()).toEqual([["matters", "posted"], ["substack", "skipped"]]);
@@ -6661,7 +6685,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(noteEmail).toHaveBeenCalledWith({ kind: "sent", recipients: 5 });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/hello.md", copies: [expect.objectContaining({ channel: "matters", state: "posted", url: "https://matters.town/a/1" })] });
-      expect(ret).toHaveBeenCalledWith(true);
+      expect(ret).toHaveBeenCalledWith(true, false);
     });
 
     test("Skip email settles the Newsletter row as skipped", async () => {
@@ -6962,7 +6986,7 @@ describe("DeployHandler", () => {
       });
 
       expect(mockRunPanelSwap).toHaveBeenCalledTimes(1);
-      expect(ret).toHaveBeenLastCalledWith(false);
+      expect(ret).toHaveBeenLastCalledWith(false, false);
       // Confirm email composer was never opened (would indicate site 1 fired wrongly).
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });

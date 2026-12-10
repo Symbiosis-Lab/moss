@@ -1137,6 +1137,15 @@ mod tests {
     }
 
     #[test]
+    fn a_cascaded_frame_setting_moves_the_page_so_it_is_not_carried() {
+        let plain = ParsedDocument::default();
+        let sectioned = ParsedDocument { sections: Some(true), ..Default::default() };
+        let widened = ParsedDocument { block_width: Some("wide".to_string()), ..Default::default() };
+        assert_ne!(compute_page_facade(&plain), compute_page_facade(&sectioned));
+        assert_ne!(compute_page_facade(&plain), compute_page_facade(&widened));
+    }
+
+    #[test]
     fn a_uid_moves_the_page_but_not_its_surface() {
         // The uid is in the page's own HTML, and a page with none in its file
         // can be built under a different one without its bytes moving; no

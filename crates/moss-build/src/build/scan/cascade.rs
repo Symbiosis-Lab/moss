@@ -27,6 +27,8 @@ pub(crate) const CASCADE_KEYS: &[&str] = &[
     "author",
     "description",
     "content_width",
+    "block_width",
+    "sections",
     "title_block",
     "reader_controls",
     "sort",
@@ -219,6 +221,15 @@ fn apply_cascade_values(
                         .map(|v| doc.content_width = Some(v))
                         .is_some()
             }
+            "block_width" => {
+                doc.block_width.is_none()
+                    && value
+                        .as_str()
+                        .and_then(crate::build::page::default_width::block_width_word)
+                        .map(|v| doc.block_width = Some(v.to_string()))
+                        .is_some()
+            }
+            "sections" => doc.sections.is_none() && serde_yaml::from_value::<bool>(value.clone()).map(|v| doc.sections = Some(v)).is_ok(),
             "title_block" => {
                 let allowed = moss_core::schema_fields::builtin_field("title_block").and_then(|f| f.enum_values).unwrap_or_default();
                 doc.title_block.is_none()
@@ -657,6 +668,8 @@ mod tests {
             "tags" => serde_yaml::to_value(vec!["docs"]).unwrap(),
             "author" => serde_yaml::Value::String("Ada Example".to_string()),
             "content_width" => serde_yaml::Value::String("wide".to_string()),
+            "block_width" => serde_yaml::Value::String("page".to_string()),
+            "sections" => serde_yaml::Value::Bool(true),
             "title_block" => serde_yaml::Value::String("beside-picture".to_string()),
             "reader_controls" => serde_yaml::Value::Bool(false),
             "sort" => serde_yaml::Value::String("title".to_string()),
@@ -844,6 +857,39 @@ mod tests {
             docs[1].sort.is_some(),
             "Child should still have sort set"
         );
+    }
+
+    #[test]
+    fn a_folder_block_width_reaches_its_pages_unless_a_page_sets_its_own() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("block_width".to_string(), serde_yaml::to_value("wide").unwrap())]));
+        let mut own = make_doc("Own", "docs/own/index.html");
+        own.block_width = Some("screen".to_string());
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html"), own];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].block_width.as_deref(), Some("wide"));
+        assert_eq!(docs[2].block_width.as_deref(), Some("screen"));
+    }
+
+    #[test]
+    fn a_folder_sections_setting_reaches_its_pages_unless_a_page_sets_its_own() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("sections".to_string(), serde_yaml::Value::Bool(true))]));
+        let mut own = make_doc("Own", "docs/own/index.html");
+        own.sections = Some(false);
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html"), own];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].sections, Some(true));
+        assert_eq!(docs[2].sections, Some(false));
+    }
+
+    #[test]
+    fn a_folder_block_width_that_is_not_a_width_word_is_ignored() {
+        let mut parent = make_doc("Docs", "docs/index.html");
+        parent.cascade = Some(HashMap::from([("block_width".to_string(), serde_yaml::to_value("huge").unwrap())]));
+        let mut docs = vec![parent, make_doc("Page", "docs/page/index.html")];
+        apply_cascade(&mut docs, &[]);
+        assert_eq!(docs[1].block_width, None);
     }
 
     /// Invalid content_width values in cascade are ignored.

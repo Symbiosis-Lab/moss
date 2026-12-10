@@ -415,7 +415,7 @@ describe('file-tree context menu — N-aware', () => {
     await vi.waitFor(() => expect(renameComplete).toHaveBeenCalledTimes(1));
 
     const detail = { oldPath: 'posts/alpha.md', newPath: 'archive/alpha.md' };
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
+    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ ...detail, settled: expect.any(Promise) });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
     expect((renameComplete.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
     // renaming BEFORE the move (so the pending pair is registered first),

@@ -63,13 +63,13 @@ pub fn bootstrap_source_path(
 }
 
 /// Core of `compute_heading_state`: the JSON `Value` → `HeadingInputs` bridge
-/// over `crate::heading::compute` — the single source of truth shared with
-/// the build pipeline's `<h1 class="moss-article-title">` injection gate
-/// (`build::markdown::pipeline`). It reads the body as written: under a
+/// over `crate::heading::editor_heading`, the rule shared with the build
+/// pipeline's title injection. `file_path` is site-relative. It reads the body as written: under a
 /// banner the build lifts from a wide opening picture it knows no sizes for,
 /// so it may report an injected title the built page does not show.
 pub fn compute_heading_state_inner(
     file_path: &str,
+    root_folder_name: Option<&str>,
     frontmatter: &serde_json::Value,
     body: &str,
 ) -> crate::heading::HeadingState {
@@ -85,19 +85,12 @@ pub fn compute_heading_state_inner(
     // hero ownership of the heading slot.
     let accepted_body = crate::resolve::source::accept_criticmarkup(body);
 
-    crate::heading::compute(crate::heading::HeadingInputs {
+    crate::heading::editor_heading(crate::heading::HeadingInputs {
         file_path,
         frontmatter_title: title_str,
         body_markdown: &accepted_body,
-        // The editor command receives a workspace-relative file_path, but
-        // doesn't have the workspace folder's basename here. Self-named
-        // home detection at the project root will fall through to the
-        // path-based check (i.e. won't catch `<root>/<root>.md`). The
-        // editor's heading state is already a "best effort" preview vs
-        // the build pipeline's authoritative answer; this is one of the
-        // pre-existing gaps documented at HeadingInputs::root_folder_name.
-        root_folder_name: None,
-        is_home_override: false,
+        root_folder_name,
+        is_home_override: frontmatter.get("home") == Some(&serde_json::Value::Bool(true)),
         // The editor doesn't render slot files (`footer.md`) inline
         // — the slot-file flow is exclusively the build pipeline's
         // concern. Pass false here so the editor's heading-state preview

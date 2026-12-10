@@ -50,7 +50,7 @@ describe('routeHeadingCommit', () => {
     expect(result).toEqual({ ok: true, renamedTo: 'posts/New Name.md' });
     expect(renameEntry).toHaveBeenCalledWith('/proj/posts/foo.md', '/proj/posts/New Name.md');
     // Both sides, relative — the domain the watcher echo carries.
-    expect(registerPendingRename).toHaveBeenCalledWith('posts/foo.md', 'posts/New Name.md');
+    expect(registerPendingRename).toHaveBeenCalledWith('posts/foo.md', 'posts/New Name.md', expect.any(Promise));
     expect(setTitleField).not.toHaveBeenCalled();
   });
 

@@ -885,6 +885,12 @@ const pictureOnScreen = (tile: Locator) => expect(async () => {
   await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 2_000 });
 }).toPass({ timeout: 60_000 });
 
+/** Resolves once `read` gives the same value twice, 300 ms apart: a layout still settling moves under a measure. */
+async function untilStill(read: () => Promise<number>, message: string) {
+  let last = NaN;
+  await expect.poll(async () => last === (last = await read()), { intervals: [300], timeout: 15_000, message }).toBe(true);
+}
+
 /** The margin page, open in the editor, with the rows' measurements. */
 async function openMargin(page: Page) {
   const { editor } = await openEditor(page);
@@ -1039,6 +1045,8 @@ test.describe('a phone', () => {
         await own.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
         const area = await own.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
         expect(area.h, `${name}: its touch area is never under 24 high`).toBeGreaterThanOrEqual(24);
+        // The editor re-measures after a text-size change and restores its scroll anchor, moving the tile.
+        await untilStill(async () => (await own.boundingBox())!.y, `${name}: the editor has stopped scrolling`);
         const box = (await own.boundingBox())!;
         await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2 + area.h / 2 - 2);
         await expect(popover.locator('.moss-popover-title'), `scale ${scale}: a tap near the lower edge of ${name}`).toHaveText(name);
@@ -1115,8 +1123,7 @@ for (const width of [420, 1280]) test(`a block is dragged by its margin grip at 
   const box = async (text: string | RegExp) => (await line(text).first().boundingBox())!;
   const grip = async (text: string) => { const b = (await line(text).locator('.cm-hang').boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
   // The new width reaches the editor over a few frames, and the drop point is measured once.
-  let last = NaN;
-  await expect.poll(async () => { const y = (await box('Middle.')).y, still = y === last; last = y; return still; }, { intervals: [300], timeout: 15_000, message: 'the page has stopped moving' }).toBe(true);
+  await untilStill(async () => (await box('Middle.')).y, 'the page has stopped moving');
   const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   const move = async (from: { x: number; y: number }, to: number, release = true) => {
     await page.mouse.move(from.x, from.y);
@@ -2528,7 +2535,7 @@ test.describe(REACH, () => {
   const pageState = (preview: Frame) => preview.evaluate(() => {
     const els = Array.from(document.querySelectorAll('*'));
     const styles = els.map((el) => ['', '::before'].map((p) => { const cs = getComputedStyle(el, p || null); return `${cs.color}|${cs.paddingBlockStart}|${cs.transitionProperty}`; }).join(';')).join('\n');
-    const theme = Array.from(document.styleSheets).filter((s) => s.href?.includes('/_moss/theme/')).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
+    const theme = Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[]).flatMap((s) => Array.from(s.cssRules, (r) => r.cssText)).join('\n');
     return { styles, theme, adopted: document.adoptedStyleSheets.length, styleAttrs: document.querySelectorAll('[style]').length, html: document.documentElement.getAttribute('style'), animations: document.getAnimations().length };
   });
 
@@ -2622,8 +2629,8 @@ test.describe(REACH, () => {
       expect(onDisk(), 'the file after a cancelled drag').toBe(source);
 
       // A drag to the last step and its release: one line written, the page shows it after the rebuild with nothing laid over it.
-      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets)) if (s.href?.includes('/_moss/theme/')) (s as { marked?: true }).marked = true; });
-      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).some((s) => s.href?.includes('/_moss/theme/') && !(s as { marked?: true }).marked
+      const sheetMark = () => preview.evaluate(() => { for (const s of Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[])) (s as { marked?: true }).marked = true; });
+      const rebuiltWith = (value: string, token = '--fixture-pad') => preview.evaluate(([t, v]) => Array.from(document.styleSheets).flatMap((s) => Array.from(s.cssRules, (r) => (r as CSSImportRule).styleSheet).filter((t) => t?.href?.includes('/_moss/theme/')) as CSSStyleSheet[]).some((s) => !(s as { marked?: true }).marked
         && Array.from(s.cssRules).some((r) => (r as CSSStyleRule).style?.getPropertyValue(t).trim() === v)), [token, value]).catch(() => false);
       await sheetMark();
       await page.mouse.move(at(0), y);

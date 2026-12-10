@@ -6,6 +6,7 @@ pub use source_evidence::{DraftLinkOccurrence, ReferenceOccurrence, PublishPrefl
 pub mod config;
 pub mod blocking;
 mod page_chrome;
+pub(crate) use page_chrome::css_import_urls;
 pub mod build_shared;
 pub mod credits;
 pub mod empty_home;

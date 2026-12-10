@@ -1709,7 +1709,7 @@ export class DeployHandler {
         announceCopy(platform, terminal);
       }
       this.finishShipIfComplete();
-      returnRunSheet(tookPanel);
+      void commands.browserPanelOpen().catch(() => false).then((panelOpen) => returnRunSheet(tookPanel, panelOpen));
     });
   }
 

@@ -195,9 +195,8 @@ pub async fn send_copies(
     // A row reads a plain kind; the detail behind it is kept here. Only the
     // copies that did not go: a hand-off's line carries the post's whole text.
     if let Ok(SendAnswer::Sent { copies }) = &answer {
-        let stuck: Vec<Sent> = copies.iter().filter(|s| matches!(s.outcome, send::Outcome::Held { .. } | send::Outcome::Refused { .. } | send::Outcome::Unconfirmed { .. })).cloned().collect();
-        if !stuck.is_empty() {
-            log::info!(target: "syndication", "{}", send::render(&stuck));
+        if let Some(line) = stuck_log(copies) {
+            log::info!(target: "syndication", "{line}");
         }
         let left = copies.iter().filter_map(|s| s.left.clone()).collect();
         let site_url = copy_site_url(&folder_path, &site_url);
@@ -208,6 +207,12 @@ pub async fn send_copies(
 
 /// The channel buttons' reads and writes: these only cross the IPC seam, off the
 /// main thread because a read scans the site's plugins and its records.
+/// The log's lines for the copies that did not go: what the desktop says, never a command to run.
+fn stuck_log(copies: &[Sent]) -> Option<String> {
+    let stuck: Vec<Sent> = copies.iter().filter(|s| matches!(s.outcome, send::Outcome::Held { .. } | send::Outcome::Refused { .. } | send::Outcome::Unconfirmed { .. })).cloned().collect();
+    (!stuck.is_empty()).then(|| send::render_for_app(&stuck))
+}
+
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())
 }
@@ -273,6 +278,19 @@ mod tests {
     use moss_build::syndication::record::{CopyRecord, Records};
     use moss_build::syndication::send::Outcome;
     use std::fs;
+
+    #[test]
+    fn a_refused_copy_is_logged_without_a_command_to_run() {
+        let refused = Sent {
+            source_path: "posts/essay.md".into(),
+            channel: "linkedin".into(),
+            outcome: Outcome::Refused { cause: moss_build::syndication::record::Cause::Content, reason: "the draft could not be filled again".into() },
+            write_back: None,
+            left: None,
+        };
+        let line = stuck_log(&[refused]).unwrap();
+        assert!(line.contains("the draft could not be filled again") && !line.contains("moss publish"), "{line}");
+    }
 
     fn essay() -> SendRequest {
         SendRequest { only_source: "posts/essay.md".into(), ..Default::default() }

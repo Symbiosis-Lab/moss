@@ -85,6 +85,11 @@ fn apply_overrides(metadata: &mut ArticleMetadata, overrides: MetadataOverrides)
     }
 }
 
+/// A Ghost page whose post is locked for this reader: Ghost's own upgrade
+/// card, or a theme's replacement for it, which offers members a Portal
+/// sign-in inside the post content.
+const LOCKED_POST: &str = ".gh-post-upgrade-cta, .gh-content [data-portal=signin]";
+
 /// Extract article markdown + metadata from raw HTML.
 ///
 /// `base_url` is used to resolve relative image URLs into absolute ones.
@@ -173,22 +178,22 @@ pub fn extract_article_with_snapshot(
     for url in extract_localizable_embed_urls(&markdown) {
         media_urls.insert(url);
     }
-    // Ensure the og:image URL is queued for download so the cover selection
-    // in `scrape::run` can find it in `remote_to_local` after the asset
+    // Ensure the og:image URL is queued for download so the cover chosen by
+    // `metadata::cover_source` can be found in `remote_to_local` after the asset
     // loop. og:image is always an absolute URL — resolve against base anyway
     // to normalise trailing slashes, but fall back to inserting it verbatim.
     if let Some(ref og_url) = metadata.og_image {
         let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
         let abs = crate::vault::import::media::original_media_url(&abs).unwrap_or(abs);
         media_urls.insert(abs.clone());
-        // Keep og_image in the resolved form: the cover selection in
-        // `scrape::run` uses it as a lookup key into maps keyed by the
+        // Keep og_image in the resolved form: the chosen cover is used as a
+        // lookup key into maps keyed by the
         // resolved URL, and the two forms differ whenever Url::to_string
         // normalizes (percent-encoding of non-ASCII paths, trailing slashes).
         metadata.og_image = Some(abs);
     }
 
-    let members_only = scraper::Html::parse_document(html).select(&scraper::Selector::parse(".gh-post-upgrade-cta").unwrap()).next().is_some();
+    let members_only = scraper::Html::parse_document(html).select(&scraper::Selector::parse(LOCKED_POST).unwrap()).next().is_some();
     Article {
         members_only,
         markdown: if members_only { String::new() } else { markdown },
@@ -941,5 +946,17 @@ mod tests {
         let art = extract_article(DOUBAN_REVIEW, "https://book.douban.com/review/1234567/");
         assert!(art.markdown.contains("书中这句最令我印象深刻"), "got: {}", art.markdown);
         assert!(!art.markdown.contains("电影"), "nav leaked into markdown: {}", art.markdown);
+    }
+
+    #[test]
+    fn a_themes_own_lock_box_marks_the_post_members_only() {
+        let page = |content: &str| format!(r#"<html><head><title>Field Notes</title><meta name="generator" content="Ghost 6"></head><body>
+            <header><button data-portal="signin">Sign in</button></header>
+            <article><h1>Field Notes</h1><div class="gh-content">{content}</div></article></body></html>"#);
+        let locked = extract_article(&page(r#"<section class="paywall"><h2>For members</h2><button data-portal="signup">Join</button><button data-portal="signin">Sign in</button></section>"#), "https://journal.example/notes/");
+        assert!(locked.members_only);
+        assert!(locked.markdown.is_empty(), "{}", locked.markdown);
+        let open = extract_article(&page(r#"<p>Open text long enough to keep as the body of this public post.</p><form data-members-form><input data-members-email><button>Subscribe</button></form>"#), "https://journal.example/notes/");
+        assert!(!open.members_only, "a signup form and a header sign-in do not lock a post");
     }
 }

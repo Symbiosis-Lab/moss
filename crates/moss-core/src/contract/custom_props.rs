@@ -5,7 +5,7 @@
 //!
 //! Why they are separate: 167 component entries would each need an empty array
 //! that says nothing, and several of these hooks have no single owning class at
-//! all — `--moss-nav-width` resolves against the `<body>`-level content width,
+//! all — `--moss-nav-width` is shared by the header and floating bar,
 //! `--moss-escape` is set by `[data-width]` on any block, and `data-page` lives
 //! on `<body>`, which carries no `moss-*` class. Inventing a `moss-body` entry
 //! to give it a home would have added an orphan contract entry for a class moss
@@ -55,7 +55,7 @@ pub struct CustomProp {
 /// Kept as its own table rather than a field on [`ComponentEntry`] for two
 /// reasons: 167 entries would each need a `custom_props: &[]` that says
 /// nothing, and several of these are not owned by a single class anyway
-/// (`--moss-nav-width` is read against the `<body>`-level content width;
+/// (`--moss-nav-width` is shared by the header and floating bar;
 /// `--moss-escape` is set by `[data-width]` on any block).
 ///
 /// Enforced by `every_escape_hatch_is_declared` in this crate's own
@@ -643,8 +643,8 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-nav-width",
         owner: ".main-nav",
-        default: "var(--moss-content-width)",
-        description: "Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment.",
+        default: "var(--moss-site-max-width)",
+        description: "Width of the header and floating navigation, including the gutters. Defaults to the site maximum. To align navigation with each page's reading column, use `body { --moss-nav-width: var(--moss-content-width); }` in the theme.",
     },
     CustomProp {
         name: "--moss-escape",
@@ -986,7 +986,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "body",
         name: "data-content-width",
         values: &["wide", "full"],
-        description: "Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. This is what `--moss-content-width` — and therefore `--moss-nav-width`, which tracks it — resolves against, so it is the hook for a layout that should respond to the preset rather than to a fixed width.",
+        description: "Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. Use it to target the wider column. Navigation keeps the site width unless the theme explicitly ties it to the column.",
     },
     ScopeAttr {
         selector: "main :is(div, h1, h2, h3, h4, h5, h6)",

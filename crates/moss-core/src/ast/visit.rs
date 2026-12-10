@@ -662,6 +662,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         }])]);
         let mut seen: Vec<String> = Vec::new();
         visit_urls_mut(&mut doc, |u| match u {
@@ -745,6 +746,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             }],
             is_wikilink: false,
             has_pothole: false,
@@ -1022,6 +1024,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: Some(vec![Inline::Text("f".into())]),
             width: None,
@@ -1051,6 +1054,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: None,
             width: None,
@@ -1084,6 +1088,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: Some(vec![Inline::Link {
                 url: Url::unresolved("credit"),
@@ -1131,6 +1136,7 @@ mod tests {
                     title: None,
                     is_wikilink: false,
                     wikilink_pothole: None,
+                    size: None,
                 },
                 caption: Some(vec![Inline::Other("<caption-raw>".into())]),
                 width: None,

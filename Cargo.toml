@@ -10,13 +10,13 @@ resolver = "2"
 [workspace.package]
 # The app's version: moss-cli and moss-desktop release together. The library
 # crates keep their own semver.
-version = "0.15.34-dev"
+version = "0.15.34"
 edition = "2021"
 license = "MIT"
 rust-version = "1.89"
 
 [workspace.dependencies]
-moss-core = { path = "crates/moss-core", version = "0.30.0" }
+moss-core = { path = "crates/moss-core", version = "0.31.0" }
 
 [workspace.lints.clippy]
 disallowed_methods = "warn"

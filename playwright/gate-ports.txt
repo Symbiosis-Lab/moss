@@ -154,3 +154,8 @@ hero-image-property
 embed-popover
 listing-rows
 header-scroll:label
+section-bands
+section-bands:pinned
+header-width
+header-width:notes
+header-none:bare

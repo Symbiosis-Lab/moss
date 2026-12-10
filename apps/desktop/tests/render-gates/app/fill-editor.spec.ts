@@ -26,12 +26,13 @@ const MARK = '⟦moss-picture-';
 // page's only from a selectionchange while it has focus. A hidden panel's engine
 // sends no selectionchange; ignoring trusted ones stands in for that here.
 // `files: 'preview'`: a pasted file shows as a local preview the editor never uploads, as LinkedIn's does.
-type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string };
+// `replaces`: a pasted selection-wide HTML swaps the whole content, so the same HTML leaves it byte-identical.
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean };
 
-async function editor(page: Page, { files, refuses = false, draft }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft, replaces = false }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, draft, script }) => {
+    ({ files, refuses, draft, replaces, script }) => {
       const ed = document.getElementById('ed')!;
       let own: Range | null = null;
       if (draft !== undefined) {
@@ -56,6 +57,10 @@ async function editor(page: Page, { files, refuses = false, draft }: Editor): Pr
       ed.addEventListener('paste', (e) => {
         e.preventDefault();
         if (refuses) return;
+        if (replaces && !e.clipboardData!.files[0]) {
+          ed.innerHTML = e.clipboardData!.getData('text/html');
+          return;
+        }
         const range = own ?? getSelection()!.getRangeAt(0);
         const file = e.clipboardData!.files[0];
         if (file) {
@@ -74,7 +79,7 @@ async function editor(page: Page, { files, refuses = false, draft }: Editor): Pr
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, draft, script: SCRIPT },
+    { files, refuses, draft, replaces, script: SCRIPT },
   );
 }
 
@@ -218,6 +223,21 @@ test('a picture moss could not read is named, and the text around it goes in', a
 test('an editor that ignores the paste is reported as refusing it', async ({ page }) => {
   await editor(page, { files: true, refuses: true });
   expect((await fill(page, { editor: target, parts: article })).result).toBe('refused');
+});
+
+test('a draft already holding the article is answered as filled and left as it is', async ({ page }) => {
+  const held = '<p>First.</p><p>Second.</p>';
+  await editor(page, { files: true, draft: held, replaces: true });
+  // The picture's file was not read, as in a second send of the same article.
+  const answer = await fill(page, { editor: target, parts: [{ html: '<p>First.</p>' }, picture('a.png', ''), { html: '<p>Second.</p>' }] });
+  expect(answer).toMatchObject({ result: 'filled', missing: ['https://site.example/a.png'] });
+  expect(answer).not.toHaveProperty('why');
+  expect(await body(page)).toBe(held);
+});
+
+test('an editor that ignores the paste and holds other text still refuses, and says which exit', async ({ page }) => {
+  await editor(page, { files: true, refuses: true, draft: '<p>Something else.</p>' });
+  expect(await fill(page, { editor: target, parts: article })).toMatchObject({ result: 'refused', why: 'no-change' });
 });
 
 type Upload = { multiple?: boolean; opens?: boolean };

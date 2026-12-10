@@ -24,7 +24,8 @@ pub(super) enum Line {
     Reveal(&'static str),
     /// `read`: the pictures whose file the plugin could give.
     FillStart { parts: usize, pictures: usize, read: usize, cover: bool },
-    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str },
+    /// `why`: the exit a refusal took, in `fill_editor.js`'s fixed words.
+    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str, why: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
     /// How one picture's paste ended in the editor.
@@ -53,7 +54,8 @@ impl std::fmt::Display for Line {
             Self::PanelOpen(_) => write!(f, "panel-open shown=on-load"),
             Self::Reveal(why) => write!(f, "reveal why={why}"),
             Self::FillStart { parts, pictures, read, cover } => write!(f, "fill-start parts={parts} pictures={pictures} read={read} cover={cover}"),
-            Self::FillEnd { result, placed, missing, at } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
+            Self::FillEnd { result, placed, missing, at, why: "" } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
+            Self::FillEnd { result, placed, missing, at, why } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
@@ -79,9 +81,10 @@ impl Line {
     }
 
     pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
-        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at } };
+        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at, why: "" } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
-        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at }
+        let why = ["no-upload", "no-body", "no-change", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
+        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why }
     }
 
     /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).

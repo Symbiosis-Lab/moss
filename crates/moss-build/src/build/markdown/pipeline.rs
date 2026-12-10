@@ -1543,6 +1543,8 @@ pub fn process_markdown_file(
         uid_derived: false,
         typesetting: frontmatter.typesetting,
         content_width: frontmatter.content_width,
+        block_width: frontmatter.block_width,
+        sections: frontmatter.sections,
         color: frontmatter.color,
         section: None,
         layout: frontmatter.layout,
@@ -2142,24 +2144,11 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
     /// asset snapshot (real dims/LQIP/`<picture>` wrap). When no snapshot
     /// is in scope (test / fragment-render paths), fall through to
     /// `DefaultHooks::new()`'s bare-`<img>` default.
-    ///
-    /// `img_style` (fit/position from a parameterized wikilink embed) and
-    /// `width` (the figure's `data-width` token) ride the same hook, so the
-    /// snapshot-aware synth path threads them onto the `<img>` and figures
-    /// with fit/position cannot silently lose them.
-    fn render_image(
-        &self,
-        out: &mut String,
-        src: &moss_core::ast::ResolvedUrl,
-        alt: &str,
-        title: Option<&str>,
-        img_style: Option<&str>,
-        width: Option<&str>,
-    ) {
+    fn render_image(&self, out: &mut String, src: &moss_core::ast::ResolvedUrl, alt: &str, attrs: moss_core::ast::ImageAttrs<'_>) {
         let node = src as *const moss_core::ast::ResolvedUrl as usize;
         let inner = self.asset_bound_hooks().eager_image(self.leading_image.get() == Some(node));
         <moss_core::ast::DefaultHooks<'_> as moss_core::ast::RenderHooks>::render_image(
-            &inner, out, src, alt, title, img_style, width,
+            &inner, out, src, alt, attrs,
         );
     }
 

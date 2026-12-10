@@ -668,6 +668,14 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub content_width: Option<String>,
+    /// `block_width:` from frontmatter, else a folder's `cascade:`
+    #[serde(skip)]
+    #[specta(skip)]
+    pub block_width: Option<String>,
+    /// `sections:` from frontmatter, else a folder's `cascade:`
+    #[serde(skip)]
+    #[specta(skip)]
+    pub sections: Option<bool>,
     /// Template layout override: "page" or "article" (from frontmatter)
     #[serde(skip)]
     #[specta(skip)]

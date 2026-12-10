@@ -108,6 +108,10 @@ const REMOTE_IMG: &str = "https://example.com/pics/a.jpg";
 /// it "cover"). The word is both a valid caption and a valid keyword, so
 /// neither reading is chosen for the author.
 ///
+/// A picture's bare pixel size is spelled differently: `![[a.jpg|400]]` is
+/// 400 pixels wide, while `![400](a.jpg)` keeps "400" as its alt, so the
+/// standard twin of a bare size is `![|400](a.jpg)`.
+///
 /// (label, wiki spelling, standard spelling). Standard destinations are the
 /// site-relative path; the wiki side names the file the way an author would.
 fn embed_cases() -> Vec<(String, String, String)> {
@@ -130,20 +134,25 @@ fn embed_cases() -> Vec<(String, String, String)> {
     for (kind, wiki, path, attrs) in kinds {
         for a in attrs {
             let w = if a.is_empty() { format!("![[{wiki}]]\n") } else { format!("![[{wiki}|{a}]]\n") };
-            let s = format!("![{a}]({path})\n");
+            let s = format!("![{}]({path})\n", std_words(kind, a));
             v.push((format!("{kind} [{a}]"), w, s));
         }
     }
     for (kind, url, attrs) in [
         ("remote player", YT, &["", "640x360", "A title", "align-right 50%"][..]),
-        ("remote image", REMOTE_IMG, &["", "A caption", "400"][..]),
+        ("remote image", REMOTE_IMG, &["", "A caption", "400", "A caption|400"][..]),
     ] {
         for a in attrs {
             let w = if a.is_empty() { format!("![[{url}]]\n") } else { format!("![[{url}|{a}]]\n") };
-            v.push((format!("{kind} [{a}]"), w, format!("![{a}]({url})\n")));
+            v.push((format!("{kind} [{a}]"), w, format!("![{}]({url})\n", std_words(kind, a))));
         }
     }
     v
+}
+
+fn std_words(kind: &str, a: &str) -> String {
+    let bare_size = moss_core::media::parse_pixel_size(a).is_some();
+    if kind.ends_with("image") && bare_size { format!("|{a}") } else { a.to_string() }
 }
 
 fn link_cases() -> Vec<(String, String, String)> {

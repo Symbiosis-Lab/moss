@@ -8,9 +8,10 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { AFTER_END, BAND_PATH, BAND_SECTIONS, CLOSING_PATH, COLLECTIONS, LONG_TITLE, LONG_TITLE_PATH, BAND_TINT, PICTURES_PATH, UPRIGHT_PATH, PICTURE_SECTIONS, SITE_SUBTITLE } from '../../e2e/helpers/header-none-site';
+import { AFTER_END, BAND_PATH, BAND_SECTIONS, CLOSING_PATH, COLLECTIONS, LONG_TITLE, LONG_TITLE_PATH, BAND_TINT, SHELF_PATH, PICTURES_PATH, UPRIGHT_PATH, PICTURE_SECTIONS, SITE_SUBTITLE } from '../../e2e/helpers/header-none-site';
 
 const BAND_PAGE = `http://localhost:${gatePort('header-none:band')}${BAND_PATH}`;
+const SHELF_PAGE = `http://localhost:${gatePort('header-none:bare')}${SHELF_PATH}`;
 const ALL = [...COLLECTIONS, AFTER_END];
 
 async function frames(page: Page, n = 3): Promise<void> {
@@ -656,12 +657,38 @@ test.describe('a headerless page gives its first element the header\'s top space
 });
 
 test.describe('a headerless page with fewer than two sections', () => {
-  test('shows the controls from the start, without a sections button', async ({ page }) => {
+  test('shows the controls from the start on the title line, without a sections button', async ({ page }) => {
     await open(page, '/short/');
-    expect(await shown(page)).toBe('true');
     await expect(page.locator('.nav-theme-btn')).toBeVisible();
+    expect(await island(page).evaluate((el) => el.hasAttribute('data-top')), 'the controls stand on the title line').toBe(true);
+    expect(await shown(page), 'the bar is away while they do').toBe('false');
     await expect(page.locator('.moss-nav-island-sections')).toBeHidden();
     expect(await page.locator('.moss-contents-ruler').count()).toBe(0);
+  });
+
+  test('on a phone the bar of an island without controls leaves a folder title clear, and shows once the title has passed', async ({ page }) => {
+    await open(page, SHELF_PAGE, 390, 400);
+    await expect(page.locator('main h1.moss-folder-title')).toBeVisible();
+    expect(await page.locator('.moss-nav-island + .nav-icons > *').count(), 'the island has no controls').toBe(0);
+    const coverage = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('.moss-nav-island-bar')!;
+        const cs = getComputedStyle(bar);
+        const visible = !bar.closest('[inert]') && cs.visibility === 'visible' && Number(cs.opacity) > 0;
+        const b = bar.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('main h1')!);
+        const covered = [...range.getClientRects()].some((r) => r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right);
+        const doc = document.documentElement;
+        return { visible, covered, scrolls: doc.scrollHeight > doc.clientHeight };
+      });
+    const top = await coverage();
+    expect(top.scrolls, 'the page scrolls, so the title can pass').toBe(true);
+    expect(top.visible && top.covered, 'a visible bar covers the title').toBe(false);
+
+    await scrollTo(page, 10_000);
+    expect(await shown(page)).toBe('true');
+    expect((await coverage()).visible).toBe(true);
   });
 });
 

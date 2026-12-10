@@ -220,10 +220,17 @@
 }
 
 .moss-folder-mode__cards-grid {
-  display: grid;
-  /* min-content: in a narrow pane a long word widens its card, never spills. */
-  grid-template-columns: repeat(3, minmax(min-content, 1fr));
+  /* Three equal cards side by side; when their longest words don't fit in a
+     narrow pane they wrap to the next line, so a word never leaves its card
+     and the row never grows wider than the pane. */
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
+}
+
+.moss-folder-mode__cards-grid > .moss-folder-mode__card {
+  flex: 1 1 0;
+  min-width: min-content;
 }
 
 /* Card chrome shared across sizes. Resets `<button>` user-agent
@@ -283,8 +290,7 @@
 }
 
 .moss-folder-mode__card--small {
-  /* Sized for the 3-column grid; padding kept tighter than the large
-     card so the row reads as secondary. */
+  /* Padding tighter than the large card so the row reads as secondary. */
   padding: 14px;
 }
 

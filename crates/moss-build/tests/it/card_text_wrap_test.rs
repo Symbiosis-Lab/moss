@@ -50,5 +50,5 @@ fn card_descriptions_clamp_to_three_lines() {
     let rule = shipped_rule(&css, ".moss-card-description");
     assert!(rule.contains("-webkit-line-clamp:3"), "{rule}");
     assert!(rule.contains("line-clamp:3"), "{rule}");
-    assert!(rule.contains("max-block-size:calc(1.5em * 3)"), "{rule}");
+    assert!(rule.contains("max-block-size:3lh"), "three of the element's own lines, whatever its line height: {rule}");
 }

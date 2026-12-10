@@ -367,9 +367,10 @@ pub enum Block {
         image: Inline,
         caption: Option<Vec<Inline>>,
         /// Canonical width token (`body | wide | page | screen`) emitted as
-        /// `data-width="…"` on the `<figure>`. `None` omits the attribute.
+        /// `data-width="…"` on the `<figure>`, or a percent (`55%`) emitted as
+        /// its `style` width. `None` omits both.
         /// `String` (not `&'static str`) so `Block` keeps its `Deserialize`
-        /// derive; the value is always one of the canonical tokens.
+        /// derive.
         width: Option<String>,
         /// Figure-level align class (`moss-align-left` / `moss-align-right`),
         /// appended to the `<figure>` class list. `None` omits it.
@@ -505,6 +506,10 @@ pub enum Inline {
         /// is present).
         #[serde(default)]
         wikilink_pothole: Option<String>,
+        /// The size the author wrote after the last pipe (`|120`, `|200x150`),
+        /// or a percent kept by a paragraph of sized pictures.
+        #[serde(default)]
+        size: Option<crate::media::PictureSize>,
     },
     /// `*emphasis*`
     Emphasis(Vec<Inline>),
@@ -682,6 +687,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         };
         let b = Block::Figure {
             image: image.clone(),
@@ -717,6 +723,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: None,
             width: None,
@@ -767,6 +774,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         };
         match i {
             Inline::Image {
@@ -775,6 +783,7 @@ mod tests {
                 title: _,
                 is_wikilink: _,
                 wikilink_pothole: _,
+                size: _,
             } => {
                 let Url::Resolved(r) = src else {
                     panic!("expected Resolved, got {src:?}")

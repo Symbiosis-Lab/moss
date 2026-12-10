@@ -55,7 +55,6 @@ pub struct ChannelChoice {
     pub edit_goes: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_draft: Option<super::signals::ResumeDraft>,
-    pub blocked_draft: bool,
     /// Whether its send hands the copy to the network's editor, so the shell
     /// can open that panel on the press, before the build.
     pub opens_editor: bool,
@@ -272,7 +271,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, blocked_draft: false, opens_editor: false };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, opens_editor: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -286,10 +285,9 @@ impl PostView<'_> {
             && r.form == Some(super::channel::Form::Long) && !r.handoff.as_ref().is_some_and(|h| h.scheduled)
             && !matches!(&rest, Rest::Out { .. }));
         let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));
-        let blocked_draft = waiting.is_some() && verified.is_none();
         let resume_draft = verified.filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }));
         let opens_editor = on && form.is_some_and(|f| info.spec.waits_in_editor(Some(f)));
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, blocked_draft, opens_editor }
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, opens_editor }
     }
 }
 

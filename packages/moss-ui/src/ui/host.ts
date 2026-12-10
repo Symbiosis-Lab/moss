@@ -175,9 +175,10 @@ export interface Documents {
   /**
    * The open document follows its file, root-relative paths: `starting`
    * before the write, so its own echo is not read as an outside change, and
-   * `done` once the file is there.
+   * `done` once the file is there. Call what `starting` returns when the
+   * write has settled, failed or not.
    */
-  retarget(from: string, to: string, phase: 'starting' | 'done'): void;
+  retarget(from: string, to: string, phase: 'starting' | 'done'): () => void;
 }
 
 /** How the preview painted after an edit: one word, never a page. */

@@ -1628,7 +1628,7 @@ describe('editor-main Editor → Preview sync', () => {
     // subscriber handles rename via registry.rename instead. Either way,
     // the forbidden emit is '/'.
     document.dispatchEvent(new CustomEvent('editor:rename-complete', {
-      detail: { oldPath: OLD, newPath: NEW },
+      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
     }));
 
     // Drain microtasks deterministically rather than via setTimeout. The legacy
@@ -2908,7 +2908,7 @@ describe('editor-main tree rename listeners', () => {
     // The event detail carries the registry
     // domain (project-root-relative).
     document.dispatchEvent(new CustomEvent('editor:file-renamed', {
-      detail: { oldPath: OLD, newPath: NEW },
+      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
     }));
 
     // Allow any microtasks to drain.
@@ -2972,7 +2972,7 @@ describe('editor-main tree rename listeners', () => {
 
     // Dispatch editor:file-renaming (what file-tree fires BEFORE renameEntry).
     document.dispatchEvent(new CustomEvent('editor:file-renaming', {
-      detail: { oldPath: OLD, newPath: NEW },
+      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
     }));
 
     mockCommands.parseFrontmatter.mockClear();
@@ -3059,7 +3059,7 @@ describe('editor-main pendingRenameSet cleared on folder switch', () => {
     // Register both OLD and NEW in pendingRenameSet via editor:file-renaming
     // (simulates the rename flow in project A).
     document.dispatchEvent(new CustomEvent('editor:file-renaming', {
-      detail: { oldPath: OLD, newPath: NEW },
+      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
     }));
 
     // Confirm the pendingRenameSet is active — file-changed for OLD is

@@ -668,24 +668,87 @@ describe("PublicationManager", () => {
         });
       });
 
+      test("a refused copy shows its reason on the channel's mark and opens no dialog", async () => {
+        state.rest = FAILED;
+        onPost();
+        await vi.waitFor(() => expect(button().getAttribute('data-tooltip')).toContain('try again when you’re online'));
+        expect(document.querySelector('.moss-modal')).toBeNull();
+        expect(button().getAttribute('aria-pressed')).toBe('true');
+      });
+
+      describe("pressing a channel whose copy state is unknown", () => {
+        const unread = async () => {
+          state.on = false;
+          state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+          let finish!: () => void;
+          const gate = new Promise<void>((done) => { finish = done; });
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd !== 'post_again') return base(cmd, args);
+            await gate;
+            state.rest = { at: 'goes', second: true };
+            return [{ channel: 'matters', origin: 'post', ...state }];
+          });
+          onPost();
+          await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          return finish;
+        };
+
+        test("the press answers at once, and Send waits for the write", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
+          expect(shape()).toBe('dot');
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          finish();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        });
+
+        test("a page left during the write is never written to", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          finish();
+          await new Promise((done) => setTimeout(done, 30));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+      });
+
+      test("turning on a channel whose last copy state is unknown enables Send with no dialog", async () => {
+        state.on = false;
+        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+        onPost();
+        await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+        await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+        button().click();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        expect(state.on).toBe(true);
+        expect(callsOf('post_again')).toHaveLength(1);
+        expect(document.querySelector('.moss-modal')).toBeNull();
+      });
+
       describe("LinkedIn with a recorded article", () => {
         const target = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
         const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
           state.on = named;
           state.rest = kind === 'new' ? { at: 'goes', second: false } : { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
-          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null, blocked_draft: kind === 'blocked' }];
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null }];
           const previous = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
             if (cmd === 'read_post_channels') return Promise.resolve(choice());
             if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve(choice()); }
+            if (cmd === 'post_again') { state.rest = { at: 'goes', second: true }; return Promise.resolve(choice()); }
             return previous(cmd, args);
           });
           await manager.reloadPlugins();
           onPost();
-          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: kind !== 'new' }));
-          expect(linkedin().getAttribute('aria-pressed')).toBe(String(kind === 'blocked' && named));
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: kind === 'known' }));
+          await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
         };
 
         test.each([true, false])("selecting LinkedIn queues this page's recorded draft for ordinary Publish (named %s)", async (named) => {
@@ -736,19 +799,13 @@ describe("PublicationManager", () => {
           expect(callsOf('connect_account')).toHaveLength(1);
         });
 
-        test("a handoff missing proof can be disabled silently and explains a failed enable without sending", async () => {
+        test("a handoff whose state is unknown turns on without a dialog and sends again", async () => {
           await shown(true, 'blocked');
           linkedin().click();
-          await vi.waitFor(() => expect(state.on).toBe(false));
-          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
-          expect(callsOf('channel_account')).toEqual([]);
-          linkedin().click();
-          await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toContain('couldn’t tell'));
-          expect(document.querySelectorAll('.moss-modal--confirm button')).toHaveLength(1);
-          expect(state.on).toBe(false);
-          expect(sent.at(-1)?.copiesDue).toEqual([]);
-          expect(now.sendOnly).not.toHaveBeenCalled();
-          expect(callsOf('post_again')).toEqual([]);
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          expect(callsOf('post_again')).toHaveLength(1);
+          expect(state.on).toBe(true);
+          expect(document.querySelector('.moss-modal')).toBeNull();
         });
 
         test("the wrong signed-in account cannot select the recorded draft", async () => {
@@ -933,23 +990,6 @@ describe("PublicationManager", () => {
         button().click();
         await pick('Sign in');
         await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
-      });
-
-      test.each([['posts/hello', 1], ['posts/other', 0]])("Post again on a send cut off partway sends only the post it was asked on, with %s on screen after", async (path, times) => {
-        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
-        const base = invokeMock.getMockImplementation()!;
-        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
-          if (cmd !== 'post_again') return base(cmd, args);
-          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: path, sourcePath: `/site/${path}.md`, isArticle: true, syndicated: [], takeover: null });
-          return new Promise((done) => setTimeout(() => done([{ channel: 'matters', origin: 'post', ...state }])));
-        });
-        onPost();
-        await shows('bang');
-        button().click();
-        await pick('Post again');
-        await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
-        await new Promise((done) => setTimeout(done, 20));
-        expect(now.sendOnly).toHaveBeenCalledTimes(times);
       });
 
       test.each([[null], [{ state: 'unread', name: null, bound: true, why: null }]])("an account that could not be read is not amber: %j", async (answer) => {
