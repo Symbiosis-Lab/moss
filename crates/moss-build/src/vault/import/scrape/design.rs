@@ -20,6 +20,7 @@
 
 mod facts;
 mod footer;
+mod headings;
 mod mapping;
 mod style;
 mod theme;
@@ -35,6 +36,7 @@ use super::crawl_state::HostPacer;
 use super::fetch::Client;
 
 pub(crate) use facts::{norm_url, NavEntry};
+pub(crate) use headings::{promote_sized_blocks, written_as_headings, HeadingScale, SizedHeading};
 pub(crate) use style::has_text_link;
 
 /// What the import did about one piece of chrome.
@@ -153,10 +155,6 @@ pub(crate) async fn capture_site_chrome(
 #[cfg(test)]
 #[path = "design/crawl_tests.rs"]
 mod crawl_tests;
-
-#[cfg(test)]
-#[path = "design/headings_tests.rs"]
-mod headings_tests;
 
 #[cfg(test)]
 mod tests {

@@ -144,6 +144,12 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
             let page = path.file_name().map_or_else(|| "imported".into(), |n| n.to_string_lossy().into_owned());
             vec![PageGap { page, kinds: article.widgets.dropped_kinds.clone() }]
         },
+        sized_headings: if article.sized_headings.is_empty() {
+            Vec::new()
+        } else {
+            let page = path.file_name().map_or_else(|| "imported".into(), |n| n.to_string_lossy().into_owned());
+            vec![PageGap { page, kinds: article.sized_headings.iter().map(ToString::to_string).collect() }]
+        },
         capped: false,
         remaining_urls: 0,
         sitemap_urls: 0,

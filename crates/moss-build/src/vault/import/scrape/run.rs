@@ -29,6 +29,7 @@ use super::service::{imported_frontmatter, render_error_markdown, strip_outbound
 use super::writer::{OutputPaths, PendingPage};
 use super::crawl_state::{AssetMap, HostPacer};
 use crate::vault::import::items::{ImportedPages, Progress};
+use super::design::SizedHeading;
 use crate::vault::import::widgets::WidgetCount;
 use crate::vault::import::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 
@@ -144,6 +145,10 @@ pub struct ScrapeResult {
     /// with no static form is removed or left as markup, and listed here by
     /// kind instead of being marked in the page.
     pub widget_gaps: Vec<PageGap>,
+    /// Pages with blocks drawn as headings by font size alone, each block as
+    /// `h2: text`, or `left as text, …: text` when its size differs by width
+    /// and it stayed a paragraph.
+    pub sized_headings: Vec<PageGap>,
     /// True when `max_pages` stopped a recursive crawl before every
     /// discovered in-scope URL had been visited — distinct from a crawl that
     /// finished because its queue simply ran out.
@@ -190,7 +195,7 @@ pub struct RateLimitedHost {
 enum PageOutcome {
     /// Composed into a note; the full markdown ready to write.
     /// The note, its widgets, and whether the page declares itself a listing.
-    Written(String, WidgetCount, bool),
+    Written(String, WidgetCount, Vec<SizedHeading>, bool),
     /// Fetched (or attempted) but refused with a reason — written as the
     /// error placeholder, so an in-scope link elsewhere that points at it
     /// still resolves to a real file on disk.
@@ -609,7 +614,7 @@ pub(crate) async fn scrape_into(
                 // by canonical (rule 1) or by same-path body (rule 2) — is
                 // caught. See `Dedupe::record_written`.
                 state.dedupe.record_written(&url, canonical.as_deref(), body_hash);
-                PageOutcome::Written(note, article.widgets, article.metadata.listing)
+                PageOutcome::Written(note, article.widgets, article.sized_headings, article.metadata.listing)
             }
             None => PageOutcome::Failed(
                 "no article content found (unsupported page or empty body)".to_string(),
@@ -618,7 +623,7 @@ pub(crate) async fn scrape_into(
         };
 
         match outcome {
-            PageOutcome::Written(note, widgets, listing) => {
+            PageOutcome::Written(note, widgets, sized, listing) => {
                 if let Some(key) = norm_url(&url) {
                     if listing {
                         listing_urls.insert(key);
@@ -628,6 +633,7 @@ pub(crate) async fn scrape_into(
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());
                 state.tally.record_widgets(&page, &widgets);
+                state.tally.record_sized_headings(&page, &sized);
                 state.cap.record_progress(is_declared);
             }
             PageOutcome::Failed(reason) => {
@@ -734,6 +740,7 @@ pub(crate) async fn scrape_into(
         oversized_files: state.tally.oversized_files(),
         widgets_carried: state.tally.widgets_carried(),
         widget_gaps: state.tally.widget_gaps(),
+        sized_headings: state.tally.sized_headings(),
         capped: state.cap.capped(),
         remaining_urls,
         sitemap_urls: sitemap.urls.len(),

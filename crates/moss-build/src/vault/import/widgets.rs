@@ -253,7 +253,7 @@ fn attr<'a>(el: &'a Element, name: &str) -> &'a str {
     el.attr(name).map(str::trim).unwrap_or("")
 }
 
-fn is_chrome_el(el: &Element) -> bool {
+pub(crate) fn is_chrome_el(el: &Element) -> bool {
     let hook = ["data-testid", "data-test-id", "data-component", "data-hook"]
         .iter()
         .find_map(|a| el.attr(a))
@@ -378,15 +378,18 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
         })
         .add_handler(vec!["h1", "h2", "h3", "h4", "h5", "h6"], |handlers: &dyn Handlers, el: htmd::Element| {
             let inner = handlers.walk_children(el.node).content;
-            let text = inner.trim();
+            let text = &unescape_number(inner.trim());
             if el.tag != "h1" && is_paragraph_text(text) {
                 return Some(format!("\n\n{text}\n\n").into());
             }
+            let level = el.tag.trim_start_matches('h').parse().unwrap_or(2);
             // A markdown hard break ends an ATX heading line; `<br>` keeps both parts in one heading.
             if text.contains("  \n") {
-                let level = el.tag.trim_start_matches('h').parse().unwrap_or(2);
                 let line: Vec<&str> = text.split("  \n").map(str::trim).filter(|p| !p.is_empty()).collect();
                 return Some(format!("\n\n{} {}\n\n", "#".repeat(level), line.join("<br>")).into());
+            }
+            if text != inner.trim() {
+                return Some(format!("\n\n{} {text}\n\n", "#".repeat(level)).into());
             }
             handlers.fallback(el)
         })
@@ -412,6 +415,16 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
         .build()
         .convert(html)
         .map(|markdown| super::emit::tidy(&markdown))
+}
+
+/// `text` without the backslash htmd puts after a leading number (`01\. Title`
+/// to `01. Title`): in a heading line that number cannot start a list.
+fn unescape_number(text: &str) -> String {
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    match text.get(digits..).and_then(|rest| rest.strip_prefix("\\.")) {
+        Some(rest) if digits > 0 => format!("{}.{rest}", text.get(..digits).unwrap_or_default()),
+        _ => text.to_string(),
+    }
 }
 
 /// Whether the text of a heading (h2 to h6; h1 is the page title) is plainly a

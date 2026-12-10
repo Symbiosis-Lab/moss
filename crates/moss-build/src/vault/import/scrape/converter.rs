@@ -20,6 +20,7 @@ use super::extractor::extract_main_content;
 use crate::vault::import::media::{is_image_url, is_linked_content_file_url};
 use super::metadata::{derive, ArticleMetadata};
 use super::scope::{is_same_origin, UrlScope};
+use super::design::{promote_sized_blocks, HeadingScale, SizedHeading};
 use crate::vault::import::widgets::{carry_widgets, html_to_markdown, WidgetCount};
 
 /// Output of the extraction pipeline.
@@ -36,6 +37,9 @@ pub struct Article {
     /// Widgets (iframes, forms) the markup carried: links kept, and those
     /// with no static form dropped.
     pub widgets: WidgetCount,
+    /// Blocks the page draws as headings by font size alone, and whether each
+    /// was written as one.
+    pub sized_headings: Vec<SizedHeading>,
 }
 
 /// What a per-site adapter can supply. Body may be pre-converted markdown
@@ -111,6 +115,7 @@ pub fn extract_article_with_snapshot(
     // <html lang> survive the clutter strip.
     let mut metadata = derive(html);
     let mut widgets = WidgetCount::default();
+    let mut sized_headings = Vec::new();
 
     // Main content as markdown. Known sites whose DOM defeats the generic
     // scorer get an explicit adapter first (which may hand back ready
@@ -140,6 +145,14 @@ pub fn extract_article_with_snapshot(
             let html = crate::vault::import::engine::strip_dialect_chrome(html, &metadata.event);
             let (carried, found) = carry_widgets(&html, &page_url);
             widgets = found;
+            let carried = match HeadingScale::of_page(&carried) {
+                Some(scale) => {
+                    let (promoted, read) = promote_sized_blocks(&carried, &scale);
+                    sized_headings = read;
+                    promoted
+                }
+                None => carried,
+            };
             let h = extract_main_content(&carried);
             html_to_markdown(&h).unwrap_or_else(|_| h.clone())
         }
@@ -200,6 +213,7 @@ pub fn extract_article_with_snapshot(
         media_urls,
         metadata,
         widgets,
+        sized_headings,
     }
 }
 

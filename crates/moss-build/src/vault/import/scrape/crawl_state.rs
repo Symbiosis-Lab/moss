@@ -12,6 +12,7 @@ use super::crawler::{host_of, path_identity};
 use super::sitemap::{block_if_locale_alternate, SitemapDiscovery};
 use super::run::PageGap;
 use super::writer::origin_key;
+use super::design::SizedHeading;
 use crate::vault::import::widgets::WidgetCount;
 
 /// The crawl's frontier (cap bookkeeping), duplicate detection, the asset
@@ -565,6 +566,8 @@ pub(crate) struct Tally {
     widgets_carried: usize,
     /// Per page that lost widgets: its path and what each lost widget was.
     widget_gaps: Vec<PageGap>,
+    /// Per page with blocks read as headings by size: its path and each block.
+    sized_headings: Vec<PageGap>,
 }
 
 impl Tally {
@@ -616,6 +619,10 @@ impl Tally {
         self.widget_gaps.clone()
     }
 
+    pub(crate) fn sized_headings(&self) -> Vec<PageGap> {
+        self.sized_headings.clone()
+    }
+
     pub(crate) fn record_scraped(&mut self) {
         self.scraped += 1;
     }
@@ -638,6 +645,12 @@ impl Tally {
 
     pub(crate) fn record_unreachable_file(&mut self) {
         self.unreachable_files += 1;
+    }
+
+    pub(crate) fn record_sized_headings(&mut self, page: &str, found: &[SizedHeading]) {
+        if !found.is_empty() {
+            self.sized_headings.push(PageGap { page: page.to_string(), kinds: found.iter().map(ToString::to_string).collect() });
+        }
     }
 
     pub(crate) fn record_widgets(&mut self, page: &str, found: &WidgetCount) {

@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::vault::import::{import_source_in, ImportOptions, ImportSession};
+use crate::vault::import::scrape::design::written_as_headings;
 use crate::vault::import::scrape::run::{dropped_widgets, PageGap, ScrapeProgress, ScrapeResult};
 use crate::vault::import::scrape::service::DEFAULT_MAX_PAGES;
 use crate::vault::import::source::is_remote_url;
@@ -138,6 +139,10 @@ pub fn run(args: &[String]) -> i32 {
                         res.widgets_carried, dropped
                     );
                 }
+                let sized = sized_heading_count(&res.sized_headings);
+                if sized > 0 {
+                    eprintln!("  ↳ {sized} block(s) read as headings by size");
+                }
                 if let Some(line) = res.chrome.line() {
                     eprintln!("  ↳ {line}");
                 }
@@ -205,8 +210,13 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("{line}");
     }
 
+    // One line per page with a block read by its size, those left as text too.
+    for gap in &totals.sized_headings {
+        eprintln!("  ↳ {}: {}", gap.page, gap.kinds.join("; "));
+    }
+
     eprintln!(
-        "Done: {} page(s) imported into {}{} ({} failed, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{})",
+        "Done: {} page(s) imported into {}{} ({} failed, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{}{})",
         totals.pages,
         folder.display(),
         noted(totals.kept_pages, "already in the folder"),
@@ -227,10 +237,16 @@ pub fn run(args: &[String]) -> i32 {
         } else {
             String::new()
         },
+        noted(sized_heading_count(&totals.sized_headings), "block(s) read as headings by size"),
         noted(totals.capped_leftovers, "left unimported by the page cap"),
     );
 
     totals.exit_code()
+}
+
+/// Blocks across `gaps` that were written as headings.
+fn sized_heading_count(gaps: &[PageGap]) -> usize {
+    gaps.iter().map(|g| written_as_headings(&g.kinds)).sum()
 }
 
 /// A count for a summary line, left out when it is zero.
@@ -273,6 +289,8 @@ struct ImportTotals {
     widgets_carried: usize,
     /// Pages that lost widgets with no static form, across every URL.
     widget_gaps: Vec<PageGap>,
+    /// Pages with blocks read as headings by font size, across every URL.
+    sized_headings: Vec<PageGap>,
     capped_leftovers: usize,
     hard_errors: usize,
 }
@@ -291,6 +309,7 @@ impl ImportTotals {
         self.oversized_files += res.oversized_files;
         self.widgets_carried += res.widgets_carried;
         self.widget_gaps.extend(res.widget_gaps.iter().cloned());
+        self.sized_headings.extend(res.sized_headings.iter().cloned());
         if res.capped {
             self.capped_leftovers += res.remaining_urls;
         }

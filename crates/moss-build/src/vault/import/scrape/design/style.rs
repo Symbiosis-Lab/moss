@@ -10,7 +10,9 @@
 //! that states them, `var()` resolves through the custom properties the
 //! element inherits, and `rem`, `em` and `%` resolve against the sizes the
 //! stylesheets set. `@media (prefers-color-scheme: dark)` is the dark variant;
-//! a rule under any other condition is skipped. Three limits are deliberate:
+//! a rule under a px `min-width`/`max-width` query applies only where the
+//! cascade is given a width (the theme read gives none), and a rule under any
+//! other condition is kept apart, as opaque, and never applies. Three limits are deliberate:
 //! document order decides (no specificity, no `!important`), and the only
 //! shorthands read are `font` and a single-colour `background`.
 
@@ -87,16 +89,36 @@ pub(crate) struct StyleFacts {
     pub font_faces: Vec<FontFace>,
 }
 
-struct Rule {
-    selectors: Vec<Selector>,
-    declarations: Vec<(String, String)>,
-    dark_only: bool,
+pub(super) struct Rule {
+    pub(super) selectors: Vec<Selector>,
+    pub(super) declarations: Vec<(String, String)>,
+    pub(super) gate: Gate,
+}
+
+/// What a rule's `@media` and `@layer` conditions let it apply to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Gate {
+    Always,
+    /// Only the dark scheme.
+    Dark,
+    /// Viewports from `min` to `max` px wide, both ends included.
+    Width { min: f32, max: f32 },
+    /// A condition the reader does not evaluate.
+    Opaque,
+}
+
+impl Rule {
+    /// Whether the theme read sees the rule: one both schemes or only dark apply.
+    fn in_theme(&self) -> bool {
+        matches!(self.gate, Gate::Always | Gate::Dark)
+    }
 }
 
 /// `post` is a page of the same site whose text holds a link, where a theme's
 /// reading styles (the measure, link colour, headings in the text) show.
 pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFacts {
-    let (author, font_faces) = collect(sheets.iter());
+    let (mut author, font_faces) = collect(sheets.iter());
+    author.retain(Rule::in_theme);
     // A page with no stylesheet of its own shows the browser's look, not a design.
     if author.is_empty() {
         return StyleFacts::default();
@@ -115,7 +137,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
     let code = first(text, "code").or_else(|| first(&doc, "code"));
     let date = first(text, "time");
 
-    let light = Cascade { rules: &rules, dark: false };
+    let light = Cascade { rules: &rules, dark: false, width: None };
     let body_chain = light.chain(body);
     let body_style = body_chain.last().expect("a chain ends at its element");
     let heading = title.map(|t| light.style(t));
@@ -142,7 +164,7 @@ pub(crate) fn read(html: &str, post: Option<&str>, sheets: &[Sheet]) -> StyleFac
         Colours { text, background, link: colour_of(link), accent, muted }
     };
     let light_colours = colours(&light);
-    let dark_colours = colours(&Cascade { rules: &rules, dark: true });
+    let dark_colours = colours(&Cascade { rules: &rules, dark: true, width: None });
     let body_family = body_style.inherited.get("font-family").and_then(|f| family(f));
     let reading_family = paragraph
         .and_then(|_| reading.inherited.get("font-family"))
@@ -182,7 +204,7 @@ fn first<'a>(doc: &'a Html, css: &str) -> Option<ElementRef<'a>> {
     doc.select(&sel(css)).next()
 }
 
-fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontFace>) {
+pub(super) fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontFace>) {
     let (mut rules, mut faces) = (Vec::new(), Vec::new());
     for sheet in sheets {
         let css = strip_comments(&sheet.css);
@@ -192,30 +214,60 @@ fn collect<'s>(sheets: impl Iterator<Item = &'s Sheet>) -> (Vec<Rule>, Vec<FontF
                 faces.extend(font_face(&declarations, &sheet.base));
                 continue;
             }
-            let Some(dark_only) = scheme_of(&rule.conditions) else { continue };
+            let Some(gate) = gate_of(&rule.conditions) else { continue };
             let selectors: Vec<Selector> = split_top_level(&rule.prelude, ',').into_iter().filter_map(|s| Selector::parse(s).ok()).collect();
             if !selectors.is_empty() {
-                rules.push(Rule { selectors, declarations, dark_only });
+                rules.push(Rule { selectors, declarations, gate });
             }
         }
     }
     (rules, faces)
 }
 
-/// `Some(true)` for a rule only the dark scheme applies, `Some(false)` for one
-/// both apply, `None` for a rule under any other condition.
-fn scheme_of(conditions: &[&str]) -> Option<bool> {
-    let mut dark = false;
+/// The gate of a rule under `conditions`; `None` for one under `@media print`,
+/// which no reader of a page on screen wants.
+fn gate_of(conditions: &[&str]) -> Option<Gate> {
+    let (mut dark, mut opaque, mut min, mut max) = (false, false, 0.0_f32, f32::INFINITY);
     for condition in conditions {
         let c: String = condition.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
-        match c.as_str() {
-            _ if c.starts_with("@layer") => {}
-            "@mediascreen" | "@mediaall" => {}
-            "@media(prefers-color-scheme:dark)" | "@mediascreenand(prefers-color-scheme:dark)" => dark = true,
-            _ => return None,
+        if c.starts_with("@layer") {
+            continue;
+        }
+        let Some(query) = c.strip_prefix("@media") else {
+            opaque = true;
+            continue;
+        };
+        for part in query.split("and") {
+            match part.strip_prefix("only").unwrap_or(part) {
+                "" | "screen" | "all" => {}
+                "print" => return None,
+                "(prefers-color-scheme:dark)" => dark = true,
+                feature => match width_feature(feature) {
+                    Some((true, px)) => min = min.max(px),
+                    Some((false, px)) => max = max.min(px),
+                    None => opaque = true,
+                },
+            }
         }
     }
-    Some(dark)
+    let ranged = min > 0.0 || max.is_finite();
+    Some(match (opaque || (dark && ranged), dark, ranged) {
+        (true, ..) => Gate::Opaque,
+        (_, true, _) => Gate::Dark,
+        (_, _, true) => Gate::Width { min, max },
+        _ => Gate::Always,
+    })
+}
+
+/// `(min-width:992px)` as `(true, 992.0)`; `(max-width:…px)` as `(false, …)`.
+fn width_feature(feature: &str) -> Option<(bool, f32)> {
+    let (name, value) = feature.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
+    let px = value.strip_suffix("px")?.parse().ok()?;
+    match name {
+        "min-width" => Some((true, px)),
+        "max-width" => Some((false, px)),
+        _ => None,
+    }
 }
 
 fn font_face(declarations: &[(String, String)], base: &Url) -> Option<FontFace> {
@@ -257,7 +309,7 @@ fn family(stack: &str) -> Option<Family> {
 /// A length in px: `px`, `rem` against the root size, `em` and `%` against
 /// `em_px`. `None` for anything else (`calc()`, `clamp()`, viewport units) and
 /// for a relative length against a size that is itself unknown.
-fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f32> {
+pub(super) fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f32> {
     let v = value.trim();
     let num = |suffix: &str| v.strip_suffix(suffix).and_then(|n| n.trim().parse::<f32>().ok());
     num("px")
@@ -268,21 +320,33 @@ fn length_px(value: &str, em_px: Option<f32>, root_px: Option<f32>) -> Option<f3
 
 /// One element's values: the inherited ones (custom properties included) and its own.
 #[derive(Clone)]
-struct Computed {
+pub(super) struct Computed {
     inherited: HashMap<String, String>,
     own: HashMap<String, String>,
     /// `None` once a size on the way down is one the reader cannot resolve.
-    font_px: Option<f32>,
+    pub(super) font_px: Option<f32>,
     root_px: Option<f32>,
 }
 
-struct Cascade<'r> {
-    rules: &'r [Rule],
-    dark: bool,
+pub(super) struct Cascade<'r> {
+    pub(super) rules: &'r [Rule],
+    pub(super) dark: bool,
+    /// The viewport width the rules under a width query are read at; `None`
+    /// applies none of them.
+    pub(super) width: Option<f32>,
 }
 
 impl Cascade<'_> {
-    fn style(&self, el: ElementRef) -> Computed {
+    fn applies(&self, gate: Gate) -> bool {
+        match gate {
+            Gate::Always => true,
+            Gate::Dark => self.dark,
+            Gate::Width { min, max } => self.width.is_some_and(|w| (min..=max).contains(&w)),
+            Gate::Opaque => false,
+        }
+    }
+
+    pub(super) fn style(&self, el: ElementRef) -> Computed {
         self.chain(el).pop().expect("a chain ends at its element")
     }
 
@@ -305,10 +369,10 @@ impl Cascade<'_> {
 
     /// The declarations matching `el`, the last of each property winning, with
     /// `font` and `background` expanded.
-    fn declared(&self, el: ElementRef) -> HashMap<String, String> {
+    pub(super) fn declared(&self, el: ElementRef) -> HashMap<String, String> {
         let mut out = HashMap::new();
         let style = el.value().attr("style").map(declarations).unwrap_or_default();
-        let matching = self.rules.iter().filter(|r| (self.dark || !r.dark_only) && r.selectors.iter().any(|s| s.matches(&el)));
+        let matching = self.rules.iter().filter(|r| self.applies(r.gate) && r.selectors.iter().any(|s| s.matches(&el)));
         for (p, v) in matching.flat_map(|r| r.declarations.iter()).chain(style.iter()) {
             match p.as_str() {
                 "font" => out.extend(font_shorthand(v)),
@@ -391,7 +455,7 @@ fn substitute(value: &str, vars: &HashMap<String, String>, depth: usize) -> Opti
 
 /// `font: [style] [weight] size[/line-height] family` as its longhands; a
 /// keyword (`inherit`) sets all four.
-fn font_shorthand(value: &str) -> Vec<(String, String)> {
+pub(super) fn font_shorthand(value: &str) -> Vec<(String, String)> {
     let longhands = ["font-family", "font-size", "font-weight", "line-height"];
     if !value.contains(' ') {
         return longhands.iter().map(|p| (p.to_string(), value.to_string())).collect();

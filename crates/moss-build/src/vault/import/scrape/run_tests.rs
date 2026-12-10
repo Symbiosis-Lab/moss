@@ -2025,6 +2025,35 @@ async fn a_link_to_a_non_alternate_page_under_the_same_locale_prefix_is_still_fo
     );
 }
 
+/// A block drawn as a heading by font size alone is written as one and listed
+/// in the run summary under its page.
+#[tokio::test]
+async fn blocks_read_as_headings_by_size_reach_the_scrape_result() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let index = server
+        .mock("GET", "/")
+        .with_status(200)
+        .with_header("content-type", "text/html")
+        .with_body(
+            "<html><head><style>h1{font-size:40px}.t{font-size:40px}.s{font-size:14px}</style></head><body><article>\
+             <div class=\"t\">Our rules</div>\
+             <p class=\"s\">Real page body, long enough to be extracted as content by the scorer without any trouble at all.</p>\
+             <p class=\"s\">A second paragraph of the same small size, so the small size is the one the page reads in.</p>\
+             </article></body></html>",
+        )
+        .create_async()
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let res = scrape_to_folder(ScrapeConfig::new(format!("{base}/"), tmp.path()), |_| {})
+        .await
+        .expect("the crawl itself succeeds");
+    index.assert_async().await;
+
+    assert_eq!(res.sized_headings, vec![PageGap { page: "/".into(), kinds: vec!["h1: Our rules".into()] }]);
+}
+
 /// Widgets found while composing a page reach the run summary: a hosted
 /// iframe is carried as a link, a contact form with no address anywhere is
 /// dropped and counted — and neither leaves a trace in the written page.

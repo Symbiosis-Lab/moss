@@ -8850,6 +8850,12 @@ widgets_carried: number;
  */
 widget_gaps: PageGap[]; 
 /**
+ * Pages with blocks drawn as headings by font size alone, each block as
+ * `h2: text`, or `left as text, …: text` when its size differs by width
+ * and it stayed a paragraph.
+ */
+sized_headings: PageGap[]; 
+/**
  * True when `max_pages` stopped a recursive crawl before every
  * discovered in-scope URL had been visited — distinct from a crawl that
  * finished because its queue simply ran out.
