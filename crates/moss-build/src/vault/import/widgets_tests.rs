@@ -557,3 +557,14 @@ fn a_page_builders_spacers_marquee_copies_and_file_name_alts_are_tidied() {
     assert_eq!(md.matches("glaze_02").count(), 1, "{md}");
     assert!(md.contains("![](https://site.example/u/kiln-1024x683.jpg)"), "{md}");
 }
+
+/// htmd escapes a leading `01.` in every text node so it cannot start a list;
+/// in a heading line the escape is noise (`## 01. Title` is not a list item).
+#[test]
+fn a_numbered_heading_keeps_its_number_unescaped() {
+    let md = run(&page("", "<h2>01. Gather</h2><h3>7. Plant</h3><h2>Step 2. Water</h2><p>01. not a heading</p>")).0;
+    assert!(md.contains("\n## 01. Gather\n"), "{md}");
+    assert!(md.contains("\n### 7. Plant\n"), "{md}");
+    assert!(md.contains("\n## Step 2. Water\n"), "{md}");
+    assert!(md.contains("01\\. not a heading"), "{md}");
+}

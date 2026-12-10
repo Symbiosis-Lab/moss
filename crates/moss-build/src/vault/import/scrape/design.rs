@@ -155,6 +155,10 @@ pub(crate) async fn capture_site_chrome(
 mod crawl_tests;
 
 #[cfg(test)]
+#[path = "design/headings_tests.rs"]
+mod headings_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
