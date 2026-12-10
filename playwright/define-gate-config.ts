@@ -15,16 +15,17 @@ import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/te
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { MOSS_BIN, mossEnv } from '../tests/e2e/helpers/scratch-site';
+import { launchOptions } from './engine-launch.mjs';
 
 type Engine = 'chromium' | 'webkit' | 'firefox';
 
-const ENGINE_PROJECT: Record<Engine, NonNullable<PlaywrightTestConfig['projects']>[number]> = {
-  chromium: { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-  webkit: { name: 'webkit', use: { ...devices['Desktop Safari'] } },
-  firefox: { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-};
-
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const ENGINE_PROJECT: Record<Engine, NonNullable<PlaywrightTestConfig['projects']>[number]> = {
+  chromium: { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: launchOptions('chromium') } },
+  webkit: { name: 'webkit', use: { ...devices['Desktop Safari'], launchOptions: launchOptions('webkit') } },
+  firefox: { name: 'firefox', use: { ...devices['Desktop Firefox'], launchOptions: launchOptions('firefox') } },
+};
 
 /** A scratch site built by `buildScratchSite`, served over a throwaway `http.server`. */
 interface ScratchHttpServer {
