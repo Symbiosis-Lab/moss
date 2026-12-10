@@ -5368,9 +5368,9 @@ article .moss-cards[data-layout="minimal"] .moss-card a,
   margin-block-start: 0;
 }
 
-/* A list carries no space below itself, so text after it takes the space
-   prose leaves above one. */
-.moss-cards-container:has(> .moss-cards[data-layout="list"]) + p {
+/* A list (rows or summaries) carries no space below itself, so text after it
+   takes the space prose leaves above one. */
+.moss-cards-container:has(> .moss-cards:is([data-layout="list"], [data-layout="minimal"])) + p {
   margin-block-start: var(--moss-space-2xl);
 }
 

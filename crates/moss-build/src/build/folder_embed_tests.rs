@@ -3507,3 +3507,21 @@ fn grouped_upcoming_keeps_chronology_and_pins_only_the_earlier_run() {
     ];
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "each pin belongs to its own run: {html}");
 }
+
+/// An option-less embed of a folder draws it in the style its home declares,
+/// as it already takes the home's sort; the embed's own `style:` still wins.
+#[test]
+fn an_option_less_embed_takes_the_folder_homes_children_style() {
+    let mut folder = make_folder_doc("voices/index.html", "Voices");
+    folder.children_style = Some(moss_core::Resolved::frontmatter("grid".to_string()));
+    let docs = vec![folder, make_doc("voices/a.html", "A", Some("2025-01-01")), make_doc("voices/b.html", "B", Some("2025-02-01"))];
+    let (project, dir_overrides) = (test_project(), std::collections::HashMap::new());
+    let draw = |params: &moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams| {
+        let marker = moss_core::resolve::embed_renderer::folder_list::emit_marker("/voices/", "index.md", params);
+        resolve_markers(&marker, "index.md", &docs, &project, &dir_overrides, crate::i18n::Language::En, None, None)
+    };
+    let bare = draw(&Default::default());
+    assert!(bare.contains(r#"data-layout="grid""#), "{bare}");
+    let asked = draw(&moss_core::resolve::embed_renderer::folder_list::FolderEmbedParams { style: Some("list".into()), ..Default::default() });
+    assert!(!asked.contains(r#"data-layout="grid""#), "{asked}");
+}
