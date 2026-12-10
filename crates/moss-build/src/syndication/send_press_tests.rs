@@ -41,11 +41,13 @@ async fn pressing(site: &Site, answers: &[serde_json::Value], shut: bool) -> Vec
     if shut {
         manager.cancel_copy("social", true);
     }
-    let said: Vec<bool> = answers.iter().map(|a| manager.pressed("social", &serde_json::from_value(a.clone()).unwrap())).collect();
-    if !said.contains(&true) {
+    let seen: Vec<_> = answers.iter().map(|a| serde_json::from_value(a.clone()).unwrap()).collect();
+    if !manager.pressed("social", &seen) {
         manager.cancel_copy("social", true);
     }
-    tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends").unwrap()
+    let sent = tokio::time::timeout(std::time::Duration::from_secs(20), send).await.expect("the send ends").unwrap();
+    assert!(!manager.pressed("social", &seen), "the watch's next look at the same page reads nothing once the copy settled");
+    sent
 }
 
 fn went_on(site: &Site) -> bool {

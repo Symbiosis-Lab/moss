@@ -179,10 +179,16 @@ impl PluginManager {
         self.host.state.hooks.copies.seen_at(&self.holder(channel), url);
     }
 
-    /// An answer `channel`'s page got after it was filled. True when it says that
+    /// Answers `channel`'s page got after it was filled. True when one says that
     /// the author published or scheduled the draft: the copy is recorded and its
     /// page is done with.
-    pub fn pressed(&self, channel: &str, seen: &Seen) -> bool {
+    ///
+    /// The page can fake an answer, and a faked "published" records a copy that
+    /// never went out, so its author is not offered Send again. What bounds that
+    /// is the source: only the network's own editor, answering a press on the
+    /// draft this send filled (its id, a 2xx status, the published word and an
+    /// https address on the network's domain, as its recordings prove), counts.
+    pub fn pressed(&self, channel: &str, seen: &[Seen]) -> bool {
         self.host.state.hooks.copies.pressed(&self.holder(channel), seen)
     }
 
