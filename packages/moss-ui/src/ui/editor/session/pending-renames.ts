@@ -10,9 +10,9 @@
 // The record has a definitive terminator. A `source_renames` pair that
 // matches one we registered IS the echo we were waiting for, so it retires
 // the record and the very next event about that path is treated as real. The
-// timeout is kept only as a bounded
-// backstop for the case where the echo is coalesced away entirely and never
-// arrives at all.
+// timeout is kept only as a bounded backstop for the case where the echo is
+// coalesced away entirely and never arrives at all, and it starts only once
+// the move's command has returned.
 
 /** A rename moss issued, in project-root-relative source-domain paths — the
  *  same domain as `FileChangeEvent.modified_paths` and `source_renames`.
@@ -36,11 +36,23 @@ export class PendingRenames {
 
   constructor(private readonly backstopMs: number = RENAME_ECHO_BACKSTOP_MS) {}
 
-  /** Announce a rename that is about to go out. */
+  /** Announce a rename that is about to go out. It stays in flight until
+   *  `armBackstops`: the move's own command can outlast the backstop. */
   register(from: string, to: string): void {
-    const record: PendingRename = { from, to };
-    this.live.push(record);
-    this.timers.set(record, setTimeout(() => this.retire(record), this.backstopMs));
+    this.live.push({ from, to });
+  }
+
+  /** The moves' commands have returned: start each waiting record's backstop. */
+  armBackstops(): void {
+    for (const record of this.live) {
+      if (!this.timers.has(record)) this.timers.set(record, setTimeout(() => this.retire(record), this.backstopMs));
+    }
+  }
+
+  /** Whether `path` is either side of a rename still in flight. Unlike
+   *  `swallows`, retires nothing. */
+  isInFlight(path: string): boolean {
+    return this.live.some((r) => r.from === path || r.to === path);
   }
 
   /**
@@ -71,7 +83,7 @@ export class PendingRenames {
     );
     for (const record of matched) this.retire(record);
     if (matched.length > 0) return true;
-    const touches = (p: string) => this.live.some((r) => r.from === p || r.to === p);
+    const touches = (p: string) => this.isInFlight(p);
     if (modified.some(touches)) return true;
     return renames.some(([from, to]) => touches(from) || touches(to));
   }

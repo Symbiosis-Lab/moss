@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
+- A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
+
+## [0.31.0] - 2026-12-08
+
+### Added
+
 - `contract::retired::RetiredKind::Command`, a `moss <name>` command that was renamed; its first row is `deploy`, now `publish`. `moss describe --json` gives it a null `migration`, since no file in a folder holds it.
 - `fields::field_key` makes a field name from the words a person typed: lower case, each run of anything but letters and digits one `_` (`Catalogue Number` → `catalogue_number`); `name_label` reads it back. `FieldDecl::definition` gives the editor's `FieldDefinition` for a `[fields.<name>]` declaration, on the widgets moss already has, and `None` for a group.
 - `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
@@ -29,14 +36,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `frontmatter::plain_folders::PlainFolders` holds the folders `[build] plain` and `guest` name, and `frontmatter::plain_text::clean` writes a page of theirs again as text, links and pictures. `SourcePolicy::plain_source` is the door every reader of a page's source goes through; `CoreConfig::plain_folders` reads the settings. **BREAKING:** `SiteBundle` and `page_map::SlugEntry` have a `plain` field.
 - `contract::custom_props` lists `--moss-nav-link-gap`, the space between the header's links. A theme sets it on `:root` (in a media query for some widths only); moss's own value moved to a private property, so the theme's wins and the logo's spacer follows it.
 - `ast::attrs::AttrBlock::summary`, the bare `summary` flag; `AttrBlock::grid_class_string` reads it on a `:::grid` as the `summary` class, and `contract::shortcodes` lists it among the grid's flags.
-- `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
-- A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
 
 ### Changed
 
 - **BREAKING (emitted HTML):** `render_heading` puts a heading's last run of text and its permalink mark in `<span class="moss-heading-end">`, so a flex or grid heading has no extra item. A heading that ends in another element keeps the mark as its own child.
 - **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
+- **BREAKING:** `SiteInputs` gains `now`, the host's clock as `YYYY-MM-DDTHH:MM`, which decides whether a listed event has ended; an empty string reads every event as not yet ended. A host that builds `SiteInputs` by struct literal sets it (`String::new()` keeps the old behaviour).
+- **BREAKING:** `SiteInputs` gains `root_name`, the site folder's name, which titles its home page; `None` keeps the old behaviour.
+- **BREAKING:** `SiteBundle` gains `series_position` (`[site].series_position`, `None` means on) and `SitePages` gains `series_position: bool`, whether series navigation says "2 of 4". A host that builds either by struct literal sets it.
+- **BREAKING:** `page::card::card_text` takes an `opening` closure after the byline, called for the opening of the page's body when there is no `description:` or `byline:`; pass `|| None` for the old behaviour.
+- **BREAKING:** `render::cards::listing::excerpt_and_rich` is removed; a card's text comes from `page::card::card_text`.
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.

@@ -359,27 +359,32 @@ export class TreeOps {
         : null;
       if (active !== null) host.documents.retarget(active.from, active.predictedTo, 'starting');
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
-      result = await host.documents.move(
-        paths.map(p => toAbsolute(p, host.projectRoot())),
-        toAbsolute(targetDirRel, host.projectRoot()),
+      // A tree refresh can list a destination while the command runs, so the
+      // retarget below happens before the move's record closes.
+      const moving = await registry.duringMove(
+        paths.map(p => ({ from: p, to: childPath(targetDirRel, baseName(p)) })),
+        async () => {
+          const moved = await host.documents.move(
+            paths.map(p => toAbsolute(p, host.projectRoot())),
+            toAbsolute(targetDirRel, host.projectRoot()),
+          );
+          // The backend's OWN destination for the active file, if it actually
+          // moved (directly, or carried inside a selected ancestor folder) —
+          // `mapMovedPath` mirrors the Rust planner's own old→new resolution, so
+          // this is exact even when a collision suffixed the name. `null` means
+          // "no active-file lifecycle to fire": either there was no active file
+          // among `paths`, or the move failed, or it turned out to be a no-op
+          // (the active file's mapped destination is itself).
+          const to = active !== null && moved.status === 'ok' ? mapMovedPath(active.from, moved.data.moved) : null;
+          const move = active !== null && to !== null && to !== active.from ? { from: active.from, to } : null;
+          // BEFORE refreshTree: editor:file-renamed → registry.rename remaps the
+          // active EntryId so reconcileSnapshot keeps it, not retires it.
+          if (move !== null) host.documents.retarget(move.from, move.to, 'done');
+          return { result: moved, activeMove: move };
+        },
       );
-      // The backend's OWN destination for the active file, if it actually
-      // moved (directly, or carried inside a selected ancestor folder) —
-      // `mapMovedPath` mirrors the Rust planner's own old→new resolution, so
-      // this is exact even when a collision suffixed the name. `null` means
-      // "no active-file lifecycle to fire": either there was no active file
-      // among `paths`, or the move failed, or it turned out to be a no-op
-      // (the active file's mapped destination is itself).
-      const activeMove = (() => {
-        if (active === null || result.status !== 'ok') return null;
-        const to = mapMovedPath(active.from, result.data.moved);
-        return to === active.from ? null : { from: active.from, to };
-      })();
-      if (activeMove !== null) {
-        // BEFORE refreshTree: editor:file-renamed → registry.rename remaps the
-        // active EntryId so reconcileSnapshot keeps it, not retires it.
-        host.documents.retarget(activeMove.from, activeMove.to, 'done');
-      }
+      result = moving.result;
+      const { activeMove } = moving;
       await host.refresh.refreshTree();
       if (result.status === 'ok') {
         // The breadcrumb stays frozen unless the anchor itself moved

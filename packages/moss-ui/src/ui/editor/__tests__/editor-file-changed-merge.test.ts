@@ -2,6 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { dispatchEditorFileChanged } from '../editor-file-changed';
 import type { FileChangeEvent } from '../../preview/preview-actions';
 import { PendingRenames } from '../session/pending-renames';
+import { EntryRegistry } from '../entry-registry';
 
 function ev(p: Partial<FileChangeEvent>): FileChangeEvent {
   return {
@@ -194,4 +195,37 @@ test('directory-only changes recheck the selected folder when no source is open'
   d.currentFilePath = () => null;
   await dispatchEditorFileChanged(ev({ deleted_paths: ['posts/index.html'] }), d);
   expect(d.onboardingRefresh).toHaveBeenCalledOnce();
+});
+
+test('a delete of the open page\'s old path while its move is in flight keeps the active entry for the rename', async () => {
+  const registry = new EntryRegistry();
+  const id = registry.upsert('blocks.md', false);
+  registry.setActive(id);
+  const d = { ...baseDeps(), registry, currentFilePath: () => registry.pathOf(registry.activeEntryId), currentEntryId: () => registry.activeEntryId };
+  d.pendingRenames.register('blocks.md', 'blocks/blocks.md');
+
+  await dispatchEditorFileChanged(
+    ev({ source_deletes: ['blocks.md'], source_creates: ['blocks/blocks.md'] }), d);
+  expect(registry.activeEntryId).toBe(id);
+
+  registry.rename('blocks.md', 'blocks/blocks.md');
+  expect(d.currentFilePath()).toBe('blocks/blocks.md');
+  expect(d.onboardingRefresh).not.toHaveBeenCalled();
+});
+
+test('a move whose command outlasts the backstop still owns its paths; the backstop runs once the command returns', async () => {
+  const registry = new EntryRegistry();
+  const id = registry.upsert('blocks.md', false);
+  registry.setActive(id);
+  const d = { ...baseDeps(), registry, pendingRenames: new PendingRenames(5), currentFilePath: () => registry.pathOf(registry.activeEntryId), currentEntryId: () => registry.activeEntryId };
+  d.pendingRenames.register('blocks.md', 'blocks/blocks.md');
+  await new Promise((r) => setTimeout(r, 20));
+
+  await dispatchEditorFileChanged(ev({ source_deletes: ['blocks.md'], source_creates: ['blocks/blocks.md', 'blocks/Teaching.md'] }), d);
+  expect(registry.activeEntryId).toBe(id);
+  expect(d.onboardingRefresh).not.toHaveBeenCalled();
+
+  d.pendingRenames.armBackstops();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(d.pendingRenames.isInFlight('blocks.md')).toBe(false);
 });
