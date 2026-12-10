@@ -1351,5 +1351,5 @@ fn test_count_listable_articles_childless_folder_note_counts_zero() {
 
 fn cards() -> crate::build::components::child_list::BuildCards<'static> {
     static NO_OVERRIDES: std::sync::LazyLock<std::collections::HashMap<String, String>> = std::sync::LazyLock::new(Default::default);
-    crate::build::components::child_list::BuildCards::new(&NO_OVERRIDES, None, chrono::NaiveDateTime::default())
+    crate::build::components::child_list::BuildCards::new(&NO_OVERRIDES, None, Default::default(), chrono::NaiveDateTime::default())
 }

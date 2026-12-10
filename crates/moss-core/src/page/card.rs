@@ -220,6 +220,10 @@ pub trait CardHost<P> {
     /// A site path as the card links or shows it.
     fn resolve_url(&self, path: &str) -> String;
     fn typesetting(&self) -> Option<&str>;
+    /// `[site] date_style`; a host without a site config writes the site default.
+    fn date_style(&self) -> dates::DateStyle {
+        dates::DateStyle::default()
+    }
     /// The minute events are compared with, `YYYY-MM-DDTHH:MM`.
     fn now(&self) -> &str;
     /// The UTC offset (`-08:00`) of the page's event zone at the wall-clock
@@ -470,7 +474,13 @@ pub fn props_for<P: SitePage, D: Borrow<P>, H: CardHost<P>>(page: &P, all: &[D],
     let typesetting = host.typesetting();
     let now = host.now();
     let term = host.term_card(page);
-    let compact = |d: &str| dates::time_html(&dates::format_compact_date(d, lang, typesetting), d);
+    // A full date with its day reads as the article's date line writes it;
+    // a month or a year date is the same either way.
+    let drops_day = host.date_style().drops_day();
+    let compact = |d: &str| {
+        let shown = if drops_day { dates::format_compact_date(d, lang, typesetting) } else { dates::format_display_date(d, lang, typesetting) };
+        dates::time_html(&shown, d)
+    };
 
     // The card counts every listable page beneath the folder, at any depth,
     // whatever `children_depth` the folder's own page lists: "this many pages

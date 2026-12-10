@@ -17,6 +17,7 @@ All notable changes to moss will be documented here.
 - `children_style: masonry` (or `style:masonry` in a folder embed) packs a grid's cards into columns at their own heights, each picture cover at its own shape, for testimonials or pictures of mixed shapes. Browsers with CSS grid lanes draw it (Safari 26.4 and later); the others show the plain grid in the same order. The listing carries `data-masonry` beside `data-layout="grid"`.
 - An embed of a folder that names no style (`![[voices/]]`) draws it in the `children_style` the folder's home page declares, as it already took that page's sort. The embed's own `style:` still wins.
 - `moss doctor --templates` (and bare `moss doctor`) names a folder with three or more dated pages that no template's `_template_folder` names, so the next page of that kind starts from a template. Where a template names no folder, the note names it and says to add the folder to it. It is information: the exit code stays 0, as with `--math`, and `--json` prints it under `templates`.
+- `date_style = "written-day"` under `[site]` keeps a full date's day on cards and listing rows ("Dec 3, 2026" where they showed "Dec 2026"), in the form the page's own date line uses, so a site no longer needs a theme script to rewrite them. A month or a year date shows as before, and `datetime` attributes and feeds do not change. `written`, the default, builds as before; an unknown value warns and builds as `written`.
 
 ### Changed
 

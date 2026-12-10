@@ -183,6 +183,7 @@ pub struct EndCards<'a> {
     pub graph: Option<&'a ContentGraph>,
     pub dir_overrides: &'a std::collections::HashMap<String, String>,
     pub typesetting: Option<&'a str>,
+    pub date_style: moss_core::i18n::dates::DateStyle,
     pub now: chrono::NaiveDateTime,
     pub media_lookup: &'a crate::build::media::dimensions::MediaDimensionLookup,
 }
@@ -193,7 +194,7 @@ pub fn end_for_page(doc: &ParsedDocument, all_docs: &[ParsedDocument], cards: &E
     let card = |decl: &FieldDecl, link: &PageLink| {
         let target = linked_page(doc, all_docs, cards.graph, link.target.page()?)?;
         let strip = Some(decl.pictures).filter(|n| *n >= 2);
-        let mut props = moss_core::page::card::props_for(target, all_docs, &child_list::BuildCards::new(cards.dir_overrides, cards.typesetting, cards.now), strip);
+        let mut props = moss_core::page::card::props_for(target, all_docs, &child_list::BuildCards::new(cards.dir_overrides, cards.typesetting, cards.date_style, cards.now), strip);
         if let Some(headline) = &target.opening_heading {
             props.title = headline.clone();
         }

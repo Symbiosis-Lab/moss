@@ -13,6 +13,8 @@ pub struct LayoutConfig {
     pub logo_path: Option<String>,
     /// Typesetting direction from site config: "horizontal" (default) or "vertical"
     pub typesetting: Option<String>,
+    /// `[site] date_style`, for the cards a page draws.
+    pub date_style: moss_core::i18n::dates::DateStyle,
     /// Content width preset from site config: "wide" or "full"
     pub content_width: Option<String>,
     /// `[site].block_width`, read with `content_width` by `default_width::of_page`
@@ -92,6 +94,7 @@ impl LayoutConfig {
             site_name,
             logo_path: None,
             typesetting: None,
+            date_style: Default::default(),
             content_width: None,
             block_width: None,
             sections: None,

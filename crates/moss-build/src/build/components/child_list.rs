@@ -32,18 +32,20 @@ pub(crate) fn explicit_card_text(doc: &ParsedDocument) -> Option<String> {
 pub(crate) struct BuildCards<'a> {
     resolver: PathResolver,
     typesetting: Option<&'a str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     now: String,
 }
 
 impl<'a> BuildCards<'a> {
-    pub(crate) fn new(dir_overrides: &std::collections::HashMap<String, String>, typesetting: Option<&'a str>, now: chrono::NaiveDateTime) -> Self {
-        Self { resolver: PathResolver::new().with_dir_overrides(dir_overrides.clone()), typesetting, now: crate::build::folder_embed::upcoming::minute(now) }
+    pub(crate) fn new(dir_overrides: &std::collections::HashMap<String, String>, typesetting: Option<&'a str>, date_style: moss_core::i18n::dates::DateStyle, now: chrono::NaiveDateTime) -> Self {
+        Self { resolver: PathResolver::new().with_dir_overrides(dir_overrides.clone()), typesetting, date_style, now: crate::build::folder_embed::upcoming::minute(now) }
     }
 }
 
 impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn resolve_url(&self, path: &str) -> String { self.resolver.resolve_url(path) }
     fn typesetting(&self) -> Option<&str> { self.typesetting }
+    fn date_style(&self) -> moss_core::i18n::dates::DateStyle { self.date_style }
     fn now(&self) -> &str { &self.now }
     fn event_offset(&self, doc: &ParsedDocument, at: &str) -> Option<String> { doc.event.as_ref()?.offset_at(at) }
     fn term_card(&self, doc: &ParsedDocument) -> Option<moss_core::page::card::TermCardFacts> {

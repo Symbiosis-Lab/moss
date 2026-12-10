@@ -102,6 +102,7 @@ impl<'a> Page<'a> {
             lang: self.lang,
             page_url_path: self.url_path,
             typesetting: self.typesetting,
+            date_style: Default::default(),
             now: crate::build::inputs::now(),
         }
     }
@@ -385,7 +386,7 @@ fn a_hero_keeps_the_pages_one_eager_image_from_its_grid_cards() {
         let docs = vec![home.clone(), card.clone()];
         let overrides = HashMap::new();
         let lookup = crate::build::media::dimensions::MediaDimensionLookup::new(&[], &[], &overrides, None, &Default::default());
-        resolve_page_body(&home, &docs, None, &overrides, "", &lookup, None, crate::build::inputs::now()).to_html()
+        resolve_page_body(&home, &docs, None, &overrides, "", &lookup, None, Default::default(), crate::build::inputs::now()).to_html()
     };
     let without_hero = render(false);
     assert!(without_hero.contains(r#"loading="eager""#), "{without_hero}");
@@ -405,7 +406,7 @@ fn a_card_cover_in_a_grid_declares_the_grids_cell() {
     let render = |md: &str| {
         let home = ParsedDocument { body_plan: Some(plan_of(md)), body_claims_eager: true, ..make_doc("Home", "index.html", None) };
         let docs = vec![home.clone(), card.clone()];
-        resolve_page_body(&home, &docs, None, &overrides, "", &lookup, None, crate::build::inputs::now()).to_html()
+        resolve_page_body(&home, &docs, None, &overrides, "", &lookup, None, Default::default(), crate::build::inputs::now()).to_html()
     };
     let grid = render(":::grid 2 5:7 {screen}\n[Ink Study](works/ink-study/)\n+++\nWords.\n:::\n");
     assert!(grid.contains(r#"sizes="auto, (min-width: 48rem) calc(100vw * 7 / 12), 100vw""#), "{grid}");
@@ -463,7 +464,7 @@ fn collection_cells_render_through_the_grid_card_emitter() {
     let overrides = HashMap::new();
     let mut loading = moss_core::render::cards::grid::CoverLoading::new(false);
     for doc in &docs {
-        let cards = crate::build::components::child_list::BuildCards::new(&overrides, None, chrono::NaiveDateTime::default());
+        let cards = crate::build::components::child_list::BuildCards::new(&overrides, None, Default::default(), chrono::NaiveDateTime::default());
         let props = moss_core::page::card::props_for(doc, &docs, &cards, None);
         // `list_has_covers=true`: "Ink Study" has a cover, so "Works" (the
         // other cell, coverless) must render through the quote-slot branch,

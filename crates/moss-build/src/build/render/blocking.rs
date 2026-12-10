@@ -1390,6 +1390,7 @@ pub fn generate_blocking_content_for_build(
                 &dir_overrides,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
+                site_config.date_style,
                 &listing_counts,
                 site_config.place_maps.as_ref(),
                 Some(&term_index),
@@ -1440,6 +1441,7 @@ pub fn generate_blocking_content_for_build(
             Some(ref ts) => layout_config.with_typesetting(ts.clone()),
             None => layout_config,
         };
+        let layout_config = LayoutConfig { date_style: site_config.date_style, ..layout_config };
         let layout_config = layout_config.with_content_width(site_config.content_width.clone()).with_block_width(site_config.block_width.clone()).with_sections(site_config.sections);
         let layout_config = match site_config.comments {
             Some(c) => layout_config.with_comments(c),
@@ -2309,7 +2311,7 @@ pub fn generate_blocking_content_for_build(
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
             let article_list = crate::build::folder_embed::generated_folder_listing(
                 folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
-                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang,
+                layout_config.typesetting.as_deref(), layout_config.date_style, &event_level_image_lookup, site_lang,
                 &shared.listing_counts, now,
             );
             let place_children_html = crate::build::components::place_hierarchy::render_children(

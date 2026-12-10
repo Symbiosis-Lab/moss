@@ -158,9 +158,9 @@ impl CardHost<PageFacts> for FactsHost<'_> {
 /// A card's props read from the build's document and from its `PageFacts`,
 /// which must be the same card.
 fn props_at(d: &ParsedDocument, all: &[ParsedDocument], overrides: &HashMap<String, String>, now: chrono::NaiveDateTime) -> ChildItemProps {
-    let built = props_for(d, all, &BuildCards::new(overrides, None, now), None);
+    let built = props_for(d, all, &BuildCards::new(overrides, None, Default::default(), now), None);
     let facts: Vec<PageFacts> = all.iter().map(PageFacts::from_page).collect();
-    let host = FactsHost { docs: all, cards: BuildCards::new(overrides, None, now) };
+    let host = FactsHost { docs: all, cards: BuildCards::new(overrides, None, Default::default(), now) };
     let from_facts = props_for(&PageFacts::from_page(d), &facts, &host, None);
     assert_eq!(format!("{built:?}"), format!("{from_facts:?}"));
     built

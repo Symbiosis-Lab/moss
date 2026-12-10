@@ -10,6 +10,7 @@ const OWN_PROCESS: &[&str] = &[
     "child_listing_repeat_note_test",
     "colophon_credit_test",
     "country_map_test",
+    "date_style_test",
     "declarative_contributions_test",
     "diagram_warning_test",
     "first_picture_cover_test",
