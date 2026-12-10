@@ -8,6 +8,9 @@ use std::path::Path;
 /// The fewest dated pages that make a folder a kind of page added regularly.
 const MIN_DATED_PAGES: usize = 3;
 
+/// The guide section this note enforces, as `moss guide` arguments.
+pub(super) const GUIDE: &[&str] = &["authoring", "Templates"];
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     /// As a template names it: `posts/`, or `""` for the site root.
@@ -55,7 +58,7 @@ pub fn render_text(notes: &[Note]) -> String {
     if notes.is_empty() {
         return "Every folder of dated pages has a template.\n".to_string();
     }
-    let mut out = String::from("Folders of dated pages with no template for the next one (moss guide authoring Templates):\n");
+    let mut out = format!("Folders of dated pages with no template for the next one ({}):\n", super::guide_ref(GUIDE));
     let label = |n: &Note| if n.folder.is_empty() { "the site root".to_string() } else { n.folder.clone() };
     let width = notes.iter().map(|n| label(n).chars().count()).max().unwrap_or(0);
     for n in notes {

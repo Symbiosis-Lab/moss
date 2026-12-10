@@ -236,6 +236,13 @@ pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
     (format!("{}\n", serde_json::Value::Object(out)), problem)
 }
 
+/// The `moss guide` command that prints the section a finding enforces, so
+/// the report teaches the rule it holds a site to.
+fn guide_ref(args: &[&str]) -> String {
+    let args: Vec<String> = args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { (*a).to_string() }).collect();
+    format!("moss guide {}", args.join(" "))
+}
+
 /// Every `$`-span in the site's pages, with the page it is in.
 fn math_spans(folder: &Path) -> Vec<(String, MathSpan)> {
     let mut found = Vec::new();
@@ -476,6 +483,14 @@ mod tests {
         let (text, problem) = report(dir.path(), only, false);
         assert!(text.contains("posts/"), "{text}");
         assert!(!problem);
+    }
+
+    #[test]
+    fn every_guide_section_a_finding_names_is_in_the_guide() {
+        for args in surface::GUIDE_SECTIONS.iter().chain([&templates::GUIDE]) {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert_eq!(crate::cli::guide::run(&args), 0, "moss guide {args:?} prints no one section");
+        }
     }
 
     #[test]
