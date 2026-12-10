@@ -13,6 +13,10 @@ release heading.
 
 ## [Unreleased]
 
+### Changed
+
+- `update_copy` answering `absent: true` for a posted copy now forgets it, as `find_copy` does: its link leaves the page and its channel turns off for that page.
+
 ## [0.24.0] - 2026-12-08
 
 ### Added

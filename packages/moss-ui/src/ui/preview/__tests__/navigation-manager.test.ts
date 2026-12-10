@@ -2809,6 +2809,20 @@ describe("NavigationManager navigation deadline", () => {
     expect(required).toHaveBeenLastCalledWith("/x/");
   });
 
+  test("a navigation settles once, landed or abandoned, with the shown page already in place", () => {
+    const settled = vi.fn(() => [manager.getActivePage()?.url, manager.isNavigationPending()]);
+    manager.setNavigationSettledListener(settled);
+    echoAt(manager, "/y/");
+    expect(settled).toHaveBeenLastCalledWith("landed");
+    expect(settled.mock.results.at(-1)!.value).toEqual([`${origin}/y/`, false]);
+    manager.beginNavigation(`${origin}/x/`);
+    settled.mockClear();
+    vi.advanceTimersByTime(30000);
+    expect(settled.mock.calls).toEqual([["abandoned"]]);
+    expect(settled.mock.results[0].value).toEqual([`${origin}/y/`, false]);
+    manager.setNavigationSettledListener(null);
+  });
+
   test("a pending navigation is not reloaded or morphed over", async () => {
     const call = vi.fn().mockResolvedValue(undefined);
     (manager as any).rpc = { call, destroy: vi.fn() };

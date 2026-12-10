@@ -470,6 +470,33 @@ async adoptCopy(folderPath: string, source: string, channel: string, url: string
 }
 },
 /**
+ * Ask for a posted copy to be deleted from its network, or keep it while the
+ * deletion still waits. The next send deletes it. Returns what the post's
+ * buttons show after.
+ */
+async removeCopy(folderPath: string, source: string, channel: string, remove: boolean) : Promise<Result<ChannelChoice[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_copy", { folderPath, source, channel, remove }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether the page's posted copies are still on their networks, asked when it
+ * opens and before Publish. Returns the copies forgotten. A folder busy
+ * sending is checked the next time. A copy is looked up by its id, so the
+ * site's address matters only once it has a custom domain.
+ */
+async checkCopies(folderPath: string, source: string) : Promise<Result<Sent[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_copies", { folderPath, source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Get all syndicator plugins for the current project
  * 
  * This is a lightweight discovery operation that only reads plugin manifests.
@@ -8657,15 +8684,18 @@ export type Rest =
 { at: "goes"; second: boolean } | 
 /**
  * On the network, with nothing to send. `since`: when moss last heard of it.
- * `scheduled`: the network publishes it later. `gone`: the network says it
- * was deleted.
+ * `scheduled`: the network publishes it later.
  */
-{ at: "out"; url: string | null; since: string | null; scheduled: boolean; gone: boolean } | 
+{ at: "out"; url: string | null; since: string | null; scheduled: boolean } | 
 /**
  * No publish sends it; the author decides. `failed`: nothing was posted.
  * Otherwise it may be out, and moss can't tell.
  */
-{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
+{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null } | 
+/**
+ * Waiting to be deleted from its network; the author can still keep it.
+ */
+{ at: "removing"; url: string }
 /**
  * The recorded article and account selected for one page's next publish.
  */

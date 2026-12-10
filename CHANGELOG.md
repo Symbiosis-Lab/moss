@@ -52,6 +52,7 @@ All notable changes to moss will be documented here.
 - In the editor, a click on the page just after a rebuild reloads it now brings that page's file back.
 - A PDF opened in the editor while a folder's first build is still finishing is shown in the preview once it is there; the preview stayed on the page before it.
 - A site folder renamed to where a deleted site's folder used to be keeps its own plugin secrets, its trust answer and its caches. Before, it started over as a new folder on this computer, and its plugins asked for trust again.
+- A file saved while the preview was moving to another page, as when it is saved just as Publish is pressed, shows its new text once that move ends, including when the move is given up and the page stays on screen. It kept the old text until the page was opened again.
 
 ## [0.15.34] - 2026-12-08
 

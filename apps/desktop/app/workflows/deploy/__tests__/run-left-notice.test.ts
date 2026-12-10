@@ -13,6 +13,9 @@ describe("the notice after a stop", () => {
     const again = vi.fn();
     let open = true;
     noticeLeft([["substack", "Substack"]], again, () => open);
+    // The toast manager is mocked, so only this shows it would not drop the notice itself at its own timeout.
+    expect(showToast.mock.lastCall![1]).toMatchObject({ persistent: true });
+    expect(showToast.mock.lastCall![1]).not.toHaveProperty("duration");
     vi.advanceTimersByTime(60_000);
     expect(removeToastById).not.toHaveBeenCalled();
     open = false;

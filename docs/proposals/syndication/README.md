@@ -70,10 +70,11 @@ The plugin exports up to three functions, one per operation, each handling exact
 |---|---|
 | `publish_copy(job)` | a post is due on this network and has no copy there |
 | `update_copy(job)` | the post's source changed in the publish that just landed, and the copy's content would differ |
-| `find_copy(job)` | a send stopped before the network answered, or a copy was handed to the author: is the copy there? |
+| `find_copy(job)` | a send stopped before the network answered, or a copy was handed to the author: is the copy there? Also when a page opens and before it is published, for each posted copy, by its recorded id: a definite `absent` takes its address off `syndicated:` and turns the channel off for that page |
+| `delete_copy(job)` | the author chose Remove copy: delete it from the network; a copy already gone counts as deleted |
 | `copy_account({ channel, config })` | once per run, before moss works on any of the channel's copies: which account is the channel signed in to? |
 
-A job carries the site's address and name (and `site.icon`, the absolute address of the largest square raster of the site's own icon, 256 px or more; absent when the site has none, as moss's own mark is not the site's icon), the post's absolute address, its language, date and tags, the form moss chose, and the copy already shaped: the text of each part with its links, each picture's file and alt text, for a teaser its title, description and cover, and for a whole article its title, HTML, plain text (without the title or link back), description and cover. An update also carries the copy's `id` and `url`. Its `idempotency_key` is derived from the post's note id and the channel alone, so every retry, on any computer, carries the same key, and an edit made between a crash and its retry cannot turn the retry into a second post.
+A job carries the site's address and name (and `site.icon`, the absolute address of the largest square raster of the site's own icon, 256 px or more; absent when the site has none, as moss's own mark is not the site's icon), the post's absolute address, its language, date and tags, the form moss chose, and the copy already shaped: the text of each part with its links, each picture's file and alt text, for a teaser its title, description and cover, and for a whole article its title, HTML, plain text (without the title or link back), description and cover. An update, a lookup of a posted copy and a delete also carry the copy's `id` and `url` in `previous`. Its `idempotency_key` is derived from the post's note id and the channel alone, so every retry, on any computer, carries the same key, and an edit made between a crash and its retry cannot turn the retry into a second post.
 
 The plugin answers with the `HookResult` every hook returns, with the outcome in its `copy` field, as `check_setup` puts its verdict in `setup`:
 
@@ -138,7 +139,7 @@ The author sees no screen for any network except the newsletter. Copies go out o
 - **Preview copies** shows each copy read-only, built from exactly what will be sent; a change to the page or to a channel's settings rebuilds it.
 - **Every cut links back** to the page, and every loss of pictures or formatting is named in the preview and on the button.
 - **The receipt names each copy's outcome**, including a send whose answer was lost, which is looked up, never blindly sent again.
-- **Edits are carried** where the network allows and the receipt names where it does not; **copies of a deleted page stay** on their networks: moss never removes them, since a folder moved by mistake must not erase a year of posts elsewhere.
+- **Edits are carried** where the network allows and the receipt names where it does not; **copies of a deleted page stay** on their networks: moss never removes them, since a folder moved by mistake must not erase a year of posts elsewhere. A copy goes only when the author chooses Remove copy on it; replies already brought back from it stay on the page as local comments.
 
 The newsletter keeps its own confirmed step (audience, rendered email, a test send), because a delivered email cannot be taken back and reads differently from the page. A network whose publication cannot be undone in the same way gets the same treatment only when its button and preview cannot make the consequence plain.
 

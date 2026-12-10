@@ -35,7 +35,11 @@ pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, chan
         Ok(j) => j,
         Err(e) => return Found::Unknown(e),
     };
-    match manager.send_copy(&job).await {
+    answer(manager, record, channel, &job).await
+}
+
+async fn answer(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, job: &super::job::CopyJob) -> Found {
+    match manager.send_copy(job).await {
         CopyCall::Answered(r) if r.success => match r.copy {
             Some(c) if [&c.id, &c.url, &c.handoff.as_ref().and_then(|h| h.id.clone())].into_iter().flatten().any(|named| record.was(named)) => {
                 Found::Unknown("the lookup found the copy before this one".into())
@@ -52,6 +56,40 @@ pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, chan
         CopyCall::NoExport => Found::Unknown("this channel cannot look a copy up".into()),
         CopyCall::Unknown(e) => Found::Unknown(e),
     }
+}
+
+/// Whether each posted copy of the page at `source` is still on its network,
+/// asked when the page opens and before it is published. Only a definite
+/// "not found" forgets a copy; any other answer leaves it and its link. A link
+/// the author took off the page forgets its copy without asking the network.
+pub async fn check_copies(folder: &Path, manager: &PluginManager, source: &str, site_url: &str) -> Vec<Sent> {
+    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(folder));
+    let source = crate::build::scan::path_collision::logical_path(source);
+    let Ok(content) = std::fs::read_to_string(crate::build::scan::path_collision::on_disk(folder, &source)) else { return Vec::new() };
+    let listed = serde_json::to_value(moss_core::frontmatter::parse(&content).frontmatter.get("syndicated")).ok();
+    let listed = crate::build::types::syndicated_urls(listed.as_ref());
+    let channels = manager.copy_channels();
+    // Looked up without the turn: a send started meanwhile must not be turned away.
+    let mut gone = Vec::new();
+    for record in records.all().into_iter().filter(|r| r.source_path == source && r.state == State::Posted) {
+        let Some(remote) = record.remote.clone() else { continue };
+        if !listed.contains(&remote.url) {
+            gone.push((record.uid, record.channel, remote));
+            continue;
+        }
+        // Known only by its address, a copy has no id to be looked up by.
+        let Some(channel) = channels.get(&record.channel).filter(|_| remote.id != remote.url) else { continue };
+        if let Found::Absent = answer(manager, &record, channel, &bare_job(&record, Op::Find, site_url)).await {
+            gone.push((record.uid, record.channel, remote));
+        }
+    }
+    if gone.is_empty() { return Vec::new() }
+    let Some(_turn) = records.turn() else { return Vec::new() };
+    // Only a copy still as it was looked up: a send meanwhile may have changed it.
+    gone.into_iter()
+        .filter_map(|(uid, channel, remote)| records.get(&uid, &channel).filter(|r| r.state == State::Posted && r.remote.as_ref() == Some(&remote)))
+        .map(|record| forget(folder, &records, record, true))
+        .collect()
 }
 
 /// What the author asked of the copy that was looked up.
@@ -225,3 +263,56 @@ async fn looked_up(manager: &PluginManager, record: &CopyRecord, channel: &CopyC
 #[cfg(test)]
 #[path = "found_tests.rs"]
 mod tests;
+
+/// The copy is no longer on its network: its link leaves the page and the
+/// next send posts a fresh one, if the author names its channel again.
+/// `off` turns the channel off for the page, when the author did not ask.
+pub(super) fn forget(folder: &Path, records: &Records, mut record: CopyRecord, off: bool) -> Sent {
+    let url = record.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default();
+    record.start_over();
+    let source = record.source_path.clone();
+    let mut s = super::send::settle(records, record, Outcome::Deleted { url: url.clone() });
+    s.write_back = super::send::write_back(folder, &source, &url, false).err();
+    if off {
+        if let Err(e) = super::choose::set_post(folder, &source, &s.channel, false) {
+            log::warn!(target: "syndication", "{} stays on for {source}: {e}", crate::plugins::registry::listed_name(&s.channel));
+        }
+    }
+    s
+}
+
+/// Delete a copy the author asked to remove. `None`: the network could not
+/// be reached or refused, and the removal waits for the next send.
+pub(super) async fn remove(folder: &Path, manager: &PluginManager, records: &Records, record: CopyRecord, site_url: &str) -> Option<Sent> {
+    let why = match manager.send_copy(&bare_job(&record, Op::Delete, site_url)).await {
+        CopyCall::Answered(r) if r.success => return Some(forget(folder, records, record, false)),
+        CopyCall::Answered(r) => r.message.unwrap_or_default(),
+        CopyCall::NoExport => "this channel cannot delete a copy".into(),
+        CopyCall::Unknown(e) => e,
+    };
+    log::warn!(target: "syndication", "{} copy not removed yet: {why}", crate::plugins::registry::listed_name(&record.channel));
+    None
+}
+
+/// A job about a copy already on the network, built from its record alone:
+/// a lookup or a delete needs the copy's identity, not the page's words.
+pub(super) fn bare_job(record: &CopyRecord, op: Op, site_url: &str) -> super::job::CopyJob {
+    let site = record.site(site_url).trim_end_matches('/').to_string();
+    super::job::CopyJob {
+        op,
+        channel: record.channel.clone(),
+        idempotency_key: super::shape::idempotency_key(&record.uid, &record.channel, record.again),
+        site: super::job::SiteRef { url: site.clone(), name: site.clone(), icon: None },
+        post: super::job::PostRef {
+            url: super::shape::page_url(&site, &record.url_path),
+            source_path: record.source_path.clone(),
+            title: record.post.as_ref().map(|p| p.article.title.clone()).unwrap_or_default(),
+            lang: None,
+            date: None,
+            tags: Vec::new(),
+        },
+        copy: None,
+        previous: record.remote.clone().map(|copy| super::job::Previous { copy, parts: record.parts.clone() }),
+        config: std::collections::HashMap::new(),
+    }
+}

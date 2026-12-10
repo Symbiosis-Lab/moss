@@ -74,6 +74,15 @@ export function isPublishAlreadyRunning(error: string): boolean {
 
 const sheetOpen = (): boolean => PublishReceiptModal.getOpen() !== null;
 
+/** How long Publish waits on the copy check; past it, or on a failure, the run goes on as the channels stand. */
+export const COPY_CHECK_MS = 2500;
+
+function checkCopiesBriefly(): Promise<unknown> {
+  const check = window.mossPublicationManager?.checkCopies().catch(() => false);
+  if (!check) return Promise.resolve();
+  return Promise.race([check, new Promise((done) => setTimeout(done, COPY_CHECK_MS))]);
+}
+
 /** `deploy_method` to the `PublishTarget` `get_publish_verdict` routes on. */
 function publishTargetForMethod(method: string | null | undefined): PublishTarget {
   switch (method) {
@@ -678,13 +687,14 @@ export class DeployHandler {
     this.clickHandler();
   }
 
-  /** Send the post on screen to one network and nothing else, a refused or uncertain copy too. */
-  public sendOnly(channel: string): void {
+  /** Send the post on screen to these networks and nothing else, a refused or uncertain copy too. */
+  public sendOnly(...channels: string[]): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: [channel], copiesDue: [channel], editors: this.page.editors?.filter((c) => c === channel), byName: true, resumeDraft: undefined, retry: [channel] });
+    void this.handleDeployClick({ ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true, resumeDraft: undefined, retry: channels });
   }
 
-  private async handleDeployClick(scope: PublishScope = this.page): Promise<void> {
+  private async handleDeployClick(asked?: PublishScope): Promise<void> {
+    let scope = asked ?? this.page;
     if (this.publishBusy()) return;
 
     if (this.verificationPhase) {
@@ -711,6 +721,11 @@ export class DeployHandler {
     // The last run's sheet is not this one's, even when this run has no ship to forget it at.
     forgetRun();
     this.landedGeneration = null;
+
+    // A copy deleted on its network switches its channel off; this run must see that.
+    await checkCopiesBriefly();
+    if (this.isSuperseded(deploySeq)) return;
+    scope = asked ?? this.page;
 
     // Before the site's gates: they read the folder's sealed build, and an open
     // that ended unchanged has not adopted one in this session. A send to

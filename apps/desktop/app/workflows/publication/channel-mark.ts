@@ -11,7 +11,7 @@ import type { ChannelLampState } from './channel-badge';
 export type ChannelAsk =
   | { about: 'signed-out'; failed: boolean }
   | { about: 'failed'; cause: Cause | null; reason: string | null }
-  | { about: 'out'; url: string | null; since: string | null; scheduled: boolean; gone: boolean }
+  | { about: 'out'; url: string | null; since: string | null; scheduled: boolean }
   | { about: 'site'; url: string | null; since: string | null }
   | { about: 'site-failed'; unreachable: boolean }
   | { about: 'mail'; since: string | null }
@@ -34,10 +34,12 @@ export function channelMark(choice: ChannelChoice, edited: boolean | null, signe
   if (origin === 'unavailable') return { lamp: 'off' };
   const goes = (second = false): ChannelMark =>
     signedOut ? { lamp: 'attention', ask: { about: 'signed-out', failed: false } } : { lamp: 'pending', second };
+  // Turned on while its copy waits to be deleted, a fresh copy follows the deletion.
+  if (rest.at === 'removing') return on ? goes() : { lamp: 'waiting' };
   if (rest.at === 'out') {
     if (!edit_goes || edited === false) {
-      const { url, since, scheduled, gone } = rest;
-      return { lamp: 'current', ask: { about: 'out', url, since, scheduled, gone } };
+      const { url, since, scheduled } = rest;
+      return { lamp: 'current', ask: { about: 'out', url, since, scheduled } };
     }
     return on ? goes() : { lamp: 'current' };
   }
@@ -52,6 +54,13 @@ function needs(rest: Extract<ChannelChoice['rest'], { at: 'needs' }>, signedOut?
   return signedOut ?? rest.cause === 'auth'
     ? { about: 'signed-out', failed: true }
     : { about: 'failed', cause: rest.cause, reason: rest.reason };
+}
+
+/** The copy a mark's menu opens or removes: one moss posted, or one waiting to be deleted. */
+export function copyOf(choice: ChannelChoice): { url: string | null; removing: boolean } | null {
+  const { rest } = choice;
+  if (rest.at === 'removing') return { url: rest.url || null, removing: true };
+  return rest.at === 'out' && rest.since && !rest.scheduled ? { url: rest.url, removing: false } : null;
 }
 
 export type ChannelAct = 'cancel' | 'leave-out' | 'sign-in' | 'try-again' | 'again' | { open: string };
@@ -80,10 +89,10 @@ export function channelQuestion(ask: ChannelAsk, name: string): ChannelQuestion 
     case 'failed':
       return { title: t('pubmgr.ask.not_posted', { name }), body: refusalWords(ask.cause ?? 'unknown', ask.reason ?? '', name), choices: [leaveOut, retry] };
     case 'out': {
-      const title = ask.gone ? t('copies.state.deleted', { name }) : ask.scheduled ? t('copies.state.scheduled', { name }) : t('pubmgr.ask.already_on', { name });
+      const title = ask.scheduled ? t('copies.state.scheduled', { name }) : t('pubmgr.ask.already_on', { name });
       // An address the page gives but moss never posted has no copy on record to post again.
       const second = ask.since ? [again] : [];
-      return { title, body: ask.scheduled ? undefined : day(ask.since, 'pubmgr.ask.posted_on'), choices: [cancel, ...second, ...(ask.gone ? [] : open(ask.url, t('pubmgr.ask.open_post')))] };
+      return { title, body: ask.scheduled ? undefined : day(ask.since, 'pubmgr.ask.posted_on'), choices: [cancel, ...second, ...open(ask.url, t('pubmgr.ask.open_post'))] };
     }
     case 'site':
       return { title: t('pubmgr.ask.already_published'), body: day(ask.since, 'pubmgr.ask.published_on'), choices: [cancel, [t('pubmgr.ask.publish_again'), 'again'], ...open(ask.url, t('pubmgr.ask.open_site'))] };

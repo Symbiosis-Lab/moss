@@ -23,9 +23,12 @@ import {
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
 import { refusalWords } from '../deploy/receipt-copies';
-import { channelMark, channelQuestion, type ChannelAsk, type ChannelMark } from './channel-mark';
+import { channelMark, channelQuestion, copyOf, type ChannelAsk, type ChannelMark } from './channel-mark';
 import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
+import { openCopyMenu } from './copy-menu';
+import { checkCopies } from '../../platform/copies';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
+import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
 import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
 import { postAudience } from '../email/composer-context';
 import {
@@ -73,7 +76,7 @@ export interface PublicationState {
 export interface PublishNow {
   publish(): void;
   /** Send this post's copy on one network, and nothing else. */
-  sendOnly(channel: string): void;
+  sendOnly(...channels: string[]): void;
 }
 
 export class PublicationManager {
@@ -144,6 +147,7 @@ export class PublicationManager {
   private emailSent: Map<string, boolean> = new Map();
   private unsubscribeUrlChanged: (() => void) | null = null;
   private unsubscribeEmailSubscribersChanged: (() => void) | null = null;
+  private fileChanged: Promise<() => void> | null = null;
 
   // Project path for backend commands that need it (e.g. email channel
   // tooltip needs to know which folder to query). Set via setFolderPath()
@@ -203,6 +207,12 @@ export class PublicationManager {
 
     // Subscribe to preview URL changes to enable/disable syndicator buttons
     this.setupPreviewUrlListener();
+    // A `syndicated:` edited on disk changes the page's channels with no navigation.
+    // Not while a click's own write is in flight: its answer paints, and a read now sees the file before it.
+    this.fileChanged = onMossEvent('FileChanged', ({ payload }) => {
+      const page = this.choicePage();
+      if (page && !this.choices.writing && payload.modified_paths?.includes(page.source)) void this.choices.refresh();
+    });
 
     // Subscribe to email-channel state changes so the email button tooltip
     // (audience count / send mode) refreshes without polling.
@@ -245,7 +255,8 @@ export class PublicationManager {
         // Capture the source resolved at the navigation boundary so downstream
         // consumers read it instead of re-deriving from the URL. Null off-article.
         const source = data.isArticle ? data.sourcePath : null;
-        if (source !== this.currentSourcePath) {
+        const opened = source !== this.currentSourcePath;
+        if (opened) {
           this.pageGeneration++;
           this.currentArticleId = null;
           this.linkedinIntent = undefined;
@@ -266,8 +277,34 @@ export class PublicationManager {
         void this.syncEmailIconStateForCurrentArticle();
         this.applyStates();
         void this.choices.refresh();
+        if (opened) void this.checkThenRemove();
       }
     );
+    window.addEventListener('online', this.onOnline);
+  }
+
+  private readonly onOnline = (): void => void this.checkThenRemove();
+
+  /** Check the copies, then run a removal that waited for the network. */
+  private async checkThenRemove(): Promise<void> {
+    const source = this.currentSourcePath;
+    if (!(await this.checkCopies())) return;
+    const waiting = this.choices.removing();
+    if (waiting.length && source === this.currentSourcePath) this.now?.sendOnly(...waiting);
+  }
+
+  /**
+   * Forget the page's copies their networks no longer have. Offline nothing is
+   * asked and nothing changes. True when the page is still the one checked.
+   */
+  async checkCopies(): Promise<boolean> {
+    const page = this.choicePage();
+    if (!navigator.onLine || !page || (this.choices.settled && !this.choices.hasCopy())) return false;
+    const source = this.currentSourcePath;
+    const res = await checkCopies(page.folder, page.source);
+    if (source !== this.currentSourcePath) return false;
+    if (!this.choices.settled || (res.status === 'ok' && res.data.length)) await this.choices.refresh();
+    return source === this.currentSourcePath;
   }
 
   /** Re-read the channels and repaint each one's state, so a refusal lifted since the last read is lifted here too. */
@@ -543,9 +580,10 @@ export class PublicationManager {
       this.togglePlatform(platform);
     });
 
-    // Right-click a channel → that channel's settings section. Reaches
-    // settings even on .syndicator-disabled buttons (they keep pointer
-    // events for exactly this + tooltips).
+    // Right-click a channel → its copy's menu when it has one, else that
+    // channel's settings section. Reaches settings even on
+    // .syndicator-disabled buttons (they keep pointer events for exactly this
+    // + tooltips).
     this.container.addEventListener('contextmenu', (event) => {
       const target = event.target as HTMLElement;
       const button = target.closest('.moss-syndication-button') as HTMLButtonElement;
@@ -553,8 +591,25 @@ export class PublicationManager {
       const platform = button.dataset.platform;
       if (!platform) return;
       event.preventDefault();
+      const choice = this.isCopyChannel(platform) ? this.choices.of(platform) : undefined;
+      const copy = choice && copyOf(choice);
+      const source = this.currentSourcePath;
+      if (copy) {
+        return openCopyMenu(event, this.getPluginDisplayName(platform), copy, {
+          remove: () => void this.removeCopy(platform, source),
+          keep: () => void this.choices.remove(platform, false),
+          settings: () => this.openChannelSettings(platform),
+        });
+      }
       this.openChannelSettings(platform);
     });
+  }
+
+  /** Delete the copy on its network: now when online, else once the network returns. */
+  private async removeCopy(platform: string, source: string | null): Promise<void> {
+    if (source !== this.currentSourcePath) return;
+    await this.choices.remove(platform, true);
+    if (navigator.onLine && source === this.currentSourcePath) this.now?.sendOnly(platform);
   }
 
   /**
@@ -1223,6 +1278,9 @@ export class PublicationManager {
     this.unsubscribeTrust = null;
     this.unsubscribeUrlChanged?.();
     this.unsubscribeUrlChanged = null;
+    void this.fileChanged?.then((off) => off());
+    this.fileChanged = null;
+    window.removeEventListener('online', this.onOnline);
     this.unsubscribeEmailSubscribersChanged?.();
     this.unsubscribeEmailSubscribersChanged = null;
     this.unsubscribeEmailSendResult?.();
