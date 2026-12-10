@@ -8045,6 +8045,19 @@ span.moss-embed-missing {
 .moss-cards[data-poster]:has(> .moss-card:only-child) { grid-template-columns: 1fr; }
 .moss-cards[data-poster] > .moss-card:only-child > .moss-card-cover:not(.moss-card-no-cover, [data-cover]) { aspect-ratio: var(--moss-card-cover-ratio, 16 / 9); }
 
+/* Masonry (`style:masonry`): the grid, packed into columns at each card's own
+   height, in reading order under the shortest column. Only grid lanes do that
+   without script; a browser without them shows the plain grid. Each card
+   leaves the shared subgrid rows, and its cover takes its picture's shape at
+   the card's full width (WebKit does not stretch an aspect-ratio box in a
+   flex column). */
+@supports (display: grid-lanes) {
+  .moss-cards[data-masonry] { display: grid-lanes; }
+  .moss-cards[data-masonry] > .moss-card { display: flex; flex-direction: column; grid-row: auto; }
+  .moss-cards[data-masonry] > .moss-card > :is(.moss-card-cover, .moss-card-body) { grid-row: auto; }
+  .moss-cards[data-masonry] > .moss-card > .moss-card-cover { inline-size: 100%; aspect-ratio: var(--item-cover-ratio, var(--moss-card-cover-ratio, 4 / 3)); }
+}
+
 /* External grid-cell links render through the same `.moss-card` shell an
  * internal page card uses (see `.moss-grid .moss-card` above) — the owner's
  * "one card kind" decision. The retired `.link-preview*` shell (a

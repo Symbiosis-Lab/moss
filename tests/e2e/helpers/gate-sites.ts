@@ -6485,6 +6485,49 @@ Films.
   },
 };
 
+// One tall card (a portrait picture) among short ones, so packing into columns
+// shows. Served by playwright/masonry-listing.config.ts.
+const voice = (slug: string, title: string, cover = false) => [
+  `voices/${slug}.md`,
+  `---
+title: ${title}
+uid: "masonry${slug}"
+description: A short line.
+${cover ? "cover: portrait.png\n" : ""}---
+
+A voice.
+`,
+] as const;
+
+export const MASONRY_LISTING_GATE: ScratchSiteSpec = {
+  name: "masonry-listing-gate",
+  files: {
+    "voices/portrait.png": syntheticBusyImage(600, 900),
+    "index.md": `---
+title: Masonry Listing
+uid: "masonry0001"
+---
+
+![[voices/|style:masonry,sort:title]]
+`,
+    "voices/index.md": `---
+title: Voices
+uid: "masonry0010"
+---
+
+Voices.
+`,
+    ...Object.fromEntries([
+      voice("a", "A tall one", true),
+      voice("b", "B"),
+      voice("c", "C"),
+      voice("d", "D"),
+      voice("e", "E"),
+      voice("f", "F"),
+    ]),
+  },
+};
+
 /**
  * A picture hero wide enough for the webp ladder, and a theme that paints the
  * same picture again as the page's ground through `--moss-hero-image`.

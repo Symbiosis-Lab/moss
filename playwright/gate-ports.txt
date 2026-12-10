@@ -159,3 +159,4 @@ section-bands:pinned
 header-width
 header-width:notes
 header-none:bare
+masonry-listing

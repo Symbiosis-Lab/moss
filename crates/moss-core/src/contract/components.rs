@@ -269,6 +269,12 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it.",
             },
+            DataAttr {
+                name: "data-masonry",
+                values: &[],
+                default: "",
+                description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: masonry` or `style:masonry`. Where the browser supports `display: grid-lanes`, the cards pack into columns at their own heights, each cover at its picture's own shape, placed in reading order under the shortest column; elsewhere it is the plain grid, in the same order. Use `[data-masonry]` in CSS to restyle it.",
+            },
         ],
         example_html: r#"<div class="moss-cards-container">
   <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>

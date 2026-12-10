@@ -2,9 +2,24 @@
 use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
+/// The styles that draw a listing's pages as cards or rows: the choices a
+/// folder's `children_style` offers.
+pub const CARD_STYLE_IDS: [&str; 7] = ["list", "summary", "lead", "grid", "poster", "masonry", "stream"];
+
+/// The styles that draw numbers about a listing rather than its pages.
+const DATA_STYLE_IDS: [&str; 4] = ["map", "levels", "count", "bars"];
+
 /// The ids moss draws itself. A plugin cannot claim them: `children_style:
 /// list` must keep meaning the same thing on every install.
-pub const BUILTIN_STYLE_IDS: [&str; 10] = ["list", "summary", "lead", "grid", "poster", "stream", "map", "levels", "count", "bars"];
+pub const BUILTIN_STYLE_IDS: [&str; 11] = {
+    let mut ids = [""; 11];
+    let mut i = 0;
+    while i < ids.len() {
+        ids[i] = if i < CARD_STYLE_IDS.len() { CARD_STYLE_IDS[i] } else { DATA_STYLE_IDS[i - CARD_STYLE_IDS.len()] };
+        i += 1;
+    }
+    ids
+};
 
 /// Whether `children_style` names one of moss's own styles.
 pub fn is_builtin_style(id: &str) -> bool {

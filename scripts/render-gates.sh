@@ -80,6 +80,7 @@ GATES_BUILD=(
   card-cover-auto
   lead-listing
   poster-listing
+  masonry-listing
   listing-picture-strip
   listing-rows
   stream-listing

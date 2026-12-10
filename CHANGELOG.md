@@ -14,6 +14,7 @@ All notable changes to moss will be documented here.
 - In the app, the publish check's "old link has no redirect" row for a moved page has a Redirect button. It writes the `[redirects]` line moss proposes (one per folder moved together, one per other move), rebuilds, and the publish carries on once nothing is left. Before, the only ways out were Cancel and Publish anyway.
 - A theme can give a page's running text a face of its own with `--moss-font-reading`, for example a serif text under a sans interface. The date line, byline, cards, buttons, forms and a stream's rows keep the body face; a page drawn whole in a stream reads in the reading face. `moss import` sets it when a site sets its article text in a face apart from the rest, as Ghost's Casper theme does. Unset, everything keeps the face the theme gives the page.
 - `nav_cta: true` on a page in the nav bar draws its link as a button, for a call to action such as "Donate" or "Get involved", in the phone menu too. The link carries `data-nav-cta`, so a theme restyles it with `.nav-links a[data-nav-cta]` instead of matching the page's address, which broke when the address changed.
+- `children_style: masonry` (or `style:masonry` in a folder embed) packs a grid's cards into columns at their own heights, each picture cover at its own shape, for testimonials or pictures of mixed shapes. Browsers with CSS grid lanes draw it (Safari 26.4 and later); the others show the plain grid in the same order. The listing carries `data-masonry` beside `data-layout="grid"`.
 
 ### Changed
 
