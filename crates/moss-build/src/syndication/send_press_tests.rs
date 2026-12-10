@@ -10,12 +10,21 @@ const LIVE: &str = "https://ada.social.example/p/900";
 
 /// `social` fills a draft and waits for the author; `zeta` opens an editor after it.
 fn opened(recordings: Option<serde_json::Value>) -> Site {
+    opened_at(recordings, DRAFT, |_| {})
+}
+
+/// As `opened`, with the draft at `draft` and `declare` free to change what `social`'s manifest declares.
+fn opened_at(recordings: Option<serde_json::Value>, draft: &str, declare: impl FnOnce(&mut serde_json::Value)) -> Site {
     let mut site = Site::new(serde_json::Value::Null, recordings);
     let root = site.dir.path();
     let page = |name: &str| format!("await globalThis.__TAURI__.core.invoke('set_action_panel_html', {{ html: '<p>{name}</p>' }});");
     let fills = format!("async function () {{ {} await globalThis.__TAURI__.core.invoke('fill_browser_panel', \
-        {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled', url: '{DRAFT}' }} }} }}); await new Promise(() => {{}}); }}", page("social"));
+        {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled', url: '{draft}' }} }} }}); await new Promise(() => {{}}); }}", page("social"));
     std::fs::write(root.join(".moss/plugins/social/main.bundle.js"), format!("window.SOCIALPlugin = {{ publish_copy: {fills}, update_copy: {fills} }};")).unwrap();
+    let social = root.join(".moss/plugins/social/manifest.json");
+    let mut declared: serde_json::Value = serde_json::from_slice(&std::fs::read(&social).unwrap()).unwrap();
+    declare(&mut declared);
+    std::fs::write(social, declared.to_string()).unwrap();
     super::super::test_channel(root, "zeta", &format!("({{ publish_copy: async function () {{ {} return {{ success: true, copy: {{ id: '1', url: 'https://zeta.example.net/1' }} }}; }} }})", page("zeta")));
     let manifest = root.join(".moss/plugins/zeta/manifest.json");
     let mut zeta: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
@@ -63,6 +72,25 @@ async fn a_draft_the_author_publishes_is_posted_and_the_next_channel_opens() {
     let record = site.record();
     assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, LIVE.to_string(), None));
     assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains(LIVE), "written to syndicated:");
+}
+
+/// LinkedIn's own manifest signals and recordings, as its plugin ships them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_linkedin_article_published_in_its_editor_is_posted() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!("../../tests/fixtures/plugins/linkedin-signals.json")).unwrap();
+    let (signals, recordings) = (fixture["signals"].clone(), fixture["recordings"].clone());
+    let draft = "https://www.linkedin.com/article/edit/7000000000000000001/";
+    let site = opened_at(Some(recordings.clone()), draft, |manifest| {
+        manifest["domains"] = serde_json::json!(["linkedin.com", "www.linkedin.com"]);
+        manifest["contributes"]["channel"]["syndication"]["signals"] = signals;
+    });
+    let sent = pressing(&site, recordings["publish"].as_array().unwrap(), false).await;
+    let live = "https://www.linkedin.com/pulse/an-article-abcde/";
+    assert!(posted(&sent).contains(&("social", live)), "{sent:?}");
+    assert!(went_on(&site));
+    let record = site.record();
+    assert_eq!((record.state, record.remote.unwrap().url, record.handoff), (State::Posted, live.to_string(), None));
+    assert!(std::fs::read_to_string(site.dir.path().join("a.md")).unwrap().contains(live), "written to syndicated:");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
