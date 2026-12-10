@@ -71,6 +71,7 @@ All notable changes to moss will be documented here.
 - A domain bought in the app is now attached to the site. The attach could be lost: saving the new domain starts a preview build whose domain check ran at the same moment, and the purchase's own check was turned away and forgotten, so the name kept answering "Domain registered with moss". Your own checks (a purchase, a publish, a settings save) now wait for a running check instead of being refused, and a failed one is logged.
 - A domain moss hosts is marked connected only once the server has it attached to the site, and a publish asks the server whether it is attached instead of trusting that the address answers: a bought name that was never attached answers from the server's holding page, which made every later publish skip the attach. A site marked connected by an earlier version while its name is still unattached is attached on its next publish.
 - The domain panel no longer asks the server for a Domain Connect link for a domain bought through moss, which the server refuses on every check.
+- On a phone, a tap on a row of a listing in the footer (`![[folder/|style:list]]` in `footer.md`) opens that row. Each row's link reached 16px past its box into the next row, and Safari gave the tap to the next row's link; the link is now its own 44px-tall box, so rows never overlap, also when a theme sets the card to `display: contents`.
 
 ## [0.15.34] - 2026-12-08
 

@@ -160,3 +160,4 @@ header-width
 header-width:notes
 header-none:bare
 masonry-listing
+touch-targets:footer-listing

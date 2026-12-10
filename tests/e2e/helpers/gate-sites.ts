@@ -3313,6 +3313,29 @@ Written by [an editor](/editor) for this scratch site.
   },
 };
 
+// A footer whose rows come from a listing embed, not a markdown list: each
+// row is a `.moss-card` holding one link, with none of the list's spacing.
+export const TOUCH_TARGETS_FOOTER_LISTING_GATE: ScratchSiteSpec = {
+  name: "touch-targets-footer-listing-gate",
+  files: {
+    "index.md": `---
+title: Footer Touch Targets (listing)
+uid: "ttf00301"
+---
+
+# Footer Touch Targets
+`,
+    "footer.md": `![[nodes/|style:list,sort:title]]
+`,
+    "nodes/alpha.md": `---\ntitle: Alpha\n---\n\nText.\n`,
+    "nodes/beta.md": `---\ntitle: Beta\n---\n\nText.\n`,
+    "nodes/gamma.md": `---\ntitle: Gamma\n---\n\nText.\n`,
+    "nodes/delta.md": `---\ntitle: Delta\n---\n\nText.\n`,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": null,
+  },
+};
+
 // The generated fallback: no footer.md, one page opts into the default
 // footer link list via \`footer: true\` frontmatter (nav.rs's own condition
 // for populating it). Kept as its own site rather than a second case in the

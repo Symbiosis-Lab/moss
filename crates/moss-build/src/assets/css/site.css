@@ -2001,8 +2001,9 @@ footer.container hr {
   footer.container a {
     position: relative;
   }
-  /* The colophon's link carries its own padded hit area. */
-  footer.container a:where(:not(.moss-colophon a))::after {
+  /* The colophon's link carries its own padded hit area, and so does a
+     listing's row link below. */
+  footer.container a:where(:not(.moss-colophon a, .moss-card[data-shape="minimal"] > a))::after {
     content: "";
     position: absolute;
     inset-block: -16px;
@@ -2016,6 +2017,15 @@ footer.container hr {
      a single short word. */
   footer.container li a::after {
     inset-inline: -16px;
+  }
+  /* A listing's row (`![[folder/|style:list]]`) gets none of the list's
+     spacing, so a reach past its box lands on the next row, and WebKit gives
+     the tap to whichever link paints last. The row's link is the hit area
+     itself instead: it is a `.moss-prefix-link` flex box, so its padding is in
+     flow, and in-flow boxes never overlap whatever spacing a theme sets, even
+     when a theme makes the card `display: contents`. */
+  footer.container .moss-card[data-shape="minimal"] > a {
+    padding-block: max(0px, (44px - 1lh) / 2);
   }
 }
 
