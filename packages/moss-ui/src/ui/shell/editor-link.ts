@@ -245,10 +245,14 @@ export class EditorLink {
 
   private onPreviewPage(page: PreviewUrlChangedEvent): void {
     if (!this.host.editorIsOpen() || page.urlPath !== this.liveUrlPath()) return;
-    this.hold('pageSwitch');
     // The page on screen answered again: that need not be the file the editor
-    // has open (a rebuild after the user created and opened a new file).
-    if (page.isReload && this.waitingOn !== page.urlPath) return;
+    // has open (a rebuild after the user created and opened a new file). Its
+    // scroll restore must not move the editor, but a click on it still counts.
+    if (page.isReload && this.waitingOn !== page.urlPath) {
+      this.hold('scrollSync');
+      return;
+    }
+    this.hold('pageSwitch');
     this.forward(page);
   }
 
