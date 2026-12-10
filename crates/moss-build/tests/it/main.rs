@@ -112,6 +112,7 @@ mod home_map_nav_note_test;
 mod home_tagline_test;
 mod image_title_test;
 mod img_contract_test;
+mod import_failures_test;
 mod inline_subscribe_scope_test;
 mod interchangeable_forms_test;
 mod json_feed_test;

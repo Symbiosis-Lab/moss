@@ -771,3 +771,7 @@ fn pictures_in_order(markdown: &str, media_urls: &std::collections::HashSet<Stri
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "failure_tests.rs"]
+mod failure_tests;
