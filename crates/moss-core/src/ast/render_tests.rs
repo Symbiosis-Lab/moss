@@ -300,6 +300,30 @@ fn renders_callout_falls_back_to_default_title() {
 }
 
 #[test]
+fn a_title_less_abstract_callout_is_a_lede_with_no_label() {
+    for kind in ["abstract", "summary", "tldr"] {
+        let html = render_md(&format!("> [!{kind}]\n> We build the web we want to live in.\n\nMore.\n"));
+        assert!(html.contains(r#"<div class="callout" data-type="abstract">"#), "{html}");
+        assert!(!html.contains("callout-title"), "no label when the author gave none: {html}");
+        assert!(html.contains("We build the web"), "{html}");
+    }
+}
+
+#[test]
+fn a_titled_abstract_or_title_less_note_keeps_its_label() {
+    let note = render_md("> [!note]\n> Body.\n");
+    assert!(note.contains(r#"<div class="callout-title">Note</div>"#), "{note}");
+    let titled = render_md("> [!abstract] In short\n> Body.\n");
+    assert!(titled.contains(r#"<div class="callout-title">In short</div>"#), "{titled}");
+}
+
+#[test]
+fn a_folded_title_less_abstract_callout_keeps_its_summary() {
+    let html = render_md("> [!abstract]-\n> Body.\n");
+    assert!(html.contains(r#"<summary class="callout-title">Abstract</summary>"#), "{html}");
+}
+
+#[test]
 fn folded_callout_renders_closed_details_with_summary_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,

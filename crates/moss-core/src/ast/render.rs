@@ -13,7 +13,7 @@
 use super::document::{BlockMeta, Document};
 use super::footnotes::{self, FootnoteCtx};
 use super::hooks::{escape_attr, escape_text, HeadingMarks, ImageAttrs, RenderHooks};
-use super::node::{Block, ColumnAlignment, Fold, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Fold, Inline};
 use super::url::Url;
 use crate::i18n::passage::{render_text, Passage, PassageMarks};
 
@@ -442,19 +442,23 @@ fn render_block<H: RenderHooks + ?Sized>(
             out.push_str(">\n");
             // Title slot: prefer the parser-extracted title; fall back
             // to the kind's capitalized default.
-            let display_title = title
-                .as_deref()
-                .map(|t| t.trim())
-                .filter(|t| !t.is_empty())
-                .map(|t| escape_text(t))
-                .unwrap_or_else(|| kind.default_title().to_string());
-            out.push_str(r#"  <"#);
-            out.push_str(title_tag);
-            out.push_str(r#" class="callout-title">"#);
-            if let Some(h) = heading { hooks.render_heading(out, h.level, HeadingMarks { id: h.id.as_deref(), legacy_id: h.legacy_id.as_deref(), contents_end: false, contents_label: None, named: false }, None, &display_title) } else { out.push_str(&display_title) }
-            out.push_str("</");
-            out.push_str(title_tag);
-            out.push_str(">\n");
+            let authored = title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+            // A title-less, unfolded abstract is a lede: "Abstract" over it
+            // says nothing. Every other kind's label carries its meaning,
+            // and a folded callout needs its <summary>.
+            let lede = authored.is_none() && heading.is_none() && fold.is_none() && *kind == CalloutKind::Abstract;
+            if !lede {
+                let display_title = authored
+                    .map(escape_text)
+                    .unwrap_or_else(|| kind.default_title().to_string());
+                out.push_str(r#"  <"#);
+                out.push_str(title_tag);
+                out.push_str(r#" class="callout-title">"#);
+                if let Some(h) = heading { hooks.render_heading(out, h.level, HeadingMarks { id: h.id.as_deref(), legacy_id: h.legacy_id.as_deref(), contents_end: false, contents_label: None, named: false }, None, &display_title) } else { out.push_str(&display_title) }
+                out.push_str("</");
+                out.push_str(title_tag);
+                out.push_str(">\n");
+            }
             // The box itself always survives: its title is text the AUTHOR
             // typed, and hoisting a footnote definition moves the note — it
             // must not delete the prose around it. What goes is the empty
