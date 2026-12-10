@@ -17,7 +17,9 @@ describe("inlineCss", () => {
     vi.stubGlobal("fetch", async (url: string) => {
       const href = url.split("?")[0];
       if (!(href in files)) throw new Error(url);
-      return new Response(files[href]);
+      // jsdom's FileReader rejects the Node Blob a real Response.blob() gives under Node 23.
+      const body = new Blob([files[href]]);
+      return { text: async () => files[href], blob: async () => body };
     });
     const css = await inlineCss('@import url("/_moss/theme/style.abc.css?v=1") layer(themes);\nh1 { color: red }', "http://site.test/page");
     expect(css).toMatch(/^@layer themes \{ /);
