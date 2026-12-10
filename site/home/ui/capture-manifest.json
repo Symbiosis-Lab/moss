@@ -2,7 +2,7 @@
   "captured_on": "2026-09-18",
   "harvest_commit": "2604e46c3dbda4e83c52523f4611f9398b7fbe6d",
   "app_editor_source": {
-    "commit": "f9245760d47ee0e6984ba7a87222452a62e4ed93",
+    "commit": "594aa3a669bc8dc479ae67b212d95c98804e9acc",
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
