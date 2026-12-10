@@ -17,6 +17,16 @@ import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 const trustCommands = vi.hoisted(() => ({ setFolderTrust: vi.fn(), getFolderTrust: vi.fn() }));
 vi.mock("../../../platform/plugin-trust", () => trustCommands);
+const mossEventHandlers = vi.hoisted(() => new Map<string, Set<(msg: { kind: string; payload: unknown }) => void>>());
+vi.mock("@symbiosis-lab/moss-ui/ui/utils/moss-events", () => ({
+  onMossEvent: (kind: string, handler: (msg: { kind: string; payload: unknown }) => void) => {
+    const set = mossEventHandlers.get(kind) ?? new Set();
+    set.add(handler);
+    mossEventHandlers.set(kind, set);
+    return Promise.resolve(() => set.delete(handler));
+  },
+}));
+const fireMossEvent = (kind: string, payload: unknown) => mossEventHandlers.get(kind)?.forEach((h) => h({ kind, payload }));
 // Once for the file: each call adds a chip listener and a locale subscription.
 initFolderTrust(() => "/Users/a/Sites/Notes");
 
@@ -465,6 +475,43 @@ describe("PublicationManager", () => {
       chosen.set('matters', 'left-out');
       onPost();
       await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge')).toBeNull());
+    });
+
+    test("an address added to or taken out of syndicated: on disk changes the mark without opening the page again", async () => {
+      chosen.set('matters', 'post');
+      onPost();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+
+      chosen.set('matters', 'copied');
+      fireMossEvent('FileChanged', { modified_paths: ['posts/other.md'] });
+      await Promise.resolve();
+      expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull();
+
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--check')).not.toBeNull());
+
+      chosen.set('matters', 'post');
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+    });
+
+    test("the change a click writes to the page's file does not repaint the mark from a read taken before the write", async () => {
+      chosen.set('matters', 'left-out');
+      onPost();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge')).toBeNull());
+
+      let finish!: () => void;
+      const base = invokeMock.getMockImplementation()!;
+      invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'set_post_channel') return new Promise((resolve) => { finish = () => resolve(base(cmd, args)); });
+        return base(cmd, args);
+      });
+      button().click();
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      // The watcher names the page while the write is still in flight; a read now sees the file before it.
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      finish();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
     });
 
     describe("a gray or amber network", () => {
