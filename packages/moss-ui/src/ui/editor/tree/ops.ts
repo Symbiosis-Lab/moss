@@ -357,7 +357,7 @@ export class TreeOps {
       const active = activePath !== null && paths.includes(activePath)
         ? { from: activePath, predictedTo: childPath(targetDirRel, baseName(activePath)) }
         : null;
-      if (active !== null) host.documents.retarget(active.from, active.predictedTo, 'starting');
+      const settle = active !== null ? host.documents.retarget(active.from, active.predictedTo, 'starting') : () => {};
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
       // A tree refresh can list a destination while the command runs, so the
       // retarget below happens before the move's record closes.
@@ -382,7 +382,7 @@ export class TreeOps {
           if (move !== null) host.documents.retarget(move.from, move.to, 'done');
           return { result: moved, activeMove: move };
         },
-      );
+      ).finally(settle);
       result = moving.result;
       const { activeMove } = moving;
       await host.refresh.refreshTree();

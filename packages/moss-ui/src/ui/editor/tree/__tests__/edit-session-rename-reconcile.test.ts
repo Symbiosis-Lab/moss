@@ -148,7 +148,7 @@ describe('commitRename ordering survives reconcileSnapshot', () => {
         file(`${ROOT}/about.md`),
       ], { name: 'Mira Vale' }) });
       await fileTree.refreshAndRender();
-      return { status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-2' } };
+      return { status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-2' } };
     });
 
     await fileTree.renameThroughTree(`${ROOT}/blocks.md`, `${ROOT}/blocks/blocks.md`);
@@ -172,7 +172,7 @@ describe('commitRename ordering survives reconcileSnapshot', () => {
       await fileTree.refreshAndRender();
       return { status: 'ok', data: {
         moved: [{ old_path: `${ROOT}/blocks.md`, new_path: `${ROOT}/posts/blocks.md` }],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-3',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-3',
       } };
     });
 

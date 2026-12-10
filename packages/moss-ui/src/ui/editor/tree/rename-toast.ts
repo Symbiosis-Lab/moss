@@ -236,8 +236,8 @@ export async function performRenameUndo(host: RenameUndoHost, summary: RenameToa
       return to === activePathNow ? null : { from: activePathNow, to };
     })();
 
-    if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to, 'starting');
-    const undoResult = await host.undoRename(summary.undo_id);
+    const settle = activeMove !== null ? host.documents.retarget(activeMove.from, activeMove.to, 'starting') : () => {};
+    const undoResult = await host.undoRename(summary.undo_id).finally(settle);
     if (undoResult.status !== 'ok') throw new Error(undoResult.error);
 
     if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to, 'done');

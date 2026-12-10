@@ -2317,7 +2317,7 @@ describe('FileTree row identity and the double-click', () => {
     // editor:file-renaming must fire BEFORE the disk rename so editor-main
     // can register pending paths and silence the watcher's file-changed echo.
     expect(renaming).toHaveBeenCalledTimes(1);
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath });
+    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath, settled: expect.any(Promise) });
     expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(
       renamed.mock.invocationCallOrder[0],
     );
@@ -2394,7 +2394,7 @@ describe('FileTree row identity and the double-click', () => {
     });
     // Lifecycle: renaming BEFORE renamed (so editor-main can register pending
     // before the move), and the canonical rename-complete broadcast fires.
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
+    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md', settled: expect.any(Promise) });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
     expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
     expect(renameComplete).toHaveBeenCalledTimes(1);

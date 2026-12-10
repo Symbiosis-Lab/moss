@@ -36,17 +36,16 @@ export class PendingRenames {
 
   constructor(private readonly backstopMs: number = RENAME_ECHO_BACKSTOP_MS) {}
 
-  /** Announce a rename that is about to go out. It stays in flight until
-   *  `armBackstops`: the move's own command can outlast the backstop. */
-  register(from: string, to: string): void {
-    this.live.push({ from, to });
-  }
-
-  /** The moves' commands have returned: start each waiting record's backstop. */
-  armBackstops(): void {
-    for (const record of this.live) {
-      if (!this.timers.has(record)) this.timers.set(record, setTimeout(() => this.retire(record), this.backstopMs));
-    }
+  /** Announce a rename that is about to go out. It stays in flight while
+   *  `settled` is pending (the move's command can outlast the backstop); the
+   *  backstop starts once it settles, either way. */
+  register(from: string, to: string, settled: Promise<unknown>): void {
+    const record: PendingRename = { from, to };
+    this.live.push(record);
+    const arm = () => {
+      if (this.live.includes(record)) this.timers.set(record, setTimeout(() => this.retire(record), this.backstopMs));
+    };
+    void settled.then(arm, arm);
   }
 
   /** Whether `path` is either side of a rename still in flight. Unlike

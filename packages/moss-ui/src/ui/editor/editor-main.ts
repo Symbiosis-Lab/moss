@@ -602,8 +602,6 @@ function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
 /** Renames moss issued that the watcher has not yet echoed back. Retired by
  *  the matching echo; see pending-renames.ts for why that is not a clock. */
 const pendingRenames = new PendingRenames();
-// Every rename registers under the commit hold, and the hold lifts once its command returns.
-onHoldChange(() => { if (!isHeldFor('commit')) pendingRenames.armBackstops(); });
 
 /**
  * Flash the breadcrumb segment for `path` with the shared just-committed
@@ -1176,8 +1174,8 @@ async function init(): Promise<void> {
       // what jumps the editor to home: resolveUrlForFile returns null
       // pre-rebuild, navigate-preview falls back to '/', and the preview→
       // editor sync re-loads the home file.
-      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string }>) =>
-        pendingRenames.register(e.detail.oldPath, e.detail.newPath)) as unknown as EventListener);
+      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string; settled: Promise<unknown> }>) =>
+        pendingRenames.register(e.detail.oldPath, e.detail.newPath, e.detail.settled)) as unknown as EventListener);
       document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
         // Ordering invariant:
         // this handler runs SYNCHRONOUSLY from FileTree.commitRename BEFORE
@@ -1649,7 +1647,7 @@ async function init(): Promise<void> {
         // heading rename rewrites links project-wide, keeps the entry's
         // identity and fires the rename lifecycle like any other rename.
         renameEntry: renameViaTree,
-        registerPendingRename: (from, to) => pendingRenames.register(from, to),
+        registerPendingRename: (from, to, settled) => pendingRenames.register(from, to, settled),
         setTitleField,
       });
       // The tree's rename updates the editor in place; a file-selected here
@@ -1677,7 +1675,7 @@ async function init(): Promise<void> {
     currentFilePath: () => currentFilePath(),
     upsert: (rel) => registry?.upsert(rel, false) ?? null,
     pathOf: (id) => registry?.pathOf(id) ?? null,
-    registerPendingRename: (from, to) => pendingRenames.register(from, to),
+    registerPendingRename: (from, to, settled) => pendingRenames.register(from, to, settled),
     renameEntry: renameViaTree,
     showInPreview: (rel) => void previewFollower?.navigate(rel, engine.resolveExpectedUrlForFile),
     setTitleField,

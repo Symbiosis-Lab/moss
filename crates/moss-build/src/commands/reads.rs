@@ -143,8 +143,15 @@ pub async fn compute_heading_state(
     host: &dyn CommandHost,
     a: HeadingStateArgs,
 ) -> Result<moss_core::heading::HeadingState, String> {
-    let path = resolve(host, &a.file_path)?;
-    Ok(crate::editor::content::compute_heading_state_inner(&lossy(&path), &a.frontmatter, &a.body))
+    // Site-relative, so the site home is told from a folder's home.
+    let (path, root_name) = match host.folder() {
+        Some(_) if matches!(host.scope(), EditorScope::Site) => {
+            let (root, rel) = site_relative(host, &a.file_path)?;
+            (rel, root.file_name().and_then(|n| n.to_str()))
+        }
+        _ => (lossy(&resolve(host, &a.file_path)?), None),
+    };
+    Ok(crate::editor::content::compute_heading_state_inner(&path, root_name, &a.frontmatter, &a.body))
 }
 
 pub async fn describe_source_role(host: &dyn CommandHost, a: FileArgs) -> Result<SourceRole, String> {
