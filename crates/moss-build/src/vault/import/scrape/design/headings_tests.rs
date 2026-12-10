@@ -150,3 +150,37 @@ fn a_size_in_a_style_attribute_counts() {
     let page = guild_page("p{margin:0}", "", &format!(r#"<div style="font-size:40px">Tidy title</div><p>{BODY_TEXT}</p>"#));
     assert_eq!(promote_sized_blocks(&page, &scale_of(&page)).1[0].to_string(), "h1: Tidy title");
 }
+
+/// A home page shaped like a landing page: a hero title, a section title and a call to action.
+fn landing() -> String {
+    let sheet = "h1{font-size:53px}h2{font-size:28px}h3{font-size:20px}.hero,.section{font-size:53px}.cta{font-size:20px}.body{font-size:14px}";
+    let main = format!(
+        r#"<div class="hero">Meet the Guild</div><p class="body">{ANSWER}</p><div class="section">Events around the world</div><p class="body">{ANSWER}</p><a class="cta" href="/principles/">Read the principles</a>"#
+    );
+    guild_page(sheet, "", &main)
+}
+
+#[test]
+fn only_the_first_promoted_block_of_a_page_stays_a_first_level_heading() {
+    let md = extract_article(&landing(), PAGE).markdown;
+    let l = lines(&md);
+    assert!(l.contains(&"# Meet the Guild"), "{md}");
+    assert!(l.contains(&"## Events around the world"), "{md}");
+    assert!(l.contains(&"### [Read the principles](/principles/)"), "{md}");
+    let page = landing();
+    let shown: Vec<String> = promote_sized_blocks(&page, &scale_of(&page)).1.iter().map(ToString::to_string).collect();
+    assert_eq!(shown, ["h1: Meet the Guild", "h2: Events around the world", "h3: Read the principles"]);
+}
+
+#[test]
+fn a_first_level_block_after_a_lower_one_is_a_second_level_heading() {
+    let sheet = ".big{font-size:40px}.mid{font-size:20px}";
+    assert_eq!(promoted(sheet, r#"<div class="mid">A</div><div class="big">B</div>"#), ["h3: A", "h2: B"]);
+    assert_eq!(promoted(sheet, r#"<div class="big">A</div><div class="big">B</div>"#), ["h1: A", "h2: B"]);
+}
+
+#[test]
+fn a_page_with_a_heading_in_its_content_is_not_measured_at_all() {
+    let page = guild_page(BIG, "", &format!(r#"<h2>Real</h2><div class="big">Tidy title</div><p>{BODY_TEXT}</p>"#));
+    assert!(HeadingScale::of_page(&page).is_none());
+}
