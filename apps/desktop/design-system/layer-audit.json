@@ -366,7 +366,7 @@
     "scope": "app",
     "selector": ".moss-modal",
     "file": "@symbiosis-lab/moss-ui/ui/styles/shared/modal.css",
-    "line": 142,
+    "line": 146,
     "level": 3,
     "chrome": false,
     "z": "calc(var(--z-modal) + 1)",

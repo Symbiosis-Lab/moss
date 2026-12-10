@@ -187,7 +187,13 @@ test("with any modal open the divider still drags, and the dialog box keeps its 
   await page.addScriptTag({ content: modalBundle });
   const dialog = page.locator(".moss-modal.visible");
   await expect(dialog).toBeVisible();
-  await expect.poll(async () => Math.round((await dialog.boundingBox())!.x)).toBe(16);
+  // The seam is the band's left edge. The band is under 480px, so the dialog spares no margin except on the seam side: it keeps the
+  // divider's grab zone clear there and may touch the window's far edge.
+  const grab = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--moss-divider-width")));
+  expect(grab).toBeGreaterThan(0);
+  await expect.poll(async () => Math.round((await dialog.boundingBox())!.x)).toBe(grab);
+  const box = (await dialog.boundingBox())!;
+  expect(Math.round(box.x + box.width)).toBe(420);
 
   await page.evaluate(() => { window.dividerCalls.length = 0; });
   await page.mouse.move(3, 400);
