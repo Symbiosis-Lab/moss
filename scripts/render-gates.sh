@@ -380,6 +380,14 @@ if [ "$needs_bin" = true ]; then
   }
 fi
 
+# One launch per engine before any gate: a browser that cannot start refuses
+# the run in seconds, not once per test.
+# shellcheck disable=SC2086
+node scripts/browser-launch-probe.mjs ${PROJECT:-chromium webkit firefox} || {
+  echo "a browser above cannot launch; run the others with --project <engine>" >&2
+  exit 1
+}
+
 # A display wrapper is a Linux concern for a real windowed app; `moss-cli
 # build` opens none, so nothing here needs xvfb even on Linux CI.
 

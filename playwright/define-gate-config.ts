@@ -13,36 +13,18 @@
 // used to be that shape; see its own file for what that broke).
 import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { MOSS_BIN, mossEnv } from '../tests/e2e/helpers/scratch-site';
+import { launchOptions } from './engine-launch.mjs';
 
 type Engine = 'chromium' | 'webkit' | 'firefox';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-// A healthy launch takes about a second. Playwright relaunches the browser for
-// every test after a failed launch, so its 3-minute default turns one browser
-// that cannot start into hours of a run doing nothing.
-const LAUNCH_TIMEOUT_MS = 30_000;
-
-// macOS Firefox looks up ~/Downloads at startup. Where the process running the
-// tests has no Files and Folders grant, that lookup waits on a consent prompt
-// nobody answers and the launch never finishes. A scratch home keeps Firefox
-// off the user's own folders.
-const firefoxHome = resolve(repoRoot, 'target/test-tmp/firefox-home');
-mkdirSync(firefoxHome, { recursive: true });
-
 const ENGINE_PROJECT: Record<Engine, NonNullable<PlaywrightTestConfig['projects']>[number]> = {
-  chromium: { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { timeout: LAUNCH_TIMEOUT_MS } } },
-  webkit: { name: 'webkit', use: { ...devices['Desktop Safari'], launchOptions: { timeout: LAUNCH_TIMEOUT_MS } } },
-  firefox: {
-    name: 'firefox',
-    use: {
-      ...devices['Desktop Firefox'],
-      launchOptions: { timeout: LAUNCH_TIMEOUT_MS, env: { ...process.env, CFFIXED_USER_HOME: firefoxHome } },
-    },
-  },
+  chromium: { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: launchOptions('chromium') } },
+  webkit: { name: 'webkit', use: { ...devices['Desktop Safari'], launchOptions: launchOptions('webkit') } },
+  firefox: { name: 'firefox', use: { ...devices['Desktop Firefox'], launchOptions: launchOptions('firefox') } },
 };
 
 /** A scratch site built by `buildScratchSite`, served over a throwaway `http.server`. */
