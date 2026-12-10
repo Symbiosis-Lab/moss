@@ -424,25 +424,32 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
     )
 }
 
-/// The hosts the site itself is served at: the address the person typed in
-/// `.moss/config.toml` and the `www.` its CDN answers on, else its own name on
-/// moss hosting. Never an address a publish reported or `MOSS_SITE_URL` named:
-/// plugin code can choose the first, and the second is not the site.
+/// The hosts the site itself answers at: the address the person typed in
+/// `.moss/config.toml` with its `www.` form, and its own name on moss hosting
+/// while moss hosts it, since that name redirects to the typed address and
+/// every hop of a redirect is checked. Never an address a publish reported or
+/// `MOSS_SITE_URL` named: plugin code can choose the first, and the second is
+/// not the site.
 fn own_site_hosts(project_path: &str) -> Vec<String> {
     use crate::build::{site_config, site_url::SiteUrl};
     let Ok(address) = site_config::read_project_config(project_path).and_then(|c| c.site_address()) else { return Vec::new() };
     let recorded = site_config::get_domain_config(project_path).unwrap_or_default();
+    let mut hosts = Vec::new();
     if let Some(address) = address {
         let Some(typed) = SiteUrl::parse(&address).ok().filter(SiteUrl::is_deployed) else { return Vec::new() };
-        let served = typed.clone().served(recorded.cdn_status.as_deref() == Some("active")).ok();
-        return std::iter::once(typed).chain(served).map(|url| url.host_name().to_string()).collect();
+        let name = typed.host_name();
+        let at_root = crate::build::site_meta::mount::Mount::of_site_url(typed.as_str()).is_root();
+        hosts.push(name.to_string());
+        hosts.extend((at_root && !name.starts_with("www.")).then(|| format!("www.{name}")));
     }
-    let Some(id) = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()) else { return Vec::new() };
-    let hosts = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}"));
-    let hosts: Vec<String> = hosts.collect();
-    let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
-    let answered = answered.as_ref().and_then(|url| hosts.iter().find(|host| url.host_str() == Some(host)));
-    answered.or(hosts.first()).cloned().into_iter().collect()
+    let moss_hosts = recorded.site_id.as_deref().filter(|id| recorded.served_by_moss() && crate::deploy::validate_site_id(id).is_ok()).map(|id| {
+        let own: Vec<String> = site_config::resolve_environment(project_path).site_suffixes().iter().map(|suffix| format!("{id}{suffix}")).collect();
+        let answered = recorded.site_url.as_deref().and_then(|url| url::Url::parse(url).ok());
+        let answered = answered.as_ref().and_then(|url| own.iter().find(|host| url.host_str() == Some(host)));
+        answered.or(own.first()).cloned()
+    });
+    hosts.extend(moss_hosts.flatten());
+    hosts
 }
 
 /// The engine's `fetch` global (fetch_shim.rs).
@@ -2381,6 +2388,15 @@ mod tests {
         assert!(!reach(&elsewhere, "https://blog.mosspub.page/"));
         let reported = folder("[site]\n", "[deployment]\nsite_id = \"blog\"\nsite_url = \"https://chosen-by-plugin.example\"\n");
         assert!(!reach(&reported, "https://chosen-by-plugin.example/"));
+        // Pictures linked at the moss host redirect to the typed domain, and every hop is checked.
+        let redirected = folder("[site]\ndomain = \"example.org\"\n", "[deployment]\nsite_id = \"blog\"\nlast_deployment_url = \"https://blog.mosspub.page\"\n");
+        for url in ["https://blog.mosspub.page/assets/a.jpg", "https://example.org/assets/a.jpg", "https://www.example.org/assets/a.jpg"] {
+            assert!(reach(&redirected, url), "{url}");
+        }
+        assert!(!reach(&redirected, "https://other.mosspub.page/") && !reach(&redirected, "https://api.example.org/"));
+        let typed_elsewhere = folder("[site]\ndomain = \"example.org\"\n[hooks]\ndeploy = \"onion\"\n", "[deployment]\nsite_id = \"blog\"\n");
+        assert!(reach(&typed_elsewhere, "https://example.org/a.jpg"));
+        assert!(!reach(&typed_elsewhere, "https://blog.mosspub.page/a.jpg"));
     }
 
     /// In its own process: the variable would reach every other test's builds.
@@ -2398,9 +2414,7 @@ mod tests {
         // allow:raw_write a test fixture in a temporary folder
         std::fs::write(dir.path().join(".moss/config.toml"), "[site]\nurl = \"https://example.org\"\n").unwrap();
         assert_eq!(crate::build::site_url::resolve_for_project(dir.path().to_str().unwrap(), None).unwrap().as_str(), "https://named.example", "the premise");
-        let mut hosts = own_site_hosts(dir.path().to_str().unwrap());
-        hosts.dedup();
-        assert_eq!(hosts, ["example.org"]);
+        assert_eq!(own_site_hosts(dir.path().to_str().unwrap()), ["example.org", "www.example.org"]);
     }
 
     #[tokio::test]
