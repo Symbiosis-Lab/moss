@@ -1,8 +1,7 @@
 //! `sections` and `block_width` set under `[site]` reach a built page, and
 //! what moss adds after a page's own text stays outside its sections.
 
-#[path = "it/site.rs"]
-mod site;
+use crate::site;
 
 use site::Site;
 
