@@ -80,6 +80,9 @@ fn a_fills_end_is_a_word_and_two_counts() {
     use super::super::park::Line;
     let answer = json!({ "result": "refused", "placed": 2, "missing": ["https://mira.example/a.png"], "error": "My private title", "url": DRAFT_PAGE });
     assert_eq!(Line::fill_end(&Ok(answer), "yes").to_string(), "fill-end result=refused placed=2 missing=1 at=yes");
+    let refused = json!({ "result": "refused", "why": "no-change", "error": "My private title" });
+    assert_eq!(Line::fill_end(&Ok(refused), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=no-change");
+    assert_eq!(Line::fill_end(&Ok(json!({ "result": "refused", "why": "My private title" })), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "My private title" })), "no").to_string(), "fill-end result=other placed=0 missing=0 at=no");
     assert_eq!(Line::fill_end(&Err("My private title".into()), "unset").to_string(), "fill-end result=failed placed=0 missing=0 at=unset");
 }
