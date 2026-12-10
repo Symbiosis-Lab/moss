@@ -3576,11 +3576,9 @@ async readyToPublishFolder(folderPath: string) : Promise<Result<null, string>> {
 }
 },
 /**
- * The removals that would refuse a publish of `folder` right now: unexplained
- * and not accepted, each with its served address and structured cause. The
- * engine's own list, so the app asks the same question the gate does.
+ * The engine's own list, so the app asks the same question the gate does.
  */
-async getPendingRemovals(folder: string) : Promise<PendingRemoval[]> {
+async getPendingRemovals(folder: string) : Promise<PendingRemovals> {
     return await TAURI_INVOKE("get_pending_removals", { folder });
 },
 /**
@@ -3594,6 +3592,20 @@ async getPendingRemovals(folder: string) : Promise<PendingRemoval[]> {
 async acceptRemovedAddresses(folder: string, paths: string[]) : Promise<Result<string[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("accept_removed_addresses", { folder, paths }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Keep `from` working by sending it to `to`: only a line the gate proposes
+ * right now, since anything else is a stale modal or a caller writing
+ * arbitrary redirects into the site's config. The caller makes the folder
+ * ready to publish before it asks what is still pending.
+ */
+async addRedirect(folder: string, from: string, to: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_redirect", { folder, from, to }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -7594,6 +7606,12 @@ path: string;
  */
 address: string; cause: RemovalCause }
 /**
+ * What a publish of `folder` would lose right now: the removals that would
+ * refuse it (unexplained and not accepted), and the `[redirects]` lines that
+ * keep the moved ones, grouped as `moss deploy` proposes them.
+ */
+export type PendingRemovals = { removals: PendingRemoval[]; redirects: ProposedRedirect[] }
+/**
  * A plugin's PROPOSED advisory — pre-clamp.
  * 
  * Structurally identical to [`crate::advisory::Advisory`] but a DISTINCT type
@@ -8113,6 +8131,11 @@ total_files: number;
  * Detected homepage file path, if any
  */
 homepage_file: string | null }
+/**
+ * A `[redirects]` line that keeps moved addresses working: `from` = `to`,
+ * and the output paths of the pending removals it keeps.
+ */
+export type ProposedRedirect = { from: string; to: string; paths: string[] }
 /**
  * One part of the site the account serves.
  */

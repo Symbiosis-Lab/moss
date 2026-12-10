@@ -11,6 +11,7 @@ All notable changes to moss will be documented here.
 - `sections: true` (in a page's frontmatter, a folder's `cascade:` or under `[site]`) wraps each `##` heading of a page and what follows it, up to the next, in a `<section class="moss-section">` as wide as the window, with its text in the page's column; what comes before the first heading is a section of its own. A theme paints alternate sections with `.moss-section:nth-child(even of .moss-section)`, and the pages stay plain Markdown. Margin notes stay in the margin, and the endnotes and listings stay after the last section.
 - `block_width` (same three places) sets the width a page's top-level grids and fenced-div bands take when they carry no width word: `body`, `wide`, `page` or `screen`. The text column and its margin notes stay as they are, and the pictures in a widened block are fetched for its width. `content_width: screen` is now shorthand for `content_width: full` with `block_width: screen` and builds as before.
 - A callout title written as a heading (`> [!faq]- ### What is it?`) is that heading: it shows inside the callout's summary in the callout's own type size, takes an id from the page's heading ids like any other heading, and is listed in the page's contents.
+- In the app, the publish check's "old link has no redirect" row for a moved page has a Redirect button. It writes the `[redirects]` line moss proposes (one per folder moved together, one per other move), rebuilds, and the publish carries on once nothing is left. Before, the only ways out were Cancel and Publish anyway.
 
 ### Changed
 
@@ -56,6 +57,7 @@ All notable changes to moss will be documented here.
 - A site folder renamed to where a deleted site's folder used to be keeps its own plugin secrets, its trust answer and its caches. Before, it started over as a new folder on this computer, and its plugins asked for trust again.
 - A file saved while the preview was moving to another page, as when it is saved just as Publish is pressed, shows its new text once that move ends, including when the move is given up and the page stays on screen. It kept the old text until the page was opened again.
 - A save made in a folder just opened, while its first pictures are still being made, shows in the preview within the folder check's 20 seconds when the file watcher misses it. It showed only after every picture was done.
+- `moss migrate` on a site with a video says only what it changes. It sometimes printed its scratch build's own summary, and a "1 problem reported above" line with no problem above it.
 
 ## [0.15.34] - 2026-12-08
 

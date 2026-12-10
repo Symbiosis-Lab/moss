@@ -39,7 +39,8 @@ vi.mock("../../../bindings", () => ({
     deploySite: vi.fn(),
     pushSite: vi.fn(),
     acceptRemovedAddresses: vi.fn(),
-    getPendingRemovals: vi.fn().mockResolvedValue([]),
+    getPendingRemovals: vi.fn().mockResolvedValue({ removals: [], redirects: [] }),
+    addRedirect: vi.fn(),
     getDeployConfig: vi.fn().mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "github-pages" } }),
     getServerRows: vi.fn().mockResolvedValue({ status: "ok", data: { server: "sftp://you@example.com" } }),
     checkServer: vi.fn(),
@@ -7579,7 +7580,7 @@ describe("DeployHandler", () => {
     });
 
     async function clickPublish(pending: unknown[]): Promise<void> {
-      (commands.getPendingRemovals as any).mockResolvedValue(pending);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: pending, redirects: [] });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton();
       mockButton.click();
@@ -7596,7 +7597,7 @@ describe("DeployHandler", () => {
         status: "ok",
         data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
       });
-      (commands.getPendingRemovals as any).mockResolvedValue([feed]);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [feed], redirects: [] });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["matters"], isOnArticle: true, articleSourcePath: "posts/hello.md" });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
@@ -7628,7 +7629,7 @@ describe("DeployHandler", () => {
     test("Publish anyway accepts the rows shown and the same click's publish continues", async () => {
       await clickPublish([feed]);
       await vi.waitFor(() => expect(modal()).not.toBeNull());
-      (commands.getPendingRemovals as any).mockResolvedValue([]); // the engine now has it accepted
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [], redirects: [] }); // the engine now has it accepted
       button("publish-anyway").click();
       await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
       expect(commands.acceptRemovedAddresses).toHaveBeenCalledTimes(1);
@@ -7640,7 +7641,7 @@ describe("DeployHandler", () => {
       await clickPublish([feed]);
       await vi.waitFor(() => expect(modal()).not.toBeNull());
       // The engine accepts only the shown path; the rebuild's new one is still pending.
-      (commands.getPendingRemovals as any).mockResolvedValue([atom]);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [atom], redirects: [] });
       button("publish-anyway").click();
       await vi.waitFor(() => expect(rowsShown()).toEqual(["/atom.xml"]));
       expect(commands.acceptRemovedAddresses).toHaveBeenCalledWith("/test/folder", ["feed.xml"]);
