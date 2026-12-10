@@ -178,16 +178,16 @@ pub fn extract_article_with_snapshot(
     for url in extract_localizable_embed_urls(&markdown) {
         media_urls.insert(url);
     }
-    // Ensure the og:image URL is queued for download so the cover selection
-    // in `scrape::run` can find it in `remote_to_local` after the asset
+    // Ensure the og:image URL is queued for download so the cover chosen by
+    // `metadata::cover_source` can be found in `remote_to_local` after the asset
     // loop. og:image is always an absolute URL — resolve against base anyway
     // to normalise trailing slashes, but fall back to inserting it verbatim.
     if let Some(ref og_url) = metadata.og_image {
         let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
         let abs = crate::vault::import::media::original_media_url(&abs).unwrap_or(abs);
         media_urls.insert(abs.clone());
-        // Keep og_image in the resolved form: the cover selection in
-        // `scrape::run` uses it as a lookup key into maps keyed by the
+        // Keep og_image in the resolved form: the chosen cover is used as a
+        // lookup key into maps keyed by the
         // resolved URL, and the two forms differ whenever Url::to_string
         // normalizes (percent-encoding of non-ASCII paths, trailing slashes).
         metadata.og_image = Some(abs);

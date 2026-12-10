@@ -40,6 +40,7 @@ All notable changes to moss will be documented here.
 - A refused form at the very end of a page, such as the subscribe form in the footer, now lifts its reason above an iPhone's keyboard and Safari's address bar.
 - A Ghost site whose theme draws its own members-only lock box now imports those posts as members-only and empty, ready for the export, instead of with the lock text as their body. The old platform's footer credit ("Published with …", "Powered by …") no longer comes across.
 - `moss guide <topic> "<start of a heading>"` opens the section when one heading starts that way.
+- `moss import <site> --recursive`: posts without a picture of their own no longer all take the home page's share image as their cover; they come in with no cover.
 
 ## [0.15.34] - 2026-12-08
 

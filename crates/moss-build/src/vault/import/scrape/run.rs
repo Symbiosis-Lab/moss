@@ -377,6 +377,9 @@ pub(crate) async fn scrape_into(
     // Where the site's chrome is read from: the start page, else the first page.
     let mut home_page: Option<HomePage> = None;
     let mut post_html: Option<String> = None;
+    // The start page's `og:image`: the share image a builder gives every page
+    // that declares none, so a page carrying it took no cover of its own.
+    let mut site_image: Option<String> = None;
 
     while let Some(url) = state.frontier.pop() {
         if state.frontier.is_visited(&url) {
@@ -546,22 +549,14 @@ pub(crate) async fn scrape_into(
             break 'page PageOutcome::Duplicate;
         }
 
-        // Prefer og:image for the card cover — it is explicitly declared for
-        // social sharing and is always the best choice. Fall back to the first
-        // in-order content image (never a header/nav/footer logo or an icon, see
-        // `metadata::fallback_cover`) when og:image is absent. We capture the REMOTE
-        // URL here so we can look up the local hash filename after the download
-        // loop below. If the chosen image's download fails, `cover_remote`
-        // simply isn't in the asset map and the `cover:` frontmatter stays
-        // unset — better than emitting a path pointing at a file that didn't
-        // land on disk.
-        let cover_remote = article
-            .metadata
-            .og_image
-            .clone()
-            .or_else(|| {
-                super::metadata::fallback_cover(&article.markdown, &article.metadata.chrome_images, &url)
-            });
+        // The REMOTE cover URL, looked up in the asset map after the downloads
+        // below; a cover whose download failed leaves `cover:` unset rather
+        // than pointing at a file that never landed.
+        // The start page is popped first, so it reads `site_image` unset.
+        let cover_remote = super::metadata::cover_source(&article.metadata, &article.markdown, &url, site_image.as_deref());
+        if norm_url(&url) == norm_url(&config.start_url) {
+            site_image = article.metadata.og_image.clone();
+        }
 
         let linked_files = linked_file_urls(&article.markdown, &url, &scope);
         // A picture is often linked as well as shown, so count each address once.
