@@ -16,6 +16,7 @@ All notable changes to moss will be documented here.
 - `nav_cta: true` on a page in the nav bar draws its link as a button, for a call to action such as "Donate" or "Get involved", in the phone menu too. The link carries `data-nav-cta`, so a theme restyles it with `.nav-links a[data-nav-cta]` instead of matching the page's address, which broke when the address changed.
 - `children_style: masonry` (or `style:masonry` in a folder embed) packs a grid's cards into columns at their own heights, each picture cover at its own shape, for testimonials or pictures of mixed shapes. Browsers with CSS grid lanes draw it (Safari 26.4 and later); the others show the plain grid in the same order. The listing carries `data-masonry` beside `data-layout="grid"`.
 - An embed of a folder that names no style (`![[voices/]]`) draws it in the `children_style` the folder's home page declares, as it already took that page's sort. The embed's own `style:` still wins.
+- `moss doctor --templates` (and bare `moss doctor`) names a folder with three or more dated pages that no template's `_template_folder` names, so the next page of that kind starts from a template. Where a template names no folder, the note names it and says to add the folder to it. It is information: the exit code stays 0, as with `--math`, and `--json` prints it under `templates`.
 
 ### Changed
 

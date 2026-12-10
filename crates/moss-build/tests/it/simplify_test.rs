@@ -241,7 +241,7 @@ fn every_site_default_builds_what_leaving_the_key_out_builds() {
 #[test]
 fn a_simplify_finding_alone_makes_doctor_report_a_problem() {
     let problem = |site: &Site| {
-        let only_simplify = moss_build::cli::doctor::Checks { math: false, surface: false, simplify: true };
+        let only_simplify = moss_build::cli::doctor::Checks { math: false, surface: false, simplify: true, templates: false };
         moss_build::cli::doctor::report(&site.root, only_simplify, false).1
     };
     assert!(!problem(&Site::new(&[("index.md", "---\ntitle: Home\n---\n")])));
