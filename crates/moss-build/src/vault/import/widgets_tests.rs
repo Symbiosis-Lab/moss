@@ -568,3 +568,21 @@ fn a_numbered_heading_keeps_its_number_unescaped() {
     assert!(md.contains("\n## Step 2. Water\n"), "{md}");
     assert!(md.contains("01\\. not a heading"), "{md}");
 }
+
+/// A server-rendered label splits its number from the dot with empty comments
+/// (`01<!-- -->.`), so no single text node starts with `01.`; the line must
+/// still be escaped, or it reads as a list numbered from 1.
+#[test]
+fn a_number_split_by_comments_still_reads_as_written() {
+    let label = r#"<div class="faq-section__header"><span class="faq-section__number">01<!-- -->.<!-- --> </span>Meetups</div>"#;
+    let md = run(&page("", label)).0;
+    assert!(md.contains("01\\. Meetups"), "{md}");
+}
+
+/// A heading read back as a paragraph keeps the escape a paragraph needs.
+#[test]
+fn a_numbered_heading_read_as_a_paragraph_keeps_its_escape() {
+    let long = "01. This heading runs on as a full paragraph of running text, long enough and ending in a full stop, so the reader takes it for a paragraph that a theme only styled large, which happens on pages built in a page builder where every block is a heading tag of some level.";
+    let md = run(&page("", &format!("<h2>{long}</h2>"))).0;
+    assert!(md.contains("01\\. This heading runs on"), "{md}");
+}
