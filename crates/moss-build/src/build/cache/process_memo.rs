@@ -72,14 +72,16 @@ impl MemoFile {
     }
 
     /// Not flushed: a torn or lost file costs the next process one full pass.
-    pub(crate) fn write<T: serde::Serialize>(&self, dir: &Path, value: &T) {
+    /// True when the file now holds `value`.
+    pub(crate) fn write<T: serde::Serialize>(&self, dir: &Path, value: &T) -> bool {
         let mut out = self.header().into_bytes();
         let written = serde_json::to_writer(&mut out, value)
             .map_err(std::io::Error::other)
             .and_then(|()| crate::build::io_utils::write_output(&self.path(dir), &out));
-        if let Err(e) = written {
+        if let Err(e) = &written {
             log::debug!("memo {} not kept in {}: {e}", self.name, dir.display());
         }
+        written.is_ok()
     }
 }
 

@@ -199,6 +199,42 @@ fn a_build_no_open_proved_reads_nothing_kept() {
     assert_eq!(stats.hits, 0, "nothing proved the seal, so nothing kept is replayed: {stats:?}");
 }
 
+/// The app keeps its cache in memory and never reads the file back, so each
+/// save must know which entries the file already holds: a second edit in one
+/// process appends that page, not the whole site again.
+#[test]
+fn a_second_edit_in_one_process_appends_only_its_page_to_the_kept_file() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let data = |root: &Path| -> Vec<(PathBuf, u64)> {
+        let mut files: Vec<_> = fs::read_dir(MossPaths::new(root).memo_dir()).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "data")).map(|p| { let len = fs::metadata(&p).unwrap().len(); (p, len) }).collect();
+        files.sort();
+        files
+    };
+    let mut checked = false;
+    for input in snapshot_inputs() {
+        let site = sealed_copy(&input);
+        let root = site.path();
+        let mut all = Vec::new();
+        pages(root, &mut all);
+        if all.len() < 4 {
+            continue;
+        }
+        let page = all.last().unwrap().clone();
+        build(root, edit(&page));
+        let first = data(root);
+        build(root, edit(&page));
+        let second = data(root);
+        assert_eq!(first.len(), 1, "one data file: {first:?}");
+        assert_eq!(second.len(), 1, "one data file: {second:?}");
+        assert_eq!(first[0].0, second[0].0, "the second edit appends to the same data file");
+        let grown = second[0].1 - first[0].1;
+        assert!(grown > 0 && grown * 2 < first[0].1, "{}: one page appended {grown} bytes to {} for {} pages", input.display(), first[0].1, all.len());
+        checked = true;
+        break;
+    }
+    assert!(checked, "no fixture has four pages");
+}
+
 /// A `side`-pixel square PNG, so two sizes are two different images.
 fn png(side: u32) -> Vec<u8> {
     let mut out = Vec::new();
