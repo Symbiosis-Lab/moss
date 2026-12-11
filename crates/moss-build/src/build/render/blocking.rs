@@ -1628,6 +1628,9 @@ pub fn generate_blocking_content_for_build(
     for note in theme_css.iter().flat_map(|themed| &themed.notes) {
         log_warn_problem!("{}", note);
     }
+    if site_config.share_cover.draws_cards() {
+        crate::build::page::og_card::inter_faces()?;
+    }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
     let new_og_sink = || crate::build::page::og_card::OgSink::for_build(defer_title_cards, &previous_hashes.files, &filename_covers, site_config.share_cover.draws_cards().then(|| std::sync::Arc::clone(&card_theme)));

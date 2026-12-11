@@ -198,3 +198,25 @@ fn a_damaged_pele_pack_stops_a_build_with_a_diagram() {
     let error = try_build(&root, BuildTrigger::Full).expect_err("a damaged pele pack stops the build");
     assert!(error.contains("diagrams need") && error.contains("damaged"), "{error}");
 }
+
+/// A damaged Inter pack stops a build that draws share cards, which are set in Inter.
+#[test]
+fn a_damaged_inter_pack_stops_a_build_with_share_cards() {
+    let name = "a_damaged_inter_pack_stops_a_build_with_share_cards";
+    if std::env::var_os("MOSS_PACK_DIR").is_none() {
+        let packs = tempfile::tempdir().unwrap();
+        fs::write(packs.path().join(moss_build::infra::packs::Pack::InterRegular.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join("index.md"), "# Notes\n\nA page with a share card.\n").unwrap();
+    let error = try_build(&root, BuildTrigger::Full).expect_err("a damaged Inter pack stops the build");
+    assert!(error.contains("share cards and diagram images need") && error.contains("damaged"), "{error}");
+}

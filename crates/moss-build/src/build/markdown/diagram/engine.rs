@@ -243,6 +243,8 @@ impl Engine {
         runtime.set_interrupt_handler(Some(Box::new(move || watch.get().is_some_and(|t| Instant::now() > t))));
         let context = Context::full(&runtime).map_err(|e| fail("create a context", e))?;
         let bundle = bundle_source()?;
+        // Diagram pictures and PNGs are set in Inter; a broken pack stops the build here, not later.
+        crate::build::page::og_card::inter_faces().map_err(EngineError::Pack)?;
         let mut source = format!("/*\n{NOTICE}*/\n").into_bytes();
         source.extend(bundle);
         let glue = GLUE.replace("__OPTIONS__", &options());

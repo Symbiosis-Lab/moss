@@ -19,19 +19,25 @@ use std::sync::OnceLock;
 pub enum Pack {
     PlaceMap,
     Pele,
+    InterRegular,
+    InterBold,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
 static PLACE_MAP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/place-map/place-map-v1.bin.br"));
 static PELE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/pele.global.js.br"));
+static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Regular.otf.br"));
+static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 2] = [Pack::PlaceMap, Pack::Pele];
+    pub const ALL: [Pack; 4] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold];
 
     pub fn name(self) -> &'static str {
         match self {
             Pack::PlaceMap => "place-map",
             Pack::Pele => "pele",
+            Pack::InterRegular => "inter-regular",
+            Pack::InterBold => "inter-bold",
         }
     }
 
@@ -40,6 +46,7 @@ impl Pack {
         match self {
             Pack::PlaceMap => "maps of places",
             Pack::Pele => "diagrams",
+            Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
         }
     }
 
@@ -48,6 +55,8 @@ impl Pack {
         match self {
             Pack::PlaceMap => "68ae96a84bc9c703e302d325e28f0cf0300ac77285fce60219cc92d7aa159442",
             Pack::Pele => "49801d014ee6af50f60e634fa1328bc2ad4f55e9edce753775a573ab04856cc1",
+            Pack::InterRegular => "f4d323fd4e6969f2949c5a391804af2f850a867b7a1938ec501ade1a242d4c70",
+            Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
         }
     }
 
@@ -61,6 +70,8 @@ impl Pack {
         match self {
             Pack::PlaceMap => "data/place-map/place-map-v1.bin.br",
             Pack::Pele => "data/pele/pele.global.js.br",
+            Pack::InterRegular => "src/assets/fonts/Inter-Regular.otf.br",
+            Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
         }
     }
 
@@ -68,6 +79,8 @@ impl Pack {
         match self {
             Pack::PlaceMap => PLACE_MAP,
             Pack::Pele => PELE,
+            Pack::InterRegular => INTER_REGULAR,
+            Pack::InterBold => INTER_BOLD,
         }
     }
 }
