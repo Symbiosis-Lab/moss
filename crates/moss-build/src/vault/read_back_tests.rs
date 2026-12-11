@@ -579,3 +579,15 @@ async fn a_key_of_an_email_field_never_names_the_file() {
     pull_melden(&dir, vec![melden_entry(5, "Haus A", "a", "x")]).await;
     assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-5.md"]);
 }
+
+#[test]
+fn a_filed_mark_still_in_the_cloud_stops_filing_rather_than_starting_over() {
+    let dir = melden_site("[forms.melden]\nkey = [\"title\"]\n");
+    let log = dir.path().join(FORM_ENTRIES.file);
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let mark = dir.path().join(".moss/data/forms/filed");
+    std::fs::write(&mark, "5").unwrap();
+    let _cloud = crate::build::icloud::pretend::evicted(&mark);
+    assert!(super::inbox::file_entries(dir.path()).is_err());
+}
