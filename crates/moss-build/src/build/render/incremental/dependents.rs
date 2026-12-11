@@ -57,6 +57,8 @@ struct NavEntry<'a> {
     /// A leaf turned folder gains or loses a submenu in every header.
     kind: moss_core::PageKind,
     href: Option<&'a str>,
+    /// Breaks an `order` tie in the bar's sort.
+    date: Option<&'a str>,
 }
 
 /// Per-language digest of "which documents does this language's nav bar
@@ -86,6 +88,7 @@ pub fn nav_globals(documents: &[ParsedDocument], has_content_folders: bool) -> B
             nav_label: doc.nav_label.as_deref(),
             kind: doc.kind,
             href: crate::build::scan::page_map::nav_external_href(&doc.raw_frontmatter),
+            date: moss_core::sort::SortableDoc::date(doc),
         });
     }
     by_lang

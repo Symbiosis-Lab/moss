@@ -21,7 +21,7 @@ import { eventBus, Events, type PushNoticeEvent, type ClearNoticeEvent } from "@
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { CredentialModal, type CredentialNeeds } from "./credential-modal";
 import { probeModalIfNotReady, type Probe } from "./setup-probe-modal";
-import type { PublishPreflightProjection, PendingRemoval } from '../../platform/fs';
+import type { PublishPreflightProjection, PendingRemovals } from '../../platform/fs';
 import {
   refreshAndOpenPublishPreflight,
   RemovedAddressModal,
@@ -97,9 +97,13 @@ export interface GateDeps {
    *  `null` for a failed query, which blocks publish. */
   staleSources(): Promise<string[] | null>;
   /** The engine's pending removals: pages this publish would take offline
-   *  although the author did not delete their source, and has not accepted. Asked afresh on every click, so what the engine remembers is the
-   *  only record of acceptance. */
-  pendingRemovals(): Promise<PendingRemoval[]>;
+   *  although the author did not delete their source, and has not accepted,
+   *  with the redirects that keep the moved ones. Asked afresh on every
+   *  click, so what the engine remembers is the only record of acceptance. */
+  pendingRemovals(): Promise<PendingRemovals>;
+  /** Write one proposed redirect; resolves to what is still pending once it
+   *  has built, or `null` when it could not be written. */
+  addRedirect(from: string, to: string): Promise<PendingRemovals | null>;
   /** Record the author's acceptance of exactly `paths`, the rows they were
    *  shown. Resolves to the paths the engine ignored (no longer pending), or
    *  `null` when it could not be recorded. */
@@ -135,22 +139,34 @@ export interface PrePublishOutcome {
 }
 
 /**
- * The removal gate's two reads, wired to the app's commands for `folder`.
+ * The removal gate's commands, wired to the app's commands for `folder`.
  * `commands` is passed in, not imported: this module sits behind the bindings
  * seam, so the caller hands over the seam.
  */
 export function removalGateDeps(
   folder: string,
   commands: {
-    getPendingRemovals(folder: string): Promise<PendingRemoval[]>;
+    getPendingRemovals(folder: string): Promise<PendingRemovals>;
+    addRedirect(
+      folder: string,
+      from: string,
+      to: string,
+    ): Promise<{ status: "ok"; data: null } | { status: "error"; error: unknown }>;
+    readyToPublishFolder(folder: string): Promise<{ status: "ok"; data: null } | { status: "error"; error: unknown }>;
     acceptRemovedAddresses(
       folder: string,
       paths: string[],
     ): Promise<{ status: "ok"; data: string[] } | { status: "error"; error: unknown }>;
   },
-): Pick<GateDeps, "pendingRemovals" | "acceptRemovedAddresses"> {
+): Pick<GateDeps, "pendingRemovals" | "addRedirect" | "acceptRemovedAddresses"> {
   return {
     pendingRemovals: () => commands.getPendingRemovals(folder),
+    addRedirect: async (from, to) => {
+      if ((await commands.addRedirect(folder, from, to)).status === "error") return null;
+      // Readiness rebuilds for the write, so the answer is never the record before it.
+      if ((await commands.readyToPublishFolder(folder)).status === "error") return null;
+      return commands.getPendingRemovals(folder);
+    },
     acceptRemovedAddresses: (paths) =>
       commands.acceptRemovedAddresses(folder, paths).then((r) => (r.status === "ok" ? r.data : null)),
   };
@@ -214,19 +230,23 @@ export function prePublishGates(deps: GateDeps): PrePublishGate[] {
       // that, a first-publish wizard is the right screen) and before the
       // credential checks. The engine refuses the same publish
       // (`deploy::refuse_publish`); this turns the refusal into a choice.
+      // A redirect is written from the modal and answers once it has built;
+      // when nothing is left pending the modal closes and re-fires the click.
       // Accepting records the rows shown and re-fires the click, which asks
       // the engine again: anything a rebuild added meanwhile opens the modal
       // again with only what is still pending.
       id: "removed-addresses",
       site: true,
       check: async () => {
-        const removals = await deps.pendingRemovals();
-        if (!removals.length) return null;
+        const pending = await deps.pendingRemovals();
+        if (!pending.removals.length) return null;
         const host = hostOf((await deps.deployConfig())?.site_url);
         return () =>
           new RemovedAddressModal({
-            removals,
+            pending,
             host,
+            onRedirect: deps.addRedirect,
+            onCleared: deps.retry,
             onAccept: async (paths) => {
               const ignored = await deps.acceptRemovedAddresses(paths);
               if (ignored) deps.retry();

@@ -61,7 +61,7 @@ function makeTree(files: string[]) {
 /** The `RenameRefsSummary` shape a held rename settles with on success —
  *  zero edits, so `settle({ status: 'ok', data: renameOkSummary })` never
  *  triggers the link-update toast unless a test overrides it. */
-const renameOkSummary = { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' };
+const renameOkSummary = { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' };
 
 describe('in-app rename: registry & breadcrumb post-state (inline path)', () => {
   let registry: EntryRegistry;
@@ -72,7 +72,7 @@ describe('in-app rename: registry & breadcrumb post-state (inline path)', () => 
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'about.md']) });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -151,7 +151,7 @@ describe('in-app rename: breadcrumb anchor stays frozen', () => {
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'about.md', 'notes.md']) });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -218,7 +218,7 @@ describe('in-app rename: registry post-state (cross-directory rename)', () => {
           dir(`${ROOT}/archive`, []),
         ], { name: 'Mira Vale' }),
     });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -275,7 +275,7 @@ describe('in-app rename: canonical editor:rename-complete event', () => {
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'about.md']) });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -391,7 +391,7 @@ describe('in-app rename: the tree moves before the IPC returns', () => {
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['index.md', 'about.md']) });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -515,7 +515,7 @@ describe('in-app rename: the tree moves before the IPC returns', () => {
     fileTree.highlight(`${ROOT}/about.md`);
     let settleRefresh!: (v: unknown) => void;
     mockListTree.mockReturnValueOnce(new Promise(r => { settleRefresh = r; }));
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     renameViaInput('about.md', 'colophon');           // rename A
     await Promise.resolve();
@@ -606,7 +606,7 @@ describe('in-app rename: an expanded folder stays expanded across its own rename
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: folderTree('posts') });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
     container = document.createElement('div');
@@ -854,7 +854,7 @@ describe('in-app rename: a finished rename does not tear down a live one', () =>
     vi.clearAllMocks();
     mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
     mockListTree.mockResolvedValue({ status: 'ok', data: nested('posts') });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
     container = document.createElement('div');

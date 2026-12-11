@@ -1,23 +1,7 @@
 //! Each channel sends in its own turn.
 
 use super::*;
-
-pub(super) const UID: &str = "aaaa0001";
-
-/// One post naming `channels` in that order, each with a due copy.
-pub(super) fn site(root: &Path, channels: &[&str]) -> ArticleMap {
-    std::fs::write(root.join("a.md"), "---\ntitle: A\n---\nBody.\n").unwrap();
-    let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
-    for channel in channels {
-        records.save(&CopyRecord::due(UID, channel, "a.md", "a/")).unwrap();
-    }
-    let post: ArticleInfo = serde_json::from_value(serde_json::json!({
-        "source_path": "a.md", "title": "A", "content": "Body.\n", "url_path": "a/", "date": null, "uid": UID, "syndicate": channels
-    })).unwrap();
-    let mut articles = ArticleMap::default();
-    articles.articles.insert(post.url_path.clone(), post);
-    articles
-}
+pub(super) use super::fixtures::{manager_at, site, PanelDesk, UID};
 
 /// A channel whose `publish_copy` answers after `ms`, numbering its posts.
 pub(super) fn posting_after(root: &Path, name: &str, ms: u32) {
@@ -74,76 +58,6 @@ async fn two_sends_sharing_a_channel_post_it_once() {
     assert_eq!(posted(&both), [("one", "https://one.example.net/1")], "{:?}", both.iter().map(|s| &s.outcome).collect::<Vec<_>>());
     let record = Records::in_vault(&crate::moss_paths::MossPaths::new(root)).get(UID, "one").unwrap();
     assert_eq!(record.state, State::Posted);
-}
-
-/// A desk with the app's panel turn, logging each page shown and each close
-/// that reaches it. Its `return_to_editor` waits for a page to show, so a copy
-/// can ask for the panel only once another holds it. Every folder at one desk
-/// shares its hook state, as the app's folders do.
-#[derive(Default)]
-pub(super) struct PanelDesk {
-    turn: crate::engine::app_host::PanelTurn,
-    pub(super) log: std::sync::Mutex<Vec<String>>,
-    shown: tokio::sync::Notify,
-    pub(super) hooks: crate::plugins::hook_state::PluginHookState,
-}
-
-#[async_trait::async_trait]
-impl crate::engine::app_host::AppHost for PanelDesk {
-    async fn get_plugin_cookies(&self, _: &str, _: &str) -> Result<String, String> { unreachable!() }
-    async fn set_plugin_cookies(&self, _: &str, _: &str, _: serde_json::Value) -> Result<(), String> { unreachable!() }
-    async fn clear_plugin_cookies(&self, _: &str, _: &str) -> Result<(), String> { unreachable!() }
-    async fn open_action_panel(&self, _: Option<String>, _: Option<String>, _: crate::engine::app_host::PanelReveal, _: Option<String>) -> Result<(), String> { unreachable!() }
-    async fn set_action_panel_html(&self, _: String, _: Option<String>, plugin: Option<String>) -> Result<(), String> {
-        self.log.lock().unwrap().push(format!("page {}", plugin.unwrap_or_default()));
-        self.shown.notify_one();
-        Ok(())
-    }
-    async fn close_action_panel(&self, plugin: Option<String>) -> Result<(), String> {
-        self.log.lock().unwrap().push(format!("close {}", plugin.unwrap_or_default()));
-        Ok(())
-    }
-    async fn open_system_browser(&self, _: String) -> Result<(), String> { unreachable!() }
-    async fn return_to_editor(&self) -> Result<(), String> {
-        self.shown.notified().await;
-        Ok(())
-    }
-    /// Answers with the fill's own `answer`, or fails as its `fails` says; `loaded` is what
-    /// the editor page got as it loaded: keys only these tests send.
-    async fn fill_browser_panel(&self, plugin: &str, folder: &str, fill: serde_json::Value) -> Result<serde_json::Value, crate::engine::app_host::FillError> {
-        self.log.lock().unwrap().push(format!("fill {plugin}"));
-        if !fill["loaded"].is_null() {
-            let seen: Vec<super::super::signals::Seen> = serde_json::from_value(fill["loaded"].clone()).unwrap();
-            let me = crate::engine::app_host::Holder { folder: folder.to_string(), plugin: plugin.to_string() };
-            match self.hooks.copies.waiting_draft(&me).map(|d| d.standing(&seen)) {
-                None | Some(super::super::signals::Standing::Draft) => {}
-                Some(found) => return Err(crate::engine::app_host::FillError::Found(found)),
-            }
-            self.log.lock().unwrap().push(format!("filled {plugin}"));
-        }
-        match fill["fails"].as_str() {
-            Some("not-run") => Err(crate::engine::app_host::FillError::NotRun("no fill here".into())),
-            Some(_) => Err(crate::engine::app_host::FillError::CutOff("the panel closed".into())),
-            None => Ok(fill["answer"].clone()),
-        }
-    }
-    async fn prompt_credential(&self, _: &str, _: &str, _: &str, _: Option<String>) -> Result<Option<String>, String> { unreachable!() }
-    fn listen(&self, _: String, _: Box<dyn Fn(&str) + Send + Sync + 'static>) -> crate::engine::app_host::ListenerId { 0 }
-    fn unlisten(&self, _: crate::engine::app_host::ListenerId) {}
-    fn emit_plugin_event(&self, _: &str, _: Option<String>) {}
-    fn panel_turn(&self) -> &crate::engine::app_host::PanelTurn {
-        &self.turn
-    }
-}
-
-pub(super) fn manager_at(root: &Path, desk: &std::sync::Arc<PanelDesk>) -> std::sync::Arc<PluginManager> {
-    let desk = desk.clone();
-    crate::plugins::manager::ManagerCache::new(move || {
-        let mut host = crate::plugins::adapter_host::AdapterHost::headless(crate::build::ports::reporter::discard_owned());
-        host.app = Some(desk.clone());
-        host.state.hooks = desk.hooks.clone();
-        host
-    }).get_or_create(&root.to_string_lossy()).unwrap()
 }
 
 /// A channel whose `publish_copy` runs `first`, shows a page, waits `ms`, then runs `then` and posts.

@@ -22,14 +22,19 @@ async function load(page: Page): Promise<void> {
   await page.addScriptTag({ content: bundle });
 }
 
-/** Settings open on `section`, with the editor taking `inset` px of the window, as the shell lays the two out. */
-export async function openSettings(page: Page, section: string, { locale = 'en', inset = 0, answers = {} as Record<string, unknown> } = {}): Promise<void> {
+/**
+ * Settings open on `section`, as the shell lays it out beside the editor taking `inset` px of the window,
+ * or beside a sign-in page taking `panel` px: that one leaves `body` full-window and insets the dialog only.
+ */
+export async function openSettings(page: Page, section: string, { locale = 'en', inset = 0, panel = 0, answers = {} as Record<string, unknown> } = {}): Promise<void> {
   await load(page);
-  await page.evaluate(([section, locale, inset, answers]) => {
+  await page.evaluate(([section, locale, inset, panel, answers]) => {
     document.documentElement.style.setProperty('--preview-width-inset', `${inset}px`);
+    document.documentElement.style.setProperty('--action-panel-width', `${panel}px`);
+    document.body.classList.toggle('moss-action-panel-open', panel > 0);
     Object.assign((window as any).layoutGate.answers, answers);
     return (window as any).layoutGate.openSettings(section, locale);
-  }, [section, locale, inset, answers] as const);
+  }, [section, locale, inset, panel, answers] as const);
 }
 
 export async function mountController(page: Page, kind = 'setup', held: string[] = []): Promise<void> {

@@ -70,7 +70,7 @@ pub fn sync(args: &[String]) -> i32 {
     }
     crate::build::cli_output::install_headless_logger();
     enforce::install_headless_for_running_app(allow);
-    let waiting = enforce::waiting_on_trust(Path::new(&folder));
+    let waiting: Vec<String> = enforce::waiting_on_trust(Path::new(&folder)).into_iter().map(|(name, _)| name).collect();
     if !allow && !waiting.is_empty() {
         eprintln!("error: this folder is not trusted, so {} cannot run: pass --allow-plugins, or open the folder in the moss app and trust it", waiting.join(", "));
         return 1;

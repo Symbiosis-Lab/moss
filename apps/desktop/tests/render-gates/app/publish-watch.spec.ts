@@ -23,7 +23,9 @@ const DRAFT = `https://www.news.example/publish/post/${ID}`;
 const PLANTED = ['My private title', 'A sentence of the body.', 'mira@mail.example', 'miravale', 'session=abcd', 'ajax:5555500000', 'https://mira.news.example/p/my-post'];
 const BIG = 30 * 1024 * 1024;
 const PANEL = 'moss-panel-1';
-const SCRIPT = `${PAGE}(${JSON.stringify({ panel: PANEL, domains: ['news.example'], editors: [], keys: ['is_published', 'status'], values: ['published', 'draft'] })})`;
+// The answer a channel declares for a press on Publish.
+const PRESS = [{ domains: ['news.example'], answers: [{ on: 'publish', method: 'POST', path: '/api/v1/drafts/{id}/publish', id: 'id', state: 'status' }] }];
+const SCRIPT = `${PAGE}(${JSON.stringify({ panel: PANEL, domains: ['news.example'], editors: [], press: PRESS, keys: ['is_published', 'status'], values: ['published', 'draft'] })})`;
 const scripted = new WeakSet<object>();
 
 async function open(page: Page, url = DRAFT, html = '<p>editor</p>', wrapped = true): Promise<void> {
@@ -69,6 +71,16 @@ async function writes(page: Page, j: Job): Promise<any[]> {
   }
   return out;
 }
+async function presses(page: Page, j: Job): Promise<any[]> {
+  const out: any[] = [];
+  for (let quiet = 0; quiet < 2; ) {
+    const answer = await step(page, 'watch', j);
+    out.push(...(answer.seen ?? []).map((s: string) => JSON.parse(s)));
+    if (answer.gone) break;
+    quiet = answer.seen?.length || answer.writes?.length ? 0 : quiet + 1;
+  }
+  return out;
+}
 const native = (page: Page) => page.evaluate(() => /native code/.test(Function.prototype.toString.call(window.fetch)));
 const post = (page: Page, url: string, body?: string) =>
   page.evaluate(async ([url, body]) => { const r = await fetch(url!, { method: 'POST', body }); return r.text(); }, [url, body]);
@@ -88,6 +100,17 @@ test('a stand-in publish reports the recorded shapes and none of its values', as
   await post(page, '/api/v1/firehose/activity', JSON.stringify({ seen: PLANTED }));
   const seen = await writes(page, j);
   expect(seen).toEqual(RECORDED);
+  for (const planted of PLANTED) expect(JSON.stringify(seen)).not.toContain(planted);
+});
+
+test('a declared publish answer is handed on as the engine reads it, once the watch has the page', async ({ page }) => {
+  await open(page);
+  await post(page, `/api/v1/drafts/${ID}/publish`);
+  const j = await start(page);
+  await post(page, `/api/v1/drafts/${ID}/publish?draft=${ID}`, JSON.stringify({ id: ID, draft_title: PLANTED[0] }));
+  await post(page, `/api/v1/drafts/${ID}`);
+  const seen = await presses(page, j);
+  expect(seen).toEqual([{ method: 'POST', path: `/api/v1/drafts/${ID}/publish`, status: 200, id: ID, state: 'published' }]);
   for (const planted of PLANTED) expect(JSON.stringify(seen)).not.toContain(planted);
 });
 

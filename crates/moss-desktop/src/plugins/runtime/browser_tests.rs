@@ -54,13 +54,13 @@ fn login_owner_survives_retry_and_resets_on_replacement_and_teardown() {
     };
     record.open(Some("https://writer.example/ghost/".into()), None, Some(LoginKind::Ghost));
     let (title, login) = record.chrome();
-    let open = super::super::window::opened_for_browser(400.0, title, login);
+    let open = super::super::window::opened_for_browser(400.0, title, login, None);
     assert_eq!(open.login, Some(LoginKind::Ghost));
     // Retry uses the same owned chrome after Ghost navigates to its dashboard.
     record.url = Some("https://writer.example/ghost/#/dashboard".into());
     record.load.begin_navigation(2);
     let (title, login) = record.chrome();
-    let retry = super::super::window::opened_for_browser(400.0, title, login);
+    let retry = super::super::window::opened_for_browser(400.0, title, login, None);
     assert_eq!(retry.login, Some(LoginKind::Ghost));
     record.open(Some("https://matters.town/login".into()), None, Some(LoginKind::Matters));
     assert_eq!(record.chrome().1, Some(LoginKind::Matters));

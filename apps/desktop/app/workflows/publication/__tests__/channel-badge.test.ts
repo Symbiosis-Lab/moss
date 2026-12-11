@@ -9,6 +9,7 @@
  *   pending   solid green dot: the next publish sends there
  *   current   check: already out
  *   attention amber dot with "!": waits for the author
+ *   waiting   amber ring: its copy waits to be deleted
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
@@ -17,7 +18,7 @@ import { setLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 describe("channelBadge", () => {
   test("each state has its own shape, so none rests on hue alone", () => {
-    expect((["off", "pending", "current", "attention"] as const).map((l) => channelBadge(l)?.kind)).toEqual([undefined, "dot", "check", "bang"]);
+    expect((["off", "pending", "current", "attention", "waiting"] as const).map((l) => channelBadge(l)?.kind)).toEqual([undefined, "dot", "check", "bang", "circle"]);
   });
 });
 
@@ -38,5 +39,6 @@ describe("lampTooltip", () => {
     expect(lampTooltip("Website", "attention")).toBe(
       "Website · needs your answer",
     );
+    expect(lampTooltip("Bluesky", "waiting")).toBe("Bluesky · waiting");
   });
 });

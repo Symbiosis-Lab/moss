@@ -88,6 +88,8 @@ struct Rest {
     kind: moss_core::PageKind,
     typesetting: Option<String>,
     content_width: Option<String>,
+    block_width: Option<String>,
+    sections: Option<bool>,
     layout: Option<String>,
     color: Option<String>,
     source_path: Option<String>,
@@ -292,6 +294,8 @@ impl SavedDoc {
             uid_derived,
             typesetting,
             content_width,
+            block_width,
+            sections,
             layout,
             color,
             section,
@@ -380,6 +384,8 @@ impl SavedDoc {
                 kind: kind.clone(),
                 typesetting: typesetting.clone(),
                 content_width: content_width.clone(),
+                block_width: block_width.clone(),
+                sections: *sections,
                 layout: layout.clone(),
                 color: color.clone(),
                 source_path: source_path.clone(),
@@ -453,6 +459,8 @@ impl SavedDoc {
             kind,
             typesetting,
             content_width,
+            block_width,
+            sections,
             layout,
             color,
             source_path,
@@ -520,6 +528,8 @@ impl SavedDoc {
         doc.kind = kind;
         doc.typesetting = typesetting;
         doc.content_width = content_width;
+        doc.block_width = block_width;
+        doc.sections = sections;
         doc.layout = layout;
         doc.color = color;
         doc.source_path = source_path;

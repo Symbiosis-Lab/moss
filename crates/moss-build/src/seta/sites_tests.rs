@@ -200,7 +200,7 @@ fn a_response_with_an_unknown_field_still_deserializes() {
 
 fn available(server: &StandIn) -> impl std::future::Future<Output = Result<bool, crate::seta::client::SetaError>> + '_ {
     let client = client_for(server);
-    async move { client.check_site_id_available("her-blog").await }
+    async move { client.check_site_id_available("her-blog").await.map(|a| a.available) }
 }
 
 #[tokio::test]
@@ -209,6 +209,13 @@ async fn the_name_check_answers_taken_and_available() {
     assert!(matches!(available(&taken).await, Ok(false)));
     let free = StandIn::json(200, r#"{"available":true}"#).await;
     assert!(matches!(available(&free).await, Ok(true)));
+}
+
+#[tokio::test]
+async fn the_name_check_carries_the_servers_reason() {
+    let refused = StandIn::json(200, r#"{"available":false,"reason":"Site ID is reserved"}"#).await;
+    let answer = client_for(&refused).check_site_id_available("admin").await.unwrap();
+    assert_eq!(answer, NameAnswer { available: false, reason: Some("Site ID is reserved".into()) });
 }
 
 #[tokio::test]

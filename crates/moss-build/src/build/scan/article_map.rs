@@ -231,6 +231,18 @@ impl ArticleMap {
 
     /// Save article map to .moss/build.nosync/article-map.json
     pub fn save(&self, moss_dir: &Path) -> Result<(), String> {
+        self.write(moss_dir, false).map(drop)
+    }
+
+    /// [`save`](Self::save), plus a second name for the same bytes that no
+    /// later render replaces, for this render's generation to claim as its
+    /// record (`publish_view::write_publish_view`). `None` when the link
+    /// could not be made.
+    pub(crate) fn save_linked(&self, moss_dir: &Path) -> Result<Option<std::path::PathBuf>, String> {
+        self.write(moss_dir, true)
+    }
+
+    fn write(&self, moss_dir: &Path, link: bool) -> Result<Option<std::path::PathBuf>, String> {
         let paths = MossPaths::from_moss_dir(moss_dir.to_path_buf());
         let map_path = paths.article_map();
         let json = serde_json::to_string(self)
@@ -247,10 +259,13 @@ impl ArticleMap {
         let tmp_path = map_path.with_extension("json.tmp");
         std::fs::write(&tmp_path, json)  // allow:raw_write the temp for this file's own atomic save; the rename below places it
             .map_err(|e| format!("Failed to write article map: {}", e))?;
+        let linked = link.then(|| crate::build::manifest::publish_view::private_articles_path(&map_path))
+            // allow:hard_link both names are in the folder's store, never a synced path, and the map is only ever replaced by rename
+            .filter(|private| std::fs::hard_link(&tmp_path, private).is_ok());
         // allow:unlink rename into place for the article map, not staging
         std::fs::rename(&tmp_path, &map_path)
             .map_err(|e| format!("Failed to commit article map: {}", e))?;
-        Ok(())
+        Ok(linked)
     }
 
     /// Every page with a source file, as `(pretty URL key, source path,

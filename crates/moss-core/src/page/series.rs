@@ -6,7 +6,7 @@ use crate::i18n::numerals::to_chinese_numeral;
 use crate::i18n::use_cjk_numerals;
 use crate::media::html_escape;
 use crate::page::site_page::SitePage;
-use crate::sort::{sort_by_resolved, ResolvedSort, SortAxis};
+use crate::sort::{sort_by_resolved, SortAxis};
 
 /// Render series navigation HTML: an empty string when `series_name` is empty.
 ///
@@ -207,14 +207,16 @@ pub fn chain<'a, P: SitePage>(pages: &'a [P], parent: &P) -> Vec<&'a P> {
 fn walk<'a, P: SitePage>(pages: &'a [P], parent: &P, folder: &P, steps: &mut Vec<&'a P>) {
     let home = folder.url_path();
     let prefix = home.strip_suffix("index.html").unwrap_or(home);
+    let deep = reads_descendants(parent);
     let children: Vec<&P> = pages.iter()
         .filter(|p| p.url_path() != home && is_direct_child(p.url_path(), prefix))
+        .filter(|p| (deep && p.is_folder_index()) || is_sequence_step(*p))
         .collect();
-    let resolved = folder.resolve_for_direct_children();
-    let forward = (resolved.axis == SortAxis::Date && resolved.explicit_order.is_none())
-        .then(|| ResolvedSort { axis: SortAxis::DateAsc, ..resolved.clone() });
-    let deep = reads_descendants(parent);
-    for child in sort_by_resolved(&children, forward.as_ref().unwrap_or(&resolved)) {
+    let mut resolved = super::listing::member_sort(prefix.trim_end_matches('/'), Some(folder), &children, false);
+    if resolved.axis == SortAxis::Date && resolved.explicit_order.is_none() {
+        resolved.axis = SortAxis::DateAsc;
+    }
+    for child in sort_by_resolved(&children, &resolved) {
         // A direct child of a series folder is always its own folder's step;
         // deeper, a nearer series folder may claim it.
         let ours = folder.url_path() == parent.url_path()

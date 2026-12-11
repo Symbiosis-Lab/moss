@@ -7,7 +7,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::sync::LazyLock;
 
 use scraper::Html;
 use url::Url;
@@ -69,18 +68,24 @@ fn overrides_a_token(css: &str) -> bool {
 }
 
 /// Every stylesheet of the home page in document order: each `<style>` as
-/// written, each linked one fetched. A sheet that cannot be fetched, and one
-/// a sheet `@import`s (not followed), leave the read incomplete; `notes` names
-/// each.
+/// written after the sheets it `@import`s, each linked one fetched. A sheet
+/// that cannot be fetched, and one a fetched sheet `@import`s (not followed),
+/// leave the read incomplete; `notes` names each.
 async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut HostPacer, notes: &mut Vec<String>) -> Vec<Sheet> {
     let Ok(base) = Url::parse(page_url) else { return Vec::new() };
     let found: Vec<Result<String, Url>> = {
         let doc = Html::parse_document(html);
         doc.select(&sel("style, link[rel~=stylesheet][href]"))
             .filter(|e| e.value().attr("media").is_none_or(|m| !m.trim().eq_ignore_ascii_case("print")))
-            .filter_map(|e| match e.value().name() {
-                "style" => Some(Ok(e.text().collect())),
-                _ => e.value().attr("href").and_then(|h| base.join(h.trim()).ok()).filter(|u| matches!(u.scheme(), "http" | "https")).map(Err),
+            .flat_map(|e| -> Vec<Result<String, Url>> {
+                let fetch = |h: &str| base.join(h.trim()).ok().filter(|u| matches!(u.scheme(), "http" | "https")).map(Err);
+                match e.value().name() {
+                    "style" => {
+                        let css: String = e.text().collect();
+                        crate::build::render::css_import_urls(&css).iter().filter_map(|h| fetch(h)).chain([Ok(css)]).collect()
+                    }
+                    _ => e.value().attr("href").and_then(fetch).into_iter().collect(),
+                }
             })
             .collect()
     };
@@ -94,22 +99,19 @@ async fn fetch_sheets(html: &str, page_url: &str, client: &Client, pacer: &mut H
                 let fetched = fetch_raw(url.as_str(), client).await;
                 observe_pace(pacer, &host, &fetched);
                 match fetched {
-                    Ok(css) => sheets.push(Sheet { css, base: url }),
+                    Ok(css) => {
+                        for imported in crate::build::render::css_import_urls(&css) {
+                            notes.push(format!("stylesheet {url} imports {imported}, which is not read"));
+                        }
+                        sheets.push(Sheet { css, base: url });
+                    }
                     Err(e) => notes.push(format!("stylesheet {url} could not be read ({e}), so what it styles is missing")),
                 }
             }
         }
     }
-    for sheet in &sheets {
-        for imported in IMPORT.captures_iter(&strip_comments(&sheet.css)) {
-            notes.push(format!("stylesheet {} imports {}, which is not read", sheet.base, &imported[1]));
-        }
-    }
     sheets
 }
-
-/// An `@import` statement, capturing what it names.
-static IMPORT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r#"@import\s+(?:url\()?\s*["']?([^"')\s;]+)"#).unwrap());
 
 /// The most font bytes one import copies. A family that would pass it is not
 /// copied at all: a variable face and its subsets run to a few hundred KB, so

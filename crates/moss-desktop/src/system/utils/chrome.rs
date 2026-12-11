@@ -71,46 +71,121 @@ pub fn reapply_hidden_title(window: &tauri::Window) {
 /// CALayer silhouette: an opaque window's shadow always traces the rectangular
 /// system-radius frame, leaving the hairline corner outline. When non-opaque we
 /// clear the window background so the corner pixels OUTSIDE the `masksToBounds`
-/// clip are truly transparent — the opaque WKWebView content (tauri
-/// `transparent: false`) is the shadow caster. Opaque mode restores
-/// `windowBackgroundColor`.
+/// clip are truly transparent; inside it the content view's layer carries the
+/// shell's colour ([`paint_backing`]). Opaque mode restores `windowBackgroundColor`.
 ///
 /// Mode-gated by `window_chrome::chrome_for`: windowed = non-opaque (rounded
 /// shadow), fullscreen = opaque. `reconcile_chrome` re-applies this on the
-/// fullscreen transition's `Resized` events, which is what carries the window
-/// opaque through the transition (verified: enter/exit/rapid re-toggle stay
-/// clean — no half-fullscreen lockup). If a lockup ever recurs, the documented
-/// fix is an atomic fullscreen-transition queue (Firefox bug 1631735 / Electron
-/// PR 25470), NOT re-enabling the tauri `transparent: true` private-API path
-/// (that was the original half-fullscreen + square-corner-fill regression).
+/// fullscreen transition's `Resized` events, which carries the window opaque
+/// through the transition. If a half-fullscreen lockup recurs, the fix is an
+/// atomic fullscreen-transition queue (Firefox bug 1631735 / Electron PR 25470),
+/// NOT tauri's `transparent: true` private-API path, which squares the corners.
 #[cfg(target_os = "macos")]
 pub fn set_window_opaque(window: &tauri::Window, opaque: bool) {
     let window = window.clone();
     let app = window.app_handle().clone();
     if let Err(e) = app.run_on_main_thread(move || {
-        // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
-        use objc2::rc::Retained;
-        // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
-        use objc2_app_kit::{NSColor, NSWindow};
-        if let Ok(ns_window_ptr) = window.ns_window() {
-            let ns_window: Retained<NSWindow> =
-                unsafe { Retained::retain(ns_window_ptr as *mut NSWindow).unwrap() };
-            // SAFETY: ns_window is a valid retained NSWindow accessed on the main
-            // thread. `clearColor`/`windowBackgroundColor` are autoreleased
-            // singletons the typed bindings keep retained; `setBackgroundColor:`
-            // retains the color.
-            unsafe {
-                ns_window.setOpaque(opaque);
-                let bg: Retained<NSColor> = if opaque {
-                    NSColor::windowBackgroundColor()
-                } else {
-                    NSColor::clearColor()
-                };
-                ns_window.setBackgroundColor(Some(&bg));
-            }
+        if let Some(ns_window) = ns_window(&window) {
+            set_opacity(&ns_window, opaque);
         }
     }) {
         log::warn!("Failed to dispatch set_window_opaque: {e}");
+    }
+}
+
+/// Put the shell's colour ([`crate::infra::app_config::shell_background`]) under
+/// every webview. Call where that colour can change: window creation, the
+/// person's theme choice, the OS theme. The layer keeps it through fullscreen.
+#[cfg(target_os = "macos")]
+pub fn paint_backing(window: &tauri::Window) {
+    let backing = crate::infra::app_config::shell_background(window);
+    let window = window.clone();
+    let app = window.app_handle().clone();
+    if let Err(e) = app.run_on_main_thread(move || {
+        if let Some(ns_window) = ns_window(&window) {
+            fill_backing(&ns_window, backing);
+        }
+    }) {
+        log::warn!("Failed to dispatch paint_backing: {e}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+// allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+use objc2::rc::Retained;
+#[cfg(target_os = "macos")]
+// allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+use objc2_app_kit::NSWindow;
+
+#[cfg(target_os = "macos")]
+fn ns_window(window: &tauri::Window) -> Option<Retained<NSWindow>> {
+    let ptr = window.ns_window().ok()?;
+    // SAFETY: tauri hands out a valid NSWindow pointer for a live window.
+    unsafe { Retained::retain(ptr as *mut NSWindow) }
+}
+
+/// MUST run on the main thread.
+#[cfg(target_os = "macos")]
+pub fn set_opacity(ns_window: &NSWindow, opaque: bool) {
+    // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+    use objc2_app_kit::NSColor;
+    // SAFETY: ns_window is a valid NSWindow on the main thread; `setBackgroundColor:`
+    // retains the colour.
+    unsafe {
+        ns_window.setOpaque(opaque);
+        let bg = if opaque {
+            NSColor::windowBackgroundColor()
+        } else {
+            NSColor::clearColor()
+        };
+        ns_window.setBackgroundColor(Some(&bg));
+    }
+}
+
+/// Core Graphics' colour, only ever handled by pointer.
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct CGColor {
+    _opaque: [u8; 0],
+}
+
+#[cfg(target_os = "macos")]
+// SAFETY: CGColorRef is a pointer to the opaque struct CGColor.
+unsafe impl objc2::encode::RefEncode for CGColor {
+    const ENCODING_REF: objc2::encode::Encoding =
+        objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGColor", &[]));
+}
+
+/// The content view's layer carries `backing` inside the rounded mask, so a
+/// stretch no webview draws (the action panel's slot while its page is hidden or
+/// parked) is the shell's colour, never the desktop behind a non-opaque window.
+/// MUST run on the main thread.
+#[cfg(target_os = "macos")]
+pub fn fill_backing(ns_window: &NSWindow, backing: tauri::window::Color) {
+    // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+    use objc2::msg_send;
+    // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+    use objc2::runtime::AnyObject;
+    // allow:platform-objc2 window chrome — migrates to platform/macos/ with its Windows twin later
+    use objc2_app_kit::NSColor;
+    // SAFETY: ns_window is a valid NSWindow on the main thread. The CGColor is
+    // owned by `fill`, which outlives the call that hands it to the layer.
+    unsafe {
+        let Some(content) = ns_window.contentView() else { return };
+        content.setWantsLayer(true);
+        let layer: *mut AnyObject = msg_send![&*content, layer];
+        if layer.is_null() {
+            return;
+        }
+        let tauri::window::Color(r, g, b, a) = backing;
+        let fill = NSColor::colorWithSRGBRed_green_blue_alpha(
+            f64::from(r) / 255.0,
+            f64::from(g) / 255.0,
+            f64::from(b) / 255.0,
+            f64::from(a) / 255.0,
+        );
+        let cg: *const CGColor = msg_send![&*fill, CGColor];
+        let _: () = msg_send![layer, setBackgroundColor: cg];
     }
 }
 

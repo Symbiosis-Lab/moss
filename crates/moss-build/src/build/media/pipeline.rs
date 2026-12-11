@@ -1304,14 +1304,10 @@ fn copy_asset_entry(
         return;
     }
 
-    // Skip OS / VCS metadata that should never reach a live site
-    // (.DS_Store, .gitignore, Finder's `Icon\r`, …). The directory
-    // exclusion rule in classify::is_excluded_dir_name only handles
-    // dot-prefixed dirs; this catches the file-level cases.
-    if let Some(file_name) = file_path.file_name().and_then(|n| n.to_str()) {
-        if crate::build::scan::classify::is_os_metadata_file(file_name) {
-            return;
-        }
+    // The one answer the watcher and the drift walk share: OS metadata and
+    // moss's own writes are never copied.
+    if !crate::build::scan::classify::the_build_reads(&relative_path) {
+        return;
     }
 
     let ext = file_path
@@ -1338,12 +1334,8 @@ fn copy_asset_entry(
         return;
     }
 
-    // Skip root style.css / script.js — the canonical theme location is
-    // .moss/theme/; a root-level file is not served, and
-    // check_misplaced_theme_files() warns authors about the misplacement.
-    // This must be the same predicate the sweep's drift walk uses
-    // (`drift_eligible` in build_shell::watch::sweep) — see
-    // is_ignored_root_theme_file's doc comment.
+    // A root style.css / script.js is read only to warn that it is misplaced
+    // (the theme lives under .moss/theme/); the drift walk leaves it out too.
     if crate::build::render::is_ignored_root_theme_file(&relative_path) {
         return;
     }
@@ -1363,8 +1355,10 @@ fn copy_asset_entry(
     let address = resolve_path_with_overrides(&relative_path, &ctx.dir_overrides);
     let out_path = crate::build::served_path::ServedPath::from_source(&address);
     // No host can check a paid reader yet, so a paid file is not published.
+    // It is still a source the build read: unrecorded, the drift walk would
+    // take it for a new file on every pass and no build could end at entry.
+    let paid = matches!(access, Some(moss_core::frontmatter::members::Members::Paid));
     let out_path = match access {
-        Some(moss_core::frontmatter::members::Members::Paid) => return,
         Some(_) => out_path.map(|address| address.gated()),
         None => out_path,
     };
@@ -1379,7 +1373,7 @@ fn copy_asset_entry(
     };
 
     // Claim before any deferred read: cloud-only sources still exist.
-    run.live_asset_keys.insert(mapped_path.clone());
+    if !paid { run.live_asset_keys.insert(mapped_path.clone()); }
     // Also record the *source-relative* path for `sources` map pruning
     // below. Sources is keyed by source path (pre-mapping), unlike
     // `files` which is keyed by output path (post-mapping).
@@ -1389,6 +1383,9 @@ fn copy_asset_entry(
         &mut run.stats.cache_hits, &mut run.stats.cache_misses, |_| object_store.store_source_file(file_path))
     {
         Ok(None) => return,
+        Ok(Some((oid, src_stat))) if paid => {
+            site_hashes.sources.insert(relative_path, crate::build::types::SourceMetadata::from_stat(oid, src_stat));
+        }
         Ok(Some((oid, src_stat))) => {
             // Raster originals retain their format at the optimized size.
             // Passthrough, unsupported or unavailable inputs use the verbatim

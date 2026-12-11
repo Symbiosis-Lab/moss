@@ -315,6 +315,28 @@ export class EntryRegistry {
     return [record, ...under];
   }
 
+  /** Moves this app has started and not yet applied, keyed `to` → `from`. */
+  private readonly moving = new Map<string, string>();
+
+  /**
+   * Runs `fn`, a move this app is making: while it runs, a snapshot that lists
+   * a `to` and no longer its `from` carries the entry over instead of retiring
+   * it. File ids miss a move whose file is rewritten on the way, since the
+   * atomic write gives it a new inode.
+   */
+  async duringMove<T>(moves: readonly { from: string; to: string }[], fn: () => Promise<T>): Promise<T> {
+    const keys = moves.map(({ from, to }) => {
+      const key = normalizePath(to);
+      this.moving.set(key, normalizePath(from));
+      return key;
+    });
+    try {
+      return await fn();
+    } finally {
+      for (const key of keys) this.moving.delete(key);
+    }
+  }
+
   /**
    * Move an existing EntryId from `oldPath` to `newPath`, and every record
    * under it along with it. Returns the id, or `null` if `oldPath` was
@@ -462,6 +484,17 @@ export class EntryRegistry {
         if (record) this.refresh(record, entry);
         preserved.push(existingByPath);
         continue;
+      }
+
+      const movedFrom = this.moving.get(key);
+      if (movedFrom !== undefined && !snapshotKeys.has(movedFrom)) {
+        const id = this.rename(movedFrom, entry.path);
+        const record = id === null ? undefined : this.byId.get(id);
+        if (record) {
+          this.refresh(record, entry);
+          preserved.push(record.id);
+          continue;
+        }
       }
 
       // No byPath match. Try byFileId for identity reuse (the rename case).

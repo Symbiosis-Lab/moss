@@ -1195,9 +1195,15 @@ fn gallery_lines<'a>(lines: impl Iterator<Item = &'a str>, config: &ParseConfig)
             let mut item = gallery_item_span(line);
             // A wiki embed's pipe text is sorted as a picture's words are
             // everywhere: its caption words are the alt, display words stay display.
-            if let (Some(it), true) = (item.as_mut(), line.trim_start().starts_with("![[")) {
-                let words = crate::media::read_image_words(&it.attrs);
-                (it.alt, it.attrs) = (words.caption, words.display);
+            // A pixel size has nothing to size in a gallery's own layout, so a
+            // standard image's only leaves its alt.
+            match (item.as_mut(), line.trim_start().starts_with("![[")) {
+                (Some(it), true) => {
+                    let words = crate::media::read_image_words(&it.attrs);
+                    (it.alt, it.attrs) = (words.caption, words.display);
+                }
+                (Some(it), false) => it.alt = crate::media::split_alt_pixel_size(&it.alt).0.to_string(),
+                _ => {}
             }
             after_item = item.is_some();
             item.map(|it| GalleryLine::Item(it, markdown_image_title(line.trim())))

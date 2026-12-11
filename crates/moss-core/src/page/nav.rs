@@ -7,7 +7,7 @@ use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
-use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortAxis, SortField, SortableDoc, SortableLabel};
+use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortField, SortableDoc, SortableLabel};
 
 pub mod footer;
 pub mod slot;
@@ -193,17 +193,18 @@ impl SortableLabel for NavItem<'_> {
     fn label(&self) -> &str { self.sort_label }
 }
 
-/// The top level of a nav bar in the order of the root's own listing. The
-/// root's resolved sort comes from its home page's children alone, which a term
-/// kind's entry is not one of: unless the home declares an axis, an entry with an
-/// `order` (a kind's, in the config) makes the root hand-ordered, as a page's
-/// does. A root with no home page is ordered by the axis its entries imply.
+/// The top level of a nav bar in the order of the root's own listing, except
+/// that unless the home declares an axis, an entry with an `order` (a term
+/// kind's, in the config) makes the bar hand-ordered by `order` alone, wherever
+/// its page lies. The root's cards go by pins, then date, so the bar clears the
+/// whole scope, not only its pins: a kept scope would still drop the `order` of
+/// entries in other folders.
 pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P], edition: &str) -> Vec<NavItem<'a>> {
     let home = pages.iter().find(|p| p.edition() == edition && crate::home::is_language_root(p.url_path()));
-    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|mut sort| {
+    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|sort| {
         let axis_declared = matches!(home.and_then(|h| h.declared_sort()), Some(SortField::Axis(_)));
         if !axis_declared && items.iter().any(|i| i.order.is_some()) {
-            sort.axis = SortAxis::Order;
+            return sort.by_order_alone();
         }
         sort
     });
@@ -211,7 +212,8 @@ pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P]
 }
 
 /// Header order, for both levels: the order of the folder's own listing under
-/// `resolved`, so the nav and the folder's cards never disagree. A folder with
+/// `resolved`, so the nav and the folder's cards agree but for a pinned root
+/// ([`sort_root_nav_items`]). A folder with
 /// no resolved sort is ordered by the axis its entries imply.
 pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSort>) -> Vec<NavItem<'a>> {
     let order: Vec<usize> = {

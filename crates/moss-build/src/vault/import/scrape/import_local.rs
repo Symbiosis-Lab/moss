@@ -84,13 +84,7 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
 
     // Cover: og:image, else the first in-body image (same policy as the URL
     // path — `compose_note` below owns the rest of the shared tail).
-    let cover_remote = article
-        .metadata
-        .og_image
-        .clone()
-        .or_else(|| {
-            super::metadata::fallback_cover(&article.markdown, &article.metadata.chrome_images, base_for_urls)
-        });
+    let cover_remote = super::metadata::cover_source(&article.metadata, &article.markdown, base_for_urls, None);
 
     // Write embedded assets (MHTML) to disk; remote images in a plain .html
     // import are left as absolute URLs (the local path never hits the network).

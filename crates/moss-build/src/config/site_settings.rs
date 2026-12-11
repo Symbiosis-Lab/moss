@@ -65,6 +65,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by |, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it.",
     },
     SiteSettingInfo {
+        name: "block_width",
+        r#type: "string",
+        default: None,
+        description: "The width every top-level grid and fenced-div band takes when it has no width word of its own: \"body\", \"wide\", \"page\" or \"screen\". The text column and its margin notes stay as they are. A page's own `block_width:` overrides it.",
+    },
+    SiteSettingInfo {
         name: "colophon",
         r#type: "bool",
         default: Some("true"),
@@ -86,7 +92,7 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         name: "content_width",
         r#type: "string",
         default: None,
-        description: "Width preset of the reading column, \"wide\", \"full\", or \"screen\" (the full column, with every top-level grid and band as wide as the window). A page's own `content_width:` overrides it.",
+        description: "Width preset of the reading column, \"wide\", \"full\", or \"screen\" (the full column with `block_width = \"screen\"`). A page's own `content_width:` overrides it.",
     },
     SiteSettingInfo {
         name: "credit",
@@ -195,6 +201,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         r#type: "bool",
         default: None,
         description: "Whether search engines may list the site. false adds `noindex` to every page (search engines stay free to read pages, so they see it), asks AI search crawlers not to in robots.txt and drops its Sitemap line. Unset follows `ai_policy`.",
+    },
+    SiteSettingInfo {
+        name: "sections",
+        r#type: "bool",
+        default: Some("false"),
+        description: "true wraps each `##` heading of every page, and what follows it up to the next, in a `<section>` as wide as the window, its text in the column, for a theme to style with `article > section`. A page's own `sections:` overrides it.",
     },
     SiteSettingInfo {
         name: "series_position",

@@ -878,7 +878,7 @@ fn event_grid_card_with_tickets_links_title_and_carries_its_own_tickets_link() {
 
 /// A title-sorted `grid` listing of `cards`, nothing else asked.
 fn titled_grid(cards: &[ChildItemProps]) -> String {
-    let sort = crate::sort::ResolvedSort { axis: crate::sort::SortAxis::Title, explicit_order: None };
+    let sort = crate::sort::ResolvedSort::by(crate::sort::SortAxis::Title);
     let upcoming = std::collections::HashSet::new();
     let ask = crate::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
     render_list_with_typesetting(cards, &(), Language::En, None, &ask)

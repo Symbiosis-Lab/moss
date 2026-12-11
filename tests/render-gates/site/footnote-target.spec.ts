@@ -901,10 +901,13 @@ test.describe("margin sidenotes", () => {
         const nav = document.querySelector(".main-nav")!;
         const asides = [...document.querySelectorAll(".moss-sidenote")];
         const a = article.getBoundingClientRect();
+        const n = nav.getBoundingClientRect();
         return {
           articleLeft: a.left,
+          articleRight: a.right,
           articleMid: (a.left + a.right) / 2,
-          navLeft: nav.getBoundingClientRect().left,
+          navLeft: n.left,
+          navRight: n.right,
           noteRight: Math.max(
             ...asides.map((el) => el.getBoundingClientRect().right),
           ),
@@ -914,12 +917,14 @@ test.describe("margin sidenotes", () => {
           clientWidth: document.documentElement.clientWidth,
         };
       });
-      // The invariant layout (C) was actually chosen for, and the one that
-      // survives the change: nav, column and footer share one left edge.
-      expect(
-        Math.abs(geom.navLeft - geom.articleLeft),
-        `nav and column left edges at ${width}px`,
-      ).toBeLessThan(1);
+      // The header keeps the site's width on every page, so the shifted
+      // column must still sit inside it.
+      expect(geom.navLeft, `nav left of the column at ${width}px`).toBeLessThanOrEqual(
+        geom.articleLeft + 1,
+      );
+      expect(geom.navRight, `nav right of the column at ${width}px`).toBeGreaterThanOrEqual(
+        geom.articleRight - 1,
+      );
       // The notes must clear the window with room to spare. 24px, not 0:
       // 100vw counts a scrollbar that clientWidth does not, so a formula
       // solving for an exact fit passes in chromium and clips by 3px in
@@ -967,8 +972,7 @@ test.describe("margin sidenotes", () => {
           reserve: cs.getPropertyValue("--moss-sidenote-reserve").trim(),
           padRight: cs.paddingRight,
           columnMid: (c.left + c.right) / 2,
-          navLeft: n.left,
-          columnLeft: c.left,
+          navMid: (n.left + n.right) / 2,
           half: document.documentElement.clientWidth / 2,
         };
       });
@@ -987,9 +991,9 @@ test.describe("margin sidenotes", () => {
         `column centre offset on a page with no notes at ${width}px`,
       ).toBeLessThan(2);
       expect(
-        Math.abs(geom.navLeft - geom.columnLeft),
-        `nav and column left edges at ${width}px`,
-      ).toBeLessThan(1);
+        Math.abs(geom.navMid - geom.half),
+        `nav centre offset on a page with no notes at ${width}px`,
+      ).toBeLessThan(2);
     }
   });
 });

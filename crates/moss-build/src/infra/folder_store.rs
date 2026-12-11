@@ -158,26 +158,32 @@ impl FolderStores {
             volume: volume.map(|(v, _)| v),
         };
 
-        let record = match self.read(&name) {
-            Some(mut rec) => match (&rec.pubkey, &key) {
-                (Some(old), Some(new)) if old != new && !chain_of(&path).contains(old) => {
-                    // Replaced in place by another site: its stores are not ours.
-                    self.set_aside(&name)?;
-                    fresh(volume_of())
+        let replaced = |rec: &Record| match (&rec.pubkey, &key) {
+            (Some(old), Some(new)) => old != new && !chain_of(&path).contains(old),
+            _ => false,
+        };
+        let existing = match self.read(&name) {
+            Some(rec) if replaced(&rec) => {
+                // Another site's stores, not ours; this folder may have
+                // brought its own from where it was before.
+                self.set_aside(&name)?;
+                None
+            }
+            other => other,
+        };
+        let record = match existing {
+            Some(mut rec) => {
+                // A rotation in the chain, a folder's first key, or a key
+                // not readable right now: same folder, same stores.
+                if rec.volume.is_none() {
+                    rec.volume = volume_of().map(|(v, _)| v);
                 }
-                _ => {
-                    // A rotation in the chain, a folder's first key, or a key
-                    // not readable right now: same folder, same stores.
-                    if rec.volume.is_none() {
-                        rec.volume = volume_of().map(|(v, _)| v);
-                    }
-                    if key.is_some() {
-                        rec.pubkey = key;
-                    }
-                    rec.path = path;
-                    rec
+                if key.is_some() {
+                    rec.pubkey = key;
                 }
-            },
+                rec.path = path;
+                rec
+            }
             None => {
                 let volume = volume_of();
                 match self.renamed_from(&key, &volume, &path)? {
@@ -238,7 +244,8 @@ impl FolderStores {
     /// Move a replaced folder's two parts out of its name for the collector.
     fn set_aside(&self, name: &str) -> io::Result<()> {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let aside = format!("{name}.replaced-{stamp}");
+        // Unique, since one place can be replaced again within a second.
+        let aside = format!("{name}.replaced-{stamp}-{}", uuid::Uuid::new_v4().simple());
         for root in [&self.record_root, &self.cache_root] {
             if root.join(name).exists() {
                 crate::platform::rename_exclusive(&root.join(name), &root.join(&aside))?;

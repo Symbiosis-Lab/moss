@@ -2,7 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { showAck } from '../../shared/ui/toast/toast-manager';
 import { createForPage, type CreateForPageDeps, type CreatedForPage } from '../create-for-page';
 
-const summary = { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'u1' };
+const summary = { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'u1' };
 
 function deps(over: Partial<CreateForPageDeps> & { becomes?: boolean; dir?: string; siblings?: string[] } = {}) {
   const calls: string[] = [];

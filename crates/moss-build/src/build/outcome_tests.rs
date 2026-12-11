@@ -115,12 +115,11 @@ fn every_path_gets_the_disposition_whose_wait_can_actually_end() {
         "/Users/x/Vault/.moss/assets/logo.svg",
         // `data/social` is watched; the rest of `data/` is not.
         "/Users/x/Vault/.moss/data/social/matters.json",
-        // Real build inputs whose extensions the watcher used to ignore.
-        // Their arrival scheduled no rebuild (the round-3 defect), so they
-        // were `Report`; now the watcher's allowlist covers everything the
-        // pipeline consumes, and delegation picks that up for free.
+        // Every file the build reads: its arrival schedules a rebuild.
         "/Users/x/Vault/clips/demo.mov",
         "/Users/x/Vault/analysis.ipynb",
+        "/Users/x/Vault/report.docx",
+        "/Users/x/Vault/site/scenes/write-and-preview.json",
     ] {
         assert_eq!(disposition(root(), std::path::Path::new(p)), Disposition::Wait, "{p}");
     }
@@ -132,10 +131,9 @@ fn every_path_gets_the_disposition_whose_wait_can_actually_end() {
     for p in [
         "/Users/x/Vault/.moss/data/redirects.json",
         "/Users/x/Vault/.moss/plugins/github/main.js",
-        // A file whose extension nothing consumes. Its arrival schedules no
-        // rebuild, so a waiting screen over it would never lift — the shape of
-        // the round-3 defect, which `.mov`/`.ipynb` (now watched) used to pin.
-        "/Users/x/Vault/report.docx",
+        // A file the build never reads. Its arrival schedules no rebuild, so a
+        // waiting screen over it would never lift.
+        "/Users/x/Vault/notes/.DS_Store",
     ] {
         assert_eq!(disposition(root(), std::path::Path::new(p)), Disposition::Report, "{p}");
     }
@@ -148,7 +146,7 @@ fn every_path_gets_the_disposition_whose_wait_can_actually_end() {
 #[test]
 fn a_vault_named_dot_mossy_has_no_moss_staging() {
     let root = std::path::Path::new("/Users/x/.mossy");
-    let staged = std::path::Path::new("/Users/x/.mossy/build/staging/report.docx");
+    let staged = std::path::Path::new("/Users/x/.mossy/build/staging/.DS_Store");
     assert_eq!(disposition(root, staged), Disposition::Report);
     let watched = std::path::Path::new("/Users/x/.mossy/build/staging/index.html");
     assert_eq!(disposition(root, watched), Disposition::Wait);
@@ -163,7 +161,7 @@ fn a_relocated_vault_gets_the_same_disposition() {
     use crate::build::watch::scope::{mount_join, VAULT_MOUNTS};
     for (shape, mount) in VAULT_MOUNTS {
         let root = std::path::Path::new(mount);
-        for rel in ["posts/hello.md", "images/cover.jpg", ".moss/config.toml", "clips/demo.mov"] {
+        for rel in ["posts/hello.md", "images/cover.jpg", ".moss/config.toml", "clips/demo.mov", "report.docx"] {
             assert_eq!(
                 disposition(root, &mount_join(mount, rel)),
                 Disposition::Wait,
@@ -175,7 +173,7 @@ fn a_relocated_vault_gets_the_same_disposition() {
             Disposition::Discard,
             "a staged page under {shape}"
         );
-        for rel in ["report.docx", ".moss/data/redirects.json"] {
+        for rel in ["notes/.DS_Store", ".moss/data/redirects.json"] {
             assert_eq!(
                 disposition(root, &mount_join(mount, rel)),
                 Disposition::Report,

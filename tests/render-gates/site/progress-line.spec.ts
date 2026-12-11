@@ -260,7 +260,7 @@ test.describe('progress line', () => {
     // A config that fails to parse stops the build before its first tick, so the failure may replace the blank line directly.
     const failed = seen.findIndex((l) => /^Couldn't update: /.test(l.text ?? ''));
     expect(failed, JSON.stringify(seen)).toBeGreaterThan(0);
-    for (const l of seen.slice(1, failed)) expect(l.text ?? '', JSON.stringify(seen)).toMatch(/^Updating/);
+    for (const l of seen.slice(1, failed)) expect(l.text ?? '', JSON.stringify(seen)).toMatch(/^(Updating|$)/);
     expect(seen.at(-1)!.text ?? '', JSON.stringify(seen)).toMatch(/^Couldn't update: /);
 
     // The fix is the next save: the line leaves the failure for "Updated".

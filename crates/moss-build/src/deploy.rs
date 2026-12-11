@@ -480,6 +480,8 @@ pub enum RefusalKind {
     NotSignedIn,
     /// The folder's moderation log has events and no trusted key verifies any.
     ModerationUnverified,
+    /// The server says the name a first publish would register is taken.
+    NameTaken,
 }
 
 impl Refusal {
@@ -1000,6 +1002,7 @@ pub async fn resolve_publish_inputs(
     // t=0, and saying so after a 15-second materialize wait and a freshly
     // minted key is the ordering this function exists to avoid — which is why
     // the DERIVED name is checked here too, not only the one a flag supplied.
+    refuse_another_site(config.site_id.as_deref(), requested_site_id)?;
     let requested = match &config.site_id {
         Some(_) => None,
         None => {
@@ -1142,6 +1145,17 @@ pub fn validate_site_id(site_id: &str) -> Result<(), String> {
         return Err(format!("\"{}\" is a reserved name", site_id));
     }
     Ok(())
+}
+
+/// A `--site-id` naming another site than the one this folder publishes is
+/// refused: the folder's own site would be published in its place.
+pub(crate) fn refuse_another_site(bound: Option<&str>, requested: Option<&str>) -> Result<(), String> {
+    match (bound, requested) {
+        (Some(bound), Some(other)) if bound != other => Err(format!(
+            "This folder publishes the site \"{bound}\", and --site-id names \"{other}\". Leave out --site-id to publish \"{bound}\"."
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The site a folder with no `site_id` registers on its first publish:

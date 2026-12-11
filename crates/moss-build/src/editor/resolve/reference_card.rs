@@ -80,7 +80,7 @@ pub fn reference_card_for(
     let parsed = parse_frontmatter_of(content)?;
     let title_str = json_str(&parsed.frontmatter, "title");
     let description_fm = json_str(&parsed.frontmatter, "description");
-    let heading_state = compute_heading_state_inner(&rel, &parsed.frontmatter, &parsed.body);
+    let heading_state = compute_heading_state_inner(&rel, canonical_root.file_name().and_then(|n| n.to_str()), &parsed.frontmatter, &parsed.body);
     let heading = anchor.as_deref().and_then(|slug| heading_text_for_slug(&parsed.body, slug));
     // moss's own `[site].math` setting changes only whether `$…$` is read as
     // math in the excerpt; a card is not worth a full config load for that

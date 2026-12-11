@@ -4,6 +4,7 @@
   "description": "Edit Markdown with moss source styling and preview a document or moss site.",
   "publisher": "symbiosis-lab",
   "version": "0.1.0",
+  "private": true,
   "license": "MIT",
   "engines": {
     "vscode": "^1.110.0"

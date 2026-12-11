@@ -5,7 +5,7 @@
 // The page's width is known only after its body is rendered, so a picture in
 // a top-level grid or band is first given the text column's `sizes=` and the
 // build restates it for the widened block or the page's column
-// (`sizes_in_screen_block`, `sizes_in_page_column`, contract/sizes.rs). The golden file next to this spec holds the restated
+// (`sizes_in_widened_block`, `sizes_in_page_column`, contract/sizes.rs). The golden file next to this spec holds the restated
 // values, kept honest by a moss-core test, because this gate cannot call Rust.
 // Only an engine can say whether the rung it picks covers the box the CSS
 // draws: the pictures here are eager, which is also how an engine without

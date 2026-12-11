@@ -6,31 +6,14 @@
 //! only ([`require_app_shell`]): a plugin's webview naming another plugin
 //! could otherwise write that plugin's table or sign a call for it.
 //!
-//! A secret it declares is `site_secret`'s. The action call is the temporary host stub: an address from moss's own
-//! service table, the folder's signature, and only for moss's own plugins.
-//! The broker with grants replaces it.
+//! A secret it declares is `site_secret`'s. The action call is moss-build's
+//! `site_action`, shared with `moss plugin action`; the broker with grants
+//! replaces it.
 
 use crate::state::AppState;
 use crate::system::window_controller::require_app_shell;
-use moss_build::plugins::contributions::site_settings::{SiteAction, SiteSettingsContribution};
-use moss_build::plugins::types::PluginManifest;
-use std::path::Path;
+use moss_build::plugins::contributions::site_action::{self, declared, manifest_of};
 use tauri::State;
-
-pub(super) fn manifest_of(project_path: &str, plugin: &str) -> Result<(PluginManifest, std::path::PathBuf), String> {
-    let dir = super::super::plugin_dir(project_path, plugin);
-    let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| format!("plugin `{plugin}` is not installed here: {e}"))?;
-    let manifest = PluginManifest::parse(&text).map_err(|e| format!("plugin `{plugin}`: {e}"))?;
-    Ok((manifest, dir))
-}
-
-pub(super) fn declared(manifest: &PluginManifest) -> Result<&SiteSettingsContribution, String> {
-    manifest
-        .contributes
-        .as_ref()
-        .and_then(|c| c.site_settings.as_ref())
-        .ok_or_else(|| format!("plugin `{}` declares no site settings", manifest.name))
-}
 
 /// The plugin's table as JSON; an absent table is an empty object.
 #[tauri::command]
@@ -101,68 +84,8 @@ pub async fn call_plugin_action(
 ) -> Result<Option<String>, String> {
     require_app_shell(webview.label(), "a plugin's service call")?;
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    let (manifest, dir) = manifest_of(&project_path, &plugin)?;
-    let folder = moss_build::plugins::contributions::public_data::FillContext::for_folder(&project_path);
-    let (base, path, method) = resolve_action(&manifest, &dir, &action, &folder)?;
-    let identity = state.resolve_identity()?;
-    let client = crate::domain::seta::client::MossSetaClient::with_identity_and_url(&identity, &base);
-    let answer = match method.as_str() {
-        "GET" => client.get_json::<serde_json::Value>(&path).await,
-        _ => client.post_json::<_, serde_json::Value>(&path, &serde_json::json!({})).await,
-    }
-    .map_err(|e| e.to_string())?;
-    Ok(https_url(&answer))
-}
-
-/// The answer's `url`, only when it is an `https` address: the one thing a
-/// signed answer may ask the tab to open.
-fn https_url(answer: &serde_json::Value) -> Option<String> {
-    answer.get("url").and_then(|u| u.as_str()).filter(|u| u.starts_with("https://")).map(str::to_string)
-}
-
-/// Where the call goes, or the reason it may not be made. Apart from the
-/// command so the refusals are testable without a window or a network.
-fn resolve_action(
-    manifest: &PluginManifest,
-    dir: &Path,
-    action: &str,
-    folder: &moss_build::plugins::contributions::public_data::FillContext,
-) -> Result<(String, String, String), String> {
-    let name = &manifest.name;
-    let declared: &SiteAction = declared(manifest)?.action(action).ok_or_else(|| format!("plugin `{name}` declares no action `{action}`"))?;
-    let (base, path) = resolve_call(manifest, dir, &declared.service, &declared.path, folder)?;
-    Ok((base, path, declared.method.clone()))
-}
-
-/// Why a call moss would sign is not made, as names the tab says in the
-/// reader's language: this copy is not the one moss's list holds, there is no
-/// list to compare it with, or the folder has no site to name.
-const NOT_LISTED: &str = "not_listed";
-const NO_LIST: &str = "no_list";
-pub(super) const NOT_PUBLISHED: &str = "not_published";
-
-/// Why moss does not call a service for a plugin that is not one of its own.
-fn not_own(has_list: bool) -> &'static str {
-    if has_list { NOT_LISTED } else { NO_LIST }
-}
-
-/// The service's address and the route's path for a call moss signs on a
-/// plugin's behalf, or why it may not be made.
-pub(super) fn resolve_call(
-    manifest: &PluginManifest,
-    dir: &Path,
-    service: &str,
-    path: &str,
-    folder: &moss_build::plugins::contributions::public_data::FillContext,
-) -> Result<(String, String), String> {
-    use moss_build::plugins::install::registry_client::enforce;
-    if !enforce::is_moss_own(manifest, dir) {
-        return Err(not_own(!enforce::cached_entries().is_empty()).to_string());
-    }
-    let base = folder.environment.service_url(service).ok_or_else(|| format!("{service} is not available for this folder yet"))?;
-    let path = moss_build::plugins::contributions::site_settings::service_path(path, folder.site_id.as_deref())
-        .ok_or(NOT_PUBLISHED)?;
-    Ok((base.to_string(), path))
+    let answer = site_action::call(&project_path, &plugin, &action, |_| state.resolve_identity()).await?;
+    Ok(site_action::https_url(&answer))
 }
 
 #[cfg(test)]

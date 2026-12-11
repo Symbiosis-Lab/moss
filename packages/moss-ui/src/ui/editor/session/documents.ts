@@ -22,10 +22,13 @@ export function sessionDocuments(deps: SessionDocumentsDeps): Documents {
     rename: (from, to) => engine.renameEntryWithRefs(from, to),
     move: (paths, toDir) => engine.moveEntries(paths, toDir),
     retarget: (oldPath, newPath, phase) => {
+      let settle = () => {};
+      const settled = new Promise<void>((resolve) => { settle = resolve; });
       deps.events()?.dispatchEvent(new CustomEvent(phase === 'starting' ? 'editor:file-renaming' : 'editor:file-renamed', {
         bubbles: true,
-        detail: { oldPath, newPath },
+        detail: phase === 'starting' ? { oldPath, newPath, settled } : { oldPath, newPath },
       }));
+      return settle;
     },
   };
 }

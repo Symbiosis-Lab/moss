@@ -194,9 +194,6 @@ fn create(o: &Options, cwd: &Path, home: Option<&Path>, now: &str) -> Result<Str
                 .into_iter()
                 .find(|t| t.id == *id)
                 .ok_or_else(|| format!("Template '{id}' does not exist"))?;
-            if t.kind == TemplateKind::Folder {
-                return Err(format!("Template '{id}' makes a folder, not a page: moss new makes pages only"));
-            }
             let mut existing = BTreeSet::new();
             if let Some(f) = &t.folder {
                 let dir = match &lang {
@@ -226,7 +223,8 @@ fn create(o: &Options, cwd: &Path, home: Option<&Path>, now: &str) -> Result<Str
     };
     let (dir, content) = page;
     let stem = o.title.as_deref().map(file_stem_for_title).unwrap_or_else(|| "untitled".to_string());
-    let rel = write_new_page(&root, &dir, &stem, &content)?;
+    let own_folder = template.as_ref().is_some_and(|t| t.kind == TemplateKind::Folder);
+    let rel = write_new_page(&root, &dir, &stem, &content, own_folder)?;
 
     Ok(if o.json {
         pretty(json!({
@@ -288,20 +286,22 @@ fn write_exclusive(path: &Path, content: &str) -> Result<(), String> {
 }
 
 /// Writes a new page at `dir` + `stem`.md, adding ` 2`, ` 3`… to the name when
-/// a page already has it, and returns the site-relative path it wrote.
+/// a page already has it, and returns the site-relative path it wrote. With
+/// `own_folder` the page is the home file of a new folder of the same name
+/// (`dir/stem/stem.md`): a folder template's home file is named after its folder.
 fn write_new_page(
     root: &Path,
     dir: &str,
     stem: &str,
     content: &str,
+    own_folder: bool,
 ) -> Result<String, String> {
-    let rel = (1u32..)
-        .map(|n| match n {
-            1 => format!("{dir}{stem}.md"),
-            n => format!("{dir}{stem} {n}.md"),
-        })
-        .find(|rel| !root.join(rel).exists())
+    let taken = |name: &str| root.join(format!("{dir}{name}{}", if own_folder { "" } else { ".md" })).exists();
+    let name = (1u32..)
+        .map(|n| if n == 1 { stem.to_string() } else { format!("{stem} {n}") })
+        .find(|name| !taken(name))
         .expect("an unused file name exists");
+    let rel = if own_folder { format!("{dir}{name}/{name}.md") } else { format!("{dir}{name}.md") };
     write_exclusive(&root.join(&rel), content)?;
     Ok(rel)
 }

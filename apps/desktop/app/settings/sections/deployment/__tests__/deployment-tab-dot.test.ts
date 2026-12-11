@@ -90,10 +90,7 @@ describe('deriveDotState', () => {
       ],
     );
     expect(
-      deriveDotState({
-        snapshot: snap,
-        deployment: noDeployment,
-      }),
+      deriveDotState(snap),
     ).toBe('live');
   });
 
@@ -108,10 +105,7 @@ describe('deriveDotState', () => {
       ],
     );
     expect(
-      deriveDotState({
-        snapshot: snap,
-        deployment: noDeployment,
-      }),
+      deriveDotState(snap),
     ).toBe('attention');
   });
 
@@ -125,10 +119,7 @@ describe('deriveDotState', () => {
       ],
     );
     expect(
-      deriveDotState({
-        snapshot: snap,
-        deployment: noDeployment,
-      }),
+      deriveDotState(snap),
     ).toBe('none');
   });
 
@@ -136,36 +127,11 @@ describe('deriveDotState', () => {
   // runtime emits one on dismiss; we must NOT treat it as an active session.
   it('treats an empty sentinel snapshot as "no active setup"', () => {
     const sentinel = snapshot([], []);
-    expect(
-      deriveDotState({
-        snapshot: sentinel,
-        deployment: { ...noDeployment, has_deployment: true, url: 'https://example.com' },
-      }),
-    ).toBe('live');
+    expect(deriveDotState(sentinel)).toBe('none');
   });
 
-  it('falls back to live when a deployment is on record', () => {
-    expect(
-      deriveDotState({
-        snapshot: null,
-        deployment: { ...noDeployment, has_deployment: true, url: 'https://x.mosspub.com' },
-      }),
-    ).toBe('live');
-  });
-
-  it('falls back to none when nothing configured', () => {
-    expect(
-      deriveDotState({
-        snapshot: null,
-        deployment: noDeployment,
-      }),
-    ).toBe('none');
-  });
-
-  it('falls back to none when all inputs are null', () => {
-    expect(
-      deriveDotState({ snapshot: null, deployment: null }),
-    ).toBe('none');
+  it('has no mark with no setup session', () => {
+    expect(deriveDotState(null)).toBe('none');
   });
 
   // Locks the priority documented in deriveDotState: canonical reachable
@@ -180,10 +146,7 @@ describe('deriveDotState', () => {
       ],
     );
     expect(
-      deriveDotState({
-        snapshot: snap,
-        deployment: noDeployment,
-      }),
+      deriveDotState(snap),
     ).toBe('live');
   });
 
@@ -209,14 +172,10 @@ describe('DeploymentTabDot controller', () => {
       },
     );
     mockDeploymentSetupGetSnapshot.mockResolvedValue({ status: 'ok', data: null });
-    mockGetDeploymentStatus.mockResolvedValue({
-      status: 'ok',
-      data: noDeployment,
-    });
   });
 
   it('subscribes to deployment-setup-state on start()', async () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
 
     expect(mockListen).toHaveBeenCalledWith(
@@ -229,7 +188,7 @@ describe('DeploymentTabDot controller', () => {
   // never re-derived after a new snapshot arrived. With the live subscription,
   // the next snapshot must flip the dot.
   it('flips the dot to green when a fresh snapshot reports canonical reachable', async () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
 
     // Initial: nothing configured → gray
@@ -252,7 +211,22 @@ describe('DeploymentTabDot controller', () => {
     expect(setState).toHaveBeenLastCalledWith('live');
   });
 
-  it('respects the dismiss sentinel — empty snapshot reverts to fallback', async () => {
+  // A published site, with no setup running, has nothing on Publishing that
+  // needs the owner: a past deploy alone earns no check.
+  it('a site published before, with no setup running, has no mark', async () => {
+    mockGetDeploymentStatus.mockResolvedValue({
+      status: 'ok',
+      data: { ...noDeployment, has_deployment: true, url: 'https://example.com' },
+    });
+
+    const dot = new DeploymentTabDot(setState);
+    await dot.start();
+
+    expect(setState).not.toHaveBeenCalledWith('live');
+    expect(setState).toHaveBeenLastCalledWith('none');
+  });
+
+  it('respects the dismiss sentinel — empty snapshot clears the mark', async () => {
     // Active setup at start → red
     mockDeploymentSetupGetSnapshot.mockResolvedValue({
       status: 'ok',
@@ -266,19 +240,19 @@ describe('DeploymentTabDot controller', () => {
       data: { ...noDeployment, has_deployment: true, url: 'https://example.com' },
     });
 
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
     expect(setState).toHaveBeenLastCalledWith('attention');
 
     // User dismisses → Rust emits sentinel snapshot.
     eventHandler!({ payload: snapshot([], []) });
 
-    // Falls back to the deployment on record.
-    expect(setState).toHaveBeenLastCalledWith('live');
+    // A deploy on record does not bring a check back.
+    expect(setState).toHaveBeenLastCalledWith('none');
   });
 
   it('stop() unsubscribes the listener', async () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
     dot.stop();
     expect(unlisten).toHaveBeenCalledTimes(1);
@@ -299,7 +273,7 @@ describe('DeploymentTabDot controller', () => {
       return { status: 'ok', data: fetchedSnap };
     });
 
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
 
     // Live event won → green, not gray (which the sentinel would give).
@@ -308,27 +282,16 @@ describe('DeploymentTabDot controller', () => {
 
   it('survives command failures (gracefully falls back)', async () => {
     mockDeploymentSetupGetSnapshot.mockRejectedValue(new Error('snapshot read failed'));
-    mockGetDeploymentStatus.mockRejectedValue(new Error('deploy status failed'));
 
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
 
     // Nothing configured → gray. No throws.
     expect(setState).toHaveBeenLastCalledWith('none');
   });
 
-  // The empty-projectPath branch: getDeploymentStatus must not be called
-  // (which would error on the Rust side with an empty path).
-  it('skips getDeploymentStatus when projectPath is empty', async () => {
-    const dot = new DeploymentTabDot('', setState);
-    await dot.start();
-
-    expect(mockGetDeploymentStatus).not.toHaveBeenCalled();
-    expect(setState).toHaveBeenLastCalledWith('none');
-  });
-
   it('stop() is idempotent (multiple calls unsubscribe at most once)', async () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
 
     dot.stop();
@@ -339,7 +302,7 @@ describe('DeploymentTabDot controller', () => {
   });
 
   it('stop() before start() does not throw', () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     expect(() => dot.stop()).not.toThrow();
   });
 
@@ -356,7 +319,7 @@ describe('DeploymentTabDot controller', () => {
       }),
     );
 
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     const started = dot.start();
 
     // start() is awaiting listen(). Tear down NOW.
@@ -381,7 +344,7 @@ describe('DeploymentTabDot controller', () => {
       }),
     );
 
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     const started = dot.start();
 
     // Listener registered; fetch in flight. Tear down now.
@@ -399,7 +362,7 @@ describe('DeploymentTabDot controller', () => {
   // but worth pinning so a future change doesn't cause N classList
   // thrashes per probe tick.
   it('does not call setState when the derived color is unchanged', async () => {
-    const dot = new DeploymentTabDot('/tmp/site', setState);
+    const dot = new DeploymentTabDot(setState);
     await dot.start();
     expect(setState).toHaveBeenLastCalledWith('none');
     const initialCalls = setState.mock.calls.length;

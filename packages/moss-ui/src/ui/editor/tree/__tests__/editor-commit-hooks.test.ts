@@ -84,7 +84,7 @@ function deferred<T>() {
   return { promise, settle };
 }
 
-const okSummary = { moved: [{ old_path: 'a.md', new_path: 'b.md', is_dir: false }], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' };
+const okSummary = { moved: [{ old_path: 'a.md', new_path: 'b.md', is_dir: false }], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' };
 
 describe('editor commit hooks: read-only lock, flush and reload ordering', () => {
   let registry: EntryRegistry;

@@ -10,8 +10,8 @@ network for the author to publish (empty `text`, the draft's `id`).
 `find_copy` answers the copy, a hand-off still waiting, or `absent: true`.
 Any other answer, an empty one included, leaves whether the copy exists
 unknown, and only `absent` lets moss send it again. `update_copy` may also
-answer `absent: true`: the copy is left until the author presses retry on
-that post, which makes it again. An edit the
+answer `absent: true`: moss forgets the copy, takes its link off the
+page and turns the channel off for it. An edit the
 network will not take (past its edit window or revision limit) is
 `success: false` with `refused.cause: "locked"`, said only on the network's
 explicit refusal; the copy then stays as posted.

@@ -1094,3 +1094,18 @@ fn a_lookup_reads_a_bracketed_address_and_fails_on_one_without_a_port() {
     assert!(is_refusal(&client.resolve("[fd00::1]:80").unwrap_err()));
     assert!(!is_refusal(&client.resolve("nas.test").unwrap_err()));
 }
+
+#[test]
+fn a_picture_is_named_by_its_address_else_its_alt_text() {
+    let named = |url: &str, alt: &str| picture_name(url, alt);
+    let name = |stem: &str, ext: Option<&str>| Some((stem.to_string(), ext.map(str::to_string)));
+    assert_eq!(named("https://studio.example/media/red-door.JPG?w=800", "ignored"), name("red-door", Some("jpg")));
+    assert_eq!(named("https://studio.example/media/image.png", "A red door"), name("A red door", Some("png")));
+    assert_eq!(named("https://cdn.example/0f3a9c2be41d.webp", "Opening night"), name("Opening night", Some("webp")));
+    assert_eq!(named("https://cdn.example/p/0f3a9c2be41d", "Opening night"), name("Opening night", None));
+    let long = "word ".repeat(30);
+    let (capped, _) = named("https://studio.example/image.png", &long).unwrap();
+    assert!(capped.chars().count() < 60 && !capped.ends_with(' '), "{capped:?}");
+    assert_eq!(named("https://cdn.example/0f3a9c2be41d.webp", ""), None);
+    assert_eq!(named("https://studio.example/", "   "), None);
+}

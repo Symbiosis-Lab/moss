@@ -124,32 +124,17 @@ describe("the contents ruler", () => {
   });
 });
 
-describe("the section name on the sections button", () => {
-  test("is empty before the first section and names the current one after", async () => {
+describe("the sections button", () => {
+  test("is its glyph alone, named by the label it was emitted with, in every section", async () => {
     setPage(["一", "二"]);
     placeHeadings(-1);
     initNavIsland();
-    const name = () => button().querySelector(".moss-nav-island-section-name")!.textContent;
-    expect(name()).toBe("");
-    await scrollTo(1);
-    expect(name()).toBe("二");
-  });
-
-  test("the accessible name is the visible text behind a hidden prefix, never an aria-label", async () => {
-    setPage(["一", "二"]);
-    initNavIsland();
-    await scrollTo(0);
-    expect(button().hasAttribute("aria-label")).toBe(false);
-    expect(button().textContent!.replace(/\s+/g, " ").trim()).toBe("Sections on this page 一");
-  });
-
-  test("a morph restores the emitted button, so the next page reads its own label", () => {
-    setPage(["一", "二"]);
-    initNavIsland();
-    setPage(["only"]);
-    initNavIsland();
-    expect(button().getAttribute("aria-label")).toBe("Sections on this page");
-    expect(button().querySelector(".moss-nav-island-section-name")).toBeNull();
+    for (const k of [0, 1]) {
+      await scrollTo(k);
+      expect(button().querySelector(".moss-nav-island-section-name")).toBeNull();
+      expect(button().getAttribute("aria-label")).toBe("Sections on this page");
+      expect(button().textContent!.trim()).toBe("");
+    }
   });
 });
 
@@ -374,8 +359,6 @@ describe("a section's short name", () => {
     initNavIsland();
     expect(rulerTitles()).toEqual(["Opening hours", "Two", "Three"]);
     expect(document.querySelector(".moss-contents-ruler-label")!.textContent).toBe("Opening hours");
-    await scrollTo(0);
-    expect(document.querySelector(".moss-nav-island-section-name")!.textContent).toBe("Opening hours");
     button().dispatchEvent(new MouseEvent("click", { detail: 1, bubbles: true }));
     const rows = [...document.querySelectorAll('[data-island-menu="sections"] a')].map((a) => a.textContent);
     expect(rows).toEqual(["Opening hours", "Two", "Three"]);

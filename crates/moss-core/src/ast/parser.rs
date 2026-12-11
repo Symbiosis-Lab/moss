@@ -28,7 +28,7 @@ use super::footnotes::FootnoteIndex;
 use super::math_text::{math_inline, math_source};
 use super::nesting::{cap_nesting, MAX_BLOCK_NESTING};
 use super::plain_text::inlines_to_plain_text;
-use super::node::{Block, CalloutKind, ColumnAlignment, Fold, HeadingNumber, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Fold, HeadingNumber, CalloutHeading, Inline};
 use super::shortcode::Shortcode;
 use super::shortcode_extract::{extract_shortcodes_with_config, ExtractedShortcode};
 use super::url::Url;
@@ -1326,7 +1326,7 @@ fn try_promote_image_only(
     let words = match inlines.iter().find(|i| matches!(i, Inline::Image { .. })) {
         Some(Inline::Image { alt, is_wikilink: false, .. }) => {
             let words = standard_image_words(alt);
-            if !words.placement.is_empty() || !words.display.is_empty() {
+            if !words.placement.is_empty() || !words.display.is_empty() || words.pixels.is_some() {
                 rewritten_alt = Some(words.caption.clone());
             }
             words
@@ -1337,6 +1337,11 @@ fn try_promote_image_only(
         _ => crate::media::ImageWords::default(),
     };
     let placement = words.placement.clone();
+    // A pixel size makes the bracket text alt only, never a caption: without
+    // an italic line under it the picture stays in its paragraph, a logo.
+    if words.pixels.is_some() {
+        source = Caption::None;
+    }
     let img_style = words.img_style();
     let is_wikilink = matches!(inlines.iter().find(|i| matches!(i, Inline::Image { .. })), Some(Inline::Image { is_wikilink: true, .. }));
     // `Block::Figure.width` carries both width vocabularies: a named token
@@ -1436,7 +1441,7 @@ pub(super) fn standard_image_words(alt: &str) -> crate::media::ImageWords {
         return crate::media::read_image_words(alt);
     }
     let (placement, rest) = crate::media::extract_placement_from_alias(alt);
-    crate::media::ImageWords { placement, display: String::new(), caption: rest.trim().to_string() }
+    crate::media::ImageWords { placement, caption: rest.trim().to_string(), ..Default::default() }
 }
 
 /// Build the implicit-figure caption inlines for the promoted image.
@@ -1807,6 +1812,12 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                 } else {
                     Some(title.to_string())
                 };
+                let size = match &wikilink_pothole {
+                    Some(pothole) => crate::media::split_pixel_size(pothole).1,
+                    None if is_wikilink_image => None,
+                    None => crate::media::split_alt_pixel_size(&alt).1,
+                }
+                .map(crate::media::PictureSize::Pixels);
                 (
                     Some(Inline::Image {
                         src: Url::unresolved(dest_url.to_string()),
@@ -1814,6 +1825,7 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                         title: title_opt,
                         is_wikilink: is_wikilink_image,
                         wikilink_pothole,
+                        size,
                     }),
                     i - start + 1,
                 )
@@ -1962,6 +1974,14 @@ fn detect_and_assemble_callout(
             format!("{head}{}", inlines_to_plain_text(&tail)).trim().to_string()
         })
         .filter(|s| !s.is_empty());
+    let (title, heading) = match title.as_deref().and_then(split_heading_marker) {
+        Some((level, text)) => {
+            let (id, legacy_id) = crate::heading::anchor::derived_heading_ids(&[Inline::Text(text.to_string())]);
+            let heading = CalloutHeading { level, id: Some(id), legacy_id, numbered_from: None };
+            (Some(text.to_string()), Some(heading))
+        }
+        None => (title, None),
+    };
 
     // With a title, `i` is at the marker line's end; without one, at the
     // first event after the marker in the (still-open) marker paragraph.
@@ -2038,9 +2058,18 @@ fn detect_and_assemble_callout(
         title,
         unknown_kind,
         group: None,
+        heading,
         children: body_blocks,
     };
     Some((block, i))
+}
+
+/// `### Text` → `(3, "Text")`: the ATX heading marker, one to six `#` and a
+/// space, with text after it.
+fn split_heading_marker(title: &str) -> Option<(u8, &str)> {
+    let hashes = title.len() - title.trim_start_matches('#').len();
+    let text = title.get(hashes..)?.strip_prefix(' ')?.trim();
+    ((1..=6).contains(&hashes) && !text.is_empty()).then_some((hashes as u8, text))
 }
 
 /// Parse the leading text of a callout-shaped paragraph.
@@ -2352,10 +2381,15 @@ fn collect_heading_id_slots<'a>(
             // `#slug` resolves to whichever copy the browser meets first.
             // LinkCard counts: it is the compound-link grid cell, and its
             // children include headings.
+            Block::Callout { heading, children, .. } => {
+                if let Some(CalloutHeading { level, id, legacy_id, numbered_from }) = heading {
+                    sink.push(HeadingSlot { level, id, legacy_id, numbered_from });
+                }
+                collect_heading_id_slots(children, sink, hoisted, notes, scope);
+            }
             Block::BlockQuote(children)
             | Block::DefinitionList(children)
             | Block::DefinitionDefinition(children)
-            | Block::Callout { children, .. }
             | Block::LinkCard { children, .. } => {
                 collect_heading_id_slots(children, sink, hoisted, notes, scope);
             }

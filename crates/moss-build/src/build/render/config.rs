@@ -37,6 +37,8 @@ pub struct SiteConfig {
     pub lang_declared: bool,
     pub typesetting: Option<String>,
     pub content_width: Option<String>,
+    pub block_width: Option<String>,
+    pub sections: Option<bool>,
     /// `[site] children_count` as language pairs.
     pub children_count: Vec<(String, String)>,
     pub comments: Option<bool>,
@@ -224,6 +226,8 @@ impl Default for SiteConfig {
             // the construction site, never here.
             typesetting: None,
             content_width: None,
+            block_width: None,
+            sections: None,
             children_count: Vec::new(),
             comments: None,
             implicit_figure: false,

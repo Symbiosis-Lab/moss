@@ -217,10 +217,7 @@ fn classify_reference_parts(
     ctx: &ReferenceContext,
 ) -> ResolvedReference {
 
-    // External short-circuits (mirror classify_link's exception list).
-    const EXTERNAL_PREFIXES: &[&str] =
-        &["http://", "https://", "//", "mailto:", "tel:", "data:"];
-    if EXTERNAL_PREFIXES.iter().any(|p| inner.starts_with(p)) {
+    if crate::resolve::link_class::is_external(inner) {
         let mut r = ResolvedReference::not_found();
         r.kind = ReferenceKind::External { url: inner.to_string() };
         r.debug_check_invariant();

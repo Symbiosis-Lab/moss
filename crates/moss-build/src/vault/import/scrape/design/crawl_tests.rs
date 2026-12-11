@@ -389,11 +389,12 @@ async fn a_theme_the_author_already_shaped_stays() {
 
 #[tokio::test]
 async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_host_slowed() {
+    // A `<style>`'s own import is read, as a moss-built site links its theme.
     let home = "<html><head><title>Studio Example</title>\
         <link rel=\"stylesheet\" href=\"/busy.css\">\
-        <style>@import url(\"/print.css\"); body { color: #202020 }</style></head>\
+        <style>@import url(\"/theme.css\") layer(themes);</style></head>\
         <body><main><article><p>Body text, long enough to be extracted as content by the generic scorer.</p></article></main></body></html>";
-    let mut site = site(&[("/", home.to_string())], &[]).await;
+    let mut site = site(&[("/", home.to_string())], &[("/theme.css", "@import url(\"/print.css\"); body { color: #202020 }")]).await;
     site._mocks.push(site.server.mock("GET", "/busy.css").with_status(429).create_async().await);
     let tmp = tempfile::tempdir().unwrap();
 
@@ -401,7 +402,9 @@ async fn a_stylesheet_that_cannot_be_read_or_is_imported_is_reported_and_its_hos
 
     let busy = format!("{}/busy.css", site.server.url());
     assert!(res.chrome.residuals.iter().any(|r| r.starts_with(&format!("stylesheet {busy} could not be read (429 "))), "{:?}", res.chrome.residuals);
-    assert!(res.chrome.residuals.iter().any(|r| r.ends_with("imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    let theme = format!("{}/theme.css", site.server.url());
+    assert!(res.chrome.residuals.iter().any(|r| *r == format!("stylesheet {theme} imports /print.css, which is not read")), "{:?}", res.chrome.residuals);
+    assert!(!res.chrome.residuals.iter().any(|r| r.contains("imports /theme.css")), "{:?}", res.chrome.residuals);
     assert!(!res.rate_limited_hosts.is_empty(), "a 429 on a stylesheet slows its host as on a page");
 }
 

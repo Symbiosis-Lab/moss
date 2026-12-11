@@ -143,6 +143,7 @@ for (const width of [1440, 390]) {
   });
 }
 
+// 660px: both engines place these names the same way from 600px to 720px; they part at 740px.
 // Links that leave the name's row end under the toggles, a clearance below them; links that fit beside a second name line sit before them. Either way a touch link's hit area stays out of the toggles'.
 const SHORT_LAST_LINE = "Header Hit Areas With A Much Longer Name That Fills Row One Across";
 const FULL_LAST_LINE = "Header Hit Areas With A Much Longer Name That Fills Row One Across And Then Runs On Over Most Of A Second Row";
@@ -150,8 +151,8 @@ test.describe("on a touch screen with a long name", () => {
   test.use({ hasTouch: true });
   for (const [width, name, place] of [
     [390, SHORT_LAST_LINE, "under"],
-    [900, FULL_LAST_LINE, "under"],
-    [900, SHORT_LAST_LINE, "before"],
+    [660, FULL_LAST_LINE, "under"],
+    [660, SHORT_LAST_LINE, "before"],
   ] as const) {
     test(`a tap anywhere on the toggles' 44px hit area is theirs with the links ${place} them, at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

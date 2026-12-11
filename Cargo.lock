@@ -4868,7 +4868,7 @@ dependencies = [
 
 [[package]]
 name = "moss-cli"
-version = "0.15.34-dev"
+version = "0.15.34"
 dependencies = [
  "base64 0.21.7",
  "dotenvy",
@@ -4884,7 +4884,7 @@ dependencies = [
 
 [[package]]
 name = "moss-core"
-version = "0.30.0"
+version = "0.31.0"
 dependencies = [
  "basic-toml",
  "proptest",
@@ -4901,7 +4901,7 @@ dependencies = [
 
 [[package]]
 name = "moss-desktop"
-version = "0.15.34-dev"
+version = "0.15.34"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4985,7 +4985,7 @@ dependencies = [
 
 [[package]]
 name = "moss-server"
-version = "0.15.34-dev"
+version = "0.15.34"
 dependencies = [
  "axum",
  "moss-build",
@@ -5871,7 +5871,7 @@ dependencies = [
 [[package]]
 name = "pagefind"
 version = "1.6.0"
-source = "git+https://github.com/Symbiosis-Lab/pagefind?rev=874e2154f3ca510073e40d3927fb70506310754f#874e2154f3ca510073e40d3927fb70506310754f"
+source = "git+https://github.com/Symbiosis-Lab/pagefind?rev=f7150e5f530c8ea61f2668e8e3e58f7ab76a849f#f7150e5f530c8ea61f2668e8e3e58f7ab76a849f"
 dependencies = [
  "anyhow",
  "async-compression",
@@ -8054,9 +8054,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa 1.0.18",
  "memchr",

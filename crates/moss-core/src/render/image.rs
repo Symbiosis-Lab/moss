@@ -266,6 +266,9 @@ pub struct ImageRenderOptions<'a> {
     /// extreme-aspect handling (`data-fit="plate"`, fixed crop boxes) and
     /// must not also pick up the body-image default.
     pub scroll_shape: bool,
+    /// The size the author wrote (`![Org|120](logo.svg)`): it replaces the
+    /// intrinsic `width`/`height`, and a sized picture is never a scroll.
+    pub pixels: Option<crate::media::Pixels>,
 }
 
 /// Synthesize the HTML for an image reference.
@@ -774,6 +777,7 @@ fn is_webp_source(src: &str) -> bool {
 /// so an image inside one (`grid_cell_sizes` set) never scrolls.
 fn scroll_treatment(src: &str, assets: &AssetSnapshot, options: &ImageRenderOptions<'_>) -> bool {
     options.scroll_shape
+        && options.pixels.is_none()
         && options.grid_cell_sizes.is_none()
         && lookup_dims(assets, src).is_some_and(|(w, h)| is_scroll_shape(w, h))
 }
@@ -1009,7 +1013,14 @@ fn render_img_at(
     // for an extension mismatch (e.g. `.mov` vs `.mp4`): AssetSnapshot
     // exposes only exact-path access, and that case likely only arises for
     // video posters, which are out of this Tag::Image path.
-    let (width, height) = lookup_dims(assets, src).unwrap_or((FALLBACK_WIDTH, FALLBACK_HEIGHT));
+    let intrinsic = lookup_dims(assets, src);
+    let dim_attrs = match options.pixels {
+        Some(px) => pixel_attrs(px, intrinsic),
+        None => {
+            let (w, h) = intrinsic.unwrap_or((FALLBACK_WIDTH, FALLBACK_HEIGHT));
+            format!(r#" width="{w}" height="{h}""#)
+        }
+    };
 
     let class_attr = options
         .class
@@ -1069,18 +1080,28 @@ fn render_img_at(
     // nextjs.org/docs/app/api-reference/components/image). Shows a blurred
     // preview instantly while the actual bytes are being decoded.
     format!(
-        r#"<img{class_attr} src="{src_esc}"{srcset} width="{w}" height="{h}"{loading}{style}{scroll} alt="{alt}"{extra} />"#,
+        r#"<img{class_attr} src="{src_esc}"{srcset}{dims}{loading}{style}{scroll} alt="{alt}"{extra} />"#,
         class_attr = class_attr,
         src_esc = html_escape(shown),
         srcset = srcset_attr,
-        w = width,
-        h = height,
+        dims = dim_attrs,
         loading = options.loading.attrs(),
         style = style_attr,
         scroll = scroll_attr,
         alt = html_escape(alt),
         extra = extra,
     )
+}
+
+/// The `width`/`height` attributes of a picture the author sized: both as
+/// written, or the width with a height kept to the intrinsic ratio, none when
+/// the ratio is unknown.
+pub(crate) fn pixel_attrs(px: crate::media::Pixels, intrinsic: Option<(u32, u32)>) -> String {
+    let ratio_height = || intrinsic.filter(|(w, _)| *w > 0).map(|(w, h)| (f64::from(px.width) * f64::from(h) / f64::from(w)).round() as u32);
+    match px.height.or_else(ratio_height) {
+        Some(h) => format!(r#" width="{}" height="{h}""#, px.width),
+        None => format!(r#" width="{}""#, px.width),
+    }
 }
 
 /// The one `style` attribute (a placeholder's declarations, then the display

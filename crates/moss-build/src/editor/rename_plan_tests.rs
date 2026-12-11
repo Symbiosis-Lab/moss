@@ -1645,22 +1645,27 @@ fn moving_a_page_out_of_a_nested_site_is_not_refused() {
     assert_eq!(r(&root, "blog/post.md"), "[b](/inner/beta/)\n");
 }
 
-// Working out where pages are served reads the site; it never asks the cloud
-// provider to download a page that is not on disk.
+// A page still in the cloud cannot be read for its links: the plan names it for
+// the person to check, asks for its download, and moves on without it.
 #[test]
-fn planning_never_asks_for_an_offline_page_to_be_downloaded() {
+fn a_page_in_the_cloud_that_links_the_renamed_one_is_reported_not_skipped() {
     use crate::build::icloud::pretend;
     let (_t, root) = site(&[
         ("notes/beta.md", "# Beta\n"),
         ("blog/post.md", "[b](/notes/beta/)\n"),
-        ("drafts/away.md", "# Away\n"),
+        ("drafts/away.md", "[b](../notes/beta.md)\n"),
     ]);
     let _away = pretend::evicted(&root.join("drafts/away.md"));
+    let abs = |rel: &str| root.join(rel).to_string_lossy().into_owned();
 
-    do_move(&root, "notes/beta.md", "notes/gamma.md");
+    let plan = plan_moves(&root, &[(abs("notes/beta.md"), abs("notes/gamma.md"))]).unwrap();
 
+    assert_eq!(plan.in_cloud, vec!["drafts/away.md".to_string()]);
+    assert!(plan.edits.iter().all(|e| e.file != "drafts/away.md"), "{:?}", plan.edits);
+    assert!(pretend::requests_for(&root.join("drafts/away.md")) > 0);
+    let applied = apply_planned_moves(&root, &plan).unwrap();
+    assert_eq!(applied.in_cloud, vec!["drafts/away.md".to_string()]);
     assert_eq!(r(&root, "blog/post.md"), "[b](/notes/gamma/)\n");
-    assert_eq!(pretend::requests_for(&root.join("drafts/away.md")), 0);
 }
 
 // When the page a published address names is offline, its new address cannot

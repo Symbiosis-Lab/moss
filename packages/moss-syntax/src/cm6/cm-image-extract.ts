@@ -94,6 +94,31 @@ export function widthFromPipe(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Recognize a pipe segment that is wholly a pixel size, Obsidian's `N` or
+ * `NxM` (ASCII digits, each at least 1). MIRROR of moss-core
+ * `media::parse_pixel_size`.
+ */
+export function parsePixelSize(seg: string): { width: number; height?: number } | undefined {
+  const m = /^(\d+)(?:x(\d+))?$/.exec(seg.trim());
+  if (!m) return undefined;
+  const fits = (n: number) => n >= 1 && n <= 0xffffffff;
+  const width = Number(m[1]);
+  const height = m[2] === undefined ? undefined : Number(m[2]);
+  if (!fits(width) || (height !== undefined && !fits(height))) return undefined;
+  return height === undefined ? { width } : { width, height };
+}
+
+/**
+ * Pipe text without its pixel size, read off the last segment as Obsidian
+ * reads it. MIRROR of moss-core `media::split_pixel_size`.
+ */
+export function withoutPixelSize(text: string): string {
+  const segs = text.split('|');
+  if (parsePixelSize(segs[segs.length - 1])) segs.pop();
+  return segs.join('|');
+}
+
 // ── embedParts — the ONE embed accessor ──────────────────────────────
 
 /** Which syntax produced an embed. */
@@ -202,7 +227,8 @@ export function embedParts(node: EmbedNodeRef, doc: DocSlice): EmbedParts | null
     targetFrom,
     targetTo: targetFrom + target.length,
     // A PRESENT pothole wins even when empty — `![[a.png|]]` has alt ''.
-    alt: hasPothole ? pothole.trim() : target,
+    // A pixel size is never alt text.
+    alt: hasPothole ? withoutPixelSize(pothole).trim() : target,
     pothole: hasPothole ? pothole : null,
     width: hasPothole ? widthFromPipe(pothole) : undefined,
   };

@@ -33,6 +33,9 @@ pub enum State {
     /// A send stopped mid-call on a network that cannot retry safely. Not
     /// retried until the author says so.
     Unconfirmed,
+    /// The author asked to delete the posted copy. Saved before the network
+    /// is called; the next send that reaches it deletes it and forgets it.
+    Removing,
 }
 
 /// A copy's id and address on its network.
@@ -220,7 +223,7 @@ pub struct CopyRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_due: bool,
     /// Why the posted copy stays as it is, from the network's own answer.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_stays")]
     pub stays: Option<Stays>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -258,8 +261,12 @@ pub struct CopyRecord {
 pub enum Stays {
     /// The network refused the edit (`Cause::Locked`).
     Locked,
-    /// The network says the copy is gone.
-    Deleted,
+}
+
+/// A record that once said its copy was deleted reads as posted: the next
+/// check of its page finds the copy gone and forgets it.
+fn known_stays<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Stays>, D::Error> {
+    Ok(match Option::<String>::deserialize(d)?.as_deref() { Some("locked") => Some(Stays::Locked), _ => None })
 }
 
 /// Whether a copy follows its page: see [`CopyRecord::edit`].
@@ -305,6 +312,7 @@ impl CopyRecord {
             State::Posted => (self.edit(can_update) == Edit::Due).then_some(Op::Update),
             State::HandedOff => Some(Op::Find),
             State::Refused | State::Unavailable => None,
+            State::Removing => Some(Op::Delete),
         }
     }
 
@@ -604,12 +612,13 @@ pub enum Rest {
     /// taken back.
     Goes { second: bool },
     /// On the network, with nothing to send. `since`: when moss last heard of it.
-    /// `scheduled`: the network publishes it later. `gone`: the network says it
-    /// was deleted.
-    Out { url: Option<String>, since: Option<String>, scheduled: bool, gone: bool },
+    /// `scheduled`: the network publishes it later.
+    Out { url: Option<String>, since: Option<String>, scheduled: bool },
     /// No publish sends it; the author decides. `failed`: nothing was posted.
     /// Otherwise it may be out, and moss can't tell.
     Needs { failed: bool, url: Option<String>, reason: Option<String>, cause: Option<Cause> },
+    /// Waiting to be deleted from its network; the author can still keep it.
+    Removing { url: String },
 }
 
 impl CopyRecord {
@@ -628,19 +637,20 @@ impl CopyRecord {
             State::Posted => {
                 let stays = self.stays().is_some() || self.reason.as_deref() == Some(super::send::CANNOT_EDIT);
                 if !stays && (self.update_due || edited) { return goes; }
-                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false, gone: self.stays == Some(Stays::Deleted) }
+                Rest::Out { url: self.remote.as_ref().map(|r| r.url.clone()), since: Some(self.updated_at.clone()), scheduled: false }
             }
             State::HandedOff => {
                 let (scheduled, unread) = self.handoff.as_ref().map_or((false, false), |h| (h.scheduled, h.unread));
                 let readable = !channel.waits_in_editor(self.form) || channel.reads_drafts();
                 if scheduled {
-                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled, gone: false }
+                    Rest::Out { url: open_url, since: Some(self.updated_at.clone()), scheduled }
                 } else if self.draft().is_some() && readable && !unread {
                     goes
                 } else {
                     needs(false)
                 }
             }
+            State::Removing => Rest::Removing { url: self.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default() },
         }
     }
 }
@@ -709,6 +719,18 @@ mod tests {
         let cause: Cause = serde_json::from_str("\"some_future_cause\"").unwrap();
         assert_eq!(cause, Cause::Unknown);
         assert_eq!(serde_json::from_str::<Cause>("\"locked\"").unwrap(), Cause::Locked);
+    }
+
+    /// Saved by a moss that kept a deleted copy's link: it still loads, as posted.
+    #[test]
+    fn a_record_saved_as_deleted_reads_as_posted() {
+        let mut r = CopyRecord::due("ab12cd34", "c", "a.md", "a/");
+        r.stays = Some(Stays::Locked);
+        let saved = serde_json::to_string(&r).unwrap();
+        assert!(saved.contains("\"stays\":\"locked\""), "{saved}");
+        let read = |stays: &str| serde_json::from_str::<CopyRecord>(&saved.replace("\"locked\"", stays)).unwrap().stays;
+        assert_eq!(read("\"locked\""), Some(Stays::Locked));
+        assert_eq!(read("\"deleted\""), None);
     }
 
     /// A child forked while the turn is held (an encoder, a plugin host)

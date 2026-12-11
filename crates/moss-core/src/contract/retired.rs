@@ -232,6 +232,7 @@ pub const RETIRED: &[Retired] = &[
     class("moss-series-nav-text", Some("0.15.26"), Rename(".moss-series-nav-link"), "a series link holds its arrow and title directly"),
     class("moss-series-nav-label", Some("0.15.26"), Gone, "the direction word is hidden, read by screen readers only"),
     class("moss-form__hp", Some("0.15.30"), Gone, "request forms no longer carry a honeypot field"),
+    class("moss-nav-island-section-name", Some("0.15.35"), Gone, "the sections button is its glyph alone; no section name stands beside it"),
     Retired {
         kind: RetiredKind::Class,
         name: "moss-card-content",

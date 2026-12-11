@@ -406,9 +406,10 @@ for (const dir of ["ltr", "rtl"]) {
 }
 
 // Links too many to share a short name's row end the next row at the end edge, under the toggles.
+// 800px: the header spans the site width, so at 900px these links fit the row.
 for (const dir of ["ltr", "rtl"]) {
-  test(`a short name's links that leave its row end at the end edge at 900px, ${dir}`, async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 });
+  test(`a short name's links that leave its row end at the end edge at 800px, ${dir}`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
     if (dir === "rtl") await page.addInitScript(() => document.documentElement.setAttribute("dir", "rtl"));
     await page.goto("/", { waitUntil: "load" });
     await settle(page);

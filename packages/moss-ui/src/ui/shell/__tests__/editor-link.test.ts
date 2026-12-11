@@ -296,6 +296,29 @@ describe('a page gesture while the editor shows another file', () => {
     expect(h.openTarget).toHaveBeenLastCalledWith(paragraph);
   });
 
+  test('a click just after a rebuild reloads the page still brings the page back', async () => {
+    const { host: h } = await onPageA();
+    host.bus.emit('editor:file-ready', { path: 'footer.md' });
+    vi.mocked(engine.resolvePageSource).mockResolvedValueOnce(answer({ source_path: '/site/a.md', is_article: true }));
+    await pageSource.navigate('/a/', true);
+    gesture('click');
+    expect(h.openTarget).toHaveBeenCalledWith({ ...paragraph, path: 'a.md', focus: false });
+  });
+
+  test("a rebuild reload's scroll restore does not move the editor, and the preview's scroll does once it settles", async () => {
+    await onPageA();
+    const synced: unknown[] = [];
+    host.bus.on('scroll-sync:preview-to-editor', (payload) => synced.push(payload));
+    host.bus.emit('editor:file-ready', { path: 'a.md' });
+    vi.mocked(engine.resolvePageSource).mockResolvedValueOnce(answer({ source_path: '/site/a.md', is_article: true }));
+    await pageSource.navigate('/a/', true);
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([]);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1000);
+    post({ type: 'moss-scroll-position', line: 12 });
+    expect(synced).toEqual([{ type: 'source-line', line: 12, atTop: false, atBottom: false }]);
+  });
+
   describe('a block embedded in the page from another file', () => {
     const embedded = { kind: 'body-line', line: 3, path: 'notes/part.md', hostLine: 7 };
     const card = { kind: 'page', path: 'posts/one.md' };

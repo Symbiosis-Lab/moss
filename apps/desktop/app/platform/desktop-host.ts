@@ -17,6 +17,7 @@ import * as currentWindow from './window';
 import { buildWithProgress, getBuildConfig, onOpenFailure, subscribeSwipePhaseStream } from './build';
 import { onWebviewDragDrop } from './webview';
 import { focusThisWebview } from './webview-focus';
+import { askTrustFromPreview } from '../workflows/folder-trust/folder-trust';
 import { startDrag } from '@crabnebula/tauri-plugin-drag';
 import * as pluginLog from '@tauri-apps/plugin-log';
 import { stat } from '@tauri-apps/plugin-fs';
@@ -115,6 +116,7 @@ const desktop: DesktopHost = {
   swipePhases: subscribeSwipePhaseStream,
   openedFolder: getBuildConfig,
   onOpenFailure,
+  trustRequest: askTrustFromPreview,
   previewRequirement: (folder, urlPath) => commands.setPreviewRequirement(folder, urlPath),
   downloadTool: (tool) => commands.downloadTool(tool),
   // The drag plugin has no GTK backend, so Linux ('other') gets no drag-out. `icon: ''` lets the OS draw its own file glyph.

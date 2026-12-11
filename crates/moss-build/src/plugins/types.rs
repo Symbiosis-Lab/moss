@@ -234,7 +234,7 @@ pub enum Capability {
     Deploy,
 
     /// POSSE distribution after deployment (multiple plugins allowed)
-    /// Exports: `publish_copy`, `update_copy`, `find_copy`
+    /// Exports: `publish_copy`, `update_copy`, `find_copy`, `delete_copy`
     Syndicate,
 
     /// Plugin requires a user login to operate and exposes a standalone

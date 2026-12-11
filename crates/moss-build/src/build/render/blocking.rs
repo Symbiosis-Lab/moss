@@ -1440,10 +1440,7 @@ pub fn generate_blocking_content_for_build(
             Some(ref ts) => layout_config.with_typesetting(ts.clone()),
             None => layout_config,
         };
-        let layout_config = match site_config.content_width {
-            Some(ref cw) => layout_config.with_content_width(cw.clone()),
-            None => layout_config,
-        };
+        let layout_config = layout_config.with_content_width(site_config.content_width.clone()).with_block_width(site_config.block_width.clone()).with_sections(site_config.sections);
         let layout_config = match site_config.comments {
             Some(c) => layout_config.with_comments(c),
             None => layout_config,
@@ -2347,7 +2344,7 @@ pub fn generate_blocking_content_for_build(
             );
 
             let chrome = render_context.chrome.shell_vars(
-                Some(folder_doc), PageFamily::GeneratedFolder, false, is_explorer_root, &site_url,
+                Some(folder_doc), PageFamily::GeneratedFolder, false, is_explorer_root, crate::build::page::default_width::of_page(Some(folder_doc), &layout_config).column, &site_url,
             );
             // Generated bodies keep their term sections and place-map layout;
             // they do not enter the authored children or metadata branches.
@@ -2600,12 +2597,11 @@ pub fn generate_blocking_content_for_build(
         (crate::build::scan::article_map::to_pretty_url(&doc.url_path), render_context.chrome.site_title(Some(doc)))
     }).collect();
     let article_map = std::sync::Arc::new(article_map);
-    if let Err(e) = article_map.save(&moss_dir) {
-        log::info!("⚠️ Failed to save article map: {}", e);
-    }
+    let link = article_map.save_linked(&moss_dir)
+        .inspect_err(|e| log::info!("⚠️ Failed to save article map: {}", e)).ok().flatten();
     // The publish of this render's generation reads this map, never the file
     // above, which the next render replaces.
-    pending.record_articles(article_map.clone());
+    pending.record_articles(article_map.clone(), link);
 
     // `.moss/build.nosync/inventory.json` — what `moss list` reads back. Written here
     // rather than derived from the article map because the signals that answer

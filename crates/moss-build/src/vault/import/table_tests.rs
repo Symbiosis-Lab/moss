@@ -113,3 +113,16 @@ fn a_table_imports_one_page_per_row_and_a_reimport_updates_them_in_place() {
     let altstadt = titled(&again, "Altstadt");
     assert!(report.iter().any(|l| l.contains("no longer in the table") && l.contains(altstadt[0].0.as_str())), "{report:?}");
 }
+
+#[test]
+fn a_built_in_yes_or_no_column_is_written_as_a_boolean_so_the_row_stays_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    std::fs::write(dir.path().join(".moss/config.toml"), CONFIG).unwrap();
+    let report = run(dir.path(), "title,date,external_url,partial,listed,kind\nAnother,2021-03-04,https://example.org/b,true,true,Opinion\n");
+    let all = pages(dir.path());
+    let row = titled(&all, "Another")[0].1;
+    assert_eq!((row["partial"].clone(), row["listed"].clone()), (Value::Bool(true), Value::Bool(true)), "{report:?}");
+    let text = std::fs::read_to_string(dir.path().join(titled(&all, "Another")[0].0)).unwrap();
+    assert!(!text.contains("'true'"), "a quoted 'true' is text, and a page whose `listed` is text drops from listings:\n{text}");
+}

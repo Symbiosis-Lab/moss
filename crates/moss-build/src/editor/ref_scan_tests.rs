@@ -296,3 +296,24 @@ fn a_failed_loose_move_puts_back_what_already_moved() {
     assert!(plan.apply().is_err());
     assert!(root.join("a.md").exists() && !root.join("c.md").exists());
 }
+
+// A page still in the cloud may hold a reference: the delete confirmation names
+// it rather than reporting nothing, and deleting leaves it as it was.
+#[test]
+fn a_page_in_the_cloud_is_named_for_a_delete_and_left_as_it_was() {
+    use crate::build::icloud::pretend;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    write(&root, "target.md", "# Target");
+    write(&root, "away.md", "See [[target]].");
+    let away = root.join("away.md");
+    let _away = pretend::evicted(&away);
+
+    let hits = scan_project_references_to(&root.join("target.md"), &root).expect("scan");
+
+    let named: Vec<_> = hits.iter().filter(|h| h.in_cloud).map(|h| h.referencing_file.as_str()).collect();
+    assert_eq!(named, vec![away.to_string_lossy()], "{hits:?}");
+    assert!(pretend::requests_for(&away) > 0);
+    clean_references_to_paths(&root, &[root.join("target.md").to_string_lossy().into_owned()]).unwrap();
+    assert_eq!(fs::read_to_string(&away).unwrap(), "See [[target]].");
+}

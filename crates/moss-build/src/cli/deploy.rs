@@ -1146,6 +1146,15 @@ mod dry_run_tests {
         reason
     }
 
+    /// The server was asked and gave no answer, so the check never passes.
+    fn unreached_reason(dry: &crate::deploy::dry_run::DryRun) -> &str {
+        let crate::deploy::dry_run::Owner::Unreached { reason } = &dry.owner else { panic!("{:?}", dry.owner) };
+        let text = dry.render();
+        assert!(text.contains("Publish check: not complete") && !text.contains("passes"), "{text}");
+        assert!(dry.refusal.is_none(), "{dry:?}");
+        reason
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn a_dry_run_asks_the_server_whether_this_key_may_publish_and_sends_nothing_else() {
         let fx = Fixture::answered_by(false, StandIn::json(200, r#"{"generation_id":"live-gen-0001","deployed_at":1}"#).await);
@@ -1203,30 +1212,28 @@ mod dry_run_tests {
     /// A 401 is a clock or signing fault, not another owner: `--email` would
     /// not fix it, so it refuses nothing and says what the server said.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_rejected_signature_is_unchecked_not_a_refusal() {
+    async fn a_rejected_signature_is_unreached_not_a_refusal() {
         let fx = Fixture::answered_by(false, StandIn::json(401, r#"{"error":"Request timestamp expired"}"#).await);
         let dry = dry_run_against(&fx).await;
-        assert!(unchecked_reason(&dry).contains("Request timestamp expired"), "{dry:?}");
-        assert!(dry.render().contains("and whether another copy published since"), "{}", dry.render());
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        assert!(unreached_reason(&dry).contains("Request timestamp expired"), "{dry:?}");
+        assert!(dry.render().contains("Publishing: not known, because the server could not be asked"), "{}", dry.render());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_edge_challenge_is_unchecked_not_a_refusal() {
+    async fn an_edge_challenge_is_unreached_not_a_refusal() {
         let fx = Fixture::answered_by(false, StandIn::new(403, &[("cf-mitigated", "challenge")], |_, _| String::new()).await);
         let dry = dry_run_against(&fx).await;
-        unchecked_reason(&dry);
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        unreached_reason(&dry);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn an_unreachable_server_is_unchecked_and_the_dry_run_still_reports() {
+    async fn an_unreachable_server_is_unreached_and_the_dry_run_still_reports() {
         let fx = Fixture::new(false).await;
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         std::env::set_var("MOSS_SETA_URL", format!("http://{closed}"));
         let dry = dry_run_against(&fx).await;
-        assert!(unchecked_reason(&dry).contains("could not be asked"), "{dry:?}");
-        assert!(dry.refusal.is_none(), "{dry:?}");
+        unreached_reason(&dry);
+        assert_eq!(dry.to_json()["owner"]["state"], "unreached");
     }
 
     /// Loading an identity in the format before the current one rewrites it,
@@ -1288,7 +1295,11 @@ mod dry_run_tests {
 
     /// A folder that never published: no `site_id`, and `moss env` run or not.
     async fn unpublished(environment: bool) -> Fixture {
-        let fx = Fixture::new(false).await;
+        unpublished_answered_by(environment, StandIn::json(200, r#"{"available":true}"#).await)
+    }
+
+    fn unpublished_answered_by(environment: bool, seta: StandIn) -> Fixture {
+        let fx = Fixture::answered_by(false, seta);
         std::fs::remove_file(fx.dir.path().join(".moss/state.toml")).unwrap();
         std::fs::remove_dir_all(fx.dir.path().join(".moss/identity")).unwrap();
         if environment {
@@ -1341,7 +1352,7 @@ mod dry_run_tests {
 
         assert!(dry.needs_verification, "{dry:?}");
         assert!(dry.render().contains("--email <address>"), "{}", dry.render());
-        assert!(fx.requests().is_empty(), "a dry run must not contact the server");
+        assert!(fx.requests().iter().all(|r| r.ends_with("/available")), "only the public name check: {:?}", fx.requests());
     }
 
     /// A registered site whose key is gone is not signed in: a new key would be
@@ -1425,11 +1436,33 @@ mod dry_run_tests {
         let report = fx.run(true).await.expect("a dry run reports");
         let DeployReport::DryRun(dry) = &report else { panic!("expected a dry run, got {report:?}") };
 
-        assert!(dry.would_register.is_some(), "{dry:?}");
+        let name = dry.would_register.clone().expect("a first publish registers a site");
         assert!(dry.render().contains("would register the site"), "{}", dry.render());
+        assert!(dry.render().contains("Publish check: passes."), "{}", dry.render());
         assert!(!fx.dir.path().join(".moss/identity").exists(), "no key may be created");
         assert!(!fx.dir.path().join(".moss/state.toml").exists(), "no site may be registered");
-        assert!(fx.requests().is_empty());
+        assert_eq!(fx.requests(), [format!("GET /api/sites/{name}/available")], "only the name is asked about");
+    }
+
+    /// A first publish under a name another site holds is refused at
+    /// registration, so the dry run asks and says so instead of passing.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_publish_dry_run_under_a_taken_name_is_refused() {
+        let fx = unpublished_answered_by(true, StandIn::json(200, r#"{"available":false}"#).await);
+        let dry = dry_run_against(&fx).await;
+        let refusal = dry.refusal.as_ref().expect("a taken name refuses the deploy");
+        assert_eq!(refusal.kind, crate::deploy::RefusalKind::NameTaken);
+        assert!(refusal.text.contains("is taken") && refusal.text.contains("--site-id=<name>"), "{}", refusal.text);
+        assert!(!dry.render().contains("Publish check: passes"), "{}", dry.render());
+    }
+
+    /// A first publish whose name the server could not be asked about may
+    /// still be refused at registration, so the check does not pass.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_first_publish_dry_run_the_server_did_not_answer_does_not_pass() {
+        let fx = unpublished_answered_by(true, StandIn::json(500, r#"{"error":"boom"}"#).await);
+        let dry = dry_run_against(&fx).await;
+        assert!(unreached_reason(&dry).contains("boom"), "{dry:?}");
     }
 
     /// A prebuilt folder is described from the files on disk, not refused.
@@ -1512,16 +1545,16 @@ mod email_wiring_tests {
     use crate::identity::verify_email::verify_email_tests::{Folder, Seta};
 
     async fn deploy(folder: &Folder, email: Option<&str>) -> Result<DeployReport, String> {
+        deploy_with(folder, DeployFlags { email: email.map(str::to_string), ..DeployFlags::default() }).await
+    }
+
+    async fn deploy_with(folder: &Folder, flags: DeployFlags) -> Result<DeployReport, String> {
         std::fs::create_dir_all(folder.dir.path().join(".moss")).unwrap();
         std::fs::write(folder.dir.path().join(".moss/config.toml"), "environment = \"staging\"\n").unwrap();
         let site = folder.dir.path().join("_site");
         std::fs::create_dir_all(&site).unwrap();
         std::fs::write(site.join("index.html"), "<p>hi</p>").unwrap();
-        let flags = DeployFlags {
-            email: email.map(str::to_string),
-            overwrite_newer: true,
-            ..DeployFlags::default()
-        };
+        let flags = DeployFlags { overwrite_newer: true, ..flags };
         dispatch(
             folder.dir.path(),
             &DeployRoute::Prebuilt { dir: site },
@@ -1586,6 +1619,22 @@ mod email_wiring_tests {
         assert_eq!(seta.count("POST /auth/request"), 1, "{result:?}");
         assert_eq!(seta.count_exact("POST /api/sites"), 2, "refused once, registered on the retry: {result:?}");
         assert!(result.is_ok(), "the retry publishes: {result:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_site_id_naming_another_site_than_the_folders_is_refused_not_ignored() {
+        for dry_run in [false, true] {
+            let seta = Seta::start(1, "verified").await;
+            let folder = Folder::new(&seta);
+            std::fs::write(folder.dir.path().join(".moss/state.toml"), "[deployment]\nsite_id = \"my-site\"\n").unwrap();
+
+            let flags = DeployFlags { site_id: Some("my-site-staging".into()), dry_run, ..DeployFlags::default() };
+            let result = deploy_with(&folder, flags).await;
+
+            let refusal = result.as_ref().err().map(String::as_str).unwrap_or_default();
+            assert!(refusal.contains("\"my-site\"") && refusal.contains("\"my-site-staging\""), "dry run {dry_run}: {result:?}");
+            assert_eq!(seta.count("POST"), 0, "dry run {dry_run}: nothing is sent for either site");
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

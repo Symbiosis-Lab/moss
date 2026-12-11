@@ -35,6 +35,7 @@ export const UPRIGHT_PATH = "/upright/";
 /** A page whose title is long enough to reach the controls on a phone. */
 export const LONG_TITLE_PATH = "/landings/";
 
+
 const FILLER =
   "The harbour wall holds the morning for a while before it lets the light " +
   "through, and the nets hung along it dry slowly in the damp. Nothing here " +
@@ -134,6 +135,43 @@ ${sections(["Only"])}
 lang = "en"
 header = "none"
 search = true
+`,
+  },
+};
+
+export const SHELF_PATH = "/shelf/";
+const SHELF_ITEMS = ["Jar", "Bowl", "Cup", "Lid", "Spoon", "Ladle"];
+
+/**
+ * No header and no controls: a fixed colour scheme and no search leave the
+ * island its bar alone. The shelf is a folder with no page of its own, so
+ * moss writes its page, whose title has no top margin and starts where the
+ * bar does.
+ */
+export const BARE_GATE: ScratchSiteSpec = {
+  name: "header-none-bare-gate",
+  files: {
+    "index.md": `---
+title: Pantry
+uid: "hng00201"
+---
+
+# Pantry
+
+${paragraphs(1)}
+`,
+    ...Object.fromEntries(
+      SHELF_ITEMS.map((title, i) => [
+        `Shelf/${title}.md`,
+        `---\ntitle: ${title}\nuid: "hng0021${i}"\n---\n\n${paragraphs(1)}\n`,
+      ]),
+    ),
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+header = "none"
+color_scheme = "dark"
 `,
   },
 };

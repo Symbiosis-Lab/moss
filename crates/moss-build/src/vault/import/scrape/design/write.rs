@@ -282,6 +282,18 @@ fn icon_to_write(bytes: Vec<u8>) -> Option<(Vec<u8>, IconKind)> {
     }
 }
 
+/// The bytes a `data:` URL carries, base64 or percent-encoded.
+fn decode_data_url(url: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let (header, data) = url.strip_prefix("data:")?.split_once(',')?;
+    if header.split(';').any(|p| p.eq_ignore_ascii_case("base64")) {
+        let data: String = urlencoding::decode(data).ok()?.chars().filter(|c| !c.is_whitespace()).collect();
+        base64::engine::general_purpose::STANDARD.decode(data).ok()
+    } else {
+        Some(urlencoding::decode_binary(data.as_bytes()).into_owned())
+    }
+}
+
 async fn write_favicon(
     capture: &Capture<'_>,
     facts: &Facts,
@@ -293,18 +305,25 @@ async fn write_favicon(
         summary.favicon = ChromePart::LeftUnchanged;
         return;
     }
-    let host = host_of(url);
-    pacer.wait(&host).await;
-    let (bytes, kind) = match fetch_raw_bytes(url, capture.client).await {
+    let inline = url.starts_with("data:");
+    let label = if inline { "written inline as a data: URL" } else { url.as_str() };
+    let fetched = if inline {
+        decode_data_url(url).ok_or_else(|| "the data: URL does not decode".to_string())
+    } else {
+        let host = host_of(url);
+        pacer.wait(&host).await;
+        fetch_raw_bytes(url, capture.client).await.map_err(|e| e.to_string())
+    };
+    let (bytes, kind) = match fetched {
         Ok(b) => match icon_to_write(b) {
             Some(found) => found,
             None => {
-                log::warn!("import: favicon {url} is not an image moss can use as an icon (SVG, PNG, ICO, WebP, JPEG or GIF); skipped");
+                log::warn!("import: favicon {label} is not an image moss can use as an icon (SVG, PNG, ICO, WebP, JPEG or GIF); skipped");
                 return;
             }
         },
         Err(e) => {
-            log::warn!("import: favicon download failed: {url}: {e}");
+            log::warn!("import: favicon {label} could not be read: {e}");
             return;
         }
     };

@@ -1698,6 +1698,13 @@ proptest::proptest! {
     }
 }
 
+/// A date breaks an `order` tie in the nav bar, so dating one nav page must
+/// reorder the bar on every other page.
+#[test]
+fn a_date_on_a_nav_page_reorders_the_bar_everywhere() {
+    run_sequence(&[SequenceEdit::Date(43), SequenceEdit::Add(32)]);
+}
+
 
 // ---- threads: a page drawing the pages joined to it by in_reply_to ----------
 //

@@ -56,8 +56,9 @@ async function rowTwo(page: Page) {
   });
 }
 
+// 820px, not 1280: the header now spans the site width, so the name no longer wraps to a short last line beside the links there.
 for (const dir of ["ltr", "rtl"]) {
-  for (const width of [1280, 768]) {
+  for (const width of [820, 768]) {
     test(`a wrapped masthead ends row 2 at the end edge and packs the links at ${width}px, ${dir}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/", { waitUntil: "load" });

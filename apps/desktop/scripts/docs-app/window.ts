@@ -1,9 +1,11 @@
 // The moss window for the docs: the shipped title bar, rail and divider, with the editor (the
 // demo editor page) left of the divider and the page preview right of it. In the app the divider
 // moves two native webviews; here `set_divider_position` is answered with the shell's own CSS
-// inset, so the shipped drag code runs unchanged. Every other command is refused, and a press on a
-// control that needs the app says so beside the control.
-import { answer } from './tauri/core';
+// inset, so the shipped drag code runs unchanged. Every other command is refused (answers.ts), and a
+// refusal, here or posted by a pane, says beside the control just pressed what it needs (refusal.ts).
+import { answer, invoke } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import './answers';
+import { noteRefusals } from './refusal';
 import {
   applyPreviewTiling,
   getDividerPosition,
@@ -19,12 +21,6 @@ import { setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index'
 import { applyStaticStrings } from '@symbiosis-lab/moss-ui/ui/i18n/apply-static-strings';
 
 declare const __SHELL_HTML__: string;
-
-const ONLY_IN_APP: Record<string, string> = {
-  en: 'Only in the moss app',
-  'zh-hans': '仅在青苔应用中',
-  'zh-hant': '僅在青苔應用中',
-};
 
 const params = new URLSearchParams(location.search);
 const lang = params.get('lang') ?? 'en';
@@ -75,33 +71,29 @@ function layout(): void {
 addEventListener('resize', layout);
 layout();
 
-let refusal: HTMLElement | null = null;
-let refusalTimer = 0;
+// Every press or key, in the shell and in either pane, ends the last note and is where the next goes.
+const watchInput = noteRefusals(lang);
+for (const frame of [editorFrame, previewFrame]) frame.addEventListener('load', () => watchInput(frame.contentDocument));
 
-/** Says beside the pressed control that it needs the app. */
-function refuse(control: HTMLElement): void {
-  refusal?.remove();
-  clearTimeout(refusalTimer);
-  refusal = document.createElement('div');
-  refusal.className = 'docs-window-refusal';
-  refusal.setAttribute('role', 'status');
-  refusal.textContent = ONLY_IN_APP[lang] ?? ONLY_IN_APP.en;
-  document.body.append(refusal);
-  const box = control.getBoundingClientRect();
-  const left = Math.min(Math.max(8, box.left + box.width / 2 - refusal.offsetWidth / 2), innerWidth - refusal.offsetWidth - 8);
-  refusal.style.left = `${left}px`;
-  const below = box.bottom + 6;
-  refusal.style.top = `${below + refusal.offsetHeight <= innerHeight ? below : box.top - 6 - refusal.offsetHeight}px`;
-  refusalTimer = window.setTimeout(() => refusal?.remove(), 2400);
+// Each app control asks for what the app does on its press. The window answers none of them, so
+// each press is refused. A command the app sends over IPC keeps its name; a control the app
+// handles in its own page sends `in_app_page`, which no IPC command answers.
+const IN_APP: [selector: string, command: string][] = [
+  ['.moss-publish-button', 'deploy_site'],
+  // The window shows the editor open, so the pencil would close it.
+  ['#moss-edit-button', 'close_editor_panel'],
+  ['#moss-add-plugin-button', 'get_available_channels'],
+  ['#moss-settings-button', 'in_app_page'],
+  ['.moss-syndication-button-primary', 'in_app_page'],
+  ['.moss-device-toggle', 'in_app_page'],
+  ['#btn-nav-back', 'in_app_page'],
+  ['#btn-nav-forward', 'in_app_page'],
+];
+for (const [selector, command] of IN_APP) {
+  document.querySelector(selector)?.addEventListener('click', () => {
+    invoke(command).catch(() => {});
+  });
 }
-
-document.addEventListener('click', (event) => {
-  const control = (event.target as Element).closest<HTMLElement>('button, [role="button"], a[href], input, select');
-  if (!control) return;
-  event.preventDefault();
-  event.stopPropagation();
-  refuse(control);
-}, { capture: true });
 
 // The page that shows this window loads both panes, so a replay can reload the editor alone.
 previewFrame.removeAttribute('src');

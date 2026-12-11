@@ -230,21 +230,12 @@ pub fn ensure_worker(
 /// on a folder's first build waits for its picture batch. Creates and deletes
 /// stay with the sweep.
 async fn edits_since_shown(folder: std::path::PathBuf) -> Option<worker::RebuildRequest> {
-    use crate::build::watch::drift;
     let stash = sweep::walk::stashed_baseline(&folder.to_string_lossy())?;
     tokio::task::spawn_blocking(move || {
         let deadline = std::time::Instant::now() + sweep::WALK_DEADLINE;
         let walked = sweep::walk::walk_with_error(&folder, Some(deadline), None).ok()?;
-        let report = drift::detect_drift(&stash, &walked.files, &[], &folder, drift::probe_missing, Some(deadline), false);
-        let edited: Vec<String> = report
-            .drifted
-            .iter()
-            .filter(|(rel, d)| d.kind == drift::DriftKind::Edited && crate::build::manifest::is_page_source_key(rel))
-            .map(|(rel, _)| rel.clone())
-            .collect();
-        if edited.is_empty() {
-            return None;
-        }
+        let report = sweep::edited_pages(&stash, &walked.files, &folder, deadline)?;
+        let edited: Vec<String> = report.drifted.keys().cloned().collect();
         log::info!("Rebuild triggered by {} page(s) saved before the watcher started (e.g. {:?})", edited.len(), edited[0]);
         Some(sweep::request_for_drift(&folder, &report, &edited, stash.captured_at))
     })

@@ -162,11 +162,56 @@ export function resolveSourceTargets(el: Element | null): SourceTarget[] {
   return targets;
 }
 
+/**
+ * The stylesheets a document applies, including the ones a `<style>@import url(..) layer(..)</style>`
+ * pulls in: moss layers the theme that way, so the theme sheet is no entry of `document.styleSheets`
+ * but the `styleSheet` of an import rule inside one.
+ */
+
+/** A sheet and the absolute address it was loaded from (null for an inline sheet). */
+export interface LoadedSheet {
+  href: string | null;
+  sheet: CSSStyleSheet;
+}
+
+/** The sheet an import rule loaded, or null while it is still loading (or when another origin's rules are unreadable). */
+const importedSheet = (rule: CSSRule): CSSStyleSheet | null => (rule as CSSImportRule).styleSheet ?? null;
+
+/** Every sheet of `doc` in document order, each import directly after the sheet that imports it. */
+export function documentSheets(doc: Document): LoadedSheet[] {
+  const out: LoadedSheet[] = [];
+  const visit = (sheet: CSSStyleSheet, href: string | null, base: string) => {
+    out.push({ href: href ?? null, sheet });
+    let rules: CSSRuleList;
+    try { rules = sheet.cssRules; } catch { return; }
+    for (const rule of Array.from(rules)) {
+      const imported = importedSheet(rule);
+      if (!imported) continue;
+      let abs: string | null = imported.href;
+      try { abs ??= new URL((rule as CSSImportRule).href, base).href; } catch { /* unresolvable */ }
+      visit(imported, abs, abs ?? base);
+    }
+  };
+  for (const sheet of Array.from(doc.styleSheets)) visit(sheet, sheet.href, sheet.href ?? doc.baseURI);
+  return out;
+}
+
+/** The address a `<style>` imports, as written in its text; null for a style with no import. */
+export function styleImport(style: Element): string | null {
+  return /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/.exec(style.textContent ?? "")?.[1] ?? null;
+}
+
+/** Whether every sheet `style` imports has loaded. */
+export function importsLoaded(style: HTMLStyleElement): boolean {
+  if (!style.sheet) return false;
+  return Array.from(style.sheet.cssRules).every((r) => !("href" in r) || importedSheet(r));
+}
+
 const THEME_SHEET_PATH = /^\/_moss\/theme\/style(\.[\w-]+)?\.css$/;
 const MAX_THEME_SELECTORS = 3;
 
 function themeSheet(): CSSStyleSheet | null {
-  return Array.from(document.styleSheets).find((s) => !!s.href && THEME_SHEET_PATH.test(new URL(s.href).pathname)) ?? null;
+  return documentSheets(document).find((s) => !!s.href && THEME_SHEET_PATH.test(new URL(s.href).pathname))?.sheet ?? null;
 }
 
 export type StyleProperty = 'colour' | 'background' | 'font';

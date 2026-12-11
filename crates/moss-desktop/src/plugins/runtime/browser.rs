@@ -28,6 +28,7 @@ use crate::system::utils::{
 mod loading;
 mod fill;
 mod park;
+pub(super) use park::cover;
 pub use fill::{CodeRule, EditorFill, EditorFillControl, EditorFillCover, EditorFillPart, EditorFillPicture, EditorFillRules, EditorFillTarget, HeadingsRule, TablesRule};
 pub(crate) use fill::deadline;
 /// Public so that `tests/panel_input_native.rs` runs the app's own drops.
@@ -160,6 +161,7 @@ fn begin_loading_navigation(app: &tauri::AppHandle) {
 
 /// Where a load starts: `Navigation` waits for the navigation the caller
 /// begins, `NoUrl` waits for a later one.
+#[derive(Clone, Copy)]
 enum LoadStart {
     Navigation,
     /// A navigation whose page stays parked until its fill ends.
@@ -176,19 +178,13 @@ fn enter_loading(
     app: &tauri::AppHandle,
     start: LoadStart,
     width: f64,
+    cover: Option<u32>,
     act: impl FnOnce(&tauri::Webview) -> Result<(), String>,
 ) -> Result<(), String> {
     let (title, login) = panel_chrome();
     let webview = app.get_webview(BROWSER_PANEL_LABEL);
     if let Some(webview) = webview.as_ref().filter(|_| with_panel_load(|s| s.hides_for_navigation())) {
-        if matches!(start, LoadStart::Parked) {
-            park::park(webview, true);
-        } else {
-            park::park(webview, false);
-            webview
-                .hide()
-                .map_err(|e| format!("Failed to hide browser-panel: {}", e))?;
-        }
+        cover_page(webview, &start)?;
     }
     match start {
         LoadStart::Navigation => begin_loading_navigation(app),
@@ -208,10 +204,20 @@ fn enter_loading(
     crate::events::emit_moss_event(
         app,
         crate::events::MossEvent::ActionPanelOpened(super::window::opened_for_browser(
-            width, title, login,
+            width, title, login, cover,
         )),
     );
     Ok(())
+}
+
+/// Out of sight while it loads: parked when its page fills first, else hidden.
+fn cover_page(webview: &tauri::Webview, start: &LoadStart) -> Result<(), String> {
+    if matches!(start, LoadStart::Parked) {
+        park::park(webview, true);
+        return Ok(());
+    }
+    park::park(webview, false);
+    webview.hide().map_err(|e| format!("Failed to hide browser-panel: {}", e))
 }
 
 /// The panel's width as the divider holds it.
@@ -331,7 +337,7 @@ async fn open_browser_panel_as(
         // The helper emits ActionPanelOpened FIRST so the shell's showDivider()
         // runs before apply_preview_placement fires PreviewTiling{tiled:false,
         // inset:x}; that event corrects tiledMode and leaves the InsetLeft model.
-        enter_loading(&app, start, width, move |webview| {
+        enter_loading(&app, start, width, None, move |webview| {
             webview
                 .navigate(parsed_url)
                 .map_err(|e| format!("Failed to navigate: {}", e))?;
@@ -361,7 +367,7 @@ async fn open_browser_panel_as(
     html_store.begin_browser_panel_navigation(&target_url, plugin_id.clone());
     let by = plugin.clone();
     change_page(plugin, by.as_deref(), |r| r.open(Some(target_url.clone()), title, login)).end(&app);
-    let result = create_browser_panel_multiwebview(&app, parsed_url, start);
+    let result = create_browser_panel_multiwebview(&app, parsed_url, start).await;
     if result.is_err() {
         change_page(None, by.as_deref(), PanelRecord::close).end(&app);
     }
@@ -404,12 +410,11 @@ async fn hide_visible_editor_for_browser(app: &tauri::AppHandle) {
 /// Create the browser-panel child webview (today's external-URL create flow,
 /// re-homed): golden-ratio width, below-titlebar frame, navigation identity +
 /// bump scripts, ActionPanelLoaded on finish, ActionPanelOpened emit.
-fn create_browser_panel_multiwebview(
+async fn create_browser_panel_multiwebview(
     app: &tauri::AppHandle,
     parsed_url: url::Url,
     start: LoadStart,
  ) -> Result<(), String> {
-    use tauri::{LogicalPosition, LogicalSize};
 
     let main_window = app
         .get_window("main")
@@ -446,6 +451,52 @@ fn create_browser_panel_multiwebview(
     if panel_open(app) {
         return Ok(());
     }
+
+    // The shell's showDivider() must run before apply_preview_placement fires
+    // PreviewTiling{tiled:false, inset:browser_width}; the helper emits first.
+    let (token, paint) = cover::expect();
+    enter_loading(app, start, browser_width, Some(token), |_| Ok(()))?;
+    let slot = (slot_x, slot_y, slot_w, slot_h);
+    let added = cover::then(paint, cover::CAP, || add_on_main_thread(app, main_window, parsed_url, start, slot))
+        .await
+        .ok_or_else(|| "browser-panel closed while opening".to_string())?;
+    added.await.map_err(|_| "browser-panel was never added".to_string())??;
+
+    // Place the preview at full-window with the InsetLeft model (origin 0,
+    // auto-resize on; PreviewTiling{tiled:false, inset:browser_width} drives
+    // --action-panel-width in the shell). The browser-panel webview exists now
+    // (add_child above), so the panel_rect write positions both rects correctly.
+    crate::system::preview_tiling::apply_preview_placement(app);
+
+    Ok(())
+}
+
+/// `add_child` and the park or hide share one main-thread turn, so the new
+/// webview never paints a frame of its own over the loading view.
+fn add_on_main_thread(
+    app: &tauri::AppHandle,
+    main_window: tauri::Window,
+    parsed_url: url::Url,
+    start: LoadStart,
+    slot: (f64, f64, f64, f64),
+) -> tokio::sync::oneshot::Receiver<Result<(), String>> {
+    let (done, added) = tokio::sync::oneshot::channel();
+    let on_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let _ = done.send(add_panel_webview(&on_main, &main_window, parsed_url, start, slot));
+    });
+    added
+}
+
+/// Add the panel webview over the painted loading view, parked or hidden at once.
+fn add_panel_webview(
+    app: &tauri::AppHandle,
+    main_window: &tauri::Window,
+    parsed_url: url::Url,
+    start: LoadStart,
+    (slot_x, slot_y, slot_w, slot_h): (f64, f64, f64, f64),
+) -> Result<(), String> {
+    use tauri::{LogicalPosition, LogicalSize};
 
     // Locale parity with the legacy create (harmless for external pages,
     // load-bearing for moss-plugin:// pages that read __MOSS_LOCALE__).
@@ -554,19 +605,8 @@ fn create_browser_panel_multiwebview(
     crate::platform::place_new_child_webview(&browser_panel, crate::system::utils::logical_rect(slot_x, slot_y, slot_w, slot_h));
     let _ = browser_panel.with_webview(|native| crate::platform::isolate_page_from_user_fonts(&native));
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    crate::system::window_chrome::reconcile_chrome(&main_window);
-
-    // The shell's showDivider() must run before apply_preview_placement fires
-    // PreviewTiling{tiled:false, inset:browser_width}; the helper emits first.
-    enter_loading(app, start, browser_width, |_| Ok(()))?;
-
-    // Place the preview at full-window with the InsetLeft model (origin 0,
-    // auto-resize on; PreviewTiling{tiled:false, inset:browser_width} drives
-    // --action-panel-width in the shell). The browser-panel webview exists now
-    // (add_child above), so the panel_rect write positions both rects correctly.
-    crate::system::preview_tiling::apply_preview_placement(app);
-
-    Ok(())
+    crate::system::window_chrome::reconcile_chrome(main_window);
+    cover_page(&browser_panel, &start)
 }
 
 /// Open the browser panel with no URL yet: the shell paints its loading view
@@ -597,7 +637,7 @@ pub(crate) async fn open_loading_browser_panel(
     let width = divider_width(&app);
     let by = plugin.clone();
     change_page(plugin, by.as_deref(), |r| r.open(None, title, None)).end(&app);
-    enter_loading(&app, LoadStart::NoUrl, width, |_| Ok(()))?;
+    enter_loading(&app, LoadStart::NoUrl, width, None, |_| Ok(()))?;
     crate::system::preview_tiling::apply_preview_placement(&app);
     Ok(())
 }
@@ -658,7 +698,7 @@ fn reload_as_navigation(app: &tauri::AppHandle) -> Result<(), String> {
         let record = PANEL.lock().unwrap_or_else(|e| e.into_inner());
         (!record.identity.has_commit()).then(|| record.url.clone()).flatten()
     };
-    enter_loading(app, LoadStart::Navigation, width, move |webview| {
+    enter_loading(app, LoadStart::Navigation, width, None, move |webview| {
         match uncommitted.as_deref().and_then(|u| url::Url::parse(u).ok()) {
             Some(url) => webview.navigate(url),
             None => webview.reload(),
@@ -684,7 +724,7 @@ pub(crate) fn destroy_browser_panel(app: &tauri::AppHandle, reason: BrowserClose
         load::end_look();
     }
     // A panel opened on a press waits with no webview until a page comes.
-    let waiting = with_panel_load(|s| matches!(*s, PanelLoad::Loading { navigation: None }));
+    let waiting = with_panel_load(|s| matches!(*s, PanelLoad::Loading { navigation: None })) | cover::drop_waiting();
     // Ended after the webview closes, so the next channel's page never
     // navigates the closing one in place.
     destroy_left(app, reason, change_page(None, closer, PanelRecord::close)) || (waiting && end_wait(app))

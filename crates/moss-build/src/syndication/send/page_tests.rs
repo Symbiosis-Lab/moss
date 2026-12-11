@@ -206,8 +206,8 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
     let records = Records::in_vault(&mp);
     let mut prior = records.get(UID, "long").unwrap();
     assert_eq!((prior.state, prior.post.as_ref(), prior.update_due), (State::Posted, None, false));
-    // The remote copy is gone, so the retry posts again even if its text is unchanged.
-    prior.stays = Some(Stays::Deleted);
+    // The remote copy is gone and forgotten, so the retry posts again even if its text is unchanged.
+    prior.start_over();
     records.save(&prior).unwrap();
     let resent = send(true).await;
     let body = resent["article"]["html"].as_str().unwrap();
@@ -247,10 +247,9 @@ async fn a_draft_the_network_refused_to_rewrite_keeps_its_own_post() {
 }
 
 /// The press would give the network the words it has: what changed is only in the folder.
-/// A copy deleted there has none, and is posted again.
 #[tokio::test]
 async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publish() {
-    for stays in [None, Some(Stays::Locked), Some(Stays::Deleted)] {
+    for stays in [None, Some(Stays::Locked)] {
         let mut site = Site::new(false);
         site.record(State::Due, |_| {});
         assert!(matches!(site.send("long", false).await.0, Some(Outcome::Posted { .. })));
@@ -258,10 +257,6 @@ async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publ
         r.stays = stays;
         site.records().save(&r).unwrap();
         let (said, _) = site.send("long", true).await;
-        if stays == Some(Stays::Deleted) {
-            assert!(matches!(said, Some(Outcome::Posted { .. })), "{said:?}");
-            continue;
-        }
         assert!(matches!(said, Some(Outcome::Held { why: HeldWhy::NotPublished, .. })), "{said:?}");
         assert_eq!(site.records().get(UID, "long").unwrap(), r, "the copy stands as it was");
         site.folder = built("Live", true);

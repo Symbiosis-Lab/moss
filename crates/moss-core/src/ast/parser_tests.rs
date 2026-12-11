@@ -19,6 +19,7 @@ fn parses_basic_callout_with_inline_title() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,
@@ -28,6 +29,38 @@ fn parses_basic_callout_with_inline_title() {
             assert!(fold.is_none(), "non-foldable callout");
             assert_eq!(title.as_deref(), Some("Heads up"));
             assert!(!children.is_empty(), "body should remain");
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_title_written_as_a_heading_is_that_heading() {
+    match first_block("> [!faq]- ### What is it?\n> Body.\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("What is it?"));
+            let heading = heading.expect("a heading title");
+            assert_eq!((heading.level, heading.id.as_deref()), (3, Some("what-is-it")));
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_heading_shares_the_page_id_counter() {
+    let doc = parse("## What is it?\n\n> [!faq]- ## What is it?\n> Body.\n");
+    match &doc.blocks[1] {
+        Block::Callout { heading: Some(h), .. } => assert_eq!(h.id.as_deref(), Some("what-is-it-1")),
+        other => panic!("expected a heading callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hash_without_a_space_is_not_a_callout_heading() {
+    match first_block("> [!note] #tag title\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("#tag title"));
+            assert!(heading.is_none());
         }
         other => panic!("expected Callout, got {other:?}"),
     }
@@ -50,6 +83,7 @@ fn parses_titleless_callout() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,

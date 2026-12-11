@@ -159,6 +159,8 @@ fn date(s: &str) -> Option<(u32, u32, u32)> {
 const NOTICE_WAIVED: &[&str] = &[
     // The honeypot div went with it, and its one rule only hid that div.
     "class:moss-form__hp",
+    // The section name went with it: the sections button is its glyph alone.
+    "class:moss-nav-island-section-name",
 ];
 
 /// A feature leaves only after a year of notes saying it is going: a removal

@@ -246,7 +246,11 @@ fn a_protocol_relative_image_is_fetched_over_https() {
     let page = note_page(&json!({"id": 1, "note": {"fulltext": "<img src=\"//img1.doubanio.example/a.jpg\"><img src=\"/rel.jpg\">"}})).unwrap();
     assert_eq!(
         page.page.images(),
-        [("//img1.doubanio.example/a.jpg".to_string(), "https://img1.doubanio.example/a.jpg".to_string())]
+        [crate::vault::import::page::media::Picture {
+            raw: "//img1.doubanio.example/a.jpg".to_string(),
+            url: "https://img1.doubanio.example/a.jpg".to_string(),
+            alt: String::new(),
+        }]
     );
 }
 

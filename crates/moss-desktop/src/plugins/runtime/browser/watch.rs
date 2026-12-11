@@ -3,15 +3,19 @@
 //! ([`super::write`]). `watch_page.js` sees them in the page's world from
 //! document start, the `watch` steps of the fill script decide when they may be
 //! taken, and this asks for them. Of a filled page it also follows the address,
-//! for the draft's id. Nothing acts on a line: the page can fake one.
+//! for the draft's id, and hands the manager the answers a channel declares for
+//! a press on Publish, which may end the copy. Nothing acts on a shape line.
 
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use moss_build::syndication::signals::{Seen, Signals};
+
 use super::fill::{run, EditorFill};
-use super::write::{draft_id, Caps, Tally, Write};
+use super::write::{self, draft_id, Caps, Tally, Write};
 use super::{on_plugin_domain, PANEL};
+use crate::plugins::PluginManager;
 
 const PAGE_SCRIPT: &str = include_str!("watch_page.js");
 const LOAD_MS: u64 = 20_000;
@@ -62,7 +66,7 @@ pub(super) fn opened(app: &tauri::AppHandle, plugin: &str) {
         if record.opener().as_deref() != Some(plugin) { return }
         record.watch_token()
     };
-    let watch = Watch { app: app.clone(), token, plugin: plugin.to_owned(), domains: info.domains, declared: info.spec.signals.is_some() };
+    let watch = Watch { app: app.clone(), token, plugin: plugin.to_owned(), domains: info.domains, signals: info.spec.signals };
     tauri::async_runtime::spawn(async move { watch.run().await });
 }
 
@@ -71,7 +75,8 @@ struct Watch {
     token: Token,
     plugin: String,
     domains: Vec<String>,
-    declared: bool,
+    /// The channel's signals in force.
+    signals: Option<Signals>,
 }
 
 impl Watch {
@@ -93,7 +98,7 @@ impl Watch {
             }
             tokio::time::sleep(PAUSE).await;
         }
-        if let Some(why) = tally.why(self.declared, has_id).filter(|_| ended_filled) {
+        if let Some(why) = tally.why(self.signals.is_some(), has_id).filter(|_| ended_filled) {
             self.log(format_args!("not-read why={why}"));
         }
     }
@@ -109,10 +114,10 @@ impl Watch {
         open.then_some(job)
     }
 
-    /// Log what the document's page does until it goes, asks to sign in, or the
-    /// watch ends. Whether the page was filled.
+    /// Log what the document's page does until it goes, asks to sign in, the
+    /// author's press ends the copy, or the watch ends. Whether the page was filled.
     async fn take(&self, job: &Value, caps: &mut Caps, tally: &mut Tally, has_id: &mut bool) -> bool {
-        let (mut missed, mut was_filled) = (0, false);
+        let (mut missed, mut was_filled, mut press) = (0, false, Press::default());
         let mut job = job.clone();
         job["step"] = "watch".into();
         job["ms"] = TAKE_MS.into();
@@ -122,31 +127,91 @@ impl Watch {
             for write in lines(&answer, &self.domains, caps, tally, Instant::now()) {
                 self.log(format_args!("{} {write}", if write.is_read() { "read" } else { "write" }));
             }
-            if let Some(url) = filled_at(&answer, filled) {
-                *has_id |= draft_id(url).is_some();
-                if let Some(manager) = crate::plugins::syndicate::open_manager(&self.app) {
-                    manager.draft_at(&self.plugin, url);
-                }
-            }
+            let url = filled_at(&answer, filled);
+            *has_id |= url.and_then(draft_id).is_some();
+            let seen = seen_in(&answer, filled);
+            press.add(&seen);
+            let pressed = (url.is_some() || !seen.is_empty())
+                && crate::plugins::syndicate::open_manager(&self.app).is_some_and(|m| look(&m, &self.plugin, url, &seen));
+            press.ended |= pressed;
             missed = answer["missed"].as_u64().unwrap_or(missed);
-            if answer["gone"] == true || answer["signIn"] == true {
+            if ends(&answer, pressed) {
                 break;
             }
         }
         if missed > 0 {
             self.log(format_args!("write missed={missed}"));
         }
+        if !press.paths.is_empty() {
+            self.log(format_args!("{press}"));
+        }
         was_filled
     }
 }
 
+/// Tell the channel's copy the draft's address, then whether a finished press
+/// in the answer ended it.
+fn look(manager: &PluginManager, plugin: &str, url: Option<&str>, seen: &[Seen]) -> bool {
+    if let Some(url) = url {
+        manager.draft_at(plugin, url)
+    }
+    manager.pressed(plugin, seen)
+}
+
+/// What a document's press answers showed, for one log line, so a real press can
+/// be read back: each request as the write lines redact it and the last state
+/// word, never an id, an address or text.
+#[derive(Default)]
+struct Press {
+    paths: Vec<String>,
+    state: Option<&'static str>,
+    ended: bool,
+}
+
+impl Press {
+    fn add(&mut self, seen: &[Seen]) {
+        for line in seen {
+            let request = format!("{} {}", fixed(&line.method, &["GET", "POST", "PUT", "PATCH", "DELETE"]), write::path(&line.path));
+            if !self.paths.contains(&request) {
+                self.paths.push(request);
+            }
+            self.state = line.state.as_deref().map(|w| fixed(w, &["published", "scheduled", "draft"])).or(self.state);
+        }
+    }
+}
+
+/// A word from the page, kept only when it is one of `words`.
+fn fixed(text: &str, words: &[&'static str]) -> &'static str {
+    words.iter().find(|w| w.eq_ignore_ascii_case(text)).unwrap_or(&"*")
+}
+
+impl std::fmt::Display for Press {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "press paths={} state={} ended={}", self.paths.join(","), self.state.unwrap_or("none"), self.ended)
+    }
+}
+
+/// Whether the document is done with: it went, it asks to sign in, or the
+/// author's press ended the copy.
+fn ends(answer: &Value, pressed: bool) -> bool {
+    pressed || answer["gone"] == true || answer["signIn"] == true
+}
+
+/// Whether the answer is of the document that was filled, once it was.
+fn of_filled(answer: &Value, filled: Option<f64>) -> bool {
+    filled.is_some() && answer["page"].as_f64() == filled
+}
+
 /// The answer's address, which names the draft in the document that was filled and no other.
 fn filled_at(answer: &Value, filled: Option<f64>) -> Option<&str> {
-    let page = filled?;
-    if answer["page"].as_f64() != Some(page) {
-        return None;
-    }
-    answer["url"].as_str()
+    answer["url"].as_str().filter(|_| of_filled(answer, filled))
+}
+
+/// The declared answers the page got in the document that was filled, once it
+/// was: none before the fill ended, none of another document.
+fn seen_in(answer: &Value, filled: Option<f64>) -> Vec<Seen> {
+    let lines = answer["seen"].as_array().filter(|_| of_filled(answer, filled)).map(Vec::as_slice).unwrap_or_default();
+    lines.iter().filter_map(|l| serde_json::from_str(l.as_str()?).ok()).collect()
 }
 
 pub(super) fn page_script(job: &Value) -> String {

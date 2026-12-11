@@ -1,5 +1,6 @@
 use super::*;
 use crate::i18n::Language;
+use crate::sort::ResolvedSort;
 
 #[test]
 fn test_render_only_prev() {
@@ -278,7 +279,7 @@ impl SitePage for Page {
 }
 
 fn by_weight() -> Option<ResolvedSort> {
-    Some(ResolvedSort { axis: SortAxis::Order, explicit_order: None })
+    Some(ResolvedSort::by(SortAxis::Order))
 }
 
 fn weighted_series() -> Vec<Page> {
@@ -367,3 +368,16 @@ fn a_folder_reading_all_its_depth_chains_its_subfolders_in_place() {
     assert!(series_parent(&direct[7], &direct).is_none(), "without depth all a grandchild is in no chain");
 }
 
+
+#[test]
+fn scoped_listing_series_keeps_numbered_lessons_then_reads_unordered_dates_forward() {
+    let pages = [
+        Page { url: "course/index.html", folder: true, series: Some(SeriesField::Flag(true)), ..Default::default() },
+        Page { url: "course/a-newest/index.html", label: "Newest", date: Some("2026-02-01"), ..Default::default() },
+        Page { url: "course/two/index.html", label: "Two", order: Some(2), date: Some("2024-01-01"), ..Default::default() },
+        Page { url: "course/z-practice/index.html", label: "Practice", date: Some("2026-01-01"), ..Default::default() },
+        Page { url: "course/one/index.html", label: "One", order: Some(1), date: Some("2025-01-01"), ..Default::default() },
+    ];
+    let labels: Vec<&str> = chain(&pages, &pages[0]).iter().map(|p| p.label).collect();
+    assert_eq!(labels, ["One", "Two", "Practice", "Newest"]);
+}

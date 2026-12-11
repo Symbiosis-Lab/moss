@@ -99,7 +99,9 @@ Object.assign(globalThis, {
       modal.registerSection(new AnalyticsSection());
       modal.registerSection(new SubscribersSection({ projectPath: '/gate/folder' }));
       modal.registerSection(new FormsSection({ projectPath: '/gate/folder', openPage() {}, editPage() {}, onAttention() {} } as ConstructorParameters<typeof FormsSection>[0]));
-      modal.registerSection(new ChannelsSection(accounts.map(({ manifest }) => plugin(manifest.name, manifest.display_name, { login_capable: true })), { email: true }));
+      // Mastodon 0.3.1's Account setting, whose row Channels draws under the name.
+      const account = { settings: [{ key: 'account', type: 'acct', label: 'Account', placeholder: '@name@server' }] };
+      modal.registerSection(new ChannelsSection(accounts.map(({ manifest }) => plugin(manifest.name, manifest.display_name, { login_capable: true, ...(manifest.name === 'mastodon' && { site_settings: account }) })), { email: true }));
       modal.registerSection(new PluginSection(plugin('booking', booking.plugin_name, { site_settings: booking.site_settings, translations: booking.translations })));
       await modal.open(section);
     },

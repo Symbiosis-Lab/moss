@@ -40,6 +40,24 @@ fn new_from_template_lands_in_its_folder_from_the_root() {
     assert!(!root.join("Example Show.md").exists());
 }
 
+const SERIES: &str = "---\n_template_name: Series\n_template_kind: folder\n_template_folder: work/\n---\nAbout the series\n";
+
+#[test]
+fn new_from_a_folder_template_makes_the_folder_and_its_home_page() {
+    let site = site();
+    let root = site.path();
+    write(&root.join(".moss/templates/series.md"), SERIES);
+    fs::create_dir_all(root.join("work")).unwrap();
+
+    let first = new_in(&args(&[".", "--template", "series", "--title", "Spring"]), root, None, NOW).unwrap();
+    let second = new_in(&args(&[".", "--template", "series", "--title", "Spring"]), root, None, NOW).unwrap();
+
+    assert_eq!(first, "work/Spring/Spring.md");
+    assert_eq!(second, "work/Spring 2/Spring 2.md");
+    let page = fs::read_to_string(root.join(&first)).unwrap();
+    assert!(page.contains("About the series") && page.contains("Spring"), "{page}");
+}
+
 #[test]
 fn new_names_the_file_from_the_title() {
     let site = site();

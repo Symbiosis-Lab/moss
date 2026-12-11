@@ -13,6 +13,8 @@ export const setPostChannel = (folder: string, source: string, channel: string, 
 export const postAgain = (folder: string, source: string, channel: string, again: boolean) => commands.postAgain(folder, source, channel, again);
 export const skipCopy = (folder: string, source: string, channel: string) => commands.skipCopy(folder, source, channel);
 export const stopCopies = () => commands.stopCopies();
+export const removeCopy = (folder: string, source: string, channel: string, remove: boolean) => commands.removeCopy(folder, source, channel, remove);
+export const checkCopies = (folder: string, source: string) => commands.checkCopies(folder, source);
 export const adoptCopyAt = (folder: string, source: string, channel: string, url: string) => commands.adoptCopy(folder, source, channel, url);
 
 /** What a send did: its copies; `busy` when another send holds the folder; `null` when the send itself failed. */

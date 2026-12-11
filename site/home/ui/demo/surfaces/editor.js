@@ -31,7 +31,7 @@ function firstWord(doc) {
 /** The last character of the page's text, as a Range: where a reader clicks to keep writing.
  * The editor draws only the lines near the view, so this scrolls to the bottom first and answers
  * once the last lines are drawn. */
-function textEnd(doc) {
+export function textEnd(doc) {
   const scroller = doc.querySelector('.cm-scroller');
   if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2) {
     scroller.scrollTop = scroller.scrollHeight;

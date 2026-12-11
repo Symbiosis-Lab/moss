@@ -68,6 +68,15 @@ pub struct UploadSession {
     pub offset: u64,
 }
 
+/// Response from GET /api/sites/{id}/available. `reason` is seta's sentence
+/// for a name it would refuse whoever asked.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct NameAnswer {
+    pub available: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 /// Response from GET /api/sites/{id}/data (pull runtime data).
 ///
 /// Only the `subscribers` field is consumed by the client — analytics and
@@ -96,8 +105,8 @@ impl MossSetaClient {
     // ========== Site Hosting (Public) Endpoints ==========
 
     /// Check if a site ID is available on mosspub.com (public, no auth required).
-    /// `Ok(false)` is the server's own "taken"; any failed request is an `Err`.
-    pub async fn check_site_id_available(&self, site_id: &str) -> Result<bool, SetaError> {
+    /// `available: false` is the server's own "taken"; any failed request is an `Err`.
+    pub async fn check_site_id_available(&self, site_id: &str) -> Result<NameAnswer, SetaError> {
         let url = format!("{}/api/sites/{}/available", self.base_url, site_id);
 
         log::debug!(target: "seta", "GET {}", url);
@@ -108,16 +117,10 @@ impl MossSetaClient {
             return Err(SetaError::from_failed_response(response).await);
         }
 
-        #[derive(Deserialize)]
-        struct AvailabilityResponse {
-            available: bool,
-        }
-
-        let body: AvailabilityResponse = response
+        response
             .json()
             .await
-            .map_err(|e| SetaError::Parse(e.to_string()))?;
-        Ok(body.available)
+            .map_err(|e| SetaError::Parse(e.to_string()))
     }
 
     // ========== Site Hosting (Authenticated) Endpoints ==========

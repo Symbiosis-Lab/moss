@@ -22,6 +22,27 @@ pub(crate) fn articles_path(generations: &Path, generation: &str) -> PathBuf {
     generations.join(format!(".{generation}.articles.json"))
 }
 
+/// Where a render keeps its article map under a name of its own until its
+/// generation claims it, beside `article-map.json`.
+pub(crate) fn private_articles_path(map_path: &Path) -> PathBuf {
+    map_path.with_file_name(format!(".articles.{}.json", uuid::Uuid::new_v4().simple()))
+}
+
+/// Remove the private article maps of renders whose generation never claimed
+/// one (withheld, superseded, cut off). A render still in flight loses only
+/// the saving: its seal writes the map instead.
+pub(crate) fn sweep_unclaimed_articles(build_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(build_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(".articles.") && name.ends_with(".json") {
+            // allow:unlink an unclaimed second name for a render's article map
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 pub(crate) fn service_path(generations: &Path, generation: &str) -> PathBuf {
     generations.join(format!(".{generation}.service.json"))
 }
@@ -126,8 +147,14 @@ impl SealedManifest {
                 .map_err(std::io::Error::other)?;
         }
         let Some(articles) = &self.articles else { return Ok(()) };
+        let record = articles_path(generations, self.generation_id());
+        // allow:unlink claim the render's own article map as this generation's record
+        if self.articles_link.as_ref().is_some_and(|link| std::fs::rename(link, &record).is_ok()) {
+            // allow:raw_write opens the claimed record only to fsync it; writes no bytes
+            return std::fs::OpenOptions::new().write(true).open(&record)?.sync_all();
+        }
         let json = serde_json::to_string(articles.as_ref()).map_err(std::io::Error::other)?;
-        crate::infra::atomic_write::write_atomic(&articles_path(generations, self.generation_id()), &json)
+        crate::infra::atomic_write::write_atomic(&record, &json)
             .map_err(std::io::Error::other)
     }
 }

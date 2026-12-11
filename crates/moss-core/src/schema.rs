@@ -579,7 +579,8 @@ mod tests {
         // (`chrome` — a page without the site's frame.)
         // (`members` — who may read a page's body.)
         // (`in_reply_to` — the page this one answers.)
-        assert_eq!(schema.frontmatter.fields.len(), 76);
+        // (`block_width`, `sections` — the frame around a page's blocks.)
+        assert_eq!(schema.frontmatter.fields.len(), 78);
     }
 
     #[test]

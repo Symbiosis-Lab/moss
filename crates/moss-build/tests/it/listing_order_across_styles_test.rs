@@ -186,3 +186,26 @@ fn a_folder_whose_only_folder_inside_is_unlisted_lists_as_a_page() {
         assert_eq!(order_of(&site, &["birch", "cedar", "fir", "gallery"]).0, ["birch", "cedar", "fir", "gallery"], "`children_style: {style}`");
     }
 }
+
+#[test]
+fn generated_sparse_archive_keeps_years_until_a_local_order_pins_a_page() {
+    let listing = |pin: bool| {
+        let pin_page = if pin { "---\ntitle: Fir\norder: 1\n---\n" } else { "---\ntitle: Fir\n---\n" };
+        let site = Site::new(&[
+            ("index.md", "---\ntitle: Home\n---\n"),
+            ("trees/alder.md", "---\ntitle: Alder\ndate: 2023-02-01\n---\n"),
+            ("trees/cedar.md", "---\ntitle: Cedar\ndate: 2026-04-01\n---\n"),
+            ("trees/dogwood.md", "---\ntitle: Dogwood\n---\n"),
+            ("trees/elm.md", "---\ntitle: Elm\n---\n"),
+            ("trees/fir.md", pin_page),
+        ]);
+        order_of(&site, &["alder", "cedar", "dogwood", "elm", "fir"])
+    };
+    let (order, html) = listing(false);
+    assert!(html.contains("<h2>2026</h2>") && html.contains("<h2>2023</h2>"), "a sparse generated archive still groups by year: {html}");
+    assert_eq!(order, ["cedar", "alder", "dogwood", "elm", "fir"]);
+
+    let (order, html) = listing(true);
+    assert_eq!(order, ["fir", "cedar", "alder", "dogwood", "elm"]);
+    assert!(html.find("/trees/fir/").unwrap() < html.find("<h2>2026</h2>").unwrap(), "a local pin goes before the years: {html}");
+}

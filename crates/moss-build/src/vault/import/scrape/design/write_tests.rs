@@ -287,3 +287,20 @@ fn bytes_that_are_no_image_or_a_raster_that_does_not_decode_are_not_written() {
     assert_eq!(icon_to_write(vec![7, 200, 3, 9, 0xFF, 0x10]), None);
     assert_eq!(icon_to_write(b"RIFF\0\0\0\0WEBPjunk".to_vec()), None);
 }
+
+#[tokio::test]
+async fn a_favicon_written_as_a_data_url_is_decoded_and_never_requested() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><path d=\"M0 0h8v8z\"/></svg>";
+    use base64::Engine;
+    for url in [
+        format!("data:image/svg+xml;base64,{}", base64::engine::general_purpose::STANDARD.encode(svg)),
+        format!("data:image/svg+xml,{}", urlencoding::encode(svg)),
+    ] {
+        let (tmp, written) = folder();
+        let mut f = facts();
+        f.favicon = Some(Icon { url: url.clone(), kind: IconKind::Svg });
+
+        assert_eq!(run(tmp.path(), &written, &f).await.favicon, ChromePart::Written, "{url}");
+        assert_eq!(read(tmp.path(), "assets/favicon.svg"), svg, "{url}");
+    }
+}

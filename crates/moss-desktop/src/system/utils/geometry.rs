@@ -297,8 +297,10 @@ pub fn clamp_panel_width_to_window(panel_width: f64, window_width: f64) -> f64 {
 
 /// How far left of the line a press grabs the divider, over every occupant:
 /// the editor's script strip (`DIVIDER_EDGE_SCRIPT`) and the native zone over a
-/// web page (`platform::place_divider_grab`).
-pub const DIVIDER_GRAB_LEFT: f64 = 6.0;
+/// web page (`platform::place_divider_grab`). The line a person sees is the
+/// panel's own 2pt edge, inside the zone, so 8 reaches 6 pt past it; the
+/// shell's `--moss-divider-width` matches on the preview side.
+pub const DIVIDER_GRAB_LEFT: f64 = 8.0;
 
 /// What a page covering the preview leaves at the window's right edge, so the
 /// shell's divider can be dragged back. Matches the covered rule in style.css.

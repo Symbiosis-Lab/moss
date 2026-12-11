@@ -100,7 +100,7 @@ export function createHeader(
   header.appendChild(title);
 
   const chips = document.createElement('div');
-  chips.style.cssText = 'display: flex; gap: 4px;'; // positional: chip row layout
+  chips.style.cssText = 'display: flex; flex-wrap: wrap; gap: 4px;'; // positional: chip row layout
 
   for (const range of DATE_RANGES) {
     const chip = document.createElement('button');

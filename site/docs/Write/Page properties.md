@@ -34,6 +34,8 @@ The page is now in your site's menu. To find a setting in the list, type part of
 
 On a folder's home page, **Sort** sets the order of its pages and **Child Layout** how they're shown.
 
+Leave **Sort** unset to pin a few pages without losing the date order of the rest. Give the pinned pages **Order** numbers in the folder you're listing. The lowest number comes first, above any year headings. Once at least half the pages have numbers, the list reads like a course outline and hides its dates and year headings. A page listed from another folder doesn't bring its number with it unless you choose **Sort → Order**.
+
 ## A setting of your own
 
 In moss

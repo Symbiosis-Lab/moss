@@ -351,6 +351,32 @@ pub fn compute(input: HeadingInputs<'_>) -> HeadingState {
     state
 }
 
+/// The editor's pinned heading. A folder home takes no article title, but the
+/// build draws its folder title in that place (`folder_heading`, pointed at
+/// `title:`), so the editor shows that one and routes edits to `title:`:
+/// renaming `X/X.md` would stop it being the folder's home.
+pub fn editor_heading(input: HeadingInputs<'_>) -> HeadingState {
+    let state = compute(input);
+    if state.visible || !draws_folder_title(input) {
+        return state;
+    }
+    let visible = !state.text.is_empty() && title_outcome(input.body_markdown, true) == TitleOutcome::Visible;
+    HeadingState { visible, text: state.text, source: HeadingSource::Title }
+}
+
+/// A nested folder home: not the site home, a `home: true` page or a language
+/// root, which take no folder title.
+fn draws_folder_title(input: HeadingInputs<'_>) -> bool {
+    if !is_markdown(std::path::Path::new(input.file_path)) {
+        return false;
+    }
+    let Some((folder, file)) = input.file_path.rsplit_once('/') else { return false };
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let folder_name = folder.rsplit('/').next().unwrap_or(folder);
+    let language_root = !folder.contains('/') && home::lang_tree_prefix(input.file_path).is_some();
+    !input.is_home_override && !input.slot_only && !language_root && home::is_home_file(&stem.to_lowercase(), folder_name)
+}
+
 /// What a page does about its title: the single answer every renderer reads,
 /// so no call site combines [`body_supplies_title`] and
 /// [`hero_at_top_owns_title`] on its own.
@@ -471,6 +497,13 @@ pub fn body_heading_replacing_title(input: HeadingInputs<'_>, is_nav_item: bool)
     }
 }
 
+fn is_markdown(path: &std::path::Path) -> bool {
+    matches!(
+        path.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(),
+        Some("md" | "mdx" | "markdown")
+    )
+}
+
 fn resolve(input: HeadingInputs<'_>) -> HeadingState {
     let path = std::path::Path::new(input.file_path);
 
@@ -487,13 +520,7 @@ fn resolve(input: HeadingInputs<'_>) -> HeadingState {
         ),
     };
 
-    let is_markdown = matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_lowercase())
-            .as_deref(),
-        Some("md") | Some("mdx") | Some("markdown")
-    );
+    let is_markdown = is_markdown(path);
 
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     // Resolve parent folder name. For nested files (`recipes/recipes.md`)

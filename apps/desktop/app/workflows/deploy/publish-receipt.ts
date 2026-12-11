@@ -35,7 +35,7 @@ import {
 import { buildReceiptRow, patchInPlace } from './receipt-row';
 import { buildPicturesRows, picturesGone, type ReceiptPictures } from './receipt-pictures';
 import { shutEmailComposer } from '../../editor/email-composer-panel-view';
-import { adoptCopy, buildCopiesRows, copiesHeadline, copiesNeedAttention, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
+import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesRowsOpen, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
 import {
   receiptLiveTitle,
   receiptLiveDetail,
@@ -155,7 +155,7 @@ export function receiptSize(r: PublishReceipt): 'modal' | 'toast' {
     (r.domain !== null && !r.domain.confirmed) ||
     r.live !== 'live' ||
     addressKindsBeyondDomain(r.addresses) > 1 ||
-    copiesNeedAttention(r.copies) ||
+    copiesRowsOpen(r.copies) ||
     picturesGone(r.pictures) ||
     (r.copies?.first_to_channel ?? false);
   return notable ? 'modal' : 'toast';
@@ -597,7 +597,7 @@ export class PublishReceiptModal extends BaseModal {
     const asked = emailAsks(this.receipt);
     const before = placeInPanel(this.receipt);
     const copies = this.container.querySelector<HTMLElement>('ul.receipt-copies');
-    const open = copies ? !copies.hidden || (copiesNeedAttention(r.copies) && !copiesNeedAttention(this.receipt.copies)) : undefined;
+    const open = copies ? !copies.hidden || (copiesRowsOpen(r.copies) && !copiesRowsOpen(this.receipt.copies)) : undefined;
     this.receipt = r;
     const list = this.container.querySelector('ul.receipt');
     if (list) patchInPlace(list, buildReceiptRows(r, this.deps, open));
@@ -857,12 +857,13 @@ export function noteCopies(copies: ReceiptCopies): void {
 /**
  * At the run's end, with the sheet closed: it comes back when something is
  * unresolved. Otherwise, after a step that took the panel (`announceDone`),
- * a toast says every step held and can open it.
+ * a toast says every step held and can open it. A channel's page still open in
+ * the panel (`panelOpen`) is the hand-over: nothing opens over it.
  */
-export function returnRunSheet(announceDone: boolean): void {
+export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
   const r = lastRun?.receipt ?? null;
-  if (!r || PublishReceiptModal.getOpen()) return;
-  if (r.newsletter?.outcome?.kind === 'failed' || copiesNeedAttention(r.copies) || picturesGone(r.pictures)) {
+  if (!r || PublishReceiptModal.getOpen() || panelOpen) return;
+  if (r.newsletter?.outcome?.kind === 'failed' || copiesInTrouble(r.copies, !!r.newsletter) || picturesGone(r.pictures)) {
     openRunSheet();
     return;
   }

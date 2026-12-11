@@ -175,9 +175,10 @@ export interface Documents {
   /**
    * The open document follows its file, root-relative paths: `starting`
    * before the write, so its own echo is not read as an outside change, and
-   * `done` once the file is there.
+   * `done` once the file is there. Call what `starting` returns when the
+   * write has settled, failed or not.
    */
-  retarget(from: string, to: string, phase: 'starting' | 'done'): void;
+  retarget(from: string, to: string, phase: 'starting' | 'done'): () => void;
 }
 
 /** How the preview painted after an edit: one word, never a page. */
@@ -309,6 +310,8 @@ export interface UiHost {
   toasts?: Pick<ToastSurface, 'take' | 'onAction'>;
   /** Tells the host which page the preview wants first, so its build serves that one early. */
   previewRequirement?: (folder: string, urlPath: string) => Promise<EngineResult<null>>;
+  /** The preview's Trust notice was pressed: the host asks its own trust question, from its own state. */
+  trustRequest?: () => void;
   /** Hands the OS absolute paths for a drop outside moss (Finder, Explorer). */
   dragOut?: (paths: string[]) => Promise<void>;
   /** Downloads a tool the build needs (ffmpeg, git). */

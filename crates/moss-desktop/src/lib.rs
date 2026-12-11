@@ -671,6 +671,11 @@ pub fn run(mode: RunMode, mut startup_timeline: startup::StartupTimeline, contex
                 #[cfg(any(target_os = "macos", target_os = "windows"))]
                 crate::system::window_chrome::reconcile_chrome(window);
             }
+            // The window's own paint follows the OS look when no theme is chosen.
+            #[cfg(target_os = "macos")]
+            if let WindowEvent::ThemeChanged(_) = event {
+                crate::system::utils::chrome::paint_backing(window);
+            }
         })
         .invoke_handler(move |invoke: tauri::ipc::Invoke<tauri::Wry>| {
             // Deny-by-default for the plugin-hosting webview (browser-panel):

@@ -47,7 +47,7 @@ On a site in [[Sites in several languages|several languages]], write one in each
 
 Open the post in the preview, press the envelope <img class="app-ico on-light" src="/assets/app/ico-email.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-email.dark.png" alt="" width="26" height="26"> in the channel bar, then **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">.
 
-When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it.
+When the post is online, press **Review email** and write a **Subject**. **Send test** sends the letter to you. **Send →** shows who will get it, and **Send now →** sends it. [▶](#scene=composer-send) [▶](#scene=composer-send)
 
 Replies come to the email you sign in with. To change that, set **Reply-to**: press the gear, then **Subscribers**.
 

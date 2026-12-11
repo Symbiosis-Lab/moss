@@ -174,7 +174,8 @@ fn unmatched_also_in(documents: &[ParsedDocument], index: &TermIndex) -> Vec<Str
     let mut problems = Vec::new();
     for doc in documents {
         for address in doc.also_in.iter().flatten() {
-            if !address.is_empty() && !folders.contains(address.as_str()) {
+            let folder = moss_core::page::listing::also_in_folder(address, &doc.url_path, doc.kind == moss_core::PageKind::Folder);
+            if !address.is_empty() && !folders.contains(folder.as_ref()) {
                 problems.push(format!(
                     "also_in on /{} names '{address}', which is no folder or term on this site, so the page is listed nowhere else; write the folder as its URL shows it",
                     to_pretty_url(&doc.url_path)

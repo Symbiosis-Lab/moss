@@ -14,6 +14,7 @@ import { mossConfirm } from "@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert";
 import {
   applyPublishWait,
   askAtOpen,
+  askTrustFromPreview,
   initFolderTrust,
   publishWaitClick,
   resetFolderTrust,
@@ -200,5 +201,20 @@ describe("Settings → Plugins", () => {
 
     trustRow()!.querySelector("button")!.click();
     expect(title()).toBe("Trust “潮汐”?");
+  });
+});
+
+describe("the preview's Trust notice", () => {
+  it("opens the question only while plugins wait, and never answers it", async () => {
+    backendAnswers([substack]);
+    askTrustFromPreview();
+    expect(title()).toBeNull();
+
+    askAtOpen({ answer: false, plugins: [substack] });
+    askTrustFromPreview();
+    expect(title()).toBe("Trust “潮汐”?");
+    expect(body()).toBe("Its plugins run code on this computer: Substack.");
+    await Promise.resolve();
+    expect(setFolderTrust).not.toHaveBeenCalled();
   });
 });

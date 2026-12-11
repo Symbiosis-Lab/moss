@@ -634,7 +634,7 @@ mod tests;
 struct TestFaults {
     roots: std::collections::HashMap<PathBuf, Duration>,
     refusals: std::collections::HashMap<(PathBuf, StorageOperation), (usize, i32)>,
-    holds: std::collections::HashMap<PathBuf, Arc<(Mutex<bool>, std::sync::Condvar)>>,
+    holds: std::collections::HashMap<PathBuf, Arc<(Mutex<HoldState>, std::sync::Condvar)>>,
 }
 
 #[cfg(test)]
@@ -647,7 +647,10 @@ fn test_faults() -> std::sync::MutexGuard<'static, TestFaults> {
 pub(crate) fn test_probe(path: &Path, operation: StorageOperation) -> Result<(), StorageFailure> {
     let hold = test_faults().holds.get(path).cloned();
     if let Some(hold) = hold {
-        let _released = hold.1.wait_while(hold.0.lock().unwrap(), |released| !*released).unwrap();
+        let mut state = hold.0.lock().unwrap();
+        state.reached.get_or_insert(operation);
+        hold.1.notify_all();
+        let _released = hold.1.wait_while(state, |state| !state.released).unwrap();
     }
     if let Some((remaining, errno)) = test_faults().refusals.get_mut(&(path.to_path_buf(), operation)) {
         if *remaining > 0 {
@@ -722,13 +725,21 @@ impl Drop for TestFault {
 pub(crate) struct TestHold {
     root: PathBuf,
     path: PathBuf,
-    gate: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    gate: Arc<(Mutex<HoldState>, std::sync::Condvar)>,
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct HoldState {
+    released: bool,
+    /// The first operation stopped at the hold.
+    reached: Option<StorageOperation>,
 }
 
 #[cfg(test)]
 impl TestHold {
     pub fn install(root: &Path, path: &Path) -> Self {
-        let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+        let gate = Arc::new((Mutex::new(HoldState::default()), std::sync::Condvar::new()));
         let mut faults = test_faults();
         faults.roots.insert(root.to_path_buf(), Duration::MAX);
         faults.holds.insert(path.to_path_buf(), gate.clone());
@@ -736,8 +747,14 @@ impl TestHold {
     }
 
     pub fn release(&self) {
-        *self.gate.0.lock().unwrap() = true;
+        self.gate.0.lock().unwrap().released = true;
         self.gate.1.notify_all();
+    }
+
+    /// Wait until an operation stops at the hold, and say which.
+    pub fn reached(&self, within: Duration) -> Option<StorageOperation> {
+        let (state, _) = self.gate.1.wait_timeout_while(self.gate.0.lock().unwrap(), within, |state| state.reached.is_none()).unwrap();
+        state.reached
     }
 }
 

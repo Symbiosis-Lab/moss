@@ -29,7 +29,7 @@ import { createApplyEmbedWidth } from './embed-width';
 import { embedPopoverExtension } from './cm/embed/popover/embed-popover';
 import { builtPageSource } from './cm/embed/popover/page-body';
 import { followFilePath, followTarget, navigateToReference, linkNavExtension, navigateToLinkTarget, chordTrackingExtension } from './cm-link-nav';
-import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
+import { committedChangesToDoc, committedRangeToDoc, committedText, pendingCreateAnswered, pendingCreateDestination, pendingCreateFrom, pendingCreateHook, pendingOf } from './cm/pending-insert';
 import { wikilinkCompleteExtension, type WikilinkCompleteOptions } from './cm-wikilink-complete';
 import { assetBrowseExtension, type AssetBrowseOptions } from './asset-picker/completion-strip';
 import { insertBarExtension } from './cm-insert-bar';
@@ -761,9 +761,12 @@ export class CmEditor {
     if (wash) clearOutsideWashLater(view);
   }
 
-  /** Ends a pending insert, keeping its typed words as text, so a save that follows writes them (closing the page, quitting). */
-  cancelPendingInsert(): void {
-    if (pendingOf(this.view.state)) closeInsertMenu(this.view);
+  /** Ends a pending insert, keeping its typed words as text, so a save that follows writes them (closing the page, quitting). A create in flight answers first; otherwise it ends at once. */
+  cancelPendingInsert(): Promise<void> | void {
+    const end = () => { if (pendingOf(this.view.state)) closeInsertMenu(this.view); };
+    const answered = pendingCreateAnswered(this.view);
+    if (answered) return answered.then(end);
+    end();
   }
 
   destroy(): void {

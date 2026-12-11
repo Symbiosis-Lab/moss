@@ -626,9 +626,7 @@ fn resolve_url(url: &str, site_url: &str, article_url: &str, is_wikilink: bool) 
         };
         return format!("{article_url}{frag}");
     }
-    if url.starts_with("http://") || url.starts_with("https://")
-        || url.starts_with("//") || url.starts_with("mailto:")
-        || url.starts_with("tel:") || url.starts_with("data:") {
+    if moss_core::resolve::link_class::is_external(url) {
         return url.to_string();
     }
     let base = site_url.trim_end_matches('/');

@@ -256,3 +256,50 @@ test('the lost-pages modal fits in every locale, one page and several', async ({
     }
   }
 });
+
+type RedirectHarness = { publishPreflightHarness: { openRedirect(folder: boolean, withLost: boolean): void; answerRedirect(): void; continued(): number } };
+
+/** Keyed on the address, since a done redirect removes its button. */
+function redirectRow(page: Page, address: string) {
+  const row = page.locator('.moss-publish-preflight-row', { has: page.locator('code', { hasText: address }) });
+  return { row, button: row.locator('[data-action="redirect"]'), cause: row.locator('.moss-publish-preflight-cause') };
+}
+
+test('a folder moved together is one row whose Redirect waits in place, then the modal closes and the publish carries on', async ({ page }, info) => {
+  await mount(page);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.openRedirect(true, false));
+  const { row, button, cause } = redirectRow(page, 'www.example.com/blog/');
+  await expect(page.locator('.moss-publish-preflight-row')).toHaveCount(1);
+  await expect(row.locator('code')).toHaveText('www.example.com/blog/');
+  await expect(cause).toHaveText('3 pages moved to /writing/, and the old links have no redirect');
+  await expect(page.locator('[data-action="publish-anyway"]')).toHaveText('Publish anyway');
+
+  const before = await row.boundingBox();
+  await button.click();
+  // Pressed: the label stays, the button is busy and dimmed, and the row does not move.
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveText('Redirect');
+  expect(await button.evaluate((b) => [getComputedStyle(b).opacity, getComputedStyle(b).cursor])).toEqual(['0.5', 'progress']);
+  expect(await row.boundingBox()).toEqual(before);
+  await page.screenshot({ path: info.outputPath(`redirect-busy-${info.project.name}.png`) });
+
+  await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.answerRedirect());
+  await expect(page.locator('.moss-modal--publish-preflight.visible')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.continued())).toBe(1);
+});
+
+test('a redirect beside a lost page keeps "Publish anyway", since the lost page still needs the answer', async ({ page }) => {
+  await mount(page);
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.openRedirect(false, true));
+  const { button, cause } = redirectRow(page, 'www.example.com/blog/old-post/');
+  await expect(page.locator('.moss-publish-preflight-row')).toHaveCount(2);
+  await expect(cause).toHaveText('Moved to /blog/new-post/, and the old link has no redirect');
+  await button.click();
+  await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.answerRedirect());
+  await expect(cause).toHaveText('Redirects to /blog/new-post/');
+  await expect(page.locator('[data-action="publish-anyway"]')).toHaveText('Publish anyway');
+  expect(await page.evaluate(() => (window as unknown as RedirectHarness).publishPreflightHarness.continued())).toBe(0);
+});

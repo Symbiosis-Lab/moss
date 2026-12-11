@@ -1388,3 +1388,30 @@ fn dispatch_video_sizing_alias_still_works_without_loop() {
         other => panic!("expected Html, got: {:?}", other),
     }
 }
+
+#[test]
+fn dispatch_image_with_a_pixel_size_is_a_sized_picture_in_a_paragraph() {
+    for (alias, alt) in [("120", ""), ("Org|120", "Org")] {
+        let html = render_figure(&dispatch_img(Some(alias)));
+        assert!(html.starts_with("<p data-pictures=\"sized\""), "{alias}: {html}");
+        assert!(html.contains(&format!("width=\"120\" alt=\"{alt}\"")), "{alias}: {html}");
+        assert!(!html.contains("<figure") && !html.contains("<figcaption"), "{alias}: {html}");
+    }
+}
+
+#[test]
+fn dispatch_image_with_a_display_word_and_a_pixel_size_is_an_uncaptioned_figure() {
+    let html = render_figure(&dispatch_img(Some("Org|cover|200x150")));
+    assert!(html.starts_with("<figure class=\"moss-image\" style=\"width:200px\""), "{html}");
+    assert!(html.contains("width=\"200\" height=\"150\" alt=\"Org\" style=\"object-fit:cover\""), "{html}");
+    assert!(!html.contains("<figcaption"), "{html}");
+}
+
+#[test]
+fn dispatch_image_reads_a_size_only_from_the_end_of_the_whole_pothole() {
+    let html = render_figure(&dispatch_img(Some("Org|120|align-left")));
+    assert!(!html.contains("width=\"120\"") && !html.contains("width:120px"), "{html}");
+    assert!(html.contains("Org|120"), "{html}");
+    let html = render_figure(&dispatch_img(Some("Org|align-left|120")));
+    assert!(html.contains("width=\"120\"") && !html.contains("<figcaption"), "{html}");
+}

@@ -88,36 +88,37 @@ export function getFileChangeAction(
  * or image the build copied in after it showed the page.
  */
 export const LINKED_SELECTOR =
-  'link[href],script[src],img[src],img[srcset],source[src],source[srcset],video[src],video[poster],audio[src],iframe[src],embed[src],object[data]';
+  'link[href],style,script[src],img[src],img[srcset],source[src],source[srcset],video[src],video[poster],audio[src],iframe[src],embed[src],object[data]';
 
 const URL_ATTRIBUTES = ['href', 'src', 'srcset', 'poster', 'data'];
 
 /**
  * The site-root-relative paths (no leading slash, the form
  * `changed_output_files` uses) of every URL in `elements`' attributes,
- * resolved against `pageUrl`. Off-site URLs are left out, and so is what a
+ * resolved against `pageUrl`, and the `@import` of a `<style>` (how the theme is layered). Off-site URLs are left out, and so is what a
  * stylesheet loads itself (`url()`, `@import`, fonts): a change to one of
  * those refreshes the page only through its stylesheet's own change. So is
  * an `alternate` link that is no stylesheet (the feed): the page loads
  * nothing from it.
  */
-export function linkedPaths(elements: ReadonlyArray<{ attributes: Record<string, string> }>, pageUrl: string): Set<string> {
+export function linkedPaths(elements: ReadonlyArray<{ attributes: Record<string, string>; textContent?: string | null }>, pageUrl: string): Set<string> {
   const origin = new URL(pageUrl).origin;
   const paths = new Set<string>();
-  for (const { attributes } of elements) {
+  for (const { attributes, textContent } of elements) {
     const rel = (attributes.rel ?? '').toLowerCase().split(/\s+/);
     if (rel.includes('alternate') && !rel.includes('stylesheet')) continue;
+    const urls = [/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/.exec(textContent ?? '')?.[1] ?? ''];
     for (const name of URL_ATTRIBUTES) {
       const value = attributes[name];
-      if (!value) continue;
-      const urls = name === 'srcset' ? value.split(',').map((c) => c.trim().split(/\s+/)[0] ?? '') : [value];
-      for (const url of urls) {
-        try {
-          const resolved = new URL(url, pageUrl);
-          if (resolved.origin === origin) paths.add(decodeURIComponent(resolved.pathname).replace(/^\//, ''));
-        } catch {
-          // Not a URL: nothing it loads can have changed.
-        }
+      if (value) urls.push(...(name === 'srcset' ? value.split(',').map((c) => c.trim().split(/\s+/)[0] ?? '') : [value]));
+    }
+    for (const url of urls) {
+      if (!url) continue;
+      try {
+        const resolved = new URL(url, pageUrl);
+        if (resolved.origin === origin) paths.add(decodeURIComponent(resolved.pathname).replace(/^\//, ''));
+      } catch {
+        // Not a URL: nothing it loads can have changed.
       }
     }
   }

@@ -697,6 +697,39 @@ async fn a_nested_pages_images_and_cover_are_page_relative() {
     assert!(md.contains("![Poster](../assets/imported/"), "{md}");
 }
 
+/// A builder gives a page without its own share image the site's, the start
+/// page's `og:image`. That page took no cover, even when it shows a picture.
+#[tokio::test]
+async fn a_page_whose_share_image_is_the_sites_takes_no_cover() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let page = |og: &str, body: &str| {
+        format!("<html><head><meta property=\"og:image\" content=\"{og}\"></head><body><article>\
+                 <p>{body} body, long enough to be extracted as content.</p></article></body></html>")
+    };
+    let mut mocks = Vec::new();
+    for (path, html) in [
+        ("/", page("/img/share.png", "Home <a href=\"/plain/\">Plain</a> <a href=\"/own/\">Own</a>")),
+        ("/plain/", page("/img/share.png", "Plain <img src=\"/img/inline.png\" alt=\"Inline\">")),
+        ("/own/", page("/img/own.png", "Own")),
+    ] {
+        mocks.push(server.mock("GET", path).with_status(200).with_header("content-type", "text/html").with_body(html).create_async().await);
+    }
+    for img in ["/img/share.png", "/img/inline.png", "/img/own.png"] {
+        mocks.push(server.mock("GET", img).with_status(200).with_header("content-type", "image/png").with_body("png").create_async().await);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+    let read = |name: &str| std::fs::read_to_string(tmp.path().join(name)).unwrap();
+    assert!(read("index.md").contains("cover: "), "the start page keeps its own image: {}", read("index.md"));
+    let plain = read("plain.md");
+    assert!(!plain.contains("cover:") && plain.contains("![Inline]("), "{plain}");
+    assert!(read("own.md").contains("cover: "), "{}", read("own.md"));
+}
+
 /// An empty assets folder is a folder the build reports as holding nothing,
 /// a second message after an import that went well.
 #[tokio::test]

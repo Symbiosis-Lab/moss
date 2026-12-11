@@ -97,14 +97,21 @@ pub struct EditorBootstrap {
 /// `commands::read_vault_text_off_runtime`) or from a genuinely synchronous
 /// context — never directly from an `async` command body.
 pub fn read_vault_text(file_path: &str) -> Result<Option<String>, String> {
+    read_vault_text_within(file_path, crate::build::cloud_readiness::INTERACTIVE_DEADLINE)
+}
+
+/// [`read_vault_text`] with the wait bounded by `deadline`: a caller that reads
+/// several files shares one budget, and a keystroke's lookup waits less.
+pub fn read_vault_text_within(file_path: &str, deadline: std::time::Duration) -> Result<Option<String>, String> {
     let path = std::path::Path::new(file_path);
-    classify_source_read(
-        path,
-        crate::build::cloud_readiness::read_to_string_with_materialize_wait(
-            path,
-            crate::build::cloud_readiness::INTERACTIVE_DEADLINE,
-        ),
-    )
+    classify_source_read(path, crate::build::cloud_readiness::read_to_string_with_materialize_wait(path, deadline))
+}
+
+/// Reads a vault page without waiting, for a pass over many pages. `Ok(None)`
+/// is a page still in the cloud: its download has been asked for, and the
+/// caller reports the page, never skips it.
+pub fn read_vault_text_no_wait(path: &std::path::Path) -> std::io::Result<Option<String>> {
+    crate::build::cloud_readiness::probe_input_with(path, |p| std::fs::read_to_string(p))
 }
 
 /// The editor's ONE translation of a failed source read.

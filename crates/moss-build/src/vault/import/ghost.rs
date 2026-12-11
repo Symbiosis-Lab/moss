@@ -4,7 +4,7 @@ use std::{collections::HashMap, path::Path};
 use serde_json::Value;
 use moss_core::{frontmatter_typed::FrontMatter, frontmatter::members::Members, terms::TermClaim};
 use super::items::{base_of, write_items, ImportedPages, Progress};
-use super::page::{ImportedPage, PageStyle, media::MediaWriter};
+use super::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 use super::source::{ImportOptions, ImportResult};
 use super::scrape::{crawl_state::{AssetMap, HostPacer}, fetch::{Client, FileProgress}, run::{ScrapeProgress, ScrapeResult, ASSETS_PREFIX, ASSETS_SUBDIR}, writer::PendingPage};
 pub(crate) mod bundle;
@@ -150,20 +150,18 @@ async fn localize(
     page: &mut ImportedPage, bundle: &mut bundle::Bundle, folder: &Path, base: &url::Url, client: &Client,
     fetch: bool, assets: &mut AssetMap, pacer: &mut HostPacer, report: &mut Vec<String>,
 ) -> Result<(), String> {
-    let mut images: Vec<_> = super::scrape::converter::extract_image_urls_in_markdown(&page.body)
+    let mut images: Vec<Picture> = super::scrape::converter::extract_images_in_markdown(&page.body)
         .into_iter()
-        .map(|s| {
-            let url = absolute(&s, base);
-            (s, url)
-        })
+        .map(|(raw, alt)| Picture { url: absolute(&raw, base), raw, alt })
         .collect();
     if let Some(cover) = &page.frontmatter.cover {
-        images.push((cover.clone(), cover.clone()));
+        images.push(Picture::at(cover));
     }
     let dir = folder.join(ASSETS_SUBDIR);
     let prefix = ASSETS_PREFIX;
     let mut remote = Vec::new();
-    for (raw, address) in images {
+    for picture in images {
+        let (raw, address) = (picture.raw.clone(), picture.url.clone());
         if assets.is_settled(&raw) { continue; }
         let url = url::Url::parse(&address).ok();
         let local = url.as_ref()
@@ -176,7 +174,7 @@ async fn localize(
             let local = MediaWriter { directory: &dir, prefix, client, referer: None }.bytes(&address, extension, &bytes)?;
             assets.insert(raw, local);
         } else if fetch {
-            remote.push((raw, address));
+            remote.push(picture);
         } else {
             report.push("An image was absent from the export and its source address is unknown.".into());
         }

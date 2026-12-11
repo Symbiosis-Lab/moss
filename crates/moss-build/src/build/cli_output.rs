@@ -187,12 +187,15 @@ fn quiet_now() -> bool {
     QUIET.with(|q| q.load(Ordering::Relaxed))
 }
 
-/// Holds the CLI's status lines and problem count silent until dropped.
-pub struct Quiet(());
+/// Holds the CLI's status lines and problem count silent until dropped, then
+/// restores what it replaced, so an inner guard leaves an outer one in force.
+pub struct Quiet {
+    was: bool,
+}
 
 impl Drop for Quiet {
     fn drop(&mut self) {
-        set_quiet(false);
+        set_quiet(self.was);
     }
 }
 
@@ -205,8 +208,9 @@ impl Drop for Quiet {
 /// never printed (its log level filtered out) is not counted under `quiet`.
 pub fn quiet() -> Quiet {
     PENDING_PROBLEM.with(|p| p.set(false));
+    let was = quiet_now();
     set_quiet(true);
-    Quiet(())
+    Quiet { was }
 }
 
 /// Drop-in for `eprintln!` in CLI status/progress output that must not abort

@@ -216,6 +216,7 @@ vi.mock("../bindings", () => mocks.bindings({
   resolvePageSource: vi.fn().mockResolvedValue({ status: 'ok', data: { source_path: null, is_article: false, syndicated: [], takeover: null } }),
   takePendingToasts: vi.fn().mockResolvedValue([]),
   previewTakeWorkspaceFeedback: vi.fn().mockResolvedValue([]),
+  actionPanelLoadingPainted: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@symbiosis-lab/moss-ui/ui/context/event-bus", () => ({
@@ -632,6 +633,24 @@ describe("MossApp event listeners", () => {
 
     expect(panelLoadingVisible()).toBe(true);
     expect(document.querySelector("#moss-panel-loading #blueprint-canvas")).not.toBeNull();
+  });
+
+  test("a new panel waits on the loading view: the shell answers its cover only once that frame is painted", () => {
+    const frames: FrameRequestCallback[] = [];
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => frames.push(cb));
+    const painted = vi.mocked(commands.actionPanelLoadingPainted);
+    painted.mockClear();
+    try {
+      fireMossEvent({ kind: "ActionPanelOpened", payload: { width: 400, title: "LinkedIn", shows_plugin_titlebar: true, hides_edit: true, is_below_titlebar: true, login: null, cover: 7 } });
+      expect(panelLoadingVisible()).toBe(true);
+      expect(painted).not.toHaveBeenCalled();
+      frames.shift()!(0);
+      expect(painted).not.toHaveBeenCalled();
+      frames.shift()!(16);
+      expect(painted).toHaveBeenCalledWith(7);
+    } finally {
+      raf.mockRestore();
+    }
   });
 
   test("ActionPanelLoaded clears the browser loading grid", () => {

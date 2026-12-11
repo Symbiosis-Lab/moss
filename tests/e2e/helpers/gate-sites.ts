@@ -49,7 +49,7 @@ const THEME_CSS = /\/_moss\/theme\/style\.[a-f0-9]+\.css/;
 
 // ── Task 2.1: @layer cascade contract ────────────────────────────────────────
 // A token override and a plain selector override, both in the user's theme
-// sheet, which moss links with layer="themes". Both must beat moss's own
+// sheet, which moss imports into layer(themes). Both must beat moss's own
 // layers. Served by playwright/customization-cascade.config.ts.
 export const CASCADE_GATE: ScratchSiteSpec = {
   name: "cascade-gate",
@@ -73,6 +73,20 @@ uid: "c8a5de02"
 
 About page.
 `,
+    // A page's own <style> and a theme's own @layer block, each against the theme.
+    "layers.md": `---
+title: Layers
+uid: "c8a5de03"
+---
+
+<style>.probe-page-style { color: rgb(0, 128, 0); }</style>
+
+<p class="probe-page-style">Page style.</p>
+
+<p class="probe-theme-layer">Theme layer under the theme.</p>
+
+<p class="probe-theme-layer-only">Theme layer over moss.</p>
+`,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": `:root {
   --moss-color-bg: #abcdef;
@@ -81,6 +95,28 @@ About page.
 
 .main-nav a {
   color: rgb(255, 0, 0);
+}
+
+/* More specific than the page's own <style>, which still wins. */
+body .probe-page-style {
+  color: rgb(255, 0, 0);
+}
+
+/* A theme's own layer sits inside its layer: under its plain rules, over moss's. */
+@layer probe {
+  .probe-theme-layer,
+  .probe-theme-layer-only {
+    color: rgb(255, 0, 0);
+  }
+}
+
+.probe-theme-layer {
+  color: rgb(0, 0, 255);
+}
+
+/* Outranks moss's hide of a not-yet-wired form on specificity alone. */
+body .probe-wrap .probe-pending.probe-pending {
+  display: block;
 }
 `,
   },
@@ -313,8 +349,8 @@ About page.
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <!-- moss site CSS — inside @layer shortcodes -->
   <link rel="stylesheet" href="${requireLinkHref(indexHtml, MOSS_CSS, "the moss stylesheet")}">
-  <!-- user theme CSS — loaded with layer="themes" (themes > shortcodes) -->
-  <link rel="stylesheet" href="${requireLinkHref(indexHtml, THEME_CSS, "the theme stylesheet")}" layer="themes">
+  <!-- user theme CSS, in layer(themes) (themes > shortcodes) -->
+  <style>@import url("${requireLinkHref(indexHtml, THEME_CSS, "the theme stylesheet")}") layer(themes);</style>
 </head>
 <body>
   <article>
@@ -350,8 +386,7 @@ About page.
 //
 // Inline styles in the probe, so it does not depend on any class name in the
 // built CSS — we read back the resolved value of the custom properties
-// themselves. The theme link carries layer="themes" so the :root override
-// is live.
+// themselves. The theme is imported into layer(themes) as moss does.
 const uiAccentProbe = (indexHtml: string) => {
   const themeCss = findLinkHref(indexHtml, THEME_CSS); // absent on the default site by design
   return {
@@ -362,7 +397,7 @@ const uiAccentProbe = (indexHtml: string) => {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="${requireLinkHref(indexHtml, MOSS_CSS, "the moss stylesheet")}">${
-    themeCss ? `\n  <link rel="stylesheet" href="${themeCss}" layer="themes">` : ""
+    themeCss ? `\n  <style>@import url("${themeCss}") layer(themes);</style>` : ""
   }
   <style>
     #chrome-probe { color: var(--moss-color-ui-accent); }
@@ -2999,10 +3034,30 @@ ${parityFiller(3)}
 // `<!-- video-meta -->` becomes a media-collection page's own lightbox
 // (media_collection.rs) — `videos/index.html`, served by
 // playwright/lightbox-github-shapes.config.ts.
+//
+// `logos.md`: a row of three linked logos each sized `|120`, which must stay
+// one row at that width rather than becoming a gallery; a lone sized picture,
+// which must not open the viewer; and a named picture that does, so the
+// viewer is known to be live on the page.
+const LOGO_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="100" viewBox="0 0 300 100"><rect width="300" height="100" fill="#357"/></svg>`;
 export function lightboxGithubShapesGate(): ScratchSiteSpec {
   return {
     name: "lightbox-github-shapes-gate",
     files: {
+      "mark.svg": LOGO_MARK_SVG,
+      "logos.md": `---
+title: Partners
+uid: "lgs002a"
+---
+
+[![Harbour Trust|120](mark.svg)](https://example.org/harbour)
+[![Quay Books|120](mark.svg)](https://example.org/quay)
+[![North Press|120](mark.svg)](https://example.org/north)
+
+![Harbour Trust|120](mark.svg)
+
+![A band of colour](mark.svg)
+`,
       "clip.mp4": syntheticTestClip(640, 360),
       "clip-two.mp4": syntheticTestClip(640, 360),
       "index.md": `---
@@ -5971,7 +6026,7 @@ header .nav-icons { display: none; }
 export const NAV_THEMED_SPLIT_GATE: ScratchSiteSpec = {
   name: "nav-themed-split-gate",
   files: {
-    "index.md": `---\ntitle: The Laboratory for Coastal Air and Water\nuid: "nth0s101"\n---\n\n# Home\n`,
+    "index.md": `---\ntitle: The Laboratory for Coastal Air and Water Resources\nuid: "nth0s101"\n---\n\n# Home\n`,
     ...Object.fromEntries(
       ["Research", "Publications", "People", "Teaching", "Contact"].map((title, i) => [
         `${title}.md`,

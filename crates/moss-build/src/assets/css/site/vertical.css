@@ -155,7 +155,7 @@ body[data-typesetting="vertical"] .moss-place-locator.moss-align-right {
    the text band, head-aligned (see the hero note below). site.css's escape
    is logical, so a body-width band already sits in the column; this pins
    every token to it. */
-body[data-typesetting="vertical"] article.container > [data-width] {
+body[data-typesetting="vertical"] :is(article.container, :where(article.container > section.moss-section)) > [data-width] {
   --moss-escape: 100%;
   clear: none; /* the band is no wider than the text, so nothing need clear it */
 }

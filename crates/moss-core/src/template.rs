@@ -31,6 +31,9 @@ pub enum TemplateKind {
     Folder,
 }
 
+/// The schedule fields a new page never inherits from its template.
+const SCHEDULE_KEYS: [&str; 2] = ["start", "end"];
+
 /// Reset a template's frontmatter for a new instance: `title` is cleared
 /// (the untitled-first flow fills it in when the user commits the H1), a
 /// `date` the template carries is re-stamped to `now`, and every field that
@@ -47,6 +50,9 @@ pub enum TemplateKind {
 /// that one specific page, not of a new page made from its template). Every
 /// other field — layout, tags, cascade, and anything else the template
 /// carries — is copied verbatim, since that's the point of templating them.
+///
+/// `start` and `end`, when the template carries them, are emptied: the
+/// captured page's schedule is not the new page's.
 ///
 /// A template without a `date` produces an instance without one:
 /// the captured page's author chose not to date it, and a dateless page is how moss renders an undated section or note; inventing
@@ -80,6 +86,11 @@ pub fn instantiate_template_frontmatter(
     }
     if frontmatter.contains_key("date") {
         frontmatter.insert("date".to_string(), Value::String(now.to_string()));
+    }
+    for key in SCHEDULE_KEYS {
+        if frontmatter.get(key).is_some_and(|v| !frontmatter::is_blank(v)) {
+            frontmatter.insert(key.to_string(), Value::String(String::new()));
+        }
     }
     frontmatter
 }
@@ -224,8 +235,14 @@ pub fn plan_page_from_template(
         .filter(|key| !kept.contains_key(*key))
         .map(|key| FieldEdit::Remove { key: key.clone() })
         .collect();
+    // The date is always re-stamped; a schedule key is written only when it changed.
     if let Some(date) = kept.get("date") {
         edits.push(FieldEdit::Set { key: "date".to_string(), value: date.clone() });
+    }
+    for key in SCHEDULE_KEYS {
+        if let Some(value) = kept.get(key).filter(|v| file.frontmatter.get(key) != Some(*v)) {
+            edits.push(FieldEdit::Set { key: key.to_string(), value: value.clone() });
+        }
     }
     if let Some(title) = title {
         edits.retain(|e| e.key() != "title");
@@ -406,6 +423,27 @@ mod tests {
             assert_eq!(out.get(identity), None, "`{identity}` names the captured page, not the instance");
         }
         assert_eq!(out.get("date"), Some(&Value::String("2026-09-03".to_string())));
+    }
+
+    #[test]
+    fn instantiate_empties_start_and_end() {
+        let mut fm = HashMap::new();
+        fm.insert("start".to_string(), Value::String("2026-06-01 19:00".to_string()));
+        fm.insert("end".to_string(), Value::String("2026-06-01 21:00".to_string()));
+        let out = instantiate_template_frontmatter(fm, "2026-09-03", &[]);
+        assert_eq!(out.get("start"), Some(&Value::String(String::new())));
+        assert_eq!(out.get("end"), Some(&Value::String(String::new())));
+        assert_eq!(instantiate_template_frontmatter(HashMap::new(), "2026-09-03", &[]).get("start"), None);
+    }
+
+    #[test]
+    fn planned_page_has_empty_start_and_end() {
+        let mut template = production(None);
+        template.files[0].frontmatter.insert("start".to_string(), Value::String("2026-06-01 19:00".to_string()));
+        template.files[0].text = "---\n_template_name: Production\nstart: 2026-06-01 19:00\n---\nBody\n".to_string();
+        let page = plan_page_from_template(&template, None, "", &site(), &set(&[]), None, "2026-10-19", &[]).unwrap();
+        assert!(!page.content.contains("2026-06-01"), "{}", page.content);
+        assert!(page.content.contains("start:"));
     }
 
     #[test]

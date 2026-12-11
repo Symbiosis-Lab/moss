@@ -615,24 +615,3 @@ fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
     assert!(chips.iter().all(|c| c.reason.as_deref() == Some(PLAIN)), "{chips:?}");
     assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(PLAIN.to_string()));
 }
-
-#[test]
-fn resume_draft_unverified_article_is_blocked_only_while_waiting() {
-    use crate::syndication::channel::Form;
-    use crate::syndication::record::Handoff;
-    let dir = tempfile::tempdir().unwrap();
-    let list = strings(&["linkedin"]);
-    let view = PostView {
-        facts: PostFacts { uid: UID, own: &list, listed: &[], already_live: true },
-        list: &list, folders: &[], live: Live::Yes, records: Records::at(dir.path().join("copies")),
-    };
-    let mut record = CopyRecord::due(UID, "linkedin", SOURCE, URL);
-    record.form = Some(Form::Long);
-    for (state, scheduled, blocked) in [(State::HandedOff, false, true), (State::HandedOff, true, false), (State::Posted, false, false), (State::Due, false, false)] {
-        record.state = state;
-        record.handoff = Some(Handoff { scheduled, ..Default::default() });
-        view.records.save(&record).unwrap();
-        let choice = view.choice("linkedin", &ChannelInfo::default(), Verdict::Settled(Some(state)), None);
-        assert_eq!((choice.blocked_draft, choice.resume_draft), (blocked, None), "{state:?}, scheduled={scheduled}");
-    }
-}

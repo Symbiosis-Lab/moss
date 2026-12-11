@@ -4,4 +4,4 @@
  */
 
 export type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection } from '@symbiosis-lab/moss-ui';
-export type { PendingRemoval } from '../bindings';
+export type { PendingRemoval, PendingRemovals, ProposedRedirect } from '../bindings';

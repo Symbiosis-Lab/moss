@@ -109,6 +109,25 @@
         "type": "oneof",
         "widget": "checkbox"
       },
+      "block_width": {
+        "default": null,
+        "description": "The width a top-level grid or fenced-div band takes when it has no width word of its own: body (the text column), wide, page (the site max width) or screen (the window). The text column and its margin notes stay as they are. A folder sets it for its pages with cascade.",
+        "enum_values": [
+          "body",
+          "wide",
+          "page",
+          "screen"
+        ],
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Block width",
+        "label_key": "chip.block_width.label",
+        "priority": 78,
+        "required": false,
+        "type": "string",
+        "widget": "select"
+      },
       "breadcrumb": {
         "default": null,
         "description": "Breadcrumb style. Home page: true shows the trail in the header on every page, false hides it, and label hides the trail and shows each page's parent section as a small link above its title instead. Other pages: false hides the breadcrumb on this page only; true and label do nothing.",
@@ -1390,6 +1409,20 @@
         "items": null,
         "label_key": "chip.search_engines.label",
         "priority": 93,
+        "required": false,
+        "type": "boolean",
+        "widget": "checkbox"
+      },
+      "sections": {
+        "default": null,
+        "description": "`true` wraps each `##` heading of the page and what follows it, up to the next, in a `<section>` as wide as the window, its text in the column; what comes before the first is a section of its own. A theme selects them with `article > section`. A folder sets it for its pages with cascade.",
+        "enum_values": null,
+        "format": null,
+        "group": "This Page",
+        "items": null,
+        "label": "Sections",
+        "label_key": "chip.sections.label",
+        "priority": 79,
         "required": false,
         "type": "boolean",
         "widget": "checkbox"

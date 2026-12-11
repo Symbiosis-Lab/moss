@@ -384,6 +384,17 @@ pub fn classify_extension(extension: &str) -> ScanBucket {
     }
 }
 
+/// Whether the build reads the file at `rel` (site-relative, `/`-separated),
+/// judged by its path alone: a page, a document or notebook it converts, or
+/// an asset it copies. Everything is, except OS metadata and what moss writes
+/// into the folder itself. The watcher, the sweep's drift walk and the asset
+/// copy all ask this one question, so an edit the build would publish is never
+/// unchanged. Folders left out of the site are the caller's question.
+pub fn the_build_reads(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    crate::moss_paths::is_watchable_rel(rel) && (is_page_path(Path::new(name)) || !is_os_metadata_file(name))
+}
+
 /// Every folder (site-relative, `/`-separated) above some file the scan kept.
 /// A symlink counts, because the asset copy recreates it in the output; OS
 /// metadata (`.DS_Store`, Finder's `Icon\r`) does not, as in the asset walk.

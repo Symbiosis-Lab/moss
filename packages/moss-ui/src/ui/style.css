@@ -112,9 +112,6 @@ html {
 body {
   width: calc(100% - var(--preview-width-inset));
   contain: layout;
-  /* Beside the editor the window is wide and this band is not: a rule about
-     room asks `shell`, never the window. */
-  container: shell / inline-size;
 }
 
 /* Ambient band — the site's own colours, behind the titlebar.
@@ -4981,8 +4978,13 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
      safety valve and for the Analytics dashboard (the one sanctioned
      scrolling tab). */
   height: min(85vh, 680px, calc(100% - var(--moss-modal-titlebar-height) - 16px));
-  display: flex;
-  flex-direction: row;
+  /* The rail and the page place themselves (below), so the stacked layout
+     answers to the room this modal has, not the window's: a sign-in panel
+     narrows the modal but not the window. */
+  container: settings / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   overflow: visible;
   /* border-radius: no longer overridden here — the base `.moss-modal` in
      modal.css reads the same `var(--moss-window-radius)` now. */
@@ -5905,6 +5907,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
    its child — a tablist's children are tabs, and a screen reader counting them
    should not count the one control that isn't. */
 .moss-settings-rail {
+  grid-area: 1 / 1 / -1 / 2;
   width: 220px;
   min-width: 220px;
   border-right: 1px solid var(--moss-border-light);
@@ -6079,8 +6082,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 /* Content Area */
 .moss-settings-content {
   container: settings-page / inline-size;
-  flex: 1;
-  min-width: 0;
+  grid-area: 1 / 2 / -1 / -1;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 24px 32px;
@@ -6097,6 +6099,9 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
     align-items: stretch;
     gap: var(--moss-space-2xs);
     margin-bottom: 0;
+  }
+  .moss-info-grid > .moss-field--inline > .moss-field-body {
+    max-width: 100%;
   }
   .moss-info-grid > .moss-field--switch:not([hidden]) {
     flex-direction: row;
@@ -6171,6 +6176,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 /* Title row — section title + count on the left, primary +Add trailing right */
 .moss-subscribers__titlebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--moss-space-sm);
 }
@@ -6288,6 +6294,13 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
 @container settings-page (max-width: 480px) {
   .moss-subscribers__table :is(thead th, tbody td) {
     padding-inline: var(--moss-space-2xs);
+  }
+  .moss-subscribers__table .moss-subscribers__td-date {
+    white-space: normal;
+  }
+  .moss-subscribers__table thead th {
+    hyphens: auto;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -6723,7 +6736,8 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   margin-bottom: var(--moss-space-xs);
 }
 
-/* Responsive: small windows (≤700px) */
+/* A small window: the modal fills it. Under a sign-in panel the modal's
+   max-width (modal.css) still keeps it inside the band. */
 @media (max-width: 700px) {
   .moss-modal--settings {
     width: 100%;
@@ -6733,16 +6747,14 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   }
 }
 
-/* A rail beside the page would leave it under 450px: the rail stands above it,
-   and its tabs wrap so every section stays in view. */
-@container shell (max-width: 920px) {
-  .moss-modal--settings {
-    flex-direction: column;
-  }
+/* 734 = the 220px rail + a 450px page at its narrowest + the page's 32px
+   padding each side. Any narrower and the rail stands above the page, its tabs
+   wrapping, so every section stays in view. */
+@container settings (max-width: 734px) {
   .moss-settings-rail {
+    grid-area: 1 / 1 / 2 / -1;
     width: auto;
     min-width: 0;
-    flex: none;
     flex-flow: row wrap;
     align-items: center;
     gap: var(--moss-space-2xs);
@@ -6763,10 +6775,11 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
     margin-top: 0;
   }
   .moss-settings-content {
-    min-height: 0;
+    grid-area: 2 / 1 / -1 / -1;
   }
 }
-@container shell (max-width: 480px) {
+/* A 480px window: a small window's modal fills it, less its borders. */
+@container settings (max-width: 478px) {
   .moss-settings-content {
     padding-inline: 16px;
   }

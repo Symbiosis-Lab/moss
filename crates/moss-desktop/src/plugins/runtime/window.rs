@@ -25,11 +25,12 @@ pub fn opened_for_occupant(
         hides_edit: occ.hides_edit_affordance(),
         is_below_titlebar: occ.is_below_titlebar(),
         login: None,
+        cover: None,
     }
 }
 
 /// Build for a browser-panel open, carrying the login it shows, if any.
-pub fn opened_for_browser(width: f64, title: String, login: Option<LoginKind>) -> ActionPanelOpened {
+pub fn opened_for_browser(width: f64, title: String, login: Option<LoginKind>, cover: Option<u32>) -> ActionPanelOpened {
     use crate::system::utils::PanelOccupant;
     let occ = PanelOccupant::Browser;
     ActionPanelOpened {
@@ -39,6 +40,7 @@ pub fn opened_for_browser(width: f64, title: String, login: Option<LoginKind>) -
         hides_edit: occ.hides_edit_affordance(),
         is_below_titlebar: occ.is_below_titlebar(),
         login,
+        cover,
     }
 }
 
@@ -348,7 +350,7 @@ mod tests {
 
     #[test]
     fn browser_open_names_the_login() {
-        assert_eq!(opened_for_browser(400.0, String::new(), Some(LoginKind::Ghost)).login, Some(LoginKind::Ghost));
-        assert_eq!(opened_for_browser(400.0, String::new(), None).login, None);
+        assert_eq!(opened_for_browser(400.0, String::new(), Some(LoginKind::Ghost), None).login, Some(LoginKind::Ghost));
+        assert_eq!(opened_for_browser(400.0, String::new(), None, None).login, None);
     }
 }

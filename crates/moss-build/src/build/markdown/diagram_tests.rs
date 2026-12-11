@@ -78,7 +78,9 @@ fn a_deep_recursion_is_refused_not_a_crash() {
 
 #[test]
 fn an_allocation_past_the_memory_limit_is_refused() {
-    assert!(matches!(engine::eval("const a = []; for (;;) a.push(new Array(1e6).fill(1))"), Err(EngineError::Engine(_))));
+    // One block twice the cap, so the refusal cannot race the time budget on a loaded machine.
+    let result = engine::eval("new ArrayBuffer(512 * 1024 * 1024).byteLength");
+    assert!(matches!(result, Err(EngineError::Engine(_))), "{result:?}");
     assert!(engine::render("pie\n  \"a\" : 1\n", "d0w", 0).is_ok());
 }
 

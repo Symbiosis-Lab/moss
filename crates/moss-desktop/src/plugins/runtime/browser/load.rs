@@ -18,7 +18,7 @@ use moss_build::syndication::found::{self, Left};
 use moss_build::syndication::landing;
 use moss_build::syndication::plan::ChannelInfo;
 use moss_build::syndication::send::Sent;
-use moss_build::syndication::signals::{DraftCheck, On, Seen, Standing};
+use moss_build::syndication::signals::{Answer, DraftCheck, On, Seen, Standing};
 use serde_json::{json, Value};
 use tauri::async_runtime::JoinHandle;
 use tauri::webview::PageLoadEvent;
@@ -58,19 +58,24 @@ pub(super) fn script(app: &tauri::AppHandle) -> Option<String> {
 
 fn page_job(panel: &str, channels: &[ChannelInfo]) -> Value {
     let domains: BTreeSet<_> = channels.iter().flat_map(|c| &c.domains).collect();
-    json!({ "panel": panel, "domains": domains, "editors": editors(channels.iter()), "keys": STATE_KEYS, "values": STATE_VALUES })
+    let press: Vec<_> = channels.iter().filter_map(|c| Some(json!({ "domains": c.domains, "answers": answers(c, On::Publish)? }))).collect();
+    json!({ "panel": panel, "domains": domains, "editors": editors(channels.iter()), "press": press, "keys": STATE_KEYS, "values": STATE_VALUES })
 }
 
 /// Each declared editor: its address, and its load's answers.
 fn editors<'a>(channels: impl Iterator<Item = &'a ChannelInfo>) -> Vec<Value> {
     channels
         .filter_map(|c| {
-            let signals = c.spec.signals.as_ref().filter(|s| s.reads(On::Load))?;
-            let (host, path) = signals.editor()?;
-            let answers: Vec<_> = signals.answers.iter().filter(|a| a.on == On::Load).collect();
-            Some(json!({ "host": host, "path": path, "domains": c.domains, "answers": answers }))
+            let (host, path) = c.spec.signals.as_ref()?.editor()?;
+            Some(json!({ "host": host, "path": path, "domains": c.domains, "answers": answers(c, On::Load)? }))
         })
         .collect()
+}
+
+/// The answers `c` declares for `on`, if it reads them.
+fn answers(c: &ChannelInfo, on: On) -> Option<Vec<&Answer>> {
+    let signals = c.spec.signals.as_ref().filter(|s| s.reads(on))?;
+    Some(signals.answers.iter().filter(|a| a.on == on).collect())
 }
 
 fn waiting_draft(app: &tauri::AppHandle) -> Option<Arc<DraftCheck>> {

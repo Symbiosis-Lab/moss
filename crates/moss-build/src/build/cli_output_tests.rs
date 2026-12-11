@@ -637,3 +637,16 @@ fn a_phase_budget_overrun_is_not_a_problem() {
         assert!(!line.starts_with("[WARN]"), "{line}");
     }
 }
+
+/// `moss migrate` holds `quiet` around its scratch build, and a build whose
+/// first pass encodes a video holds it again for the second pass; dropping the
+/// inner guard must leave the outer one in force, or the scratch build's own
+/// summary and problem count reach the author.
+#[test]
+fn a_nested_quiet_leaves_the_outer_one_in_force() {
+    let outer = quiet();
+    drop(quiet());
+    assert!(quiet_now(), "the inner guard turned the outer one off");
+    drop(outer);
+    assert!(!quiet_now());
+}

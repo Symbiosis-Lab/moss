@@ -345,7 +345,8 @@ impl StillDraft {
 pub struct PressCheck {
     /// The draft the last fill ended at: its id and address.
     draft: Option<(String, String)>,
-    /// The page showed a second draft since, so neither is known to be the filled one.
+    /// No fill has ended yet, or the page showed a second draft since: no draft
+    /// is known to be the filled one.
     two: bool,
     signals: Signals,
     domains: Vec<String>,
@@ -356,7 +357,7 @@ impl PressCheck {
     /// and for a network that cannot tell.
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
         let signals = channel.spec.signals.clone().filter(|_| record.state != State::Posted)?;
-        Some(Self { draft: None, two: false, signals, domains: channel.domains.clone() })
+        Some(Self { draft: None, two: true, signals, domains: channel.domains.clone() })
     }
 
     /// A fill ended with the page at `url`.

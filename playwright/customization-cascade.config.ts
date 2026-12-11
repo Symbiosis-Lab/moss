@@ -5,7 +5,7 @@
  * chromium and webkit. The spec asserts:
  *   1. body computed background-color == rgb(171, 205, 239)  (#abcdef via @layer themes)
  *   2. .main-nav a computed color   == rgb(255, 0, 0)        (user CSS wins @layer themes)
- *   3. <link> for the user theme stylesheet carries layer="themes" in the DOM
+ *   3. a theme's own @layer nests inside layer(themes)
  *
  * These assertions are only provable by a real browser render — jsdom is blind
  * to @layer cascade precedence.

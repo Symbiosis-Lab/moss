@@ -170,11 +170,12 @@ fn every_refusal_kind_is_a_listed_word() {
         K::UnresolvedInputs | K::MissingReferences | K::DraftsLinked | K::LinksInCloud | K::LinksInFlight
         | K::PendingDerivations | K::BuildUnfinished | K::Removals | K::StaleContent | K::OutputCollision
         | K::NoEnvironment | K::ForeignInputs | K::NotOwner | K::StaleCopy | K::NotSignedIn
-        | K::ModerationUnverified => k,
+        | K::ModerationUnverified | K::NameTaken => k,
     };
     for k in [K::UnresolvedInputs, K::MissingReferences, K::DraftsLinked, K::LinksInCloud, K::LinksInFlight,
         K::PendingDerivations, K::BuildUnfinished, K::Removals, K::StaleContent, K::OutputCollision,
-        K::NoEnvironment, K::ForeignInputs, K::NotOwner, K::StaleCopy, K::NotSignedIn, K::ModerationUnverified] {
+        K::NoEnvironment, K::ForeignInputs, K::NotOwner, K::StaleCopy, K::NotSignedIn, K::ModerationUnverified,
+        K::NameTaken] {
         let word = serde_json::to_value(every(k)).unwrap();
         assert!(record::REFUSALS.contains(&word.as_str().unwrap()), "{word}");
     }

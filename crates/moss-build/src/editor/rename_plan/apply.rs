@@ -30,6 +30,7 @@ pub fn apply_planned_moves(project_root: &Path, plan: &RenamePlan) -> Result<Ren
     carry_folder_decisions(project_root, applied.moves.iter().map(|m| (m, false)));
     applied.passthrough = carry_passthrough(project_root, applied.moves.iter().map(|m| (m, false)));
     applied.left_as_written = plan.left_as_written.clone();
+    applied.in_cloud = plan.in_cloud.clone();
     Ok(applied)
 }
 

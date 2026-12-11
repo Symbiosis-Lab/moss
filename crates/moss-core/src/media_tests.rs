@@ -1000,3 +1000,60 @@ fn every_display_word_parses_and_every_parsed_keyword_is_listed() {
         }
     }
 }
+
+// -- Pixel size ---------------------------------------------------------
+
+#[test]
+fn a_pixel_size_is_a_whole_segment_of_digits_or_digits_x_digits() {
+    let px = |w, h| Some(Pixels { width: w, height: h });
+    assert_eq!(parse_pixel_size("120"), px(120, None));
+    assert_eq!(parse_pixel_size("200x150"), px(200, Some(150)));
+    assert_eq!(parse_pixel_size(" 64 "), px(64, None));
+    for not_a_size in ["0", "200x0", "x64", "64x", "120px", "12.5", "1e3", "+5", "２４", "", "120 wide", "99999999999"] {
+        assert_eq!(parse_pixel_size(not_a_size), None, "{not_a_size:?}");
+    }
+}
+
+#[test]
+fn only_the_last_text_segment_is_read_as_a_pixel_size() {
+    let words = read_image_words("120|A caption");
+    assert_eq!((words.pixels, words.caption.as_str()), (None, "120|A caption"));
+
+    let words = read_image_words("Org|120");
+    assert_eq!((words.pixels, words.caption.as_str()), (parse_pixel_size("120"), "Org"));
+
+    let words = read_image_words("A dock|cover|200x150");
+    assert_eq!(words.pixels, parse_pixel_size("200x150"));
+    assert_eq!((words.caption.as_str(), words.display.as_str()), ("A dock", "cover"));
+}
+
+#[test]
+fn a_number_followed_by_a_placement_or_display_segment_stays_text() {
+    let words = read_image_words("120|wide");
+    assert_eq!((words.pixels, words.placement.width, words.caption.as_str()), (None, Some("wide"), "120"));
+    let words = read_image_words("A dock|200x150|cover");
+    assert_eq!((words.pixels, words.caption.as_str()), (None, "A dock|200x150"));
+}
+
+#[test]
+fn a_trailing_empty_segment_keeps_the_number_in_the_text() {
+    let words = read_image_words("Org|120|");
+    assert_eq!((words.pixels, words.caption.as_str()), (None, "Org|120|"));
+}
+
+#[test]
+fn split_pixel_size_takes_only_a_last_segment_that_is_a_size() {
+    assert_eq!(split_pixel_size("Org|120").0, "Org");
+    assert_eq!(split_pixel_size("120").0, "");
+    assert_eq!(split_pixel_size("Org|cover|200x150").0, "Org|cover");
+    assert_eq!(split_pixel_size("Org|200x150|cover").0, "Org|200x150|cover");
+    assert_eq!(split_pixel_size("120|A caption").0, "120|A caption");
+}
+
+#[test]
+fn writing_a_width_drops_a_pixel_size() {
+    assert_eq!(set_image_width("![Org|120](x.png)", Some("55%")), "![Org|55%](x.png)");
+    assert_eq!(set_image_width("![|120](x.png)", Some("55%")), "![|55%](x.png)");
+    assert_eq!(set_image_width("![[x.png|Org|200x150]]", Some("55%")), "![[x.png|Org|55%]]");
+    assert_eq!(set_image_width("![120](x.png)", Some("55%")), "![120|55%](x.png)");
+}

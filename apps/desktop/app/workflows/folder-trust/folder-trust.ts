@@ -91,6 +91,11 @@ export async function setTrust(trusted: boolean): Promise<boolean> {
   return true;
 }
 
+/** The preview's Trust notice was pressed: ask only while this folder has plugins waiting, naming them from state, never from the page. */
+export function askTrustFromPreview(): void {
+  if (waiting().length > 0) void askTrust();
+}
+
 /**
  * Re-read the open folder after its plugins changed: an install may have
  * recorded the answer, and a plugin may have arrived from outside the app.

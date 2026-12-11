@@ -32,6 +32,7 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [Markdown copies: every page readable as markdown](markdown-copies/README.md) | Proposed |
 | [A cloud drive's conflict copy is held back, and you are asked](drive-conflict-copies/README.md) | Proposed |
 | [Try moss on the landing page, with nothing to install](try-it-on-the-landing/README.md) | Withdrawn |
+| [Section bands, and one default width for a page's blocks](section-bands/README.md) | In progress |
 
 ## Status
 

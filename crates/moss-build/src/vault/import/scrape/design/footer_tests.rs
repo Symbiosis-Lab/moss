@@ -72,3 +72,30 @@ fn lines_with_only_whitespace_or_zero_width_characters_are_dropped() {
     .unwrap();
     assert_eq!(md, "First\n\nSecond\n");
 }
+
+#[test]
+fn the_old_platforms_credit_is_dropped_and_the_owners_line_kept() {
+    let md = footer_of(
+        r#"<body><footer><div>Studio Example © 2026. <span>Published with <a href="https://builder.example/">Builder</a> &amp; <a href="https://themes.example/plain/">Plain</a></span></div>
+            <p>Made with care in Testville by <a href="/team">our team</a></p></footer></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("Studio Example © 2026."), "{md}");
+    assert!(!md.contains("Published with") && !md.contains("builder.example"), "{md}");
+    assert!(md.contains("[our team](https://studio.example/team)"), "a credit to the site's own page stays: {md}");
+}
+
+#[test]
+fn a_line_with_words_besides_the_links_is_a_persons_and_stays() {
+    let md = footer_of(
+        r#"<body><footer><p>Made with support from <a href="https://council.example/">the Arts Council</a></p>
+            <p>Made with ♥ by <a href="https://jane.example/">Jane</a></p>
+            <p>Powered by <a href="https://builder.example/">Builder</a>, <a href="https://host.example/">Host</a> and <a href="https://themes.example/">Plain</a></p></footer></body>"#,
+        &[],
+    )
+    .unwrap();
+    assert!(md.contains("[the Arts Council](https://council.example/)"), "{md}");
+    assert!(md.contains("[Jane](https://jane.example/)"), "{md}");
+    assert!(!md.contains("Powered by"), "joiners alone keep it a credit: {md}");
+}

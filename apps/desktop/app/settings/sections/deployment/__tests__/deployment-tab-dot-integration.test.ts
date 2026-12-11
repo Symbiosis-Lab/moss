@@ -18,11 +18,9 @@ import type {
 const {
   mockListen,
   mockDeploymentSetupGetSnapshot,
-  mockGetDeploymentStatus,
 } = vi.hoisted(() => ({
   mockListen: vi.fn(),
   mockDeploymentSetupGetSnapshot: vi.fn(),
-  mockGetDeploymentStatus: vi.fn(),
 }));
 
 vi.mock('../../../../platform/listen', () => ({
@@ -36,7 +34,6 @@ vi.mock('../../../../bindings', () => ({
   commands: {
     deploymentSetupGetSnapshot: (...a: unknown[]) =>
       mockDeploymentSetupGetSnapshot(...a),
-    getDeploymentStatus: (...a: unknown[]) => mockGetDeploymentStatus(...a),
   },
 }));
 
@@ -75,10 +72,6 @@ describe('DeploymentTabDot → SettingsTabs DOM wire', () => {
       },
     );
     mockDeploymentSetupGetSnapshot.mockResolvedValue({ status: 'ok', data: null });
-    mockGetDeploymentStatus.mockResolvedValue({
-      status: 'ok',
-      data: { has_deployment: false, url: null, deployed_at: null, dns_target: null },
-    });
 
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -88,7 +81,7 @@ describe('DeploymentTabDot → SettingsTabs DOM wire', () => {
 
   it('flips the rendered dot DOM to the filled-green lamp when canonical reachable', async () => {
     // Real wiring: same callback shape app.ts uses.
-    const dot = new DeploymentTabDot('/tmp/site', (state) => {
+    const dot = new DeploymentTabDot((state) => {
       tabs.updateDot('deployment', state);
     });
     await dot.start();

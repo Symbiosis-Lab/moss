@@ -51,6 +51,9 @@ pub struct ActionPanelOpened {
     /// chrome (identity and actions) instead of the generic plugin-title strip.
     /// Never set for non-browser occupants (editor, composer).
     pub login: Option<LoginKind>,
+    /// Set when a new panel webview waits for the loading view: the shell
+    /// answers `action_panel_loading_painted` with it once that view is on screen.
+    pub cover: Option<u32>,
 }
 
 /// A login the browser-panel can show; the shell draws each in its own words.

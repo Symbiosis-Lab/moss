@@ -44,7 +44,7 @@ fn a_page_links_its_own_script_and_stylesheet_after_the_themes() {
     let theme_css = html.find("/_moss/theme/style.").expect("theme stylesheet");
     let own_css = html.find("/notes/essay.css?v=").expect("page stylesheet");
     assert!(theme_css < own_css, "page stylesheet follows the theme's: {html}");
-    assert!(html.contains(r#"/notes/essay.css?v="#) && html.contains(r#"" layer="themes">"#), "{html}");
+    assert!(html.contains(r#"<style>@import url("/notes/essay.css?v="#) && html.contains(r#"") layer(themes);</style>"#), "{html}");
     let theme_js = html.find("/_moss/theme/script.").expect("theme script");
     let own_js = html.find(r#"<script type="module" src="/notes/essay.js?v="#).expect("page script");
     assert!(theme_js < own_js, "page script follows the theme's: {html}");

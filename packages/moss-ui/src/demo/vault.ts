@@ -328,7 +328,8 @@ export class Vault {
     return abs.slice(this.root.length).replace(/^\//, "");
   }
 
-  /** A new entry for a page goes in its folder when the page is that folder's own page, else in a folder named for it. */
+  /** A new entry for a page goes in its folder when the page is that folder's own page, else in a folder named for it.
+   *  The app's rule is `destination_for_page` in crates/moss-build/src/editor/rename_plan/create_for_page.rs; engine.test.ts holds this to its tests. */
   pageDestination(page: string): EngineResult<{ dir: string; becomes_folder: boolean }> {
     const rec = this.files.get(page);
     if (!rec) return err(`No such file: ${page}`);
@@ -411,7 +412,7 @@ export class Vault {
   private summarize(moved: Moved[]): RenameRefsSummary {
     const undo_id = `undo-${++this.undoSeq}`;
     this.undoStore.set(undo_id, moved);
-    return { moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id };
+    return { moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id };
   }
 
   renameEntryWithRefs(oldPath: string, newPath: string): EngineResult<RenameRefsSummary> {

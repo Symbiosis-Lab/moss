@@ -437,7 +437,7 @@ pub(crate) async fn run(
                         if walk::should_log_no_baseline_transition(passes_without_baseline) {
                             log::debug!(
                                 target: "moss::build::watch",
-                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — drift skipped"
+                                "Sweep: no baseline this pass (nothing sealed yet, or a seal is landing) — only edited pages judged"
                             );
                         }
                     }

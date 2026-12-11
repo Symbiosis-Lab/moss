@@ -369,12 +369,7 @@ pub fn share_cover_attr<F: Fn(&str) -> String>(
 /// Whether `url` points at the site itself — the only kind of cover URL the
 /// share card can draw (see [`share_cover_url`]).
 fn is_same_origin_url(url: &str) -> bool {
-    !(url.is_empty()
-        || url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("//")
-        || url.starts_with("data:")
-        || url.starts_with("mailto:"))
+    !(url.is_empty() || url.starts_with("//") || moss_core::resolve::link_class::has_scheme(url))
 }
 
 #[cfg(test)]

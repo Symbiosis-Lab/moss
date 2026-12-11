@@ -347,9 +347,9 @@ test.describe("collage credits", () => {
     // paints only white-to-red.
     const png = await page.evaluate(() => {
       document.body.insertAdjacentHTML("beforeend", `<div class="moss-grid" data-collage style="position:fixed;inset:0 auto auto 0;z-index:2147483647;display:block;inline-size:auto;background:#fff;--moss-color-accent:#f00">
-        <div class="moss-grid-card"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72','Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji'"></strong></figcaption></figure></div></div>`);
+        <div class="moss-grid-card" style="container-type:normal"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72','Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji'"></strong></figcaption></figure></div></div>`);
     }).then(() => page.locator("#arrow-probe").screenshot());
-    const { painted, coloured } = await page.evaluate(async (b64) => {
+    const { accent, coloured } = await page.evaluate(async (b64) => {
       const img = new Image();
       img.src = `data:image/png;base64,${b64}`;
       await img.decode();
@@ -357,17 +357,18 @@ test.describe("collage credits", () => {
       const ctx = canvas.getContext("2d")!;
       ctx.drawImage(img, 0, 0);
       const px = ctx.getImageData(0, 0, img.width, img.height).data;
-      let painted = 0;
+      let accent = 0;
       let coloured = 0;
       for (let i = 0; i < px.length; i += 4) {
         const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
         if (r > 250 && g > 250 && b > 250) continue;
-        painted++;
+        if (r > 200 && g < 80 && b < 80) accent++;
         if (r < 235 || Math.abs(g - b) > 20) coloured++;
       }
-      return { painted, coloured };
+      return { accent, coloured };
     }, png.toString("base64"));
-    expect(painted, "the arrow is drawn").toBeGreaterThan(20);
+    // Counting accent ink, not any ink: a probe the card's size containment collapses shows the page behind it instead.
+    expect(accent, "the arrow is drawn in the accent").toBeGreaterThan(20);
     expect(coloured, "pixels off the line from white to the accent").toBe(0);
   });
 

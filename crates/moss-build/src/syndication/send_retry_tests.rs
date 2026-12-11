@@ -161,27 +161,26 @@ async fn a_draft_deleted_on_the_network_is_made_again() {
     assert_eq!((r.state, r.handoff.unwrap().id.as_deref().map(str::to_string)), (State::HandedOff, Some("d-2".into())));
 }
 
+/// The link and the channel go as in `found::forget`, whose tests cover what follows.
 #[tokio::test]
-async fn a_published_copy_deleted_on_the_network_is_not_posted_again_by_itself() {
+async fn a_copy_whose_update_finds_it_deleted_is_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let (records, articles) = site(root, State::Posted, posted);
     channel(root, &format!("update_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}, publish_copy: {NEVER}"));
     assert_eq!(run(root, &articles, false, None).await, [Outcome::Deleted { url: URL.into() }]);
     let r = records.get(UID, "social").unwrap();
-    assert!(r.stays == Some(Stays::Deleted) && r.remote.is_some());
-    assert!(run(root, &articles, false, None).await.is_empty());
-    assert!(run(root, &articles, true, None).await.is_empty(), "a bulk retry never reposts");
+    assert_eq!((r.state, r.remote), (State::Due, None));
 }
 
 #[tokio::test]
-async fn the_press_posts_a_locked_or_deleted_copy_again_once() {
+async fn the_press_posts_a_locked_copy_again_once() {
     for locked_before in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let (records, articles) = site(root, State::Posted, |r| {
             posted(r);
-            if locked_before { r.stays = Some(Stays::Deleted); r.update_due = false; }
+            if locked_before { r.stays = Some(Stays::Locked); r.update_due = false; }
         });
         channel(root, &format!("{}, {}", publishes("p"), refusal("locked")));
         let out = run(root, &articles, true, Some(SOURCE)).await;

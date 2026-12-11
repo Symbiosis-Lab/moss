@@ -203,7 +203,8 @@ pub enum Sizing {
 impl Sizing {
     /// Parse a pipe segment. Returns None if the string does not look like a
     /// sizing hint — callers can then fall through to their own parser
-    /// (e.g. image display keywords).
+    /// (e.g. image display keywords). A picture's pixel size has its own
+    /// stricter reader, `media::parse_pixel_size`: bare digits only.
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.trim();
         if s.is_empty() {

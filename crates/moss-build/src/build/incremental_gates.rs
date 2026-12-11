@@ -79,6 +79,9 @@ pub struct LastSeal {
     moss: crate::build::inputs::Measured,
     completes: bool,
     problems_at_entry: crate::build::cli_output::ProblemMark,
+    /// The page tree against the manifest, walked once for the entry check
+    /// and the proof; [`LastSeal::remeasure`] clears it.
+    since_seal: std::sync::OnceLock<Option<SinceSeal>>,
 }
 
 impl LastSeal {
@@ -89,7 +92,7 @@ impl LastSeal {
         let _trace = crate::build::phase::PhaseTrace::start("seal_read");
         let manifest = crate::ops::watch::sweep::walk::read_baseline_from_disk(folder);
         let problems_at_entry = crate::build::cli_output::problem_mark();
-        let mut seal = Self { manifest, moss: Default::default(), completes, problems_at_entry };
+        let mut seal = Self { manifest, moss: Default::default(), completes, problems_at_entry, since_seal: Default::default() };
         seal.remeasure(folder, options);
         seal
     }
@@ -98,6 +101,7 @@ impl LastSeal {
     /// to it; whether it still holds. A build proves from one measurement,
     /// taken after the last such write.
     pub(super) fn remeasure(&mut self, folder: &Path, options: std::collections::BTreeMap<String, String>) -> bool {
+        self.since_seal = Default::default();
         self.moss = crate::build::inputs::measure(folder, self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()), self.generation_id().as_deref(), options);
         self.moss.holds
     }
@@ -332,13 +336,20 @@ impl SinceSeal {
     ///   unchanged here too.
     /// - Anything is still in the cloud, could not be judged, or took longer
     ///   than the sweep's own pass budget.
+    ///
+    /// The tree is walked once per build: a non-page edit after that walk is
+    /// left to the next build, whose own walk sees it against the capture
+    /// clock the seal records.
     fn walk(folder: &Path, builder: &str, seal: &LastSeal) -> Option<Self> {
+        let baseline = seal.manifest.as_ref()?;
+        (baseline.builder_fingerprint.as_deref() == Some(builder) && seal.moss.holds && !seal.completes_what_the_seal_left()).then_some(())?;
+        *seal.since_seal.get_or_init(|| Self::walk_tree(folder, baseline))
+    }
+
+    fn walk_tree(folder: &Path, baseline: &crate::types::content::SiteHashes) -> Option<Self> {
         use crate::build::watch::drift;
         use crate::ops::watch::sweep::{walk, WALK_DEADLINE};
-        let baseline = seal.manifest.as_ref()?;
-        if baseline.builder_fingerprint.as_deref() != Some(builder) || !seal.moss.holds || seal.completes_what_the_seal_left() {
-            return None;
-        }
+        crate::build::phase::record_count("since_seal_walks", 1);
         let deadline = std::time::Instant::now() + WALK_DEADLINE;
         let walked = walk::walk_with_error(folder, Some(deadline), None).ok()?;
         if walked.deadline_blown || !walked.dataless.is_empty() {

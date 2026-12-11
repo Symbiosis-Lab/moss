@@ -21,6 +21,8 @@ pub struct RenameRefsSummary {
     pub edited_pages: Vec<String>,
     /// Pages skipped because they changed on disk after planning.
     pub skipped_pages: Vec<String>,
+    /// Pages still in the cloud, so not checked for links to what moved.
+    pub in_cloud_pages: Vec<String>,
     /// Empty when there is nothing to undo.
     pub undo_id: String,
 }
@@ -34,6 +36,7 @@ impl RenameRefsSummary {
             edited_link_count: 0,
             edited_pages: Vec::new(),
             skipped_pages: Vec::new(),
+            in_cloud_pages: Vec::new(),
             undo_id: String::new(),
         }
     }
@@ -58,10 +61,11 @@ impl RenameUndoStore {
             }
         }
         let skipped_pages = applied.skipped.iter().map(|s| s.file.clone()).collect();
+        let in_cloud_pages = applied.in_cloud.clone();
         let moved = applied.moves.clone();
         let edited_link_count = applied.edits.len() as u32;
         let undo_id = self.push(project_root.to_path_buf(), applied);
-        RenameRefsSummary { moved, edited_link_count, edited_pages, skipped_pages, undo_id }
+        RenameRefsSummary { moved, edited_link_count, edited_pages, skipped_pages, in_cloud_pages, undo_id }
     }
 
     fn push(&self, project_root: PathBuf, applied: RenameApplyResult) -> String {

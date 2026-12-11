@@ -191,6 +191,24 @@ describe("the run sheet follows the run", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
+  it("a network's page still open in the panel is the hand-over: a refused copy opens no sheet over it", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteEmail({ kind: "sent", recipients: 300 });
+    noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "auth" }] });
+    returnRunSheet(false, true);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+  });
+
+  it("a copy waiting on the author is neither counted unsent nor a reason to open the sheet", () => {
+    openSheetWithEmail();
+    PublishReceiptModal.getOpen()!.close();
+    noteCopies({ kind: "new", copies: [{ channel: "linkedin", name: "LinkedIn", state: "draft-saved" }] });
+    returnRunSheet(false);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+    expect(copiesHeadline({ kind: "new", copies: [{ channel: "linkedin", name: "LinkedIn", state: "draft-saved" }] })).not.toMatch(/of 1 sent|needs you/);
+  });
+
   it("after the composer, a run where every step held ends with a toast that can open the sheet", () => {
     openSheetWithEmail();
     PublishReceiptModal.getOpen()!.close();

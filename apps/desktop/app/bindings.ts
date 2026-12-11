@@ -470,6 +470,33 @@ async adoptCopy(folderPath: string, source: string, channel: string, url: string
 }
 },
 /**
+ * Ask for a posted copy to be deleted from its network, or keep it while the
+ * deletion still waits. The next send deletes it. Returns what the post's
+ * buttons show after.
+ */
+async removeCopy(folderPath: string, source: string, channel: string, remove: boolean) : Promise<Result<ChannelChoice[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_copy", { folderPath, source, channel, remove }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether the page's posted copies are still on their networks, asked when it
+ * opens and before Publish. Returns the copies forgotten. A folder busy
+ * sending is checked the next time. A copy is looked up by its id, so the
+ * site's address matters only once it has a custom domain.
+ */
+async checkCopies(folderPath: string, source: string) : Promise<Result<Sent[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_copies", { folderPath, source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Get all syndicator plugins for the current project
  * 
  * This is a lightweight discovery operation that only reads plugin manifests.
@@ -1356,6 +1383,13 @@ async closeSignedInPanel(panel: number) : Promise<Result<null, string>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * The shell's loading view for open `token` is on screen: its panel webview may be added.
+ * Async, so the answer never queues behind the main thread it was painted on.
+ */
+async actionPanelLoadingPainted(token: number) : Promise<void> {
+    await TAURI_INVOKE("action_panel_loading_painted", { token });
 },
 /**
  * Whether the browser panel holds the slot. A shell that started after the
@@ -3542,11 +3576,9 @@ async readyToPublishFolder(folderPath: string) : Promise<Result<null, string>> {
 }
 },
 /**
- * The removals that would refuse a publish of `folder` right now: unexplained
- * and not accepted, each with its served address and structured cause. The
- * engine's own list, so the app asks the same question the gate does.
+ * The engine's own list, so the app asks the same question the gate does.
  */
-async getPendingRemovals(folder: string) : Promise<PendingRemoval[]> {
+async getPendingRemovals(folder: string) : Promise<PendingRemovals> {
     return await TAURI_INVOKE("get_pending_removals", { folder });
 },
 /**
@@ -3560,6 +3592,20 @@ async getPendingRemovals(folder: string) : Promise<PendingRemoval[]> {
 async acceptRemovedAddresses(folder: string, paths: string[]) : Promise<Result<string[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("accept_removed_addresses", { folder, paths }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Keep `from` working by sending it to `to`: only a line the gate proposes
+ * right now, since anything else is a stale modal or a caller writing
+ * arbitrary redirects into the site's config. The caller makes the folder
+ * ready to publish before it asks what is still pending.
+ */
+async addRedirect(folder: string, from: string, to: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_redirect", { folder, from, to }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3831,7 +3877,12 @@ is_below_titlebar: boolean;
  * chrome (identity and actions) instead of the generic plugin-title strip.
  * Never set for non-browser occupants (editor, composer).
  */
-login: LoginKind | null }
+login: LoginKind | null; 
+/**
+ * Set when a new panel webview waits for the loading view: the shell
+ * answers `action_panel_loading_painted` with it once that view is on screen.
+ */
+cover: number | null }
 /**
  * What one address IS, which decides how moss offers it.
  * 
@@ -4511,7 +4562,7 @@ rest: Rest;
 /**
  * Whether the next publish sends it once the page has been edited since.
  */
-edit_goes: boolean; resume_draft?: ResumeDraft | null; blocked_draft: boolean; 
+edit_goes: boolean; resume_draft?: ResumeDraft | null; 
 /**
  * Whether its send hands the copy to the network's editor, so the shell
  * can open that panel on the press, before the build.
@@ -7555,6 +7606,12 @@ path: string;
  */
 address: string; cause: RemovalCause }
 /**
+ * What a publish of `folder` would lose right now: the removals that would
+ * refuse it (unexplained and not accepted), and the `[redirects]` lines that
+ * keep the moved ones, grouped as `moss deploy` proposes them.
+ */
+export type PendingRemovals = { removals: PendingRemoval[]; redirects: ProposedRedirect[] }
+/**
  * A plugin's PROPOSED advisory — pre-clamp.
  * 
  * Structurally identical to [`crate::advisory::Advisory`] but a DISTINCT type
@@ -8074,6 +8131,11 @@ total_files: number;
  * Detected homepage file path, if any
  */
 homepage_file: string | null }
+/**
+ * A `[redirects]` line that keeps moved addresses working: `from` = `to`,
+ * and the output paths of the pending removals it keeps.
+ */
+export type ProposedRedirect = { from: string; to: string; paths: string[] }
 /**
  * One part of the site the account serves.
  */
@@ -8645,15 +8707,18 @@ export type Rest =
 { at: "goes"; second: boolean } | 
 /**
  * On the network, with nothing to send. `since`: when moss last heard of it.
- * `scheduled`: the network publishes it later. `gone`: the network says it
- * was deleted.
+ * `scheduled`: the network publishes it later.
  */
-{ at: "out"; url: string | null; since: string | null; scheduled: boolean; gone: boolean } | 
+{ at: "out"; url: string | null; since: string | null; scheduled: boolean } | 
 /**
  * No publish sends it; the author decides. `failed`: nothing was posted.
  * Otherwise it may be out, and moss can't tell.
  */
-{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null }
+{ at: "needs"; failed: boolean; url: string | null; reason: string | null; cause: Cause | null } | 
+/**
+ * Waiting to be deleted from its network; the author can still keep it.
+ */
+{ at: "removing"; url: string }
 /**
  * The recorded article and account selected for one page's next publish.
  */

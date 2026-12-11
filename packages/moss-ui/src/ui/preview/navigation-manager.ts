@@ -226,7 +226,10 @@ export class NavigationManager {
    * slot (not an array) keeps the contract obvious.
    */
   private navigationResultListener: ((info: NavigationResultInfo) => void) | null = null;
+  /** Told when a navigation ends, landed or abandoned, so changes held back while it was pending can reach the screen. */
+  private navigationSettledListener: ((how: 'landed' | 'abandoned') => void) | null = null;
   private previewRequirementListener: ((urlPath: string) => void) | null = null;
+  private trustRequestListener: (() => void) | null = null;
   // URL autocomplete
   private autocompleteContainer: HTMLElement | null = null;
   private autocomplete: UrlAutocomplete | null = null;
@@ -279,6 +282,7 @@ export class NavigationManager {
       this.pageRequest.bump();
       this.followShownPage();
       info(`[NavigationManager] navigation abandoned: no page reported in within ${ms}ms`);
+      this.navigationSettledListener?.('abandoned');
       this.reportPreviewRequirement();
     }, ms);
   }
@@ -361,6 +365,15 @@ export class NavigationManager {
    *  navigation. Pass `null` to clear. See {@link NavigationResultInfo}. */
   setNavigationResultListener(cb: ((info: NavigationResultInfo) => void) | null): void {
     this.navigationResultListener = cb;
+  }
+
+  setNavigationSettledListener(cb: ((how: 'landed' | 'abandoned') => void) | null): void {
+    this.navigationSettledListener = cb;
+  }
+
+  /** The shell's own answer to the preview's Trust notice. The request carries nothing. */
+  setTrustRequestListener(cb: (() => void) | null): void {
+    this.trustRequestListener = cb;
   }
 
   /** Report the page the preview requests; Rust resolves its source. */
@@ -677,6 +690,7 @@ export class NavigationManager {
         const { type, theme } = event.data ?? {};
         if (type === "moss-theme-change" && (theme === "light" || theme === "dark")) setThemeOverride(theme);
         if (type === "moss-theme-request") this.pushThemeToIframe(this.currentShellTheme());
+        if (type === "moss-trust-request") this.trustRequestListener?.();
       }
     });
 
@@ -987,6 +1001,7 @@ export class NavigationManager {
         warn(`[NavigationManager] navigation-result listener threw: ${e}`);
       }
     }
+    this.navigationSettledListener?.('landed');
 
     // Post-navigation scroll re-assertion for editor-driven navigations.
     // When the editor triggered this nav (echo), the new page has no scroll

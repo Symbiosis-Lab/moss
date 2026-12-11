@@ -2079,3 +2079,23 @@ fn a_heic_and_a_jpeg_of_one_name_never_share_an_encode() {
     assert_ne!(crate::asset_paths::to_webp("IMG_1.HEIC"), crate::asset_paths::to_webp("IMG_1.JPG"));
     assert_ne!(crate::asset_paths::to_webp_rung("IMG_1.HEIC", 800), crate::asset_paths::to_webp_rung("IMG_1.JPG", 800));
 }
+
+#[test]
+fn a_written_pixel_size_replaces_the_intrinsic_one_keeping_its_ratio() {
+    let px = |width, height| crate::media::Pixels { width, height };
+    assert_eq!(pixel_attrs(px(120, None), Some((400, 100))), r#" width="120" height="30""#);
+    assert_eq!(pixel_attrs(px(120, Some(90)), Some((400, 100))), r#" width="120" height="90""#);
+    assert_eq!(pixel_attrs(px(120, None), None), r#" width="120""#);
+}
+
+#[test]
+fn a_sized_picture_takes_its_written_size_and_is_never_a_scroll() {
+    // 10:1, a scroll shape when unsized.
+    let s = snapshot_dims("logo.svg", 4000, 400);
+    let sized = ImageRenderOptions { scroll_shape: true, pixels: Some(crate::media::Pixels { width: 120, height: None }), ..Default::default() };
+    let html = synthesize_image_html("logo.svg", "Org", &s, ImageContext::MarkdownInline, &sized);
+    assert!(html.contains(r#" width="120" height="12""#), "{html}");
+    assert!(!html.contains(r#"width="4000""#) && !html.contains("data-aspect"), "{html}");
+    let no_size = ImageRenderOptions { scroll_shape: true, ..Default::default() };
+    assert!(synthesize_image_html("logo.svg", "Org", &s, ImageContext::MarkdownInline, &no_size).contains("data-aspect"));
+}

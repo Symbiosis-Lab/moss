@@ -46,9 +46,8 @@ pub struct ArticleMetadata {
     /// concern of `scrape::run`. `derive()` always returns `None`.
     pub cover: Option<String>,
     /// Raw absolute URL from `og:image`, populated by `derive()` when the tag
-    /// is present. The import pipeline prefers this over the first body image
-    /// when selecting `cover:`. Never written to YAML — only used internally
-    /// by `scrape::run` to select and download the cover asset.
+    /// is present; [`cover_source`] decides whether it becomes `cover:`.
+    /// Never written to YAML.
     pub og_image: Option<String>,
     /// Raw `src` of every image that must never become the fallback cover:
     /// inside `header`/`nav`/`footer`/`aside`, or declared under 64 px. Read
@@ -633,6 +632,18 @@ fn declared_small(img: &ElementRef) -> bool {
             .and_then(|v| v.trim().trim_end_matches("px").parse::<u32>().ok())
             .is_some_and(|px| px < MIN_COVER_PX)
     })
+}
+
+/// The remote image a page's cover comes from: its `og:image`, else its first
+/// body image. An `og:image` equal to `site_image`, the start page's, is the
+/// site-wide share image a builder fills in for a page with none of its own,
+/// so that page takes no cover.
+pub(crate) fn cover_source(metadata: &ArticleMetadata, markdown: &str, base_url: &str, site_image: Option<&str>) -> Option<String> {
+    match metadata.og_image.as_deref() {
+        Some(og) if Some(og) == site_image => None,
+        Some(og) => Some(og.to_string()),
+        None => fallback_cover(markdown, &metadata.chrome_images, base_url),
+    }
 }
 
 /// The first non-`data:` image of `markdown` that is not in `excluded` (raw

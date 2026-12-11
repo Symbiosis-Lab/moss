@@ -4,8 +4,9 @@
 #
 #   VERSION=X.Y.Z TAURI_SIGNING_PRIVATE_KEY_BASE64=... scripts/sign-update.sh <file>...
 #
-# Writes <file>.sig beside each file. The key is base64 of the whole minisign
-# key file (`base64 < moss.key | tr -d '\n'`), with an empty password. Without
+# Writes <file>.sig beside each file. The key is the key file exactly as
+# `tauri signer generate` writes it, which is already base64; encoding it again
+# fails with "Missing encoded key in secret key". The password is empty. Without
 # a key, a dry run (DRY_RUN=true) leaves the files unsigned and a release fails.
 #
 # The app sets requireSignedVersion, so it refuses a signature whose trusted

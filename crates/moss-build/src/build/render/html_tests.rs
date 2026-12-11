@@ -5887,10 +5887,7 @@ mod children_field_tests {
         // Direct-children axis cached as Title (e.g. one dateless
         // direct child) — pre-fix this drove the year-group
         // suppression even though the author explicitly asked for it.
-        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: None,
-        });
+        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title));
 
         let mut older = make_doc("Older Post", "essays/older/index.html");
         older.date = Some("2024-03-01".to_string());
@@ -5960,10 +5957,7 @@ mod children_field_tests {
         // Direct-children axis cached as Title (only one dateless
         // folder child below) — pre-fix this drove skip_resort=true
         // and suppressed year grouping for the flattened corpus.
-        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort {
-            axis: moss_core::sort::SortAxis::Title,
-            explicit_order: None,
-        });
+        homepage.direct_children_sort = Some(moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title));
 
         let mut writings = make_doc("Writings", "writings/index.html");
         writings.kind = PageKind::Folder;
@@ -6332,7 +6326,7 @@ mod typesetting_tests {
         let homepage = make_doc("Test Site", "index.html");
         let all_docs = vec![homepage.clone()];
         let project = make_project();
-        let layout = make_layout().with_content_width("wide".to_string());
+        let layout = make_layout().with_content_width(Some("wide".to_string()));
 
         let html = generate_html(
             Some(&homepage),
@@ -6379,7 +6373,7 @@ mod typesetting_tests {
             let all_docs = vec![homepage, page.clone()];
             let mut layout = make_layout();
             if let Some(w) = site_width {
-                layout = layout.with_content_width(w.to_string());
+                layout = layout.with_content_width(Some(w.to_string()));
             }
             generate_html(
                 Some(&page), &all_docs, &make_project(), &layout, false, None, None,
@@ -6395,8 +6389,101 @@ mod typesetting_tests {
             assert!(html.contains(r#"<div class="band" data-width="screen">"#), "band: {html}");
             assert!(html.contains(r#"<div class="moss-grid" data-width="body">"#), "{{body}} opts out: {html}");
         }
-        let full = render(Some("full"), None);
-        assert!(!full.contains(r#"data-width="screen""#), "`full` keeps its column and adds no width: {full}");
+        for full in [render(Some("full"), None), render(Some("full"), Some("screen"))] {
+            assert!(full.contains(r#"data-content-width="full""#), "{full}");
+            assert!(!full.contains(r#"data-width="screen""#), "`full` keeps its column and adds no width: {full}");
+        }
+    }
+
+    /// `sections` (on the page or the site) wraps the body's `h2` runs; the end
+    /// marker the render writes for the pass never reaches the page.
+    #[test]
+    fn sections_wrap_the_body_and_leave_no_marker() {
+        let render = |page_sections: Option<bool>, site_sections: Option<bool>| {
+            let mut page = make_doc("Landing", "landing/index.html");
+            page.html_content = "<p>lead</p>\n<h2 id=\"a\">A</h2>\n<p>a</p>\n".to_string();
+            page.sections = page_sections;
+            let homepage = make_doc("Test Site", "index.html");
+            let all_docs = vec![homepage, page.clone()];
+            let layout = make_layout().with_sections(site_sections);
+            generate_html(
+                Some(&page), &all_docs, &make_project(), &layout, false, None, None,
+                Language::En, None, false, false, None, false, None, None,
+                &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+                None, std::path::Path::new(""),
+            )
+            .expect("generate_html should succeed")
+        };
+        for html in [render(Some(true), None), render(None, Some(true))] {
+            assert_eq!(html.matches(r#"<section class="moss-section" data-width="screen">"#).count(), 2, "{html}");
+            assert!(html.contains("<h2 id=\"a\">A</h2>"), "{html}");
+            assert!(!html.contains("moss-sections-end"), "{html}");
+        }
+        for html in [render(None, None), render(Some(false), Some(true))] {
+            assert!(!html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+            assert!(!html.contains("moss-sections-end"), "{html}");
+        }
+    }
+
+    /// The home page is assembled on its own path; it is sectioned and loses
+    /// the marker like any page.
+    #[test]
+    fn a_sectioned_home_page_leaves_no_marker() {
+        let mut home = make_doc("Test Site", "index.html");
+        home.html_content = "<p>lead</p>\n<h2 id=\"a\">A</h2>\n<p>a</p>\n".to_string();
+        home.sections = Some(true);
+        let html = generate_html(
+            Some(&home), &[home.clone()], &make_project(), &make_layout(), true, None, None,
+            Language::En, None, false, false, None, false, None, None,
+            &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+            None, std::path::Path::new(""),
+        )
+        .expect("generate_html should succeed");
+        assert!(html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+        assert!(!html.contains("moss-sections-end"), "{html}");
+    }
+
+    /// A generated page with no document behind it holds a listing, which
+    /// stays outside sections, so the site's setting does not reach it.
+    #[test]
+    fn a_page_with_no_document_is_not_sectioned() {
+        let home = make_doc("Test Site", "index.html");
+        let html = generate_html(
+            None, &[home], &make_project(), &make_layout().with_sections(Some(true)), false, None, None,
+            Language::En, None, false, false, None, false, None, None,
+            &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+            None, std::path::Path::new(""),
+        )
+        .expect("generate_html should succeed");
+        assert!(!html.contains(r#"<section class="moss-section" data-width="screen">"#), "{html}");
+        assert!(!html.contains("moss-sections-end"), "{html}");
+    }
+
+    /// `block_width` widens the same blocks without touching the column, so a
+    /// page keeps its reading column and its margin notes.
+    #[test]
+    fn block_width_widens_the_blocks_and_keeps_the_column() {
+        let render = |page_width: Option<&str>, site_width: Option<&str>| {
+            let mut page = make_doc("Landing", "landing/index.html");
+            page.html_content = r#"<div class="moss-grid" data-columns="2">a</div><div class="band">b</div><div class="moss-grid" data-width="body">c</div>"#.to_string();
+            page.block_width = page_width.map(String::from);
+            let homepage = make_doc("Test Site", "index.html");
+            let all_docs = vec![homepage, page.clone()];
+            let layout = make_layout().with_block_width(site_width.map(String::from));
+            generate_html(
+                Some(&page), &all_docs, &make_project(), &layout, false, None, None,
+                Language::En, None, false, false, None, false, None, None,
+                &std::collections::HashMap::new(), &localhost_url(), false, false, "favicon.svg",
+                None, std::path::Path::new(""),
+            )
+            .expect("generate_html should succeed")
+        };
+        for html in [render(Some("wide"), None), render(None, Some("wide")), render(Some("wide"), Some("screen"))] {
+            assert!(!html.contains(r#" data-content-width=""#), "{html}");
+            assert!(html.contains(r#"data-columns="2" data-width="wide""#), "grid: {html}");
+            assert!(html.contains(r#"<div class="band" data-width="wide">"#), "band: {html}");
+            assert!(html.contains(r#"<div class="moss-grid" data-width="body">"#), "{{body}} opts out: {html}");
+        }
     }
 
     #[test]
@@ -7700,20 +7787,12 @@ mod og_url_tests {
             cards.iter().map(|c| c.served_path().as_str()).collect::<Vec<_>>()
         );
     }
-    /// The user theme `<link>` must carry `layer="themes"`.
-    ///
-    /// Without the attribute the sheet is *unlayered*, and unlayered rules beat
-    /// every layer rather than sitting above them. No computed-style check can
-    /// see the difference — the user's rules win either way — so the failure is
-    /// silent until something that should outrank the user's sheet cannot.
-    ///
-    /// This assertion lived in the customization-cascade playwright gate, which
-    /// booted chromium AND webkit to read one attribute off one element. It is
-    /// a string the emitter either writes or does not. The cascade *outcome*
-    /// stays in that gate, where only a real engine can resolve layer
-    /// precedence; this does not.
+    /// The user theme is imported into the `themes` layer. Browsers ignore a
+    /// `layer` attribute on `<link>`, which left the sheet unlayered, beating
+    /// every layer. Whether the engine resolves the layer is the
+    /// customization-cascade gate's job; this pins the markup.
     #[test]
-    fn user_theme_link_is_loaded_into_the_themes_layer() {
+    fn user_theme_is_imported_into_the_themes_layer() {
         let homepage = make_doc("Home", "index.html");
         let page = make_doc("Page", "page/index.html");
         let all_docs = vec![homepage, page.clone()];
@@ -7754,9 +7833,9 @@ mod og_url_tests {
         .expect("generate_html_collect_og should succeed");
 
         assert!(
-            html.contains(r#"/_moss/theme/style.abc123.css" layer="themes""#),
-            "the user theme stylesheet must be linked with layer=\"themes\"; an \
-             unlayered sheet outranks every layer instead of sitting above them. Got: {}",
+            html.contains(r#"<style>@import url("/_moss/theme/style.abc123.css") layer(themes);</style>"#),
+            "the user theme must be imported into layer(themes); an unlayered sheet \
+             outranks every layer instead of sitting above them. Got: {}",
             html.lines()
                 .find(|l| l.contains("theme/style"))
                 .unwrap_or("<no theme link emitted>")
@@ -9542,10 +9621,7 @@ mod sequence_siblings_tests {
 
     /// The `guide` folder's resolved sort: ordered by order.
     fn ordered() -> ResolvedSort {
-        ResolvedSort {
-            axis: SortAxis::Order,
-            explicit_order: None,
-        }
+        ResolvedSort::by(SortAxis::Order)
     }
 
     fn chain(docs: &[ParsedDocument]) -> Vec<String> {
@@ -9565,7 +9641,7 @@ mod sequence_siblings_tests {
     }
 
     fn newest_first(explicit_order: Option<Vec<String>>) -> ResolvedSort {
-        ResolvedSort { axis: SortAxis::Date, explicit_order }
+        explicit_order.map_or_else(|| ResolvedSort::by(SortAxis::Date), |order| ResolvedSort::with_list(SortAxis::Date, order))
     }
 
     #[test]

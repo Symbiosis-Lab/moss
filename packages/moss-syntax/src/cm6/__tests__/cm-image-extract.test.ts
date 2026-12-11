@@ -15,7 +15,7 @@ import { shortcodeBlockConfig } from '../../shortcode.js';
 import { syntaxTree } from '@codemirror/language';
 import {
   extractImageTargets, embedNodeAt, embedParts, isEmbedNode,
-  parseFolderParams, folderParamsFromEmbed, type EmbedParts,
+  parseFolderParams, folderParamsFromEmbed, parsePixelSize, type EmbedParts,
 } from '../cm-image-extract.js';
 
 /**
@@ -183,9 +183,26 @@ describe('embedParts alt', () => {
     ['![[a.png]]', 'a.png'],       // no pipe → the target is its own alt
     ['![[a.png|cap]]', 'cap'],     // pothole text
     ['![[a.png|]]', ''],           // a PRESENT but empty pothole wins
+    ['![[a.png|Org|120]]', 'Org'], // a pixel size is not alt text
+    ['![[a.png|200x150]]', ''],
+    ['![[a.png|120|cap]]', '120|cap'], // only the last segment is a size
   ])('%s → alt %j', (doc, alt) => {
     expect(partsOf(doc)?.alt).toBe(alt);
   });
+});
+
+describe('parsePixelSize', () => {
+  test.each(['120', '200x150', ' 64 '])('%j is a size', (seg) => {
+    expect(parsePixelSize(seg)).toBeDefined();
+  });
+  test('reads width and height', () => {
+    expect(parsePixelSize('200x150')).toEqual({ width: 200, height: 150 });
+    expect(parsePixelSize('120')).toEqual({ width: 120 });
+  });
+  test.each(['0', '200x0', 'x64', '120px', '12.5', '1e3', '+5', '２４', '', '120 wide', '99999999999'])(
+    '%j is not a size',
+    (seg) => { expect(parsePixelSize(seg)).toBeUndefined(); },
+  );
 });
 
 describe('embedNodeAt', () => {

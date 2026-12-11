@@ -29,16 +29,16 @@ pub fn reference_kind_for_ext(ext: &str) -> ExtKind {
         .unwrap_or(ExtKind::Other)
 }
 
-/// Whether `dest` points outside the site: a URL, a data URI, a `mailto:` or
-/// an in-page `#anchor`.
+/// Whether `dest` points outside the site's files: an address in any URI
+/// scheme or an in-page `#anchor`.
 fn is_external_dest(dest: &str) -> bool {
-    ["http://", "https://", "//", "data:", "mailto:", "#"].iter().any(|p| dest.starts_with(p))
+    dest.starts_with('#') || crate::resolve::link_class::is_off_site_source(dest)
 }
 
 /// Whether a standard `![alt](dest)` image should be rendered by its file
 /// kind (like `![[name]]`) instead of as an `<img>`: `dest` names a file in
-/// the site (not `http:`, `https:`, `//`, `data:`, `mailto:` or an in-page
-/// `#anchor`) and its extension is a typed embed other than an image.
+/// the site (not an address in a URI scheme or an in-page `#anchor`) and
+/// its extension is a typed embed other than an image.
 pub fn is_typed_site_embed(dest: &str) -> bool {
     if is_external_dest(dest) {
         return false;

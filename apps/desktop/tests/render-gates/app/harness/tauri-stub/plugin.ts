@@ -1,8 +1,7 @@
-/** Stub for the Tauri plugins the settings form's module graph reaches
- *  (`plugin-log`'s five levels, `plugin-opener`'s `openUrl`). Neither draws. */
-export const error = (): void => {};
-export const info = (): void => {};
-export const warn = (): void => {};
-export const debug = (): void => {};
-export const trace = (): void => {};
-export const openUrl = async (): Promise<void> => {};
+/** Stub for the Tauri plugins a shipped surface's module graph reaches in a browser page
+ *  (`plugin-log`'s levels, `plugin-opener`). Nothing opens; the log levels answer a
+ *  promise, as the plugin does, because a caller may chain on one. */
+const nothing = async (): Promise<void> => {};
+export { nothing as error, nothing as info, nothing as warn, nothing as debug, nothing as trace };
+export { nothing as openUrl, nothing as openPath, nothing as revealItemInDir };
+export const attachConsole = async (): Promise<() => void> => () => {};

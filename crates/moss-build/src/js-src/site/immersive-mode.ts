@@ -1,8 +1,9 @@
 /**
  * Immersive Mode - FLIP-Based Click-Triggered Fullscreen Toggle
  *
- * The sole gate is DOM structure: every LOCAL iframe that is a direct child of
- * `main > article.container` is wrapped in a container with a floating
+ * The sole gate is DOM structure: every LOCAL iframe that is a top-level block
+ * of `main > article.container` (its child, or the child of one of its
+ * sections) is wrapped in a container with a floating
  * fullscreen toggle button. External embeds (src starting with `http(s)://` or
  * `//`) are left untouched — only your own embedded apps get the controls, and
  * every such local iframe on the page is wrapped (not just the first). No
@@ -127,8 +128,10 @@ export function initImmersiveMode(): void {
   ) as HTMLElement | null;
   if (!article) return;
 
+  // The parents of a page's top-level blocks, as `PARENTS` in the build's
+  // `page/default_width.rs` names them; a test there keeps the two alike.
   const iframes = [
-    ...article.querySelectorAll(":scope > iframe"),
+    ...article.querySelectorAll(":scope > iframe, :scope > section.moss-section > iframe"),
   ] as HTMLIFrameElement[];
   for (const iframe of iframes) {
     // Local vs external: use the RAW attribute, not the resolved `iframe.src`

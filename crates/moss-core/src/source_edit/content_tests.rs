@@ -25,6 +25,7 @@ use super::content::resolve_bootstrap_source;
     fn heading_state_bridges_basic_article() {
         let s = compute_heading_state_inner(
             "posts/my-first-post.md",
+            None,
             &serde_json::json!({}),
             "",
         );
@@ -37,6 +38,7 @@ use super::content::resolve_bootstrap_source;
     fn heading_state_bridges_title_field() {
         let s = compute_heading_state_inner(
             "posts/article.md",
+            None,
             &serde_json::json!({ "title": "Custom" }),
             "",
         );
@@ -49,6 +51,7 @@ use super::content::resolve_bootstrap_source;
     fn heading_state_bridges_empty_title_hides() {
         let s = compute_heading_state_inner(
             "posts/article.md",
+            None,
             &serde_json::json!({ "title": "" }),
             "",
         );
@@ -62,6 +65,7 @@ use super::content::resolve_bootstrap_source;
         // shouldn't accidentally promote to Title source.
         let s = compute_heading_state_inner(
             "posts/article.md",
+            None,
             &serde_json::json!({ "title": false }),
             "",
         );
@@ -73,6 +77,7 @@ use super::content::resolve_bootstrap_source;
     fn heading_state_bridges_hero_in_body_hides() {
         let s = compute_heading_state_inner(
             "posts/article.md",
+            None,
             &serde_json::json!({}),
             ":::hero\n# Overlay title\n:::\n\nBody.",
         );
@@ -87,6 +92,7 @@ use super::content::resolve_bootstrap_source;
         // edit the title of the page they were writing.
         let s = compute_heading_state_inner(
             "posts/article.md",
+            None,
             &serde_json::json!({}),
             ":::hero {image=assets/cover.jpg}\n:::\n\nBody.",
         );
@@ -136,7 +142,7 @@ fn source_read_facts_preserve_pending_and_failure() {
 
 #[test]
 fn heading_accepts_criticmarkup_before_detecting_hero() {
-    assert!(!compute_heading_state_inner("note.md", &serde_json::json!({}), "{>>comment<<}\n:::hero\n# Hero\n:::").visible);
+    assert!(!compute_heading_state_inner("note.md", None, &serde_json::json!({}), "{>>comment<<}\n:::hero\n# Hero\n:::").visible);
 }
 
     #[test]
@@ -172,3 +178,33 @@ fn heading_accepts_criticmarkup_before_detecting_hero() {
         assert!(parsed.has_frontmatter);
     }
 
+
+    #[test]
+    fn heading_state_shows_the_folder_title_after_a_page_becomes_a_folder() {
+        // The Create row turns `Walk Page.md` into `Walk Page/Walk Page.md`. The
+        // build draws that folder home's title (`moss-folder-title`, pointed at
+        // `title:`), so the editor keeps its heading, routed to `title:`: a
+        // rename would make the file stop being the folder's home.
+        let s = compute_heading_state_inner(
+            "Walk Page/Walk Page.md",
+            Some("site"),
+            &serde_json::json!({}),
+            "Some text.",
+        );
+        assert!(s.visible);
+        assert_eq!(s.text, "Walk Page");
+        assert!(matches!(s.source, HeadingSource::Title));
+    }
+
+    #[test]
+    fn heading_state_draws_no_folder_title_where_the_build_draws_none() {
+        let hidden = |path: &str, fm: serde_json::Value, body: &str| {
+            !compute_heading_state_inner(path, Some("site"), &fm, body).visible
+        };
+        assert!(hidden("index.md", serde_json::json!({}), "Text."), "site home");
+        assert!(hidden("site.md", serde_json::json!({}), "Text."), "self-named site home");
+        assert!(hidden("zh-hans/index.md", serde_json::json!({}), "Text."), "language root");
+        assert!(hidden("Walk Page/Walk Page.md", serde_json::json!({}), "# Own heading\n\nText."), "body heading");
+        assert!(hidden("Walk Page/Walk Page.md", serde_json::json!({ "title": "" }), "Text."), "empty title");
+        assert!(hidden("Walk Page/Walk Page.md", serde_json::json!({ "home": true }), "Text."), "home override");
+    }

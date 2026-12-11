@@ -1,6 +1,7 @@
 /**
  * blueprint-fallback.ts — the live blueprint grid over every picture that is
- * waiting. PREVIEW/EDITOR WEBVIEW ONLY.
+ * waiting, and a notice in front of a plugin listing that waits on the
+ * folder's trust (at the end). PREVIEW/EDITOR WEBVIEW ONLY.
  *
  * WHAT IT DRAWS ON
  * ----------------
@@ -50,6 +51,7 @@
  * waiting picture looks the same, at rest.
  */
 import { startBlueprintGrid } from "@symbiosis-lab/moss-blueprint-grid";
+import { langBucket, type Lang } from "../site/subscribe/i18n";
 
 /** Elements the placeholder has tagged as waiting. */
 const FALLBACK_SELECTOR = "img.moss-img-fallback, video.moss-img-fallback";
@@ -293,5 +295,68 @@ export function installBlueprintFallback(
     mo.disconnect();
     for (const el of Array.from(instances.keys())) teardown(el);
     for (const block of Array.from(pending.keys())) dropPending(block);
+  };
+}
+
+// ── A plugin listing waiting on the folder's trust ──────────────────────────
+//
+// A page whose `children_style` belongs to a plugin of its own folder shows
+// moss's own listing until the folder is trusted. The build marks that
+// stand-in with `data-moss-style-off="<plugin>"`; here a notice goes in front
+// of it, naming the plugin, with a button that only asks the shell to open its
+// trust question. The request carries nothing: the shell decides from its own
+// state whether and what to ask, so a page can never grant trust or name what
+// is trusted. The published page keeps the attribute and never gets the notice.
+const STYLE_OFF_WORDS: Record<Lang, { says: (plugin: string) => string; trust: string }> = {
+  en: { says: (p) => `${p} draws this list. It is off until you trust this folder.`, trust: "Trust…" },
+  de: { says: (p) => `${p} zeichnet diese Liste und bleibt aus, bis Sie diesem Ordner vertrauen.`, trust: "Vertrauen…" },
+  "zh-hans": { says: (p) => `${p} 绘制这个列表，在你信任这个文件夹之前不会运行。`, trust: "信任…" },
+  "zh-hant": { says: (p) => `${p} 繪製這個列表，在你信任這個資料夾之前不會運行。`, trust: "信任…" },
+};
+const STYLE_OFF_NOTICE_STYLE =
+  ".moss-style-off-notice{display:flex;flex-wrap:wrap;align-items:center;gap:.5em 1em;margin:0 0 1em;padding:.6em .9em;" +
+  "border:1px solid var(--moss-color-border,currentColor);border-radius:6px;" +
+  "background:var(--moss-color-accent-quiet,transparent);font:inherit;font-size:.9em}" +
+  ".moss-style-off-notice button{font:inherit;cursor:pointer}";
+
+/** Keep one notice in front of each marked stand-in, and none without one. */
+export function installStyleOffNotice(doc: Document = document, win: Window = window): () => void {
+  const style = doc.createElement("style");
+  style.textContent = STYLE_OFF_NOTICE_STYLE;
+  (doc.head ?? doc.documentElement).append(style);
+
+  const sync = () => {
+    const marked = new Set<Element>(doc.querySelectorAll(".moss-cards-container[data-moss-style-off]"));
+    for (const notice of doc.querySelectorAll(".moss-style-off-notice")) {
+      const next = notice.nextElementSibling;
+      if (!next || !marked.has(next) || notice.getAttribute("data-plugin") !== next.getAttribute("data-moss-style-off")) {
+        notice.remove();
+      }
+    }
+    for (const listing of marked) {
+      const plugin = listing.getAttribute("data-moss-style-off") ?? "";
+      if (listing.previousElementSibling?.classList.contains("moss-style-off-notice")) continue;
+      const notice = doc.createElement("div");
+      notice.className = "moss-style-off-notice";
+      notice.setAttribute("data-plugin", plugin);
+      const text = doc.createElement("span");
+      const words = STYLE_OFF_WORDS[langBucket(doc.documentElement.lang)];
+      text.textContent = words.says(plugin);
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.textContent = words.trust;
+      button.addEventListener("click", () => win.parent.postMessage({ type: "moss-trust-request" }, "*"));
+      notice.append(text, button);
+      listing.before(notice);
+    }
+  };
+  sync();
+  // A rebuild morphs the body in place: it drops what the build did not write and may rewrite the mark on a kept listing.
+  const observer = new MutationObserver(sync);
+  observer.observe(doc.body ?? doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-moss-style-off"] });
+  return () => {
+    observer.disconnect();
+    style.remove();
+    for (const notice of doc.querySelectorAll(".moss-style-off-notice")) notice.remove();
   };
 }

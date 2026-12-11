@@ -5,6 +5,7 @@
 import { fillHost, inPageBus } from '../ui/host';
 import { demoTransport } from './engine';
 import { openProject } from './fixtures';
+import { refuse } from './refuse';
 
 const lang = new URLSearchParams(location.search).get('lang') ?? 'en';
 const { vault, defaultOpenRel } = openProject(lang);
@@ -42,6 +43,9 @@ fillHost({
   },
   bus: inPageBus(),
   sourceAssetBase: '/__moss/source',
-  openExternal: async (url) => { window.open(url, '_blank', 'noopener,noreferrer'); },
-  pickFiles: async () => [],
+  openExternal: async () => refuse('open_external', 'open-external'),
+  pickFiles: async () => {
+    refuse('pick_files', 'dialog');
+    return [];
+  },
 });

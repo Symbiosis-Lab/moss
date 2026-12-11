@@ -181,7 +181,7 @@ pub fn describe_source_role(rel_path: &str) -> Result<String, String> {
 pub fn compute_heading_state(file_path: &str, frontmatter_json: &str, body: &str) -> Result<String, String> {
     let frontmatter: serde_json::Value = decode(frontmatter_json)?;
     if !frontmatter.is_object() { return Err("frontmatter must be a JSON object".to_string()); }
-    encode(&moss_core::source_edit::compute_heading_state_inner(file_path, &frontmatter, body))
+    encode(&moss_core::source_edit::compute_heading_state_inner(file_path, None, &frontmatter, body))
 }
 
 pub fn bootstrap_source_path(project_path: Option<&str>, source: Option<&str>) -> Result<String, String> {

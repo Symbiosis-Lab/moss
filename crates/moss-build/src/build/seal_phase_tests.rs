@@ -99,14 +99,17 @@ impl Vault {
     /// the (now debounced) materialize phase, which no longer gates
     /// `has_ui_bound()` the moment it is handed to the lane. See
     /// `build.rs`'s call site comment on why that decoupling is deliberate.
+    /// The half includes image encodes and the preview card, CPU work that
+    /// can take ten seconds in a debug build and grows with machine load,
+    /// so the bound is wall-clock with wide headroom, not a count of polls.
     async fn drained(&self) {
-        for _ in 0..2000 {
-            if !self.session.has_ui_bound() {
-                return;
+        tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            while self.session.has_ui_bound() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        panic!("the seal's per-build half never finished");
+        })
+        .await
+        .expect("the seal's per-build half never finished");
     }
 
     fn edit(&self, body: &str) {
@@ -391,6 +394,25 @@ async fn an_open_that_stops_at_its_entry_still_gives_the_preview_address() {
     let message = vault.open().await;
     assert!(message.starts_with("Unchanged since the last build."), "the open stopped: {message}");
     assert!(message.contains("http://localhost:47312"), "no preview address: {message}");
+}
+
+/// The docs site's demo scene: a JSON file the build copies through and a page
+/// script fetches. Editing it is an edit, though no template reads it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edited_copied_json_file_is_not_unchanged() {
+    let vault = Vault::new();
+    let scene = std::path::Path::new("home/ui/demo/scenes/write-and-preview.json");
+    std::fs::create_dir_all(vault.folder.join(scene.parent().unwrap())).unwrap();
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write"]}"#).unwrap();
+    for _ in 0..2 {
+        vault.open().await;
+        settle(&vault.mp).await;
+    }
+    assert!(vault.open().await.starts_with("Unchanged since the last build."), "the fixture stops before the edit");
+    std::fs::write(vault.folder.join(scene), r#"{"steps": ["write", "preview"]}"#).unwrap();
+    let message = vault.open().await;
+    assert!(!message.starts_with("Unchanged since the last build."), "the edit was missed: {message}");
+    assert_eq!(std::fs::read_to_string(vault.mp.staging_dir().join(scene)).unwrap(), r#"{"steps": ["write", "preview"]}"#);
 }
 
 /// A search read after a session's last edit publishes a bundle no build has

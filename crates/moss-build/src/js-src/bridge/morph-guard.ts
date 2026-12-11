@@ -6,6 +6,7 @@
  * the SAME code for the script-change check instead — esbuild inlines it into
  * the bridge bundle, and the tests import it directly.
  */
+import { importsLoaded, styleImport } from "./source-target";
 
 // A `<script>` only needs a RELOAD to take effect if the browser executes it as
 // JavaScript. `type="application/ld+json"` (moss emits it per page, carrying the
@@ -250,49 +251,54 @@ export function morphCounter(): {
 }
 
 const OUTGOING = "data-moss-outgoing";
-const sheetLinks = (root: ParentNode): HTMLLinkElement[] =>
-  Array.from(root.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]'));
+type SheetOwner = HTMLLinkElement | HTMLStyleElement;
+/** A stylesheet's owner: a `<link>`, or the `<style>@import` moss layers the theme with. */
+const sheetOwners = (root: ParentNode): SheetOwner[] =>
+  Array.from(root.querySelectorAll<SheetOwner>('link[rel~="stylesheet"], style')).filter((e) => e instanceof HTMLLinkElement || styleImport(e));
+const ownerKey = (e: SheetOwner): string | null => (e instanceof HTMLLinkElement ? e.getAttribute("href") : styleImport(e));
+const ownerLoaded = (e: SheetOwner): boolean => (e instanceof HTMLLinkElement ? !!e.sheet : importsLoaded(e));
+const isOwner = (e: Element | null): e is SheetOwner => e instanceof HTMLLinkElement || e instanceof HTMLStyleElement;
 
 /**
- * Before a head morph: each stylesheet the rebuild renames keeps its old link, placed in `next` just before the new
+ * Before a head morph: each stylesheet the rebuild renames keeps its old owner, placed in `next` just before the new
  * one of the same name (`sheetName`), so the morph keeps the live element and its sheet. Rewriting the href in place would drop the old sheet (and a
- * token value scrubbed into it) before the new one applies, showing a frame of the core defaults. A held link stays
- * held while its successor is still loading and kept by `next`; once the successor is itself renamed, the held link
+ * token value scrubbed into it) before the new one applies, showing a frame of the core defaults. A held owner stays
+ * held while its successor is still loading and kept by `next`; once the successor is itself renamed, the held owner
  * goes, so a rebuild that lands before the load keeps only the newest sheet.
  */
 export function holdOutgoingSheets(next: ParentNode, live: ParentNode = document.head): void {
-  const nextByHref = new Map(sheetLinks(next).map((l) => [l.getAttribute("href"), l]));
-  const liveHrefs = new Set(sheetLinks(live).map((l) => l.getAttribute("href")));
-  const hold = (old: HTMLLinkElement, before: HTMLLinkElement) => {
-    const kept = before.ownerDocument.importNode(old, false);
+  const nextByKey = new Map(sheetOwners(next).map((l) => [ownerKey(l), l]));
+  const liveKeys = new Set(sheetOwners(live).map(ownerKey));
+  const hold = (old: SheetOwner, before: SheetOwner) => {
+    const kept = before.ownerDocument.importNode(old, true) as SheetOwner;
     kept.setAttribute(OUTGOING, "");
     before.before(kept);
   };
-  for (const old of sheetLinks(live).filter((l) => l.hasAttribute(OUTGOING))) {
+  for (const old of sheetOwners(live).filter((l) => l.hasAttribute(OUTGOING))) {
     const successor = old.nextElementSibling;
-    if (!(successor instanceof HTMLLinkElement) || successor.sheet) continue;
-    const stays = nextByHref.get(successor.getAttribute("href"));
+    if (!isOwner(successor) || ownerLoaded(successor)) continue;
+    const stays = nextByKey.get(ownerKey(successor));
     if (stays) hold(old, stays);
   }
   const coming = new Map(
-    sheetLinks(next).filter((l) => !liveHrefs.has(l.getAttribute("href"))).map((l) => [sheetName(l), l]),
+    sheetOwners(next).filter((l) => !liveKeys.has(ownerKey(l))).map((l) => [sheetName(l), l]),
   );
-  for (const old of sheetLinks(live)) {
+  for (const old of sheetOwners(live)) {
     const successor = coming.get(sheetName(old));
-    if (successor && !old.hasAttribute(OUTGOING) && !nextByHref.has(old.getAttribute("href"))) hold(old, successor);
+    if (successor && !old.hasAttribute(OUTGOING) && !nextByKey.has(ownerKey(old))) hold(old, successor);
   }
 }
 
-/** A sheet's href without its query and content hash: `style.A.css` and `style.B.css` are one sheet. */
-const sheetName = (link: Element): string =>
-  (link.getAttribute("href") ?? "").replace(/[?#].*$/, "").replace(/\.[^./]+(\.[^./]+)$/, "$1");
+/** A sheet's address without its query and content hash: `style.A.css` and `style.B.css` are one sheet. */
+const sheetName = (owner: SheetOwner): string =>
+  (ownerKey(owner) ?? "").replace(/[?#].*$/, "").replace(/\.[^./]+(\.[^./]+)$/, "$1");
 
-/** After the head morph: each held link goes once the sheet after it has loaded or failed. */
+/** After the head morph: each held owner goes once the sheet after it has loaded or failed. */
 export function releaseOutgoing(live: ParentNode = document.head): void {
-  for (const old of live.querySelectorAll<HTMLLinkElement>(`link[${OUTGOING}]`)) {
+  for (const old of live.querySelectorAll<SheetOwner>(`[${OUTGOING}]`)) {
     const incoming = old.nextElementSibling;
     const go = () => old.remove();
-    if (!(incoming instanceof HTMLLinkElement) || incoming.sheet) { go(); continue; }
+    if (!isOwner(incoming) || ownerLoaded(incoming)) { go(); continue; }
     incoming.addEventListener("load", go, { once: true });
     incoming.addEventListener("error", go, { once: true });
   }

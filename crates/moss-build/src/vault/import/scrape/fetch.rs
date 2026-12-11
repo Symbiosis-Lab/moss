@@ -608,7 +608,7 @@ pub(crate) struct FetchError {
 }
 
 impl FetchError {
-    fn message(message: String) -> Self {
+    pub(crate) fn message(message: String) -> Self {
         Self { status: None, message }
     }
 }
@@ -879,7 +879,22 @@ pub(crate) async fn download_asset(
     client: &Client,
     page_url: Option<&str>,
 ) -> Result<String, FetchError> {
-    match download_to(url, assets_dir, client, page_url, hashed_filename, u64::MAX).await? {
+    saved(url, download_to(url, assets_dir, client, page_url, hashed_filename, u64::MAX).await?)
+}
+
+/// [`download_asset`] saved under `filename` (see [`picture_name`]).
+pub(crate) async fn download_named(
+    url: &str,
+    assets_dir: &Path,
+    client: &Client,
+    page_url: Option<&str>,
+    filename: String,
+) -> Result<String, FetchError> {
+    saved(url, download_to(url, assets_dir, client, page_url, move |_, _, _| filename, u64::MAX).await?)
+}
+
+fn saved(url: &str, downloaded: Downloaded) -> Result<String, FetchError> {
+    match downloaded {
         Downloaded::Saved(filename) => Ok(filename),
         Downloaded::TooLarge => Err(FetchError::message(format!("{url} is too large to download"))),
     }
@@ -887,6 +902,48 @@ pub(crate) async fn download_asset(
 
 fn hashed_filename(url: &str, _assets_dir: &Path, content_type: &str) -> String {
     format!("{}.{}", hash_url(url), content_type_to_extension(content_type))
+}
+
+/// The last path segment of `url`, decoded and passed through the
+/// importer's filename policy, as its stem and lowercased extension:
+/// `/s/Violin%20Part.PDF` is `("Violin Part", Some("pdf"))`.
+fn url_file_name(url: &str) -> (String, Option<String>) {
+    let segment = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.path_segments().and_then(|s| s.last().map(str::to_string)))
+        .unwrap_or_default();
+    let decoded = urlencoding::decode(&segment).map(|d| d.into_owned()).unwrap_or(segment);
+    let (stem, ext) = match decoded.rsplit_once('.') {
+        Some((s, e)) if !e.is_empty() => (s, Some(e.to_ascii_lowercase())),
+        _ => (decoded.as_str(), None),
+    };
+    (super::writer::sanitize_filename(stem), ext)
+}
+
+/// The readable name a picture is saved under: the URL's file name, or the
+/// alt text where that name says nothing (none, `image`, a hash), with the
+/// URL's extension when it has a plausible one. `None` when neither names
+/// it, and the hash does.
+pub(crate) fn picture_name(url: &str, alt: &str) -> Option<(String, Option<String>)> {
+    let (stem, ext) = url_file_name(url);
+    let ext = ext.filter(|e| e.len() <= 5 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    if !says_nothing(&stem) {
+        return Some((stem, ext));
+    }
+    let alt = super::writer::sanitize_filename(alt);
+    let mut words = String::new();
+    for word in alt.split(' ') {
+        if !words.is_empty() && words.chars().count() + word.chars().count() >= 60 { break; }
+        if !words.is_empty() { words.push(' '); }
+        words.push_str(word);
+    }
+    (!says_nothing(&words)).then_some((words, ext))
+}
+
+fn says_nothing(stem: &str) -> bool {
+    const GENERIC: [&str; 8] = ["image", "img", "picture", "photo", "file", "download", "original", "index"];
+    let hash_like = stem.len() >= 8 && stem.chars().all(|c| c.is_ascii_hexdigit() || c == '-' || c == '_');
+    stem.is_empty() || hash_like || GENERIC.contains(&stem.to_ascii_lowercase().as_str())
 }
 
 /// [`download_asset`] for a file a page links to (a PDF, a score, a
@@ -904,23 +961,12 @@ pub(crate) async fn download_linked_file(
     download_to(url, assets_dir, client, page_url, move |_, _, _| filename, max_bytes).await
 }
 
-/// The name a linked file keeps: the last path segment of its URL,
-/// decoded and passed through the importer's filename policy, so
-/// `/s/Violin%20Part.PDF` is `Violin Part.pdf`. A URL with no usable name
-/// falls back to its hash.
+/// The name a linked file keeps: its URL's file name (see
+/// [`url_file_name`]), `bin` when it has no extension, its hash when it
+/// has no usable name.
 pub(crate) fn linked_filename(url: &str) -> String {
-    let last_segment = url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.path_segments().and_then(|s| s.last().map(str::to_string)))
-        .unwrap_or_default();
-    let decoded = urlencoding::decode(&last_segment)
-        .map(|d| d.into_owned())
-        .unwrap_or(last_segment);
-    let (stem, ext) = match decoded.rsplit_once('.') {
-        Some((s, e)) if !e.is_empty() => (s.to_string(), e.to_ascii_lowercase()),
-        _ => (decoded, "bin".to_string()),
-    };
-    let stem = super::writer::sanitize_filename(&stem);
+    let (stem, ext) = url_file_name(url);
+    let ext = ext.unwrap_or_else(|| "bin".to_string());
     if stem.is_empty() {
         format!("{}.{}", hash_url(url), ext)
     } else {

@@ -540,6 +540,9 @@ importers:
       '@types/node':
         specifier: 24.13.3
         version: 24.13.3
+      '@vitest/coverage-v8':
+        specifier: ^3.2.7
+        version: 3.2.7(vitest@3.2.7)
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
@@ -561,6 +564,9 @@ importers:
       '@types/node':
         specifier: 24.13.3
         version: 24.13.3
+      '@vitest/coverage-v8':
+        specifier: ^3.2.7
+        version: 3.2.7(vitest@3.2.7)
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2

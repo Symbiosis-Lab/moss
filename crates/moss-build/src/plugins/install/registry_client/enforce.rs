@@ -625,19 +625,22 @@ pub fn carried(folder: &Path) -> Vec<(PathBuf, Option<String>)> {
         .collect()
 }
 
-/// The names of the plugins in `folder` that the installed check refuses only
-/// because the folder is not trusted.
-pub fn waiting_on_trust(folder: &Path) -> Vec<String> {
+/// The plugins in `folder` that the installed check refuses only because the
+/// folder is not trusted, each with the listing styles it contributes, by name.
+pub fn waiting_on_trust(folder: &Path) -> Vec<(String, Vec<String>)> {
     let Ok(entries) = std::fs::read_dir(folder.join(".moss").join("plugins")) else { return Vec::new() };
-    let mut names: Vec<String> = entries
+    let mut waiting: Vec<(String, Vec<String>)> = entries
         .flatten()
         .map(|entry| canonical(&entry.path()))
         .filter_map(|dir| Some((crate::plugins::bundled::read_installed_manifest(&dir)?, dir)))
         .filter(|(manifest, dir)| matches!(verdict(manifest, dir), Some(Refusal::Untrusted)))
-        .map(|(manifest, _)| manifest.name)
+        .map(|(manifest, _)| {
+            let styles = manifest.contributes.iter().filter_map(|c| c.listing_styles.as_ref()).flat_map(|s| s.keys().cloned()).collect();
+            (manifest.name, styles)
+        })
         .collect();
-    names.sort();
-    names
+    waiting.sort();
+    waiting
 }
 
 /// What the registry's last accepted index says about a plugin directory.

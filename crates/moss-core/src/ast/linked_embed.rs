@@ -334,6 +334,7 @@ impl Restore<'_> {
             Block::Callout {
                 unknown_kind: _,
                 group: _,
+                heading: _,
                 title,
                 children,
                 kind: _,
@@ -463,6 +464,7 @@ impl Restore<'_> {
                 title,
                 wikilink_pothole,
                 is_wikilink: _,
+                size: _,
             } => {
                 let mut changed = self.literal_url(src);
                 changed |= self.literal(alt);

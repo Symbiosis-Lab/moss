@@ -48,14 +48,23 @@ export const dividerHtml = [
   extractBalanced(indexHtml, '<svg class="moss-divider-consequence-svg"', 'svg'),
 ].join('\n');
 
+/** Every file shellSheets() read, relative to the desktop app, for a freshness check. */
+export const SHEET_SOURCES = [];
+const read = (p, encoding) => {
+  SHEET_SOURCES.push(p);
+  return readFileSync(resolve(DESKTOP, p), encoding);
+};
+
+// The launcher's sheet names the site builder's assets by the alias the app's bundler gives them.
+const BUILD_ASSETS = '../../crates/moss-build/src/assets/';
 const inlineFonts = (css, from) =>
   css.replace(/url\(["']([^"')]+\.woff2)["']\)/g, (_m, rel) => {
-    const bytes = readFileSync(resolve(DESKTOP, dirname(from), rel));
+    const bytes = read(rel.startsWith('@moss-build-assets/') ? rel.replace('@moss-build-assets/', BUILD_ASSETS) : join(dirname(from), rel));
     return `url("data:font/woff2;base64,${bytes.toString('base64')}")`;
   });
 
 const readSheet = (p) =>
-  inlineFonts(readFileSync(resolve(DESKTOP, p), 'utf8'), p).replace(
+  inlineFonts(read(p, 'utf8'), p).replace(
     /@import\s+["']([^"']+)["'];/g,
     (_m, rel) => readSheet(join(dirname(p), rel)),
   );
@@ -68,6 +77,12 @@ export function shellSheets() {
   return [
     readSheet(`${MOSS_UI}/styles/shared/tokens.css`),
     readSheet(`${MOSS_UI}/styles/shared/primitives.css`),
-    stripImports(readFileSync(resolve(DESKTOP, `${MOSS_UI}/style.css`), 'utf8')),
+    stripImports(read(`${MOSS_UI}/style.css`, 'utf8')),
   ];
+}
+
+/** Everything the shell's dialogs and the launcher's App Settings form read too: style.css with
+ *  every partial it imports, then launcher.css, whose own imports are those same partials. */
+export function allSheets() {
+  return [readSheet(`${MOSS_UI}/style.css`), stripImports(inlineFonts(read('app/launcher/launcher.css', 'utf8'), 'app/launcher/launcher.css'))];
 }

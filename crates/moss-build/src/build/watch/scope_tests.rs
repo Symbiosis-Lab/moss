@@ -7,6 +7,7 @@
 
 use crate::moss_paths::MossPaths;
 use super::*;
+use crate::build::scan::classify::the_build_reads;
 use std::fs;
 use tempfile::TempDir;
 
@@ -261,47 +262,16 @@ fn unknown_moss_subdirectories_are_not_watched() {
     assert!(!should_watch_moss_file("something-new/state.json"));
 }
 
-/// Bug: `should_watch_file` judged its "is this a directory" heuristic over
-/// the WHOLE absolute path. A project living at a dotted path
-/// (`~/Sites/example.com/`) made every directory beneath it look like a file
-/// with extension `com/photos`, so directory create/rename/delete events were
-/// filtered out and never triggered a rebuild. The heuristic must be scoped
-/// to the final path component only.
+/// The docs site's demo scene: a JSON file the build copies and a page script
+/// fetches. Its edit wakes the watcher, as any file the build copies does.
 #[test]
-fn dotted_ancestor_directories_do_not_defeat_the_directory_heuristic() {
-    // Directories under a dotted project root are still directories.
-    assert!(should_watch_file("/Users/x/Sites/example.com/photos"));
-    assert!(should_watch_file("/Users/x/Sites/example.com/photos/"));
-    // Files under a dotted root keep their extension semantics.
-    assert!(should_watch_file("/Users/x/Sites/example.com/note.md"));
-    assert!(!should_watch_file("/Users/x/Sites/example.com/note.xyz"));
-    // A bare top-level dir is unchanged.
-    assert!(should_watch_file("/Users/x/Sites/plainsite"));
-    assert!(should_watch_file("photos"));
-    // A dotted FINAL component with a non-content extension is still a file.
-    assert!(!should_watch_file("/Users/x/Sites/example.com/archive.zip"));
-}
-
-/// Every extension the build pipeline consumes must pass the watcher filter —
-/// otherwise editing such a file never triggers a rebuild.
-#[test]
-fn every_pipeline_consumed_extension_passes_the_watch_filter() {
-    // Images the editor is notified about (watch.rs IMAGE_EXTENSIONS).
-    for ext in super::super::IMAGE_EXTENSIONS {
-        assert!(
-            should_watch_file(&format!("/p/site/img.{ext}")), // allow:served-path-url-construct — a filesystem path handed to the watch filter, not an asset URL
-            "image extension `{ext}` is consumed but filtered out"
-        );
-    }
-    // Videos the media pipeline converts (media/pipeline.rs video_exts).
-    for ext in ["mov", "mp4", "webm", "avi", "mkv", "m4v"] {
-        assert!(
-            should_watch_file(&format!("/p/site/clip.{ext}")), // allow:served-path-url-construct — a filesystem path handed to the watch filter, not an asset URL
-            "video extension `{ext}` is consumed but filtered out"
-        );
-    }
-    // Notebooks are rendered by the pipeline (build/notebook.rs).
-    assert!(should_watch_file("/p/site/analysis.ipynb"));
+fn an_edited_copied_json_file_wakes_the_watcher() {
+    let root = Path::new("/p/site");
+    assert!(path_passes_filter(root, &root.join("home/ui/demo/scenes/write-and-preview.json")));
+    // Judged by the final name: a dotted ancestor is not an extension.
+    let dotted = Path::new("/Users/x/Sites/example.com");
+    assert!(path_passes_filter(dotted, &dotted.join("photos")));
+    assert!(!path_passes_filter(dotted, &dotted.join("photos/.DS_Store")));
 }
 
 /// A first-level directory that owns its own `.moss/` is a different site:
@@ -414,8 +384,8 @@ const FILES: &[(&str, bool, bool)] = &[
     (".moss/data/social/matters.json", true, true),
     // Genuinely excluded, and they must STAY excluded — a fix that inverts
     // the bug lets `.git` churn drive the rebuild loop it once drove.
-    // Extension-less names read as directory names to the type filter, which
-    // is why the dotfile rule is what excludes them and both are consulted.
+    // The build would read these names, so the dotfile rule is what excludes
+    // them and both are consulted.
     (".git/config", false, true),
     (".git/HEAD", false, true),
     ("node_modules/pkg/index.js", false, true),
@@ -426,8 +396,8 @@ const FILES: &[(&str, bool, bool)] = &[
     // moss's own output: never an input, whatever it is named.
     (".moss/build.nosync/staging/index.html", false, false),
     (".moss/cache/objects/ab/cd1234", false, false),
-    // Watchable, but nothing consumes the extension.
-    ("report.docx", true, false),
+    // A document the build converts.
+    ("report.docx", true, true),
 ];
 
 #[test]
@@ -460,7 +430,7 @@ fn the_event_level_predicates_relocate_too() {
         let root = std::path::Path::new(mount);
         let content = mount_join(mount, "notes/post.md");
         let unwatchable = mount_join(mount, ".git/HEAD");
-        let unfiltered = mount_join(mount, "notes/scratch.xyz");
+        let unfiltered = mount_join(mount, "notes/thumbs.db");
         assert!(
             any_path_watchable(root, &[unwatchable.clone(), content.clone()]),
             "a real edit riding alongside a `.git` write, under {shape}"

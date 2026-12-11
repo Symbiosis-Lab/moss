@@ -3,8 +3,9 @@
 //! Two or more pictures separated by nothing but spaces and line breaks, each
 //! optionally followed by an italic line for its caption, build the same
 //! [`GalleryShortcode`] the fenced block does, so one renderer owns the output.
-//! Any prose, a link around a picture, a picture with a width or a non-image
-//! embed keeps the paragraph as it is.
+//! Any prose, a link around a picture, a picture with a width or a size, or a
+//! non-image embed keeps the paragraph as it is. A paragraph of pictures that
+//! all carry a size keeps them at that size ([`sized_pictures`]).
 //!
 //! A picture alone on a line of a paragraph that also holds text is split out
 //! as its own paragraph, a run of such lines as a row, and a picture with an
@@ -21,8 +22,9 @@ use crate::resolve::ext_kind::{reference_kind_for_ext, ExtKind};
 pub(super) fn promote(blocks: &mut [Block]) {
     for block in blocks.iter_mut() {
         if let Block::Paragraph(inlines) = block {
-            if let Some(gallery) = picture_row(inlines) {
-                *block = Block::Shortcode(Shortcode::Gallery(gallery));
+            match picture_row(inlines) {
+                Some(gallery) => *block = Block::Shortcode(Shortcode::Gallery(gallery)),
+                None => keep_percents(inlines),
             }
         }
     }
@@ -79,7 +81,7 @@ fn picture_row(inlines: &[Inline]) -> Option<GalleryShortcode> {
 
 /// The gallery item for a picture that is plainly an image with no placement.
 fn item(image: &Inline) -> Option<GalleryItem> {
-    let Inline::Image { src, alt, title, is_wikilink, wikilink_pothole } = image else {
+    let Inline::Image { src, alt, title, is_wikilink, size, .. } = image else {
         return None;
     };
     let Url::Unresolved(dest) = src else { return None };
@@ -87,16 +89,14 @@ fn item(image: &Inline) -> Option<GalleryItem> {
     if reference_kind_for_ext(&ext) != ExtKind::Image {
         return None;
     }
-    let (alt, alt_only, words) = if *is_wikilink {
-        let words = crate::media::read_image_words(wikilink_pothole.as_deref().unwrap_or(""));
-        (words.caption.clone(), false, words)
-    } else if let Some(alt) = alt_only_text(alt) {
-        (alt, true, crate::media::ImageWords::default())
-    } else {
-        let words = standard_image_words(alt);
-        (words.caption.clone(), false, words)
+    let (alt, alt_only, words) = match alt_only_text(alt).filter(|_| !*is_wikilink) {
+        Some(alt) => (alt, true, crate::media::ImageWords::default()),
+        None => {
+            let words = words(image);
+            (words.caption.clone(), false, words)
+        }
     };
-    if !words.placement.is_empty() {
+    if !words.placement.is_empty() || size.is_some() {
         return None;
     }
     Some(GalleryItem {
@@ -108,6 +108,96 @@ fn item(image: &Inline) -> Option<GalleryItem> {
         title: title.clone(),
         line_offset: 0,
     })
+}
+
+/// A picture's pipe words: a wiki embed's whole pipe text, a standard image's
+/// bracket text.
+fn words(image: &Inline) -> crate::media::ImageWords {
+    match image {
+        Inline::Image { is_wikilink: true, wikilink_pothole, .. } => crate::media::read_image_words(wikilink_pothole.as_deref().unwrap_or("")),
+        Inline::Image { alt, .. } => standard_image_words(alt),
+        _ => crate::media::ImageWords::default(),
+    }
+}
+
+/// The picture an inline shows: itself, or the one its link holds alone.
+fn picture(inline: &Inline) -> Option<&Inline> {
+    match inline {
+        Inline::Image { .. } => Some(inline),
+        Inline::Link { children, .. } => linked_image(children),
+        _ => None,
+    }
+}
+
+/// The alt, inline style and pixel size of a picture that is not promoted to a
+/// figure: its size on both forms, and a standard image's `|display words|`.
+pub(crate) fn inline_image_attrs<'a>(alt: &'a str, is_wikilink: bool, size: &Option<crate::media::PictureSize>) -> (std::borrow::Cow<'a, str>, Option<String>, Option<crate::media::Pixels>) {
+    use crate::media::PictureSize;
+    // A percent this picture kept may be its whole bracket text (`![40%](a.png)`).
+    let worded = alt.contains('|') || matches!(size, Some(PictureSize::Percent(_)));
+    let words = (!is_wikilink && worded).then(|| super::parser::standard_image_words(alt));
+    let (alt, display) = match &words {
+        Some(w) => (w.caption.trim_end_matches('|').to_owned().into(), w.img_style()),
+        None => (alt.into(), None),
+    };
+    let (pixels, percent) = match size {
+        Some(PictureSize::Pixels(px)) => (Some(*px), None),
+        Some(PictureSize::Percent(p)) => (None, Some(format!("width:{p}"))),
+        None => (None, None),
+    };
+    let style = match (display, percent) {
+        (Some(d), Some(p)) => Some(format!("{d};{p}")),
+        (d, p) => d.or(p),
+    };
+    (alt, style, pixels)
+}
+
+/// The inlines of a paragraph of sized pictures: a line break only separates
+/// pictures, so it renders as a space and they sit in one row. There is no
+/// running text, so nothing to preserve.
+pub(super) fn render_row<H: super::RenderHooks + ?Sized>(hooks: &H, out: &mut String, inlines: &[Inline], fnotes: &mut super::footnotes::FootnoteCtx) {
+    for inline in inlines {
+        match inline {
+            Inline::LineBreak => out.push('\n'),
+            _ => super::render::render_inline(hooks, out, inline, fnotes, None),
+        }
+    }
+}
+
+/// What a paragraph shows, its spaces and line breaks left out.
+pub(super) fn shown(inline: &Inline) -> bool {
+    !is_blank(inline) && !matches!(inline, Inline::LineBreak)
+}
+
+/// Whether a paragraph shows only pictures, each bare or alone in a link, and
+/// every one carries a size. It renders as `<p data-pictures="sized">`.
+pub(crate) fn sized_pictures(inlines: &[Inline]) -> bool {
+    let mut pictures = inlines.iter().filter(|i| shown(i)).peekable();
+    pictures.peek().is_some() && pictures.all(|i| matches!(picture(i), Some(Inline::Image { size: Some(_), .. })))
+}
+
+/// A percent on a picture counts only where every picture of the paragraph
+/// carries a size, in pixels or percent: there it becomes the picture's size.
+fn keep_percents(inlines: &mut [Inline]) {
+    use crate::media::PictureSize;
+    let sizes: Option<Vec<PictureSize>> = inlines
+        .iter()
+        .filter(|i| shown(i))
+        .map(|i| match picture(i)? {
+            image @ Inline::Image { size, .. } => size.clone().or_else(|| words(image).placement.size.map(PictureSize::Percent)),
+            _ => None,
+        })
+        .collect();
+    let Some(sizes) = sizes else { return };
+    for (inline, new) in inlines.iter_mut().filter(|i| shown(i)).zip(sizes) {
+        let image = match inline {
+            Inline::Link { children, .. } => children.iter_mut().find(|c| matches!(c, Inline::Image { .. })),
+            image => Some(image),
+        };
+        if let Some(Inline::Image { size, .. }) = image {
+            *size = Some(new);
+        }
+    }
 }
 
 /// Split each top-level paragraph at its picture-only lines, as if a blank
@@ -176,7 +266,7 @@ fn pieces(inlines: &[Inline], captioned: &dyn Fn(&[Inline]) -> Option<Block>) ->
 }
 
 /// The block one piece becomes; a run of picture lines reads as it would alone.
-fn finished(run: Vec<Inline>, pictures: bool, captioned: &dyn Fn(&[Inline]) -> Option<Block>) -> Block {
+fn finished(mut run: Vec<Inline>, pictures: bool, captioned: &dyn Fn(&[Inline]) -> Option<Block>) -> Block {
     if pictures {
         if let Some(gallery) = picture_row(&run) {
             return Block::Shortcode(Shortcode::Gallery(gallery));
@@ -184,16 +274,13 @@ fn finished(run: Vec<Inline>, pictures: bool, captioned: &dyn Fn(&[Inline]) -> O
         if let Some(figure) = captioned(&run) {
             return figure;
         }
+        keep_percents(&mut run);
     }
     Block::Paragraph(run)
 }
 
 fn is_picture(inline: &Inline) -> bool {
-    match inline {
-        Inline::Image { .. } => true,
-        Inline::Link { children, .. } => linked_image(children).is_some(),
-        _ => false,
-    }
+    picture(inline).is_some()
 }
 
 /// Source line breaks inside one inline: a soft break, or an emphasis or link

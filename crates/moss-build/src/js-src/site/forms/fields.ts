@@ -88,14 +88,35 @@ function focusTarget(field: HTMLElement): HTMLElement | null {
  * lower down, a phone's keyboard covers it. The margin is room for the label;
  * the page's own `scroll-padding-top` adds the header's height. `focus()` alone
  * can stop at the window's edge, and on a long plugin form WebKit can leave the
- * window where it was.
+ * window where it was. At the very end of a page there is no room to scroll
+ * that far, so the missing room is added under the page until the field is
+ * left; otherwise the keyboard or Safari's address pill covers the reason.
  */
+let giveBack: (() => void) | undefined;
+
 export function goTo(field: HTMLElement): void {
   const target = focusTarget(field);
   if (!target) return;
+  // A second call while the first one's room is still there must measure the unpadded page.
+  giveBack?.();
   target.focus({ preventScroll: true });
   target.style.scrollMarginBlockStart = '4rem';
   target.scrollIntoView();
+  const px = (el: Element, prop: 'scrollMarginTop' | 'scrollPaddingTop' | 'paddingBottom') => parseFloat(getComputedStyle(el)[prop]) || 0;
+  const short = target.getBoundingClientRect().top - px(target, 'scrollMarginTop') - px(document.documentElement, 'scrollPaddingTop');
+  if (short > 1) {
+    const body = document.body;
+    const before = body.style.paddingBottom;
+    body.style.paddingBottom = `${px(body, 'paddingBottom') + short}px`;
+    const undo = () => {
+      body.style.paddingBottom = before;
+      target.removeEventListener('blur', undo);
+      if (giveBack === undo) giveBack = undefined;
+    };
+    giveBack = undo;
+    target.addEventListener('blur', undo);
+    target.scrollIntoView();
+  }
   target.style.scrollMarginBlockStart = '';
 }
 

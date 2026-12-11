@@ -552,8 +552,8 @@ pub fn set_image_width(image_md: &str, width: Option<&str>) -> String {
     {
         let (path, pothole) = inner.split_once('|').unwrap_or((inner, ""));
         // Strip any existing width/size from every segment, keeping align
-        // and whatever else each segment carries.
-        let mut parts: Vec<String> = pothole
+        // and whatever else each segment carries; a pixel size goes too.
+        let mut parts: Vec<String> = split_pixel_size(pothole).0
             .split('|')
             .filter(|s| !s.is_empty())
             .filter_map(segment_without_size)
@@ -580,7 +580,7 @@ pub fn set_image_width(image_md: &str, width: Option<&str>) -> String {
                 // Strip width/size per segment (not upfront-filtered: an
                 // empty leading segment is the empty-alt placeholder and
                 // must survive to round-trip `![|55%]`, below).
-                let rest_alt: String = alt_raw
+                let rest_alt: String = split_alt_pixel_size(alt_raw).0
                     .split('|')
                     .filter_map(segment_without_size)
                     .collect::<Vec<_>>()
@@ -661,6 +661,46 @@ pub(crate) fn classify_alias_segment(segment: &str) -> AliasSegment {
     }
 }
 
+/// A picture's size in CSS pixels as the author wrote it: `120` or `200x150`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: Option<u32>,
+}
+
+/// The size a picture is shown at where it sits in a paragraph.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PictureSize {
+    Pixels(Pixels),
+    /// `40%` of the paragraph, kept only in a paragraph whose pictures all
+    /// carry a size.
+    Percent(String),
+}
+
+/// Read a pipe segment that is wholly a pixel size, Obsidian's `N` or `NxM`:
+/// ASCII digits only, each number at least 1, surrounding spaces allowed.
+/// No unit, no sign, no `xM` without a width.
+///
+/// MIRROR: the editor's `parsePixelSize` in moss-syntax's `cm-image-extract.ts`.
+/// Stricter than `resolve::embed_renderer::Sizing::parse` on purpose: that one
+/// reads an embed's frame with units and percents, where a picture's `%` is
+/// already its figure width.
+pub fn parse_pixel_size(seg: &str) -> Option<Pixels> {
+    // `u32::from_str` takes a leading `+`, so the digits are checked first.
+    let number = |n: &str| {
+        (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| n.parse::<u32>().ok())
+            .flatten()
+            .filter(|v| *v >= 1)
+    };
+    let s = seg.trim();
+    let (width, height) = match s.split_once('x') {
+        Some((w, h)) => (number(w)?, Some(number(h)?)),
+        None => (number(s)?, None),
+    };
+    Some(Pixels { width, height })
+}
+
 /// An image's pipe text, sorted segment by segment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImageWords {
@@ -669,6 +709,9 @@ pub struct ImageWords {
     pub display: String,
     /// The caption segments, rejoined with `|` and trimmed.
     pub caption: String,
+    /// The pixel size, from the last segment when it is wholly one (see
+    /// [`parse_pixel_size`]).
+    pub pixels: Option<Pixels>,
 }
 
 impl ImageWords {
@@ -679,11 +722,20 @@ impl ImageWords {
 }
 
 /// Sort `alias` with [`classify_alias_segment`]. Earlier placement segments win.
+///
+/// Only the last segment can be a pixel size, as in Obsidian, so
+/// `120|A caption` and `120|wide` keep the number as caption text.
 pub fn read_image_words(alias: &str) -> ImageWords {
-    let mut words = ImageWords::default();
+    let (rest, pixels) = split_pixel_size(alias);
+    sort_image_words(rest, pixels)
+}
+
+/// Sort pipe text whose pixel size, if any, was already taken off its end.
+pub(crate) fn sort_image_words(rest: &str, pixels: Option<Pixels>) -> ImageWords {
+    let mut words = ImageWords { pixels, ..Default::default() };
     let mut display: Vec<String> = Vec::new();
     let mut caption: Vec<String> = Vec::new();
-    for segment in alias.split('|') {
+    for segment in rest.split('|') {
         match classify_alias_segment(segment) {
             AliasSegment::Placement(found, rest) => {
                 words.placement.fill_from(found);
@@ -697,6 +749,23 @@ pub fn read_image_words(alias: &str) -> ImageWords {
     words.display = display.join(" ");
     words.caption = caption.join("|").trim().to_string();
     words
+}
+
+/// `alias` split into what precedes its pixel size and the size: the last
+/// segment, when it is wholly one.
+/// MIRROR: the editor's `withoutPixelSize` in moss-syntax's `cm-image-extract.ts`.
+pub(crate) fn split_pixel_size(alias: &str) -> (&str, Option<Pixels>) {
+    let (rest, last) = alias.rsplit_once('|').unwrap_or(("", alias));
+    match parse_pixel_size(last) {
+        Some(px) => (rest, Some(px)),
+        None => (alias, None),
+    }
+}
+
+/// [`split_pixel_size`] for a standard image's bracket text, where a size
+/// counts only after a `|`: `![120](x.png)` keeps "120" as its alt.
+pub(crate) fn split_alt_pixel_size(alt: &str) -> (&str, Option<Pixels>) {
+    if alt.contains('|') { split_pixel_size(alt) } else { (alt, None) }
 }
 
 /// Every single-token display word, in the spellings the parsers read, aliases included.

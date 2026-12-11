@@ -11,7 +11,7 @@ import type { FileReferenceHit } from '@symbiosis-lab/moss-ui';
 import { setLocale } from "../../i18n/index";
 
 function hit(file: string, text: string, line = 1): FileReferenceHit {
-  return { referencing_file: file, ref_text: text, line };
+  return { referencing_file: file, ref_text: text, line, in_cloud: false };
 }
 
 /** A scan the test settles by hand. */
@@ -217,6 +217,29 @@ describe('DeleteConfirmModal', () => {
     expect(file.getAttribute('data-tooltip')).toBe(evilPath);
     expect(file.hasAttribute('onmouseover')).toBe(false);
     expect(item.querySelector('.moss-modal-ref-text')!.textContent).toContain('<img');
+  });
+
+  it('names a page still in the cloud as not checked', async () => {
+    const { scan } = open();
+    scan.resolve([{ referencing_file: '/proj/away.md', ref_text: '', line: 0, in_cloud: true }]);
+    await drain();
+
+    const item = modal().querySelector('.moss-modal-ref-item')!;
+    expect(item.querySelector('.moss-modal-ref-file')!.textContent).toBe('away.md');
+    expect(item.querySelector('.moss-modal-ref-text')!.textContent).toBe('in the cloud, not checked');
+  });
+
+  it('counts only real breaks and lists pages in the cloud after them', async () => {
+    const { scan } = open();
+    scan.resolve([
+      { referencing_file: '/proj/away.md', ref_text: '', line: 0, in_cloud: true },
+      hit('/proj/here.md', 'a'),
+    ]);
+    await drain();
+
+    expect(modal().querySelector('.moss-modal-title')!.textContent).toBe('Deleting this breaks 1 link');
+    const files = [...modal().querySelectorAll('.moss-modal-ref-file')].map((f) => f.textContent);
+    expect(files).toEqual(['here.md', 'away.md']);
   });
 
   it('caps the list at 5 and shows a "+N more" row', async () => {

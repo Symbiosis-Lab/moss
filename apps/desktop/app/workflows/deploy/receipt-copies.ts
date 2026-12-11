@@ -81,11 +81,23 @@ export function openPlace(c: ReceiptCopies | null | undefined): string | undefin
 
 export type CopyAction = 'retry' | 'reconnect' | 'edit-post' | 'skip' | 'check' | 'post-anyway' | 'adopt' | 'copy-text' | 'open-draft';
 
-const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'handoff', 'held', 'in-editor', 'draft-saved', 'left-as-it-was']);
+/** The copy is in the author's hands, which is no trouble: it is neither counted unsent nor a reason to bring the sheet back. */
+const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft-saved']);
+const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
 export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
   return Boolean(c?.copies.some((x) => ATTENTION.has(x.state)));
+}
+
+/** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
+export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
+  return copiesNeedAttention(c) || Boolean(c?.copies.some((x) => HANDOVER.has(x.state)));
+}
+
+/** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */
+export function copiesInTrouble(c: ReceiptCopies | null | undefined, refused = false): boolean {
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) && (refused || x.state !== 'failed')));
 }
 
 function sentCount(c: ReceiptCopies): number {
@@ -127,6 +139,11 @@ function summary(c: ReceiptCopies): { state: MarkState; text: string } {
       : t('copies.needs_you', { name: needs[0].name });
     return { state: 'attention', text: `${t('copies.sent_of', { sent: sentCount(c), total: live.length })} · ${what}` };
   }
+  const handed = live.filter((x) => HANDOVER.has(x.state));
+  if (handed.length && !live.some((x) => x.state === 'sending')) {
+    const say = (x: ReceiptCopy) => x.state === 'handoff' ? t('copies.ready_on', { name: x.name }) : x.state === 'draft-saved' ? t('copies.state.draft_saved', { name: x.name }) : `${x.name} · ${t('copies.state.in_editor')}`;
+    return { state: 'pending', text: handed.map(say).join(' · ') };
+  }
   const sending = live.findIndex((x) => x.state === 'sending');
   if (sending >= 0) {
     return { state: 'pending', text: t('copies.sending_to', { name: live[sending].name, i: sending + 1, n: live.length }) };
@@ -145,6 +162,8 @@ function copyMark(s: CopyState): MarkState {
   switch (s) {
     case 'sending':
     case 'in-editor':
+    case 'handoff':
+    case 'draft-saved':
       return 'pending';
     case 'posted':
     case 'updated':
@@ -152,9 +171,7 @@ function copyMark(s: CopyState): MarkState {
       return 'done';
     case 'failed':
     case 'uncertain':
-    case 'handoff':
     case 'held':
-    case 'draft-saved':
     case 'left-as-it-was':
     case 'deleted':
       return 'attention';
@@ -319,7 +336,7 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
  * grid. It opens itself when a place needs the author, so the failed line and
  * its fix are on screen without a click.
  */
-export function buildCopiesRow(c: ReceiptCopies, deps: CopiesActions, open = copiesNeedAttention(c)): HTMLElement {
+export function buildCopiesRow(c: ReceiptCopies, deps: CopiesActions, open = copiesRowsOpen(c)): HTMLElement {
   const s = summary(c);
   const group = document.createElement('li');
   group.className = 'receipt-copies-group';

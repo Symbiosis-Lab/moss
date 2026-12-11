@@ -55,7 +55,6 @@ pub struct ChannelChoice {
     pub edit_goes: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resume_draft: Option<super::signals::ResumeDraft>,
-    pub blocked_draft: bool,
     /// Whether its send hands the copy to the network's editor, so the shell
     /// can open that panel on the press, before the build.
     pub opens_editor: bool,
@@ -261,7 +260,7 @@ impl PostView<'_> {
     fn choice(&self, id: &str, info: &ChannelInfo, verdict: Verdict, form: Option<super::channel::Form>) -> ChannelChoice {
         let record = self.records.get(self.facts.uid, id);
         let rest = |edited| match (&record, &verdict) {
-            (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false, gone: false },
+            (_, Verdict::Adopt { url }) => Rest::Out { url: Some(url.clone()), since: None, scheduled: false },
             (Some(r), _) => r.rest(&info.spec, edited),
             (None, _) => Rest::Goes { second: false },
         };
@@ -272,7 +271,7 @@ impl PostView<'_> {
         // out could never turn the chip off.
         let (on, origin) = match verdict {
             Verdict::Unavailable { reason } => {
-                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, blocked_draft: false, opens_editor: false };
+                return ChannelChoice { channel: id.to_string(), on: false, origin: ChoiceOrigin::Unavailable, reason: Some(reason), rest, edit_goes, resume_draft: None, opens_editor: false };
             }
             _ if !named(self.list) => (false, if named(self.folders) { ChoiceOrigin::LeftOut } else { ChoiceOrigin::NotIncluded }),
             Verdict::Settled(Some(State::Posted)) => (true, ChoiceOrigin::Copied),
@@ -286,10 +285,9 @@ impl PostView<'_> {
             && r.form == Some(super::channel::Form::Long) && !r.handoff.as_ref().is_some_and(|h| h.scheduled)
             && !matches!(&rest, Rest::Out { .. }));
         let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));
-        let blocked_draft = waiting.is_some() && verified.is_none();
         let resume_draft = verified.filter(|_| matches!(&rest, Rest::Needs { failed: false, .. }));
         let opens_editor = on && form.is_some_and(|f| info.spec.waits_in_editor(Some(f)));
-        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, blocked_draft, opens_editor }
+        ChannelChoice { channel: id.to_string(), on, origin, reason: None, rest, edit_goes, resume_draft, opens_editor }
     }
 }
 
@@ -383,6 +381,27 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
     read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }
 
+/// Ask for a posted copy to be deleted from its network, turning its channel
+/// off for the page, or keep it while the deletion still waits. The next send
+/// deletes it; returns what the chips show after.
+pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> Result<Vec<ChannelChoice>, String> {
+    let map = load_map(folder).ok_or("this site has not been built yet")?;
+    let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
+    let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
+    let records = Records::in_vault(&MossPaths::new(folder));
+    let turn = records.turn().ok_or("its copies are being sent")?;
+    let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
+    let (from, to) = if remove { (State::Posted, State::Removing) } else { (State::Removing, State::Posted) };
+    if record.state != from {
+        return Err("this copy is not posted".into());
+    }
+    record.state = to;
+    record.touch();
+    records.save(&record)?;
+    drop(turn);
+    set_post(folder, source, channel, !remove)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct Adopted {
     /// The address could not be written into the page.
@@ -412,7 +431,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
     let post = map.articles.values().find(|a| a.source_path == source).ok_or(AdoptRefusal::NotAPost)?;
     let uid = post.uid.as_deref().ok_or(AdoptRefusal::NotAPost)?;
     let records = Records::in_vault(&MossPaths::new(folder));
-    let write_back = || Adopted { write_back: super::send::write_back(folder, &post.source_path, url).err() };
+    let write_back = || Adopted { write_back: super::send::write_back(folder, &post.source_path, url, true).err() };
     if !records.exists(uid, channel) {
         return Ok(write_back());
     }
@@ -427,7 +446,7 @@ pub fn adopt(folder: &Path, source: &str, channel: &str, url: &str) -> Result<Ad
                 Err(AdoptRefusal::AlreadyPosted { url: existing.to_string() })
             }
         }
-        State::Sending => Err(AdoptRefusal::Busy),
+        State::Sending | State::Removing => Err(AdoptRefusal::Busy),
         State::Due | State::Refused | State::Unavailable | State::Unconfirmed | State::HandedOff => {
             record.source_path = post.source_path.clone();
             record.url_path = post.url_path.clone();

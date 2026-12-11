@@ -13,18 +13,22 @@ use super::shape::Shaped;
 pub enum Op {
     Publish,
     Update,
-    /// Look up the copy of a send whose outcome is unknown.
+    /// Look up the copy of a send whose outcome is unknown, or whether a
+    /// posted copy is still on its network.
     Find,
+    /// Delete a posted copy from its network; already gone counts as done.
+    Delete,
 }
 
 impl Op {
-    pub const ALL: [Op; 3] = [Op::Publish, Op::Update, Op::Find];
+    pub const ALL: [Op; 4] = [Op::Publish, Op::Update, Op::Find, Op::Delete];
 
     pub fn hook(self) -> &'static str {
         match self {
             Op::Publish => "publish_copy",
             Op::Update => "update_copy",
             Op::Find => "find_copy",
+            Op::Delete => "delete_copy",
         }
     }
 }

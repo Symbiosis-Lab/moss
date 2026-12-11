@@ -87,7 +87,30 @@ const toData = (url: string): Promise<string> =>
 const cssText = (href: string): Promise<string> =>
   cached(cssCache, href, () => fetchT(href).then((r) => r.text()), "");
 
-async function inlineCss(css: string, base: string): Promise<string> {
+// `@import url(x) layer(name) media;`, the form moss layers the theme with.
+const IMPORT_RULE = /@import\s+url\(\s*(['"]?)([^'")]+)\1\s*\)\s*(?:layer(?:\(([^)]*)\))?)?\s*([^;]*);/g;
+
+/**
+ * Replaces each `@import` with the imported sheet's text, its own urls resolved against its address, kept
+ * in its layer (and media). Nested imports are inlined the same way, so no `@import` is left to sit
+ * inside the layer block, where it would be invalid; the sheet's `@charset` is dropped for the same reason.
+ */
+async function inlineImports(css: string, base: string): Promise<string> {
+  const parts = await Promise.all(
+    [...css.matchAll(IMPORT_RULE)].map(async ([, , url, layer, media]) => {
+      let abs: string;
+      try { abs = new URL(url, base).href; } catch { return ""; }
+      let body = (await inlineCss(await cssText(abs), abs)).replace(/@charset\s+[^;]*;/gi, "");
+      if (layer !== undefined) body = `@layer ${layer} { ${body} }`;
+      return media.trim() ? `@media ${media.trim()} { ${body} }` : body;
+    })
+  );
+  let i = 0;
+  return css.replace(IMPORT_RULE, () => parts[i++]);
+}
+
+export async function inlineCss(css: string, base: string): Promise<string> {
+  css = await inlineImports(css, base);
   const urls = [
     ...new Set(
       [...css.matchAll(/url\((['"]?)([^'")]+)\1\)/g)]

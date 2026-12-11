@@ -956,6 +956,7 @@ mod tests {
                     title: None,
                     is_wikilink: true,
                     wikilink_pothole: None,
+                    size: None,
                 },
                 caption: None,
                 width: None,

@@ -220,6 +220,36 @@ fn heading_missing_file_is_empty_and_traversal_is_refused() {
     assert!(err.contains("traversal"), "got: {err}");
 }
 
+// A page still in the cloud is waited for; one that does not arrive is
+// reported, never answered with an empty list as if it had no headings.
+#[test]
+fn headings_of_a_page_still_in_the_cloud_are_reported_not_empty() {
+    use crate::build::icloud::pretend;
+    let project = repo_temp();
+    let root = project.path();
+    fs::write(root.join("away.md"), "# Away\n").unwrap();
+    let _away = pretend::evicted(&root.join("away.md"));
+    crate::build::cloud_readiness::TEST_DEADLINE.with(|d| d.set(Some(std::time::Duration::from_millis(20))));
+    let err = heading_completions(&root_str(root), "away.md", LinkSyntax::Wikilink, "").unwrap_err();
+    crate::build::cloud_readiness::TEST_DEADLINE.with(|d| d.set(None));
+
+    assert!(err.contains("away.md") && err.contains("still downloading"), "got: {err}");
+}
+
+#[test]
+fn headings_of_a_page_still_in_the_cloud_are_fetched() {
+    use crate::build::icloud::pretend;
+    let project = repo_temp();
+    let root = project.path();
+    fs::write(root.join("away.md"), "# Away\n\n## Far\n").unwrap();
+    let _away = pretend::evicted_until_requested(&root.join("away.md"));
+
+    let rows = headings(root, LinkSyntax::Wikilink, "", "away.md");
+
+    assert_eq!(find(&rows, "Far").detail.as_deref(), Some("H2"));
+    assert!(pretend::requests_for(&root.join("away.md")) > 0);
+}
+
 /// The completion must insert text that resolves to the anchor the PUBLISHED
 /// page actually has. `[site].math` defaults on; parsed with math OFF,
 /// intraword `*` is eaten as emphasis before the `$…$` is seen, so

@@ -1,52 +1,51 @@
 use crate::moss_paths::MossPaths;
 use super::*;
+use crate::build::scan::classify::the_build_reads;
 use crate::build::load_previous_hashes;
 use crate::build::stat::{RACY_WRITE_EPSILON_SECS, ZERO_NANOS_TRUST_AGE_SECS};
 
 /// Feature 4: File Watching - File Filtering
-/// Tests which files should trigger recompilation
-/// Note: Only markdown files trigger rebuilds - other files (images, docx, etc.)
-/// are handled during build but don't need to trigger rebuilds themselves
+/// Tests which files should trigger recompilation: every file the build reads
 #[test]
-fn test_file_watching_should_watch_file() {
+fn test_file_watching_the_build_reads() {
     // Markdown files that should trigger recompilation
     assert!(
-        should_watch_file("content/about.md"),
+        the_build_reads("content/about.md"),
         "Should watch markdown files"
     );
     assert!(
-        should_watch_file("posts/article.markdown"),
+        the_build_reads("posts/article.markdown"),
         "Should watch .markdown files"
     );
 
-    // Non-content files should NOT trigger recompilation
+    // Documents the build converts or copies trigger recompilation too
     assert!(
-        !should_watch_file("posts/article.pages"),
-        "Should not watch Pages files"
+        the_build_reads("posts/article.pages"),
+        "Should watch Pages files"
     );
     assert!(
-        !should_watch_file("documents/report.docx"),
-        "Should not watch Word documents"
+        the_build_reads("documents/report.docx"),
+        "Should watch Word documents"
     );
 
     // Asset files ARE now watched (images, CSS, JS, fonts, etc.)
     assert!(
-        should_watch_file("images/photo.jpg"),
+        the_build_reads("images/photo.jpg"),
         "Should watch image files"
     );
     assert!(
-        should_watch_file("assets/logo.png"),
+        the_build_reads("assets/logo.png"),
         "Should watch PNG images"
     );
     assert!(
-        should_watch_file("styles/custom.svg"),
+        the_build_reads("styles/custom.svg"),
         "Should watch SVG files"
     );
 
     // Source HTML is build input and must trigger a rebuild. Generated HTML is
     // ignored at the .moss path boundary, not by pretending HTML is never input.
     assert!(
-        should_watch_file("index.html"),
+        the_build_reads("index.html"),
         "Should watch source-authored HTML files"
     );
     assert!(
@@ -63,10 +62,10 @@ fn test_file_watching_should_watch_file() {
         ),
         "Should ignore generated HTML at the build.nosync boundary"
     );
-    // Note: node_modules filtering happens at gitignore level, not in should_watch_file
+    // Note: node_modules filtering happens at gitignore level, not in the_build_reads
     // The function only checks file extensions, not directory paths
     assert!(
-        should_watch_file("node_modules/package/file.js"),
+        the_build_reads("node_modules/package/file.js"),
         "JS files are watched (gitignore handles node_modules filtering)"
     );
     // Dot-dir filtering lives in `path_is_watchable`, not here: judged by file
@@ -76,23 +75,23 @@ fn test_file_watching_should_watch_file() {
         "Should ignore git files"
     );
     assert!(
-        !should_watch_file(".DS_Store"),
+        !the_build_reads(".DS_Store"),
         "Should ignore system files"
     );
     assert!(
-        !should_watch_file("thumbs.db"),
+        !the_build_reads("thumbs.db"),
         "Should ignore Windows thumbnails"
     );
 
     // Files without recognized extensions
     // Note: Root-level paths without extensions are treated as directories (permissive for custom structures)
     assert!(
-        should_watch_file("README"),
+        the_build_reads("README"),
         "Root-level paths without extensions are treated as potential directories"
     );
     assert!(
-        !should_watch_file("config.txt"),
-        "Should ignore non-content files"
+        the_build_reads("config.txt"),
+        "The asset copy publishes any other file"
     );
 }
 
@@ -102,74 +101,71 @@ fn test_file_watching_should_watch_file() {
 fn test_file_watching_should_watch_directory() {
     // Content directories that should trigger recompilation
     assert!(
-        should_watch_file("content/"),
+        the_build_reads("content/"),
         "Should watch content directories"
     );
-    assert!(should_watch_file("posts/"), "Should watch posts directory");
+    assert!(the_build_reads("posts/"), "Should watch posts directory");
     assert!(
-        should_watch_file("journal/"),
+        the_build_reads("journal/"),
         "Should watch journal directory"
     );
-    assert!(should_watch_file("blog/"), "Should watch blog directory");
+    assert!(the_build_reads("blog/"), "Should watch blog directory");
     assert!(
-        should_watch_file("articles/"),
+        the_build_reads("articles/"),
         "Should watch articles directory"
     );
-    assert!(should_watch_file("docs/"), "Should watch docs directory");
-    assert!(should_watch_file("pages/"), "Should watch pages directory");
+    assert!(the_build_reads("docs/"), "Should watch docs directory");
+    assert!(the_build_reads("pages/"), "Should watch pages directory");
     assert!(
-        should_watch_file("images/"),
+        the_build_reads("images/"),
         "Should watch images directory"
     );
     assert!(
-        should_watch_file("assets/"),
+        the_build_reads("assets/"),
         "Should watch assets directory"
     );
-    assert!(should_watch_file("media/"), "Should watch media directory");
+    assert!(the_build_reads("media/"), "Should watch media directory");
 
     // Root-level directories (permissive approach)
     assert!(
-        should_watch_file("mycontent"),
+        the_build_reads("mycontent"),
         "Should watch root-level directories"
     );
     assert!(
-        should_watch_file("writings"),
+        the_build_reads("writings"),
         "Should watch root-level directories"
     );
 
     // Nested content directories
     assert!(
-        should_watch_file("/Users/user/site/posts/"),
+        the_build_reads("/Users/user/site/posts/"),
         "Should watch nested posts directory"
     );
     assert!(
-        should_watch_file("/Users/user/site/content/blog/"),
+        the_build_reads("/Users/user/site/content/blog/"),
         "Should watch nested content directories"
     );
 
-    // System directories - these are now filtered by gitignore matcher, not should_watch_file()
-    // should_watch_file() returns true for directories, and gitignore matcher handles exclusions
+    // Other excluded folders are the gitignore matcher's question, not this one
     assert!(
-        should_watch_file(".moss/"),
-        "should_watch_file returns true - gitignore filters it"
+        the_build_reads("node_modules/"),
+        "the gitignore matcher filters it"
     );
     assert!(
-        should_watch_file("node_modules/"),
-        "should_watch_file returns true - gitignore filters it"
-    );
-    assert!(
-        should_watch_file(".git/"),
-        "should_watch_file returns true - gitignore filters it"
-    );
-    assert!(
-        should_watch_file(".moss/build.nosync/current/"),
-        "should_watch_file returns true - gitignore filters it"
+        the_build_reads(".git/"),
+        "the gitignore matcher filters it"
     );
 
-    // Deeply nested directories - should_watch_file returns true, gitignore/depth filtering happens elsewhere
+    // moss's own namespace is not a build input; its inputs go through should_watch_moss_file
+    assert!(!the_build_reads(".moss/"), ".moss/ is moss's namespace");
     assert!(
-        should_watch_file("deeply/nested/path/unknown/"),
-        "should_watch_file returns true for directories"
+        !the_build_reads(".moss/build.nosync/current/"),
+        "build output is never an input"
+    );
+
+    assert!(
+        the_build_reads("deeply/nested/path/unknown/"),
+        "Nested directories pass; depth filtering happens elsewhere"
     );
 }
 
@@ -179,100 +175,100 @@ fn test_file_watching_should_watch_directory() {
 fn test_should_watch_asset_files() {
     // Image files
     assert!(
-        should_watch_file("images/photo.jpg"),
+        the_build_reads("images/photo.jpg"),
         "Should watch JPEG images"
     );
     assert!(
-        should_watch_file("images/photo.jpeg"),
+        the_build_reads("images/photo.jpeg"),
         "Should watch JPEG images"
     );
     assert!(
-        should_watch_file("assets/logo.png"),
+        the_build_reads("assets/logo.png"),
         "Should watch PNG images"
     );
     assert!(
-        should_watch_file("images/icon.gif"),
+        the_build_reads("images/icon.gif"),
         "Should watch GIF images"
     );
     assert!(
-        should_watch_file("images/graphic.svg"),
+        the_build_reads("images/graphic.svg"),
         "Should watch SVG images"
     );
     assert!(
-        should_watch_file("images/photo.webp"),
+        the_build_reads("images/photo.webp"),
         "Should watch WebP images"
     );
     assert!(
-        should_watch_file("images/icon.ico"),
+        the_build_reads("images/icon.ico"),
         "Should watch ICO files"
     );
 
     // CSS files
-    assert!(should_watch_file("css/style.css"), "Should watch CSS files");
+    assert!(the_build_reads("css/style.css"), "Should watch CSS files");
 
     // JavaScript files
     assert!(
-        should_watch_file("js/script.js"),
+        the_build_reads("js/script.js"),
         "Should watch JavaScript files"
     );
 
     // Font files
     assert!(
-        should_watch_file("fonts/roboto.woff"),
+        the_build_reads("fonts/roboto.woff"),
         "Should watch WOFF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.woff2"),
+        the_build_reads("fonts/roboto.woff2"),
         "Should watch WOFF2 fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.ttf"),
+        the_build_reads("fonts/roboto.ttf"),
         "Should watch TTF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.otf"),
+        the_build_reads("fonts/roboto.otf"),
         "Should watch OTF fonts"
     );
     assert!(
-        should_watch_file("fonts/roboto.eot"),
+        the_build_reads("fonts/roboto.eot"),
         "Should watch EOT fonts"
     );
 
     // Video and audio files
     assert!(
-        should_watch_file("media/video.mp4"),
+        the_build_reads("media/video.mp4"),
         "Should watch MP4 videos"
     );
     assert!(
-        should_watch_file("media/video.webm"),
+        the_build_reads("media/video.webm"),
         "Should watch WebM videos"
     );
     assert!(
-        should_watch_file("media/audio.mp3"),
+        the_build_reads("media/audio.mp3"),
         "Should watch MP3 audio"
     );
     assert!(
-        should_watch_file("media/audio.ogg"),
+        the_build_reads("media/audio.ogg"),
         "Should watch OGG audio"
     );
     assert!(
-        should_watch_file("media/audio.wav"),
+        the_build_reads("media/audio.wav"),
         "Should watch WAV audio"
     );
 
     // PDF files
     assert!(
-        should_watch_file("documents/paper.pdf"),
+        the_build_reads("documents/paper.pdf"),
         "Should watch PDF files"
     );
 
     // Case insensitivity
     assert!(
-        should_watch_file("images/PHOTO.JPG"),
+        the_build_reads("images/PHOTO.JPG"),
         "Should watch files with uppercase extensions"
     );
     assert!(
-        should_watch_file("images/Photo.PNG"),
+        the_build_reads("images/Photo.PNG"),
         "Should watch files with mixed-case extensions"
     );
 }
@@ -853,23 +849,10 @@ fn moss_written_data_state_must_not_trigger_rebuild() {
     assert!(!should_watch_moss_file("data\\deployed-article-map.json")); // Windows
 }
 
-/// Regression: .moss/config.toml must trigger rebuild.
-///
-/// Before this fix, config.toml passed the path-level filter
-/// (should_watch_moss_file) but was silently dropped by the
-/// extension-level filter (should_watch_file) because .toml
-/// wasn't a recognized extension. Service toggles (email
-/// subscriptions, analytics, etc.) wrote to config.toml but
-/// never triggered a recompile.
+/// Regression: .moss/config.toml must trigger rebuild, so a service
+/// toggle (email subscriptions, analytics) written there recompiles.
 #[test]
 fn test_moss_config_toml_triggers_rebuild() {
-    // should_watch_file rejects .toml (it's not a content/asset extension)
-    assert!(
-        !should_watch_file("/Users/user/site/.moss/config.toml"),
-        "should_watch_file alone rejects .toml"
-    );
-
-    // But the .moss/ allowlist accepts it
     assert!(
         should_watch_moss_file("config.toml"),
         "should_watch_moss_file allows config.toml"
@@ -882,7 +865,7 @@ fn test_moss_config_toml_triggers_rebuild() {
         let after_moss = path.split("/.moss/").last().unwrap_or("");
         should_watch_moss_file(after_moss)
     } else {
-        should_watch_file(path)
+        the_build_reads(path)
     };
     assert!(
         accepted,
@@ -1923,8 +1906,8 @@ fn the_show_event_names_only_keys_whose_bytes_are_already_shown() {
 /// The seal tail names what changed since the last seal and since the show:
 /// a page the render wrote and left alone after is left out, a file the
 /// background wrote is named, a page the repair rewrote is named again, and
-/// search shards never are. A first build names only the repairs; a render
-/// the show did not announce names every change.
+/// search shards never are. A first build leaves the image and video outputs
+/// to `AssetsSettled`; a render the show did not announce names every change.
 #[test]
 fn the_tail_names_only_bytes_that_landed_after_the_show() {
     let mut last_seal = SiteHashes::new();
@@ -1938,9 +1921,17 @@ fn the_tail_names_only_bytes_that_landed_after_the_show() {
     let late = |key: &str| key == "notes/handout.css" || key.starts_with("_moss/pagefind/");
     let repaired = || vec!["gallery/index.html".to_string()];
 
-    assert_eq!(changed_after_show(&sealed, Some(&last_seal), late, repaired()), ["gallery/index.html", "notes/handout.css"]);
-    assert_eq!(changed_after_show(&sealed, None, late, repaired()), ["gallery/index.html"]);
-    assert_eq!(changed_after_show(&sealed, Some(&last_seal), |_| true, repaired()), ["gallery/index.html", "note/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, late, repaired()), ["gallery/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, |_| true, repaired()), ["gallery/index.html", "note/index.html", "notes/handout.css"]);
+
+    for key in ["photo.w800.webp", "clip.mp4"] {
+        sealed.insert(key.into(), "100644:m1".into());
+    }
+    sealed.image_outputs.insert("photo.w800.webp".into());
+    sealed.video_outputs.insert("clip.mp4".into());
+    let late = |key: &str| late(key) || key.starts_with("photo") || key.starts_with("clip");
+    assert_eq!(changed_after_show(&sealed, &SiteHashes::new(), late, repaired()), ["gallery/index.html", "notes/handout.css"]);
+    assert_eq!(changed_after_show(&sealed, &last_seal, late, repaired()), ["clip.mp4", "gallery/index.html", "notes/handout.css", "photo.w800.webp"]);
 }
 
 /// In-memory carry-forward deletion. With the stale-hash-race fix the
@@ -3408,6 +3399,104 @@ async fn a_watch_rebuild_sends_file_changed_when_it_shows_the_render() {
     assert!(*at < complete, "FileChanged is sent when the render is shown, before \"complete\": {events:?}");
 }
 
+/// A root page renamed after a preview build's walk listed it and before the
+/// build read it, while the watcher already queues the rename: that build gives
+/// way instead of announcing the page deleted, and the next build announces a
+/// move, so the preview follows the page instead of going home.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_move() {
+    use crate::build::cloud_readiness::storage::TestHold;
+    use crate::build::progress::PipelineEvent;
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+
+    #[derive(Default)]
+    struct Heard(std::sync::Mutex<Vec<PipelineEvent>>);
+    impl crate::build::ports::reporter::BuildReporter for Heard {
+        fn report(&self, event: &PipelineEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+        fn wants_tier1(&self) -> bool {
+            true
+        }
+    }
+    impl Heard {
+        fn changes(&self) -> Vec<crate::types::events::FileChangeEvent> {
+            self.0.lock().unwrap().iter().filter_map(|e| match e {
+                PipelineEvent::FileChanged(fc) => Some(fc.clone()),
+                _ => None,
+            }).collect()
+        }
+    }
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp");
+    std::fs::create_dir_all(&base).unwrap();
+    let tmp = tempfile::Builder::new().prefix("rename-mid-build-").tempdir_in(&base).unwrap();
+    let folder = tmp.path().canonicalize().unwrap();
+    std::fs::write(folder.join("index.md"), "# Home\n\n[About](about.md)\n").unwrap();
+    std::fs::write(folder.join("about.md"), "# About\n\nAbout the garden\n").unwrap();
+    std::fs::create_dir(folder.join("notes")).unwrap();
+    std::fs::write(folder.join("notes/zebra.md"), "# Zebra\n").unwrap();
+    let folder_key = folder.to_string_lossy().into_owned();
+
+    let root = crate::vault::paths::VaultRoot::resolve(&folder);
+    let session = crate::system::folder_session::FolderSession::new(folder.clone());
+    let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
+    let build = |heard: std::sync::Arc<Heard>| {
+        let mut services = crate::types::services::BuildServices::headless();
+        services.session = Some(session.clone());
+        run_pipeline(PipelineConfig {
+            root: root.clone(),
+            progress: heard.clone(),
+            plugins: PluginMode::Skip,
+            watch: false,
+            start_server: false,
+            host: crate::build::ports::host::HostPorts {
+                events: heard,
+                spawner: std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner),
+                services,
+                ..crate::build::ports::host::test_host_ports()
+            },
+            trigger: BuildTrigger::Full, reason: None,
+            exits_after_build: false,
+            site_url_override: None,
+            server_port: None,
+            admission_epoch: None,
+            live_port: None,
+            rename_pairs: Vec::new(),
+        })
+    };
+
+    build(std::sync::Arc::new(Heard::default())).await.expect("the build the preview shows");
+    let worker = crate::ops::watch::worker::register(&folder_key);
+
+    // Held inside a subfolder, which the walk lists after the whole root and
+    // before any read: about.md is in its listing, about-us.md is not.
+    let hold = std::sync::Arc::new(TestHold::install(&folder, &folder.join("notes/zebra.md")));
+    let mid = std::sync::Arc::new(Heard::default());
+    let in_flight = tokio::spawn(build(mid.clone()));
+    let waiting = hold.clone();
+    let reached = tokio::task::spawn_blocking(move || waiting.reached(std::time::Duration::from_secs(30))).await.unwrap();
+    assert!(reached.is_some(), "the build's walk stops in notes/");
+    std::fs::rename(folder.join("about.md"), folder.join("about-us.md")).unwrap();
+    worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    hold.release();
+    in_flight.await.unwrap().expect("the build in flight");
+    assert!(
+        !mid.changes().iter().any(|fc| fc.source_deletes.as_ref().is_some_and(|d| d.iter().any(|p| p == "about.md"))),
+        "the build that lost about.md mid-build does not announce it deleted: {:?}", mid.changes()
+    );
+
+    worker.take();
+    let next = std::sync::Arc::new(Heard::default());
+    build(next.clone()).await.expect("the queued build");
+    crate::ops::watch::worker::deregister(&folder_key, &worker);
+    assert!(
+        next.changes().iter().any(|fc| fc.source_renames.as_ref()
+            .is_some_and(|r| r.contains(&("about.md".to_string(), "about-us.md".to_string())))),
+        "the queued build announces about.md moved to about-us.md: {:?}", next.changes()
+    );
+}
+
 /// Each changed key reaches the client once, in the event sent when its new
 /// bytes become servable. One save changes a page and a stylesheet the asset
 /// walk copies: the show's event names the page and not the stylesheet, whose
@@ -3541,6 +3630,73 @@ async fn announce_one_save(evict_another_page: bool) {
     let tail = wait_for_tail("notes/handout.css", 1).await;
     assert!(!names_note(&tail), "the tail does not name the page the show announced: {tail:?}");
     assert_eq!(tail.render_seq, show.render_seq, "the tail carries the shown render's number");
+}
+
+/// A PDF opened in the editor before any build has sealed has no address yet,
+/// so the editor asks again at each `FileChanged`: one must come once the
+/// address can be read, though nothing after the show changed a page.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_seal_tells_the_editor_when_a_pdf_has_its_address() {
+    use crate::build::progress::PipelineEvent;
+    use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+
+    /// The answer the editor would get at each `FileChanged`.
+    struct AsksAgain(std::path::PathBuf, std::sync::Mutex<Vec<Option<String>>>);
+    impl crate::build::ports::reporter::BuildReporter for AsksAgain {
+        fn report(&self, event: &PipelineEvent) {
+            if let PipelineEvent::FileChanged(_) = event {
+                let address = crate::ops::watch::sweep::walk::read_baseline_from_disk(&self.0)
+                    .and_then(|hashes| crate::editor::resolve::links::resolve_asset_url_inner("doc.pdf", &hashes, &Default::default()));
+                self.1.lock().unwrap().push(address);
+            }
+        }
+    }
+
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-tmp");
+    std::fs::create_dir_all(&base).unwrap();
+    let tmp = tempfile::Builder::new().prefix("first-seal-pdf-").tempdir_in(&base).unwrap();
+    let folder = tmp.path().canonicalize().unwrap();
+    std::fs::write(folder.join("index.md"), "# Home\n\n![[doc.pdf]]\n").unwrap();
+    std::fs::write(folder.join("doc.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
+
+    let root = crate::vault::paths::VaultRoot::resolve(&folder);
+    let folder_key = root.as_str().to_string();
+    let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
+    let mut services = crate::types::services::BuildServices::headless();
+    services.session = Some(crate::system::folder_session::FolderSession::new(folder.clone()));
+    let editor = std::sync::Arc::new(AsksAgain(folder.clone(), Default::default()));
+    run_pipeline(PipelineConfig {
+        root,
+        progress: crate::build::null_sink(),
+        plugins: PluginMode::Skip,
+        watch: false,
+        start_server: false,
+        host: crate::build::ports::host::HostPorts {
+            events: editor.clone(),
+            spawner: std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner),
+            services,
+            ..crate::build::ports::host::test_host_ports()
+        },
+        trigger: BuildTrigger::Full, reason: None,
+        exits_after_build: false,
+        site_url_override: None,
+        server_port: None,
+        admission_epoch: None,
+        live_port: None,
+        rename_pairs: Vec::new(),
+    })
+    .await
+    .expect("build 1");
+
+    // The seal stashes its hashes after its last event, so the events are all in by then.
+    let sealed = || crate::system::build_records::records().content_hashes(&folder_key).is_some_and(|h| h.files.contains_key("doc.pdf"));
+    for _ in 0..1500 {
+        if sealed() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(sealed(), "premise: the seal finished");
+    let answers = editor.1.lock().unwrap().clone();
+    assert_eq!(answers.last(), Some(&Some("/doc.pdf".to_string())), "the answers at each FileChanged: {answers:?}");
 }
 
 /// Same producer as the page test above, for `.moss/theme/style.css` — the

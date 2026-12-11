@@ -28,6 +28,7 @@ function summary(overrides: Partial<RenameToastSummary> = {}): RenameToastSummar
     edited_link_count: 1,
     edited_pages: ['other.md'],
     skipped_pages: [],
+    in_cloud_pages: [],
     undo_id: 'undo-1',
     ...overrides,
   };
@@ -212,5 +213,31 @@ describe('mapMovedPath', () => {
 
   test('an unrelated path is returned unchanged', () => {
     expect(mapMovedPath('unrelated.md', moved)).toBe('unrelated.md');
+  });
+
+  describe('pages still in the cloud are named', () => {
+    test('after the edits', () => {
+      const msg = buildRenameToastMessage(
+        { kind: 'rename', oldName: 'a', newName: 'b' },
+        summary({ in_cloud_pages: ['away.md'] }),
+      );
+      expect(msg).toBe(
+        'Renamed "a" to "b" and updated 1 link on other.md. 1 page still in the cloud, not checked for links: away.md.',
+      );
+    });
+
+    test('even when no link changed', () => {
+      const msg = buildRenameToastMessage(
+        { kind: 'rename', oldName: 'a', newName: 'b' },
+        summary({ edited_link_count: 0, edited_pages: [], in_cloud_pages: ['away.md', 'far.md'] }),
+      );
+      expect(msg).toBe('2 pages still in the cloud, not checked for links: away.md, far.md.');
+    });
+
+    test('names at most five', () => {
+      const pages = Array.from({ length: 7 }, (_, i) => `p${i}.md`);
+      const msg = buildRenameToastMessage({ kind: 'rename', oldName: 'a', newName: 'b' }, summary({ in_cloud_pages: pages }));
+      expect(msg).toContain('7 pages still in the cloud, not checked for links: p0.md, p1.md, p2.md, p3.md, p4.md +2.');
+    });
   });
 });

@@ -192,16 +192,12 @@ impl crate::sort::SortableLabel for SortRow {
 /// A folder's children in its listing's order: the home first, then pages and
 /// subfolders by the folder's resolved `sort:`, then the files that are not
 /// pages. `rows[i]` is `children[i]`'s row; `None` for a file that is not a page.
-fn in_listing_order(children: Vec<TreeNode>, rows: Vec<Option<SortRow>>) -> Vec<TreeNode> {
-    use crate::sort::{cmp_labels, resolve_folder_sort, sort_by_resolved};
+fn in_listing_order(folder: &str, children: Vec<TreeNode>, rows: Vec<Option<SortRow>>) -> Vec<TreeNode> {
+    use crate::sort::{cmp_labels, resolve_listing_sort, sort_by_resolved};
     let home = children.iter().position(|c| c.is_home);
-    let declared = home.and_then(|i| rows[i].as_ref()).and_then(|r| r.facts.sort.clone());
-    let folder = SortRow {
-        slot: 0, url_path: String::new(), stem: String::new(), match_name: String::new(), is_folder: true,
-        facts: TreeSortFacts { date: None, date_source: DateSource::None, home: false, order: None, sort: declared, label: String::new() },
-    };
+    let declared = home.and_then(|i| rows[i].as_ref()).and_then(|r| r.facts.sort.as_ref());
     let listed: Vec<&SortRow> = rows.iter().flatten().filter(|r| Some(r.slot) != home).collect();
-    let resolved = resolve_folder_sort(&folder, &listed);
+    let resolved = resolve_listing_sort(folder, declared, &listed);
     let mut order: Vec<usize> = home.into_iter().chain(sort_by_resolved(&listed, &resolved).into_iter().map(|r| r.slot)).collect();
     let mut files: Vec<usize> = (0..children.len()).filter(|&i| rows[i].is_none()).collect();
     files.sort_by(|&a, &b| cmp_labels(&children[a].name, &children[b].name).then_with(|| children[a].path.cmp(&children[b].path)));
@@ -343,7 +339,7 @@ fn folder_node(
     let node = TreeNode {
         name: name.to_string(), path: output_path(relative, options), is_dir: true,
         modified, publish_date: None, date_source: DateSource::None, is_home: false,
-        children: Some(in_listing_order(children, rows)), hidden, file_id: entry.and_then(|e| e.file_id.clone()), special: None,
+        children: Some(in_listing_order(relative, children, rows)), hidden, file_id: entry.and_then(|e| e.file_id.clone()), special: None,
     };
     (node, home_facts)
 }

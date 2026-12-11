@@ -617,7 +617,7 @@ fn seal_posts(root: &std::path::Path, posts: &[(&str, &str, &str, &str)]) -> Sea
         pending.register_page_meta(src, built_under(uid));
         built.articles.insert(format!("posts/{name}/"), syndicated(name, uid, title, words));
     }
-    pending.record_articles(std::sync::Arc::new(built));
+    pending.record_articles(std::sync::Arc::new(built), None);
     let sealed = pending.seal();
     let generations = MossPaths::new(root).generations_dir();
     std::fs::create_dir_all(&generations).unwrap();
@@ -669,7 +669,7 @@ pub(crate) fn seal_post_naming(root: &std::path::Path, own: Option<&[&str]>) -> 
     }
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), info);
-    pending.record_articles(std::sync::Arc::new(built));
+    pending.record_articles(std::sync::Arc::new(built), None);
     let sealed = pending.seal();
     let generations = MossPaths::new(root).generations_dir();
     std::fs::create_dir_all(&generations).unwrap();

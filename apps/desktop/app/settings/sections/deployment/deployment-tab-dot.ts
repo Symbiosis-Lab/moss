@@ -5,16 +5,14 @@
  * as they happen; this is what remains after that context is dismissed.
  *
  * It must agree with the deployment-setup panel, so its source is the live
- * `SetupSnapshot` emitted on `deployment-setup-state`; the deployment record
- * answers only when no setup session is active (dismissed or never run).
+ * `SetupSnapshot` emitted on `deployment-setup-state`. With no setup session
+ * (dismissed or never run) there is no mark: a past deploy alone needs
+ * nothing from the user.
  */
 import { listen, type UnlistenFn } from '../../../platform/listen';
 import { warn } from '@symbiosis-lab/moss-ui/ui/log';
 import { commands } from '../../../bindings';
-import type {
-  DeploymentStatus,
-  SetupSnapshot,
-} from '../../../bindings';
+import type { SetupSnapshot } from '../../../bindings';
 import {
   hasFailedProbe,
   isActiveSetup,
@@ -26,34 +24,19 @@ const EVENT_NAME = 'deployment-setup-state';
 export type DotState = 'live' | 'attention' | 'none';
 
 /**
- * Inputs for the pure derivation. Any of these may be null/undefined; we
- * derive a sensible state regardless.
- */
-interface DotInputs {
-  /** Latest `SetupSnapshot` from `deployment-setup-state`, or null if no
-   *  active setup session (dismissed or never started). */
-  snapshot: SetupSnapshot | null;
-  /** Last-known deployment status from `getDeploymentStatus`. Used as
-   *  fallback when the snapshot is absent. */
-  deployment: DeploymentStatus | null;
-}
-
-/**
  * In an active setup the canonical host decides: a sibling's failure, say apex
- * cert after www succeeded, doesn't take the check away.
+ * cert after www succeeded, doesn't take the check away. `snapshot` is null or
+ * the empty sentinel when no setup session is active.
  */
-export function deriveDotState(inputs: DotInputs): DotState {
-  if (isActiveSetup(inputs.snapshot)) {
-    if (isCanonicalLive(inputs.snapshot)) return 'live';
-    return hasFailedProbe(inputs.snapshot) ? 'attention' : 'none';
-  }
-  return inputs.deployment?.has_deployment ? 'live' : 'none';
+export function deriveDotState(snapshot: SetupSnapshot | null): DotState {
+  if (!isActiveSetup(snapshot)) return 'none';
+  if (isCanonicalLive(snapshot)) return 'live';
+  return hasFailedProbe(snapshot) ? 'attention' : 'none';
 }
 
 /**
  * Subscribes to `deployment-setup-state` and re-derives the dot state on
- * every snapshot. Also captures the one-shot deployment record for the
- * fallback path. Caller wires this to `SettingsTabs.updateDot`.
+ * every snapshot. Caller wires this to `SettingsTabs.updateDot`.
  *
  * Caller MUST call `stop()` on app teardown / before re-creating; this
  * unsubscribes the Tauri listener and short-circuits any pending fetches
@@ -62,17 +45,13 @@ export function deriveDotState(inputs: DotInputs): DotState {
 export class DeploymentTabDot {
   private unlisten: UnlistenFn | null = null;
   private snapshot: SetupSnapshot | null = null;
-  private deployment: DeploymentStatus | null = null;
   private stopped = false;
   private lastState: DotState | null = null;
 
-  constructor(
-    private projectPath: string,
-    private setState: (state: DotState) => void,
-  ) {}
+  constructor(private setState: (state: DotState) => void) {}
 
   /**
-   * Subscribe to the event BEFORE fetching the initial snapshot/config so we
+   * Subscribe to the event BEFORE fetching the initial snapshot so we
    * cannot miss a tick that lands between subscribe and fetch.
    */
   async start(): Promise<void> {
@@ -92,12 +71,7 @@ export class DeploymentTabDot {
     }
     this.unlisten = unlisten;
 
-    const [snapshotResult, deployResult] = await Promise.all([
-      commands.deploymentSetupGetSnapshot().catch(() => null),
-      this.projectPath
-        ? commands.getDeploymentStatus(this.projectPath).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+    const snapshotResult = await commands.deploymentSetupGetSnapshot().catch(() => null);
 
     if (this.stopped) return;
 
@@ -107,9 +81,6 @@ export class DeploymentTabDot {
       if (!this.snapshot) {
         this.snapshot = snapshotResult.data;
       }
-    }
-    if (deployResult && deployResult.status === 'ok') {
-      this.deployment = deployResult.data;
     }
 
     this.applyState();
@@ -129,10 +100,7 @@ export class DeploymentTabDot {
 
   private applyState(): void {
     if (this.stopped) return;
-    const state = deriveDotState({
-      snapshot: this.snapshot,
-      deployment: this.deployment,
-    });
+    const state = deriveDotState(this.snapshot);
     if (state === this.lastState) return;
     this.lastState = state;
     this.setState(state);

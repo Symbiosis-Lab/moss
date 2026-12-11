@@ -131,9 +131,9 @@ test("a wrapped masthead keeps the toggles at the end edge of the last row", asy
   baseURL,
 }) => {
   // The no-script fallback (nav-split.ts replaces it when scripts run), and a
-  // trail page's first paint. 1024px is well above the 48rem breakpoint, so the
+  // trail page's first paint. 800px is above the 48rem breakpoint and narrow enough that, with the header at site width, the
   // wrap comes from the trail's measured width alone.
-  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 1024, height: 900 } });
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: false, viewport: { width: 800, height: 900 } });
   const page = await newPage(context);
   await page.goto(
     "/programmes-and-long-form-reporting/field-notes-from-a-very-long-section-title/",
@@ -179,7 +179,7 @@ test("a wrapped masthead keeps the toggles at the end edge of the last row", asy
 test("the split after a trail page's first paint moves only the links and toggles", async ({ browser, baseURL, browserName }) => {
   test.skip(browserName !== "chromium", "layout-shift entries are Chromium's");
   const path = "/programmes-and-long-form-reporting/field-notes-from-a-very-long-section-title/";
-  const viewport = { width: 1024, height: 900 };
+  const viewport = { width: 800, height: 900 };
   const header = async (javaScriptEnabled: boolean) => {
     const context = await browser.newContext({ baseURL, javaScriptEnabled, viewport });
     const page = await newPage(context);
