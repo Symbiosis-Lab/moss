@@ -39,6 +39,9 @@ in    = ["docs"]
 "apply/" = "/"
 "zh-hans/apply/" = "/zh-hans/"
 "zh-hant/apply/" = "/zh-hant/"
+"docs/coming/" = "/docs/"
+"zh-hans/docs/coming/" = "/zh-hans/docs/"
+"zh-hant/docs/coming/" = "/zh-hant/docs/"
 # The docs moved into their groups; every former address keeps answering.
 "docs/ai/" = "/docs/on-the-web/ai/"
 "docs/deploy/" = "/docs/on-the-web/hosting/"

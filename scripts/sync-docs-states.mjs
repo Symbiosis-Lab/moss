@@ -2,7 +2,6 @@
 // Run node scripts/sync-docs-states.mjs after changing site/.moss/docs-states.json.
 // <!-- providers:hosting --> … <!-- /providers -->   available providers and verified plans on that page
 // <!-- row:obsidian --> … <!-- /row -->               one thing alone, under the text it belongs to
-// <!-- coming --> … <!-- /coming -->                  verified public roadmap, grouped by use
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 const SITE = new URL('../site/', import.meta.url);
 const check = process.argv.includes('--check');
@@ -37,12 +36,6 @@ function byLanguage(lang) {
   const on = (page) => things.filter((t) => t.page === page);
   const one = (id) => things.find((t) => t.id === id) ?? fail(`no "${id}" in states.json`);
   const heading = said(roadmapHeading);
-  const coming = () => {
-    const groups = Object.keys(pages).map(p => [p, on(p).filter(onRoadmap)]).filter(([, rows]) => rows.length);
-    return groups.length ? [`## ${heading}`, ...groups.map(([p, rows]) => (
-      groups.length === 1 ? list(rows, true) : `### ${said(pages[p])}\n\n${list(rows, true)}`
-    ))].join('\n\n') : '';
-  };
 
   for (const file of markdown(new URL(lang === 'en' ? 'docs/' : `${lang}/docs/`, SITE))) {
     const text = readFileSync(file, 'utf8');
@@ -53,8 +46,7 @@ function byLanguage(lang) {
         const upcoming = list(items.filter(onRoadmap), true);
         return wrap(a, [list(items.filter(available)), upcoming && `### ${heading}\n\n${upcoming}`].filter(Boolean).join('\n\n'), z);
       })
-      .replace(/(<!-- row:([\w-]+) -->)[\s\S]*?(<!-- \/row -->)/g, (_, a, id, z) => wrap(a, list([one(id)].filter(t => available(t) || onRoadmap(t))), z))
-      .replace(/(<!-- coming -->)[\s\S]*?(<!-- \/coming -->)/g, (_, a, z) => wrap(a, coming(), z));
+      .replace(/(<!-- row:([\w-]+) -->)[\s\S]*?(<!-- \/row -->)/g, (_, a, id, z) => wrap(a, list([one(id)].filter(t => available(t) || onRoadmap(t))), z));
     if (next !== text) {
       if (check) { console.error(file.pathname); stale++; }
       else writeFileSync(file, next);

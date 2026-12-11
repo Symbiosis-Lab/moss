@@ -83,4 +83,4 @@ Turn on [[Subscribers]] for email newsletters, and add [[Channels]] to send post
 
 Sites made for you: [symbiosis-lab.org →](https://symbiosis-lab.org)
 
-[[What's coming]] · [[Help]]
+[[Help]]
