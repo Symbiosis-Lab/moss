@@ -3,9 +3,9 @@
 # build change. The tag must match FFMPEG_VERSION in scripts/ffmpeg/build.sh,
 # so a release can only carry the version its build script pins.
 #
-# The release is created with --latest=false, and release.yml and
-# announce-release.yml ignore ffmpeg- tags, so this release neither publishes
-# packages nor announces a moss version.
+# The release is created with --latest=false, and release.yml and the daily
+# channel checks ignore ffmpeg- tags, so this release neither publishes
+# packages nor counts as a moss version.
 
 name: FFmpeg build
 
