@@ -479,23 +479,12 @@ pub(crate) fn shared_fontdb() -> std::sync::Arc<usvg::fontdb::Database> {
     kept_from_inter(&DB, |faces| build(Some(faces))).cloned().unwrap_or_else(|| build(None))
 }
 
-/// The Inter faces, regular and bold, from their brotli data packs; unpacked
-/// once, and only a good read is kept. A build reads this with `?` before
-/// drawing a card or a diagram, so a broken pack stops it.
+/// The Inter faces, regular and bold, from their brotli data packs. A build
+/// reads this with `?` before drawing a card or a diagram, so a broken pack
+/// stops it.
 pub(crate) fn inter_faces() -> Result<[&'static [u8]; 2], crate::infra::packs::PackError> {
-    use crate::infra::packs::{self, Pack};
-    static FACES: std::sync::OnceLock<[Vec<u8>; 2]> = std::sync::OnceLock::new();
-    if FACES.get().is_none() {
-        let unpack = |pack| -> Result<Vec<u8>, packs::PackError> {
-            let mut out = Vec::new();
-            brotli::BrotliDecompress(&mut std::io::Cursor::new(packs::get(pack)?), &mut out).expect("a pack that matches its digest unpacks");
-            Ok(out)
-        };
-        let faces = [unpack(Pack::InterRegular)?, unpack(Pack::InterBold)?];
-        let _ = FACES.set(faces);
-    }
-    let [regular, bold] = FACES.get().expect("set above");
-    Ok([regular, bold])
+    use crate::infra::packs::{unpacked, Pack};
+    Ok([unpacked(Pack::InterRegular)?, unpacked(Pack::InterBold)?])
 }
 
 /// The Inter faces for a reader that cannot stop a build (the desktop

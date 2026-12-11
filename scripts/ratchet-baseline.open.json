@@ -129,7 +129,7 @@
       "disposition": "permanent",
       "armed": true,
       "value": {
-        "crates/moss-build/Cargo.toml": 99,
+        "crates/moss-build/Cargo.toml": 98,
         "crates/moss-cli/Cargo.toml": 5,
         "crates/moss-core/Cargo.toml": 8,
         "crates/moss-bindings/Cargo.toml": 5,

@@ -1,6 +1,14 @@
 use super::*;
 use std::collections::BTreeSet;
 
+fn text(script: &SiteScript) -> &'static str {
+    std::str::from_utf8(script.bytes().unwrap()).unwrap()
+}
+
+fn emit_into(scripts: &ScriptAssets, assets: &SiteAssets, dir: &std::path::Path) -> Result<(), String> {
+    scripts.emit(assets, dir, &mut crate::build::manifest::PendingManifest::new(Default::default()))
+}
+
 fn all_page() -> PageFeatures {
     PageFeatures { scroll_rows: true, ..PageFeatures::default() }
 }
@@ -81,36 +89,25 @@ fn every_embedded_script_has_a_row() {
     );
 }
 
-/// hls.js is stored deflate-compressed (`flate!`) rather than `include_str!`-ed
-/// raw; the inflated bytes must be exactly the file on disk, or every emitted
-/// copy and its content hash silently change.
-#[test]
-fn compressed_hls_inflates_to_the_source_file() {
-    let hls = SITE_SCRIPTS.iter().find(|s| s.name == "hls").unwrap();
-    let on_disk = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(hls.dev_path),
-    )
-    .expect("read src/assets/js/hls.js");
-    assert_eq!((hls.source)(), on_disk, "inflated hls.js differs from the source file");
-}
-
 /// Every row must name a file that exists and is non-empty. An empty
 /// `include_str!` compiles fine and ships a script that does nothing.
 #[test]
 fn every_row_embeds_real_bytes() {
     for script in SITE_SCRIPTS {
         assert!(
-            !(script.source)().trim().is_empty(),
+            !text(script).trim().is_empty(),
             "script '{}' embeds nothing — is dev_path/source pointing at the right file?",
             script.name
         );
-        assert!(
-            script.dev_path.ends_with(&format!("{}.js", script.name)),
-            "script '{}' dev_path {:?} does not name it — the dev-mode read would load a \
-             different file than the release-mode embed, so hashes would differ by build mode",
-            script.name,
-            script.dev_path
-        );
+        if let Source::Text { dev_path, .. } = script.source {
+            assert!(
+                dev_path.ends_with(&format!("{}.js", script.name)),
+                "script '{}' dev_path {:?} does not name it — the dev-mode read would load a \
+                 different file than the release-mode embed, so hashes would differ by build mode",
+                script.name,
+                dev_path
+            );
+        }
     }
 }
 
@@ -202,7 +199,7 @@ fn every_lazy_chunk_is_an_es_module() {
     assert!(!lazy.is_empty(), "the lazy-chunk mechanism has no users left");
     for script in lazy {
         assert!(
-            (script.source)().contains("export{") || (script.source)().contains("export {"),
+            text(script).contains("export{") || text(script).contains("export {"),
             "{}.js must be built with format: \"esm\" in build-backend-scripts.mjs — an iife \
              bundle has no export for the dynamic import to destructure, and the feature \
              fails silently",
@@ -221,7 +218,7 @@ fn eager_bundles_are_not_es_modules() {
         // negatives: `!ends_with(…) || !contains(…)` passes vacuously the
         // moment esbuild emits `export {a};` with a space, which is exactly
         // when this guard would be needed.
-        let last = (script.source)().lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
+        let last = text(script).lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("");
         assert!(
             !last.trim_start().starts_with("export"),
             "'{}' ends with `{last}` — an ES module loaded by a classic <script src>, \
@@ -241,14 +238,14 @@ fn share_card_is_not_bundled_into_theme() {
     let theme = SITE_SCRIPTS.iter().find(|s| s.name == "theme").unwrap();
     let share = SITE_SCRIPTS.iter().find(|s| s.name == "share-card").unwrap();
     assert!(
-        !(theme.source)().contains("drawJustifiedWrappedLine"),
+        !text(theme).contains("drawJustifiedWrappedLine"),
         "theme.js contains the share-card text engine — something re-linked it statically"
     );
     assert!(
-        (theme.source)().len() < (share.source)().len() * 3,
+        text(theme).len() < text(share).len() * 3,
         "theme.js is {} bytes against share-card's {}; the split has regressed",
-        (theme.source)().len(),
-        (share.source)().len()
+        text(theme).len(),
+        text(share).len()
     );
 }
 
@@ -385,8 +382,7 @@ fn inline_scripts_are_written_into_the_page_not_emitted() {
     assert_eq!(inline.matches("</script").count(), 1, "the bytes must not close the tag early: {inline}");
     assert!(!inline.contains("<!--"), "a comment opener changes how the tag's end is parsed: {inline}");
     let dir = tempfile::tempdir().unwrap();
-    let mut pending = crate::build::manifest::PendingManifest::new(Default::default());
-    scripts.emit(&SiteAssets::default(), dir.path(), &mut pending).unwrap();
+    emit_into(&scripts, &SiteAssets::default(), dir.path()).unwrap();
     let names: Vec<String> = walkdir::WalkDir::new(dir.path())
         .into_iter()
         .filter_map(Result::ok)
@@ -394,4 +390,30 @@ fn inline_scripts_are_written_into_the_page_not_emitted() {
         .collect();
     assert!(!names.iter().any(|n| n.starts_with("nav-owned")), "{names:?}");
     assert!(names.iter().any(|n| n.starts_with("theme.")), "the emit ran: {names:?}");
+}
+
+/// A damaged hls pack stops a build that writes the video player, and a site
+/// with no video never opens the pack. The pack is kept per process, so this
+/// runs in a child with `MOSS_PACK_DIR` holding the damaged file.
+#[test]
+fn a_damaged_hls_pack_stops_only_a_site_with_video() {
+    let name = "build::emit::scripts::tests::a_damaged_hls_pack_stops_only_a_site_with_video";
+    let Some(dir) = std::env::var_os("MOSS_PACK_DIR") else {
+        let packs = tempfile::tempdir().unwrap();
+        std::fs::write(packs.path().join(Pack::Hls.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        assert!(child.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    };
+    assert!(std::path::Path::new(&dir).join(Pack::Hls.file_name()).exists());
+    let scripts = ScriptAssets::resolve();
+    let emit = |assets: &SiteAssets| emit_into(&scripts, assets, tempfile::tempdir().unwrap().path());
+    emit(&SiteAssets { video_ladder: false, ..all_on() }).expect("a site with no video builds");
+    let error = emit(&all_on()).expect_err("a damaged hls pack stops a site with video");
+    assert!(error.contains("streaming videos need") && error.contains("damaged"), "{error}");
 }

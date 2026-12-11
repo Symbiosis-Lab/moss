@@ -21,6 +21,7 @@ pub enum Pack {
     Pele,
     InterRegular,
     InterBold,
+    Hls,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
@@ -28,9 +29,10 @@ static PLACE_MAP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/d
 static PELE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/pele.global.js.br"));
 static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Regular.otf.br"));
 static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
+static HLS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/js/video/hls.js.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 4] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold];
+    pub const ALL: [Pack; 5] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -38,6 +40,7 @@ impl Pack {
             Pack::Pele => "pele",
             Pack::InterRegular => "inter-regular",
             Pack::InterBold => "inter-bold",
+            Pack::Hls => "hls",
         }
     }
 
@@ -47,6 +50,7 @@ impl Pack {
             Pack::PlaceMap => "maps of places",
             Pack::Pele => "diagrams",
             Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
+            Pack::Hls => "streaming videos",
         }
     }
 
@@ -57,6 +61,7 @@ impl Pack {
             Pack::Pele => "49801d014ee6af50f60e634fa1328bc2ad4f55e9edce753775a573ab04856cc1",
             Pack::InterRegular => "f4d323fd4e6969f2949c5a391804af2f850a867b7a1938ec501ade1a242d4c70",
             Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
+            Pack::Hls => "9e755dafd66a88393e3fab6dcdb4f929c0a98dff7737bb2ab103c5ead14f30d9",
         }
     }
 
@@ -72,6 +77,7 @@ impl Pack {
             Pack::Pele => "data/pele/pele.global.js.br",
             Pack::InterRegular => "src/assets/fonts/Inter-Regular.otf.br",
             Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
+            Pack::Hls => "src/assets/js/video/hls.js.br",
         }
     }
 
@@ -81,6 +87,7 @@ impl Pack {
             Pack::Pele => PELE,
             Pack::InterRegular => INTER_REGULAR,
             Pack::InterBold => INTER_BOLD,
+            Pack::Hls => HLS,
         }
     }
 }
@@ -117,6 +124,18 @@ pub fn get(pack: Pack) -> Result<&'static [u8], PackError> {
     }
     let bytes = load(pack, &candidates(pack), true)?;
     Ok(cell.get_or_init(|| bytes))
+}
+
+/// A brotli pack's bytes unpacked, kept per process like [`get`]: only a good read.
+pub fn unpacked(pack: Pack) -> Result<&'static [u8], PackError> {
+    static CELLS: [OnceLock<Vec<u8>>; Pack::ALL.len()] = [const { OnceLock::new() }; Pack::ALL.len()];
+    let cell = &CELLS[pack as usize];
+    if let Some(bytes) = cell.get() {
+        return Ok(bytes);
+    }
+    let mut out = Vec::new();
+    brotli::BrotliDecompress(&mut std::io::Cursor::new(get(pack)?), &mut out).expect("a pack that matches its digest unpacks");
+    Ok(cell.get_or_init(|| out))
 }
 
 /// The files that may hold the pack, in the order they are tried.
