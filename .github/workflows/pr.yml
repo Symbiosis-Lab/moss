@@ -461,6 +461,12 @@ jobs:
           node --test scripts/__tests__/check-workflows.test.mjs
           node scripts/check-workflows.mjs
 
+      - name: Release update files are checked against the key installed apps trust
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y minisign
+          node --test scripts/__tests__/verify-update-manifest.test.mjs
+
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs
 
