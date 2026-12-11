@@ -9,6 +9,10 @@
     "commit": "80e36c10b7a193bdded11d8191363fed68dc9e80",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
+  "app_composer_source": {
+    "commit": "7f3bb3f8c01e4da5a4c9f26813737703b1107ff0",
+    "generator": "apps/desktop/scripts/docs-app/build.mjs"
+  },
   "engine_source": {
     "commit": "c3179989a2b02a75f4c19b364d33ef5cdd71c6d2",
     "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"

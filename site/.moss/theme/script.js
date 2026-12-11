@@ -24,7 +24,7 @@
 // <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
 // `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor goes after the title
 // where the stylesheet sets it beside the text, after the first paragraph where the window is
-// narrower. The whole window takes the place of the still after its first ▶, which ends the
+// narrower. Any other surface follows the paragraph of its first ▶. The whole window takes the place of the still after its first ▶, which ends the
 // sentence that introduces it. demo.css hides a
 // link that was never upgraded.
 const sceneLinks = [...document.querySelectorAll('article a[href^="#scene="]')];
@@ -65,6 +65,9 @@ if (sceneLinks.length > 0) {
       if (kind === 'editor') {
         const beside = matchMedia('(min-width: 1100px)').matches;
         article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
+      } else if (kind !== 'window') {
+        // Any other surface follows the paragraph its first ▶ ends, at the column's width.
+        article.querySelector('moss-demo-marker')?.closest('p')?.after(frame);
       }
     })
     .catch((error) => {

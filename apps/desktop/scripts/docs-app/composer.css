@@ -1,0 +1,5 @@
+/* Every send here is refused, and the note beside the button says what it needs: the banner would
+   only repeat it as the refused command's name. */
+.moss-composer__banner {
+  display: none;
+}

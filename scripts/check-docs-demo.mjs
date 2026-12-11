@@ -673,11 +673,11 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
 const UNNAMED_FIELDS = /Missing chip label key: chip\.(color|members|syndicate)\.label/;
 async function checkEveryMarkerPlaysToDone(browser, engine) {
   const problems = [];
-  // A window scene plays in <moss-window-demo>, which the live-window rows below check.
+  // A window or composer scene plays in its own frame, which its rows below check.
   const editorPages = [];
   for (const { path, markers: all } of DEMO_PAGES) {
     const markers = [];
-    for (const name of all) if ((await sceneData(name)).surface !== 'window') markers.push(name);
+    for (const name of all) if (((await sceneData(name)).surface ?? 'editor') === 'editor') markers.push(name);
     if (markers.length) editorPages.push({ path, markers });
   }
   for (const { path, markers } of editorPages) for (const width of [1440, 1100, 390]) {
@@ -1234,17 +1234,77 @@ const WINDOW_TESTS = {
   },
 };
 
+// The email composer on Subscribers: its scene, its two refused sends, and its fit, per language,
+// width and theme.
+const COMPOSER_SCENE = 'composer-send';
+const COMPOSER_TESTS = {
+  async 'composer-send'(browser, engine) {
+    const { text } = (await sceneData(COMPOSER_SCENE)).steps[0].write;
+    for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
+      const at = `[${engine}] ${locale} ${width} ${colorScheme}`;
+      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(COMPOSER_SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      assert(path, `${at}: no built page carries the ${COMPOSER_SCENE} scene`);
+      const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+      try {
+        await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+        const demo = page.locator('moss-composer-demo');
+        await demo.scrollIntoViewIfNeeded({ timeout: 15000 });
+        await clickMarker(page, COMPOSER_SCENE);
+        await page.waitForFunction(() => document.querySelector('moss-composer-demo')?.phase === 'done', null, { timeout: 30000 });
+        const frame = page.frameLocator('moss-composer-demo iframe');
+        const seen = await page.evaluate(() => {
+          const el = document.querySelector('moss-composer-demo');
+          const doc = el.querySelector('iframe').contentDocument;
+          const r = el.getBoundingClientRect();
+          const column = el.parentElement.getBoundingClientRect();
+          return {
+            send: doc.querySelector('[data-action="send-now"]')?.textContent,
+            recap: !!doc.querySelector('.moss-composer__recap'),
+            body: doc.querySelector('.moss-composer__body .cm-content')?.textContent,
+            fits: r.left >= column.left - 1 && r.right <= column.right + 1 && r.right <= innerWidth,
+            pageScrolls: document.documentElement.scrollWidth > innerWidth,
+            frameScrolls: doc.documentElement.scrollWidth > doc.documentElement.clientWidth,
+            dark: doc.documentElement.dataset.theme === 'dark',
+          };
+        });
+        const typed = text[locale].trim();
+        assert(seen.send?.includes('248') && seen.recap && seen.body?.includes(typed), `${at}: the scene did not type and open the recap: ${JSON.stringify(seen)}`);
+        assert(seen.fits && !seen.pageScrolls && !seen.frameScrolls, `${at}: the composer overflows: ${JSON.stringify(seen)}`);
+        assert(seen.dark === (colorScheme === 'dark'), `${at}: the composer's theme is not the page's`);
+        const want = string(locale, 'refusedSend');
+        const note = () => page.evaluate(() => {
+          const doc = document.querySelector('moss-composer-demo iframe').contentDocument;
+          return { note: doc.querySelector('.docs-window-refusal')?.textContent ?? null, leaked: /email_send/.test(doc.body.innerText) };
+        });
+        await frame.locator('[data-action="recap-send"]').click();
+        let after = await note();
+        assert(after.note === want && !after.leaked, `${at}: Send now: ${JSON.stringify(after)}`);
+        await frame.locator('[data-action="recap-back"]').click();
+        await frame.locator('[data-action="send-test"]').click();
+        after = await note();
+        assert(after.note === want && !after.leaked, `${at}: Send test: ${JSON.stringify(after)}`);
+        await frame.locator('.moss-composer__body .cm-content').click();
+        await page.keyboard.type('Z');
+        const body = await frame.locator('.moss-composer__body .cm-content').textContent();
+        assert(body.includes('Z'), `${at}: after the refused sends, typing does not reach the letter`);
+      } finally {
+        await page.close();
+      }
+    }
+  },
+};
+
 // The spec file is the list: a row without a test, or a test without a row, is red.
 const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
 function checkInteractionSpec() {
-  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `(window-[a-z-]+)` \|/gm)].map(([, id]) => id);
-  const tests = Object.keys(WINDOW_TESTS);
+  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|composer)-[a-z-]+)` \|/gm)].map(([, id]) => id);
+  const tests = Object.keys({ ...WINDOW_TESTS, ...COMPOSER_TESTS });
   const problems = [
     ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),
     ...tests.filter((id) => !rows.includes(id)).map((id) => `the test "${id}" has no row in the spec`),
     ...rows.filter((id, i) => rows.indexOf(id) !== i).map((id) => `the spec lists "${id}" twice`),
   ];
-  assert(problems.length === 0, `docs-demo-interactions.md and the window tests disagree: ${problems.join('; ')}`);
+  assert(problems.length === 0, `docs-demo-interactions.md and the window and composer tests disagree: ${problems.join('; ')}`);
 }
 
 async function withBrowser(launcher, fn) {
@@ -1275,7 +1335,7 @@ const CHECKS = [
   checkPageEdges,
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
-  ...Object.entries(WINDOW_TESTS).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
+  ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
 const failures = [];
