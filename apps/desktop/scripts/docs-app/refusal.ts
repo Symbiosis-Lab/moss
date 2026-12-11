@@ -13,11 +13,13 @@ const KEY: Record<RefusalKind, string> = {
   'open-external': 'refusedOpenExternal',
 };
 
-/** A refusal posted by a surface in a frame, which has its own stub: `{ mossRefusal: { cmd, kind } }`. */
+const isKind = (kind: unknown): kind is RefusalKind => typeof kind === 'string' && (REFUSAL_KINDS as readonly string[]).includes(kind);
+
+/** A refusal posted by a surface in a frame: `{ mossRefusal: { cmd, kind } }`. Anything else is null. */
 function postedKind(data: unknown): RefusalKind | null {
-  const kind = (data as { mossRefusal?: { kind?: unknown } } | null)?.mossRefusal?.kind;
-  if (kind === undefined) return null;
-  return REFUSAL_KINDS.includes(kind as RefusalKind) ? (kind as RefusalKind) : 'in-app';
+  const posted = typeof data === 'object' && data !== null && 'mossRefusal' in data ? data.mossRefusal : null;
+  const kind = typeof posted === 'object' && posted !== null && 'kind' in posted ? posted.kind : null;
+  return isKind(kind) ? kind : null;
 }
 
 /** The control's box in this document's coordinates, adding each pane between it and this document. */
@@ -59,7 +61,9 @@ export function showRefusal(kind: RefusalKind, pressed: Element, lang: string): 
 export function noteRefusals(lang: string): (doc: Document | null) => void {
   let pressed: Element | null = null;
   let note: HTMLElement | null = null;
+  const panes = new Set<MessageEventSource>();
   const watch = (doc: Document | null): void => {
+    if (doc && doc !== document && doc.defaultView) panes.add(doc.defaultView);
     const input = (event: Event): void => {
       note?.remove();
       note = null;
@@ -72,11 +76,15 @@ export function noteRefusals(lang: string): (doc: Document | null) => void {
     if (!pressed?.isConnected) return;
     note?.remove();
     note = showRefusal(kind, pressed, lang);
+    // A press earns one note, so a background command refused later (a poll, a pane's startup
+    // call) never lands beside a control that did not cause it.
+    pressed = null;
   };
   watch(document);
   onRefusal((r) => show(r.kind));
   addEventListener('message', (event) => {
-    const kind = event.origin === location.origin ? postedKind(event.data) : null;
+    const fromPane = event.origin === location.origin && event.source !== null && panes.has(event.source);
+    const kind = fromPane ? postedKind(event.data) : null;
     if (kind) show(kind);
   });
   return watch;

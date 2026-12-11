@@ -1207,10 +1207,40 @@ const WINDOW_TESTS = {
       const want = string('en', 'refusedPublish');
       const seen = await note();
       assert(seen && seen.text === want && seen.inside && seen.gap <= 12, `[${engine}] pressing Publish: ${JSON.stringify(seen)}`);
+      // A refusal no press caused, as a pane's background call posts it, earns no note of its own.
+      await editorBody(page).evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'poll', kind: 'in-app' } }, location.origin));
+      await page.waitForTimeout(300);
+      const notes = await inWindow(page, ({ shellDoc }) => shellDoc.querySelectorAll('.docs-window-refusal').length);
+      assert(notes === 1 && (await note())?.text === want, `[${engine}] a background refusal after the press: ${notes} notes, ${JSON.stringify(await note())}`);
       await page.waitForTimeout(3000);
       assert((await note())?.text === want, `[${engine}] the note went before the reader's next input`);
       await editorBody(page).click();
       assert(!(await note()), `[${engine}] the note stayed after a click in the editor`);
+    });
+  },
+
+  // A pane posts its refusal to the window, which shows the note beside the control inside the pane.
+  // The preview sits right of the editor, so only a note placed through the pane's offset lands by it.
+  async 'window-refusal-pane'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      if (await inWindow(page, ({ shellDoc }) => shellDoc.body.classList.contains('docs-window-stacked'))) return;
+      // A click would land in the page inside; the press goes to the pane's own frame element.
+      const control = previewFrame(page).locator('iframe');
+      await control.dispatchEvent('pointerdown');
+      await control.evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'open_external', kind: 'open-external' } }, location.origin));
+      const seen = await waitWindow(page, ({ shellDoc, host, pane }) => {
+        const shown = shellDoc.querySelector('.docs-window-refusal');
+        if (!shown) return null;
+        const outer = host.getBoundingClientRect();
+        const c = pane.getBoundingClientRect();
+        const r = shown.getBoundingClientRect();
+        const top = outer.top + c.top;
+        const left = outer.left + c.left;
+        const middle = (r.left + r.right) / 2;
+        return { text: shown.textContent, gap: Math.max(r.top - (top + c.height), top - r.bottom), over: middle >= left && middle <= left + c.width };
+      }, undefined, 5000);
+      assert(seen.text === string('en', 'refusedOpenExternal') && seen.gap >= 0 && seen.gap <= 12 && seen.over, `[${engine}] a refusal from the preview pane: ${JSON.stringify(seen)}`);
     });
   },
 
