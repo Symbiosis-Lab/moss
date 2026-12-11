@@ -227,12 +227,19 @@ fn hold(path: &Path, mut contended: impl FnMut(&std::fs::File) -> Result<bool, S
     let mut reopens = 0u32;
     loop {
         let file = open_lock_file(path)?;
-        match file.try_lock() {
+        let attempt = || file.try_lock();
+        #[cfg(test)]
+        let attempt = || injected_lock_error().map_or_else(attempt, |e| Err(std::fs::TryLockError::Error(e)));
+        match attempt() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
                 if !contended(&file)? {
                     return Ok(None);
                 }
+            }
+            Err(std::fs::TryLockError::Error(e)) if cannot_lock_here(&e) => {
+                log::info!("cannot lock {}: {e}; going on without the lock", path.display());
+                return Ok(Some(Held { file, path: path.to_path_buf() }));
             }
             Err(e) => return Err(format!("lock {}: {e}", path.display())),
         }
@@ -397,6 +404,32 @@ pub fn last_promoted_epoch(folder: &Path) -> u64 {
 pub fn record_promotion(generations: &Path, id: &str, locked_at: u64) -> Result<(), String> {
     let json = serde_json::to_string(&PromotionRecord { locked_at }).map_err(|e| e.to_string())?;
     crate::infra::atomic_write::write_atomic(&promotion_record_path(generations, id), &json)
+}
+
+/// Whether `e` means this filesystem has no working locks at all (a network
+/// share without a lock manager, WASI), as opposed to one lock attempt
+/// failing. Only then may work go on unlocked. Raw errnos as well as the
+/// kind: macOS's `ENOTSUP` and `ENOLCK` map to no specific `ErrorKind`.
+/// On such a filesystem two processes can hold the same folder lock at once.
+pub(crate) fn cannot_lock_here(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOLCK)) {
+        return true;
+    }
+    e.kind() == std::io::ErrorKind::Unsupported
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Test-only: errors the next lock attempts on this thread (folder locks
+    /// and build-store locks alike) return instead of locking, in order.
+    pub(crate) static INJECTED_LOCK_ERRORS: std::cell::RefCell<std::collections::VecDeque<std::io::Error>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+}
+
+#[cfg(test)]
+pub(crate) fn injected_lock_error() -> Option<std::io::Error> {
+    INJECTED_LOCK_ERRORS.with(|q| q.borrow_mut().pop_front())
 }
 
 #[cfg(test)]

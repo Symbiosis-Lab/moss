@@ -2,6 +2,13 @@ use super::*;
 
 use crate::infra::home::with_moss_home;
 
+fn with_injected_lock_errors<T>(errors: Vec<std::io::Error>, f: impl FnOnce() -> T) -> T {
+    INJECTED_LOCK_ERRORS.with(|q| *q.borrow_mut() = errors.into());
+    let out = f();
+    INJECTED_LOCK_ERRORS.with(|q| q.borrow_mut().clear());
+    out
+}
+
 /// Two spellings of the same folder — its canonical absolute form and a
 /// relative path through `..` — must name the same lock file. This is the
 /// whole reason [`name_for`](crate::infra::folder_store::name_for) canonicalizes before hashing rather than
@@ -326,4 +333,23 @@ fn the_sweep_leaves_a_lock_another_process_holds() {
     assert_eq!(removed, litter.len());
     let left: Vec<_> = litter.iter().filter(|p| p.exists()).collect();
     assert!(left.is_empty(), "the sweep left unheld files: {left:?}");
+}
+
+/// A filesystem with no locks at all still builds: the lock is held without
+/// one, as the build store's own locks are. A lock someone else holds still
+/// reads as busy, and any other lock error still fails.
+#[test]
+fn a_filesystem_without_locks_still_takes_the_folder_lock() {
+    with_moss_home(|_home| {
+        let tmp = tempfile::tempdir().unwrap();
+        let held = with_injected_lock_errors(vec![std::io::Error::from(std::io::ErrorKind::Unsupported)], || try_acquire_named(tmp.path(), "build"));
+        assert!(matches!(held, Ok(Some(_))), "{held:?}");
+        drop(held);
+
+        let failed = with_injected_lock_errors(vec![std::io::Error::other("transient")], || try_acquire_named(tmp.path(), "build"));
+        assert!(failed.is_err(), "an unexpected lock error must still fail");
+
+        let _theirs = try_acquire_named(tmp.path(), "build").unwrap().unwrap();
+        assert!(matches!(try_acquire_named(tmp.path(), "build"), Ok(None)));
+    });
 }
