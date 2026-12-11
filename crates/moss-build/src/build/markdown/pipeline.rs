@@ -695,7 +695,7 @@ pub fn process_markdown_file(
     // decimal mark both depend on it.
     let format = moss_core::fields::PageFormat {
         lang: doc_lang.as_bcp47_attr(),
-        decimal: crate::build::components::field_text::decimal_mark(doc_lang),
+        decimal: moss_core::fields::text::decimal_mark(doc_lang),
     };
     let (declared, field_errors, declared_written) = match &field_source {
         Some(source) => {

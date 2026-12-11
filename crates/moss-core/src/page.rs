@@ -44,9 +44,9 @@ pub struct SiteBundle {
     pub schema: Option<crate::schema::ContentSchema>,
     #[serde(default)]
     pub declared_name_lists: Vec<String>,
-    /// The site's `[fields.<name>]` declarations, as schema fields.
+    /// The site's `[fields.<name>]` declarations, in declaration order.
     #[serde(default)]
-    pub declared_fields: Vec<(String, crate::schema::FieldDefinition)>,
+    pub declared_fields: Vec<crate::fields::FieldDecl>,
     /// The term kinds, resolved from `[terms]` in the site language.
     #[serde(default)]
     pub terms: Vec<crate::terms::kinds::TermKind>,
@@ -106,18 +106,24 @@ pub struct BundlePlugin {
 }
 
 impl SiteBundle {
+    /// The declarations as the schema takes them.
+    pub fn field_definitions(&self) -> Vec<(String, crate::schema::FieldDefinition)> {
+        self.declared_fields.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect()
+    }
+
     /// The inputs a check or render takes, composing the schema if the bundle has none.
     pub fn inputs(self) -> SiteInputs {
+        let definitions = self.field_definitions();
         let schema = self.schema.unwrap_or_else(|| {
             let plugins: Vec<_> = self.plugins.iter()
                 .map(|p| crate::schema::PluginSchema { name: &p.name, fields: Some(&p.fields) })
                 .collect();
-            crate::schema::compose_schema(&self.declared_name_lists, &self.declared_fields, &plugins, &self.listing_styles).0
+            crate::schema::compose_schema(&self.declared_name_lists, &definitions, &plugins, &self.listing_styles).0
         });
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))
         }));
-        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, children_count: self.children_count, root_name: None, now: String::new() }
+        SiteInputs { files: self.files, notes: self.notes, schema, lang: self.lang, blocks, terms: self.terms, field_decls: self.declared_fields, children_count: self.children_count, root_name: None, now: String::new() }
     }
 }
 
@@ -135,6 +141,8 @@ pub struct SiteInputs {
     pub blocks: block_names::BlockNames,
     /// The site's term kinds.
     pub terms: Vec<crate::terms::kinds::TermKind>,
+    /// The site's `[fields.<name>]` declarations, which a listing's cards draw by their `card`.
+    pub field_decls: Vec<crate::fields::FieldDecl>,
     /// `[site].children_count` as language pairs: what a listing's cards
     /// count in when its page sets no `children_count:`.
     pub children_count: Vec<(String, String)>,

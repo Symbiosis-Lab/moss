@@ -1,6 +1,6 @@
 //! Pure reading of term kinds and their name-list fields.
 use std::collections::BTreeMap;
-use crate::page::site_config::{read, read_count, ConfigValue};
+use crate::page::site_config::{read, read_count, ConfigTable, ConfigValue};
 use super::{AUTHOR_NS, TAGS_NS};
 
 /// The two built-in namespaces and the field each one carries by default.
@@ -76,7 +76,7 @@ impl RawKind {
     /// Any other table with no `fields` array is skipped with a warning: a kind
     /// that names no fields would derive nothing, and is more likely a typo
     /// (`field = [...]`) than an intentional no-op.
-    pub(crate) fn read(key: &str, table: &BTreeMap<String, ConfigValue>, warnings: &mut Vec<String>) -> Option<Self> {
+    pub(crate) fn read(key: &str, table: &ConfigTable, warnings: &mut Vec<String>) -> Option<Self> {
         let path = format!("[terms.{key}]");
         let declared = table.get("fields").and_then(ConfigValue::array);
         let keeps_builtin_field = !table.contains_key("fields") && BUILTIN_DEFAULT_FIELDS.iter().any(|(ns, _)| *ns == key);

@@ -3,10 +3,10 @@
 //! The frontmatter holds the fact; this module decides how it reads for a
 //! language and precision, so an author never writes a format. Pure: no I/O.
 
-use moss_core::i18n::dates::{format_display_date, month_name};
+use crate::i18n::dates::{format_display_date, month_name};
 use crate::i18n::{t, Language};
-use moss_core::date::{EdtfDate, Precision, Qualifier};
-use moss_core::fields::{DecimalMark, TypedValue};
+use crate::date::{EdtfDate, Precision, Qualifier};
+use super::{DecimalMark, FieldDecl, LinkTarget, PageLink, TypedValue};
 
 /// The decimal mark a language writes numbers with. Parsing a count and
 /// displaying one both read it from here, so a page's numbers round-trip.
@@ -117,7 +117,7 @@ fn group_digits(digits: &str, sep: char) -> String {
     out
 }
 
-pub(crate) fn number_text(n: &serde_json::Number, lang: Language) -> String {
+pub fn number_text(n: &serde_json::Number, lang: Language) -> String {
     match n.as_f64() {
         Some(x) => count_text(x, None, lang).0,
         None => n.to_string(),
@@ -160,6 +160,29 @@ pub fn value_text(v: &TypedValue, lang: Language, typesetting: Option<&str>) -> 
     }
 }
 
+/// A page link's text: its alias, else the last segment of a page's name, or an
+/// outside address's host and path.
+pub fn link_name(link: &PageLink) -> &str {
+    if let Some(alias) = link.alias.as_deref() {
+        return alias;
+    }
+    match &link.target {
+        LinkTarget::Page(name) => name.rsplit('/').next().unwrap_or(name),
+        LinkTarget::Outside(url) => {
+            let rest = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+            let rest = rest.strip_prefix("www.").unwrap_or(rest);
+            rest.split(['?', '#']).next().unwrap_or(rest).trim_end_matches('/')
+        }
+    }
+}
+
+/// A text value as inline markup: `*x*`, `_x_`, `**x**` and `` `x` `` become emphasis and code, a link keeps its words and drops its target, the rest is escaped.
+/// The one place a text field's markdown is read, for a card and a placed field alike.
+/// The built-in `title` part of a group stays plain: it is the page's label, not an author's markup.
+pub fn text_html(decl: &FieldDecl, v: &TypedValue, lang: Language, typesetting: Option<&str>) -> Option<String> {
+    (matches!(v, TypedValue::Text(_)) && decl.name != "title").then(|| crate::page::excerpt::render_description_html_in_link(&value_text(v, lang, typesetting)))
+}
+
 #[cfg(test)]
-#[path = "field_text_tests.rs"]
+#[path = "text_tests.rs"]
 mod tests;

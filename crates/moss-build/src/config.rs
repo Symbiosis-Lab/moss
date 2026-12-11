@@ -44,11 +44,8 @@ pub mod services;
 pub mod site_identity;
 pub mod site_settings;
 
-use moss_core::page::site_config::{ConfigValue, CoreConfig};
+use moss_core::page::site_config::{ConfigTable, ConfigValue, CoreConfig};
 use toml::Value;
-
-/// The keys a `[fields.<name>]` table may set.
-pub(crate) const FIELD_KEYS: &[&str] = &["type", "of", "place", "label", "text", "in", "card", "until", "pictures"];
 
 /// The parsed contents of one `.moss/config.toml`.
 ///
@@ -69,10 +66,9 @@ pub struct ConfigFile {
     root: toml::Table,
     core: CoreConfig,
     warnings: Vec<String>,
-    /// Keys of the tables whose written order matters, in the order the file
-    /// writes them, by dotted path (`terms`, `fields.kind.of`). `root` reads
-    /// tables back sorted by key, so this is the only record of that order.
-    key_orders: std::collections::BTreeMap<String, Vec<String>>,
+    /// The migrated config in core's value shape, tables in the order the file
+    /// writes them; `root` reads tables back sorted by key.
+    written: ConfigValue,
 }
 
 impl ConfigFile {
@@ -105,8 +101,10 @@ impl ConfigFile {
         if let Err(e) = crate::config::migrations::migrate_to_current(&mut table) {
             log::info!(target: "config", "in-memory config migration failed, reading raw values: {e}");
         }
-        let (core, warnings) = CoreConfig::from_value(&core_table(&table));
-        Ok(Self { root: table, core, warnings, key_orders: written_key_orders(text) })
+        let doc = text.parse::<toml_edit::Document>().ok();
+        let written = ConfigValue::Table(core_table(&table, doc.as_ref().map(|doc| doc.as_table() as &dyn toml_edit::TableLike)));
+        let (core, warnings) = CoreConfig::from_value(&written);
+        Ok(Self { root: table, core, warnings, written })
     }
 
     /// The config of a project that has none — every lookup answers `None`.
@@ -120,7 +118,7 @@ impl ConfigFile {
             root: toml::Table::new(),
             core: Default::default(),
             warnings: Vec::new(),
-            key_orders: Default::default(),
+            written: ConfigValue::Table(Default::default()),
         }
     }
 
@@ -356,18 +354,18 @@ impl ConfigFile {
     /// Whether a kind has a root page to link is decided later, from the terms
     /// the site actually has (`TermIndex::nav_entries`).
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
-        let mut nav: Vec<_> = self.core.terms_nav().into_iter()
-            .map(|(key, order)| (self.written_position("terms", &key), key, order))
-            .collect();
-        nav.sort();
-        nav.into_iter().map(|(_, key, order)| (key, order)).collect()
+        self.core.terms_nav()
     }
 
     /// The `[map.layers.<name>]` tables in written order. An error names the
     /// table and key that is wrong; the build stops on it. `source` and a
     /// missing `bbox` are settled later by [`map_layers::resolve_layers`].
     pub fn map_layers(&self) -> Result<Vec<map_layers::MapLayer>, String> {
-        map_layers::parse_layers(self.root.get("map"), |name| self.written_position("map.layers", name))
+        let order: Vec<&String> = match self.written.table().and_then(|root| root.get("map")?.table()?.get("layers")?.table()) {
+            Some(layers) => layers.keys().collect(),
+            None => Vec::new(),
+        };
+        map_layers::parse_layers(self.root.get("map"), |name| order.iter().position(|key| *key == name).unwrap_or(usize::MAX))
     }
 
     /// The `[redirects]` table: old address, new address, as the author wrote
@@ -392,346 +390,44 @@ impl ConfigFile {
         pairs
     }
 
-    /// `key` of `sub` as a list of strings; `table` names `sub` in a problem
-    /// (`fields.kind`). A non-list value is one problem and yields nothing; a
-    /// non-string item is one problem and is skipped.
-    fn string_list(sub: &toml::Table, key: &str, table: &str, problems: &mut Vec<String>) -> Vec<String> {
-        match sub.get(key) {
-            None => Vec::new(),
-            Some(Value::Array(items)) => items
-                .iter()
-                .filter_map(|item| match item.as_str() {
-                    Some(s) => Some(s.to_string()),
-                    None => {
-                        problems.push(format!("[{table}] `{key}` must hold strings; skipping {item}"));
-                        None
-                    }
-                })
-                .collect(),
-            Some(_) => {
-                problems.push(format!("[{table}] `{key}` must be a list of strings; ignoring it"));
-                Vec::new()
-            }
-        }
-    }
-
-    /// Where `key` sits among the keys of the table at `path`, as the file
-    /// writes them; keys the file did not order come last.
-    fn written_position(&self, path: &str, key: &str) -> usize {
-        self.key_orders.get(path).and_then(|keys| keys.iter().position(|k| k == key)).unwrap_or(usize::MAX)
-    }
-
     /// The `[fields.<name>]` declarations, and one problem string for each
-    /// table or key the build cannot use. The caller reports the problems once
-    /// per build. A declaration with a bad `place` or an unknown key is kept;
-    /// one with a bad type or a built-in name is dropped.
+    /// table or key the build cannot use, the `label` problems included. The
+    /// caller reports the problems once per build; core's reader says which
+    /// declarations are kept.
     pub fn field_decls(&self) -> (Vec<moss_core::fields::FieldDecl>, Vec<String>) {
-        use moss_core::fields::{CardSlot, Choice, FieldDecl, FieldKind};
-        let mut decls = Vec::new();
-        let mut problems = Vec::new();
-        let Some(value) = self.root.get("fields") else {
-            return (decls, problems);
-        };
-        let Some(table) = value.as_table() else {
-            problems.push("[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
-            return (decls, problems);
-        };
-        let raw_kinds = self.terms_kinds();
-        let (labels, label_problems) = self.field_labels(&raw_kinds);
-        problems.extend(label_problems);
-        let (name_lists, _) = moss_core::terms::config::declared_name_list_fields(&raw_kinds);
-        let label_of = |name: &str| labels.get(name).cloned().unwrap_or_default();
-        let mut written: Vec<_> = table.iter().collect();
-        written.sort_by_key(|(name, _)| self.written_position("fields", name));
-        for (name, value) in written {
-            let Some(sub) = value.as_table() else {
-                problems.push(format!("[fields.{name}] must be a table; ignoring it"));
-                continue;
-            };
-            if moss_core::schema_fields::builtin_field(name).is_some() {
-                if !moss_core::schema_fields::PLACEABLE_BUILTINS.contains(&name.as_str()) {
-                    problems.push(format!(
-                        "[fields.{name}] is a moss field and cannot be redeclared; of moss's fields only {} can take a place",
-                        moss_core::schema_fields::PLACEABLE_BUILTINS.join(", ")
-                    ));
-                    continue;
-                }
-                for (key, value) in sub {
-                    if !matches!(key.as_str(), "place" | "label")
-                        && !(name == "tagline" && key == "type" && value.as_str() == Some("text"))
-                    {
-                        problems.push(format!(
-                            "[fields.{name}] has \"{key}\"; built-in fields take only place and label"
-                        ));
-                    }
-                }
-                let place = Self::declared_place(sub, name, FieldKind::Text, &mut problems);
-                decls.push(FieldDecl { name: name.clone(), place, label: label_of(name), ..Default::default() });
-                continue;
-            }
-            let Some(type_name) = sub.get("type").and_then(|v| v.as_str()) else {
-                // A name list's label is its role on the kind that reads it; the kind is its type.
-                if name_lists.contains(name) {
-                    continue;
-                }
-                problems.push(format!("[fields.{name}] has no type; one of: {}", FieldKind::names().join(", ")));
-                continue;
-            };
-            let Some(kind) = FieldKind::from_name(type_name) else {
-                problems.push(format!(
-                    "[fields.{name}] has an unknown type \"{type_name}\"; one of: {}",
-                    FieldKind::names().join(", ")
-                ));
-                continue;
-            };
-            for key in sub.keys() {
-                if !FIELD_KEYS.contains(&key.as_str()) {
-                    problems.push(format!("[fields.{name}] has an unknown key \"{key}\""));
-                }
-            }
-            let of = if kind == FieldKind::Group { Self::string_list(sub, "of", &format!("fields.{name}"), &mut problems) } else { Vec::new() };
-            let choices = match (kind, sub.get("of")) {
-                (FieldKind::Choice, None) => {
-                    problems.push(format!("[fields.{name}] is a choice and needs `of`, a list or a table of labels"));
-                    continue;
-                }
-                (FieldKind::Choice, Some(Value::Array(_))) => Self::string_list(sub, "of", &format!("fields.{name}"), &mut problems)
-                    .into_iter()
-                    .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v)] })
-                    .collect(),
-                (FieldKind::Choice, Some(Value::Table(values))) => {
-                    let path = format!("fields.{name}.of");
-                    let mut written: Vec<_> = values.iter().collect();
-                    written.sort_by_key(|(v, _)| self.written_position(&path, v));
-                    written
-                        .into_iter()
-                        .filter_map(|(v, label)| match core_value(label).labels() {
-                            Some(labels) => Some(Choice { value: v.clone(), labels }),
-                            None => {
-                                problems.push(format!(
-                                    "[fields.{name}] label for \"{v}\" must be a string or a table of language labels; skipping it"
-                                ));
-                                None
-                            }
-                        })
-                        .collect()
-                }
-                (FieldKind::Choice, Some(_)) => {
-                    problems.push(format!("[fields.{name}] `of` must be a list or a table of labels"));
-                    continue;
-                }
-                (FieldKind::Group, _) => Vec::new(),
-                (_, Some(_)) => {
-                    problems.push(format!("[fields.{name}] has `of`, which only a choice or a group takes; ignoring it"));
-                    Vec::new()
-                }
-                (_, None) => Vec::new(),
-            };
-            let place = Self::declared_place(sub, name, kind, &mut problems);
-            let label = label_of(name);
-            let pictures = Self::declared_pictures(sub, name, place, &mut problems);
-            let text = if kind == FieldKind::Url {
-                Self::declared_labels(sub, "text", name, &mut problems)
-            } else {
-                if sub.contains_key("text") {
-                    problems.push(format!("[fields.{name}] has `text`, which only a url field takes; ignoring it"));
-                }
-                Vec::new()
-            };
-            let scope = Self::string_list(sub, "in", &format!("fields.{name}"), &mut problems);
-            let card = Self::declared_card(sub, name, kind, !text.is_empty(), &mut problems);
-            let until = Self::declared_until(sub, name, kind == FieldKind::Url && card == Some(CardSlot::Meta) && !text.is_empty(), &mut problems);
-            decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, until, pictures });
-        }
-        let dates: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Date).map(|d| d.name.clone()).collect();
-        for d in &mut decls {
-            if let Some(until) = d.until.take_if(|u| !dates.contains(u)) {
-                problems.push(format!("[fields.{}] `until` names \"{until}\", which is not a declared date field; ignoring it", d.name));
-            }
-        }
-        let declared: Vec<String> = decls.iter().filter(|d| d.kind != FieldKind::Group).map(|d| d.name.clone()).collect();
-        let groups: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Group).map(|d| d.name.clone()).collect();
-        decls.retain(|group| {
-            if group.kind != FieldKind::Group {
-                return true;
-            }
-            if group.place.is_none() {
-                problems.push(format!("[fields.{}] is a group with no `place`, so it draws nowhere; skipping it", group.name));
-                return false;
-            }
-            if group.of.is_empty() {
-                problems.push(format!("[fields.{}] is a group with no `of`; name the fields it draws, in order; skipping it", group.name));
-                return false;
-            }
-            for (at, part) in group.of.iter().enumerate() {
-                if group.of[..at].contains(part) {
-                    problems.push(format!("[fields.{}] `of` names \"{part}\" twice; skipping the group", group.name));
-                    return false;
-                }
-            }
-            for part in &group.of {
-                let reason = if *part == group.name {
-                    "names itself"
-                } else if groups.contains(part) {
-                    "names another group, and a group cannot draw a group"
-                } else if !declared.contains(part) && !moss_core::fields::GROUP_BUILTIN_PARTS.contains(&part.as_str()) {
-                    "is neither a declared field, title nor date"
-                } else {
-                    continue;
-                };
-                problems.push(format!("[fields.{}] `of` names \"{part}\", which {reason}; skipping the group", group.name));
-                return false;
-            }
-            true
-        });
+        let kinds = self.core.terms_kinds();
+        let (labels, mut problems) = self.core.field_labels(&kinds);
+        let (decls, more) = self.core.field_decls(&kinds, &labels);
+        problems.extend(more);
         (decls, problems)
     }
-
-    /// A declaration's `place`, when it names one. `none` and an absent key both mean no place.
-    fn declared_place(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, problems: &mut Vec<String>) -> Option<moss_core::fields::Place> {
-        use moss_core::fields::{parse_place, place_names, FieldKind};
-        match sub.get("place").and_then(|v| v.as_str()) {
-            Some("end") if !matches!(kind, FieldKind::Page | FieldKind::Pages) => {
-                problems.push(format!("[fields.{name}] has place \"end\", which draws linked pages and so needs type \"page\" or \"pages\"; it draws nowhere"));
-                None
-            }
-            None | Some("none") => None,
-            Some(v) => match parse_place(v) {
-                Some(place) => Some(place),
-                None => {
-                    problems.push(format!(
-                        "[fields.{name}] has an unknown place \"{v}\"; one of: {}, none",
-                        place_names().join(", ")
-                    ));
-                    None
-                }
-            },
-        }
-    }
-
-    /// A declaration's `pictures`: how many of each linked page's pictures an `end` card draws, 1 to 12. Absent means the cover alone (0).
-    fn declared_pictures(sub: &toml::Table, name: &str, place: Option<moss_core::fields::Place>, problems: &mut Vec<String>) -> usize {
-        let Some(v) = sub.get("pictures") else { return 0 };
-        if place != Some(moss_core::fields::Place::End) {
-            problems.push(format!("[fields.{name}] has `pictures`, which only a field placed at \"end\" takes; ignoring it"));
-            return 0;
-        }
-        match v.as_integer() {
-            Some(1) => 1,
-            Some(n) => match moss_core::resolve::embed_renderer::folder_list::picture_count(&n.to_string()) {
-                Ok(n) => n,
-                Err(why) => {
-                    problems.push(format!("[fields.{name}] pictures: {why}; ignoring it"));
-                    0
-                }
-            },
-            None => {
-                problems.push(format!("[fields.{name}] `pictures` must be a whole number from 1 to 12; ignoring it"));
-                0
-            }
-        }
-    }
-
-    /// A declaration's `card`: where listing cards draw its value. Absent means nowhere.
-    fn declared_card(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, has_text: bool, problems: &mut Vec<String>) -> Option<moss_core::fields::CardSlot> {
-        use moss_core::fields::CardSlot;
-        let slot = match sub.get("card")? {
-            Value::Boolean(true) => CardSlot::Meta,
-            Value::Boolean(false) => return None,
-            Value::String(s) if s == "kicker" => CardSlot::Kicker,
-            _ => {
-                problems.push(format!("[fields.{name}] `card` must be true, false or \"kicker\"; ignoring it"));
-                return None;
-            }
-        };
-        if kind == moss_core::fields::FieldKind::Group {
-            problems.push(format!("[fields.{name}] is a group, which holds no value for a card to draw; ignoring `card`"));
-            return None;
-        }
-        if slot == CardSlot::Kicker && kind == moss_core::fields::FieldKind::Url && has_text {
-            problems.push(format!("[fields.{name}] is a url field with `text`, which is a card action link, not a kicker; ignoring `card`"));
-            return None;
-        }
-        Some(slot)
-    }
-
-    /// A declaration's `until`: the date field whose day, once past, hides a card action. Only a url field with
-    /// `card = true` and `text` is drawn as one.
-    fn declared_until(sub: &toml::Table, name: &str, is_action: bool, problems: &mut Vec<String>) -> Option<String> {
-        match sub.get("until") {
-            None => None,
-            Some(_) if !is_action => {
-                problems.push(format!("[fields.{name}] has `until`, which only a url field with `card = true` and `text` takes; ignoring it"));
-                None
-            }
-            Some(Value::String(s)) => Some(s.clone()),
-            Some(_) => {
-                problems.push(format!("[fields.{name}] `until` must name a date field; ignoring it"));
-                None
-            }
-        }
-    }
-
-    /// A declaration's `label` or `text` key, as `(language tag, string)` pairs; empty when absent or malformed.
-    fn declared_labels(sub: &toml::Table, key: &str, name: &str, problems: &mut Vec<String>) -> Vec<(String, String)> {
-        match sub.get(key) {
-            None => Vec::new(),
-            Some(v) => core_value(v).labels().unwrap_or_else(|| {
-                problems.push(format!("[fields.{name}] `{key}` must be a string or a table of language labels; ignoring it"));
-                Vec::new()
-            }),
-        }
-    }
 }
 
-/// The parsed config in core's value shape: the desktop reads `lang` and
-/// `[terms]` through core's typed reader without re-parsing the text with
-/// core's narrower TOML parser. Converted by hand, not through serde: `toml`'s
-/// `Value` hands a datetime to a deserializer as a string, so `lang = 1979-05-27`
-/// would read as a language instead of a value to warn about.
-fn core_table(table: &toml::Table) -> ConfigValue {
-    ConfigValue::Table(core_entries(table))
+/// A parsed table in core's value shape, keys in the order `written` (the same
+/// table as the file wrote it) gives them and any key it lacks after them.
+/// Converted by hand, not through serde: `toml`'s `Value` hands a datetime to a
+/// deserializer as a string, so `lang = 1979-05-27` would read as a language
+/// instead of a value to warn about.
+pub(crate) fn core_table(table: &toml::Table, written: Option<&dyn toml_edit::TableLike>) -> ConfigTable {
+    let first = written.into_iter().flat_map(|w| w.iter().map(|(key, _)| key)).filter(|key| table.contains_key(*key));
+    let rest = table.keys().map(String::as_str).filter(|key| !written.is_some_and(|w| w.contains_key(key)));
+    first.chain(rest).map(|key| {
+        let below = written.and_then(|w| w.get(key)).and_then(|item| item.as_table_like());
+        (key.to_string(), core_value(&table[key], below))
+    }).collect()
 }
 
-pub(crate) fn core_entries(table: &toml::Table) -> std::collections::BTreeMap<String, ConfigValue> {
-    table.iter().map(|(key, value)| (key.clone(), core_value(value))).collect()
-}
-
-fn core_value(value: &Value) -> ConfigValue {
+fn core_value(value: &Value, written: Option<&dyn toml_edit::TableLike>) -> ConfigValue {
     match value {
         Value::String(text) => ConfigValue::Text(text.clone()),
         Value::Integer(number) => ConfigValue::Integer(*number),
         Value::Float(number) => ConfigValue::Float(*number),
         Value::Boolean(on) => ConfigValue::Bool(*on),
         Value::Datetime(_) => ConfigValue::Datetime,
-        Value::Array(items) => ConfigValue::Array(items.iter().map(core_value).collect()),
-        Value::Table(table) => core_table(table),
+        Value::Array(items) => ConfigValue::Array(items.iter().map(|item| core_value(item, None)).collect()),
+        Value::Table(table) => ConfigValue::Table(core_table(table, written)),
     }
 }
-
-/// The written key order of `[terms]`, of `[fields]`, and of each `[fields.<name>]` table's
-/// `of`, read with `toml_edit`, which keeps the order `toml` discards.
-fn written_key_orders(text: &str) -> std::collections::BTreeMap<String, Vec<String>> {
-    let mut orders = std::collections::BTreeMap::new();
-    let Ok(doc) = text.parse::<toml_edit::Document>() else { return orders };
-    let keys = |t: &dyn toml_edit::TableLike| t.iter().map(|(k, _)| k.to_string()).collect::<Vec<_>>();
-    if let Some(terms) = doc.get("terms").and_then(|v| v.as_table_like()) {
-        orders.insert("terms".to_string(), keys(terms));
-    }
-    if let Some(layers) = doc.get("map").and_then(|v| v.as_table_like()).and_then(|m| m.get("layers")).and_then(|v| v.as_table_like()) {
-        orders.insert("map.layers".to_string(), keys(layers));
-    }
-    if let Some(fields) = doc.get("fields").and_then(|v| v.as_table_like()) {
-        orders.insert("fields".to_string(), keys(fields));
-        for (name, field) in fields.iter() {
-            if let Some(of) = field.as_table_like().and_then(|f| f.get("of")).and_then(|v| v.as_table_like()) {
-                orders.insert(format!("fields.{name}.of"), keys(of));
-            }
-        }
-    }
-    orders
-}
-
 
 /// A `[channels.email] provider` name: ASCII letters, digits, `-` and `_`,
 /// since it is also a plugin's folder. The one check its reader and writer share.

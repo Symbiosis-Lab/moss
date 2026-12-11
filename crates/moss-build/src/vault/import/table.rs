@@ -84,7 +84,7 @@ impl SiteFields {
             (None, Some(FieldType::Boolean)) => (false, true),
             (None, _) => return Some(Value::String(cell.into())),
         };
-        let decimal = crate::i18n::Language::from_code(&self.lang).map_or(moss_core::fields::DecimalMark::Point, crate::build::components::field_text::decimal_mark);
+        let decimal = crate::i18n::Language::from_code(&self.lang).map_or(moss_core::fields::DecimalMark::Point, moss_core::fields::text::decimal_mark);
         let written = cell.replace(if decimal == moss_core::fields::DecimalMark::Comma { ',' } else { '.' }, ".");
         let typed = if number {
             written.parse::<i64>().map(Value::from).or_else(|_| written.parse::<f64>().map(Value::from)).ok()

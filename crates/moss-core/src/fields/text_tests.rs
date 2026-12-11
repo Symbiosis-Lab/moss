@@ -1,6 +1,6 @@
 use super::*;
 use crate::i18n::Language::{De, En, ZhHans};
-use moss_core::date::{parse_edtf, Edtf};
+use crate::date::{parse_edtf, Edtf};
 
 fn date(s: &str) -> EdtfDate {
     match parse_edtf(s) {

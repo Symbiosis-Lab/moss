@@ -6,11 +6,15 @@
 
 use crate::date::{parse_edtf, Edtf, EdtfDate};
 use crate::media::{split_pipe, wikilink_inner};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+pub mod card;
+pub mod config;
+pub mod text;
 use serde_json::Value;
 
 /// The type a declared field holds. Names match the `type` key in config.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FieldKind {
     #[default]
     Text,
@@ -59,7 +63,7 @@ impl FieldKind {
 }
 
 /// Where a card draws a declared field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CardSlot {
     /// In the meta, after the date and the term credits (`card = true`).
     Meta,
@@ -68,7 +72,8 @@ pub enum CardSlot {
 }
 
 /// One `[fields.<name>]` declaration.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FieldDecl {
     pub name: String,
     pub kind: FieldKind,
@@ -137,7 +142,7 @@ pub fn label_in<'a>(labels: &'a [(String, String)], lang: &str) -> Option<&'a st
     find(lang).or_else(|| find("en"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
     pub value: String,
     /// `(language tag, label)` pairs. A plain string in config is stored as the
@@ -167,7 +172,7 @@ pub struct PageFormat<'a> {
     pub decimal: DecimalMark,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     Eyebrow,
     Subtitle,

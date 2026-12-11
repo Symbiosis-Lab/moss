@@ -94,7 +94,7 @@ fn thread_parts<'d>(doc: &ParsedDocument, all_docs: &'d [ParsedDocument], draw: 
 fn outside_reply(doc: &ParsedDocument, lang: Language) -> String {
     let Some(TypedValue::Page(link)) = doc.declared.get(IN_REPLY_TO) else { return String::new() };
     let LinkTarget::Outside(url) = &link.target else { return String::new() };
-    let name = crate::build::components::field_places::link_name(link);
+    let name = moss_core::fields::text::link_name(link);
     format!(
         "<p class=\"moss-in-reply-to\">{} <a class=\"u-in-reply-to\" href=\"{}\">{}</a></p>",
         html_escape(&crate::i18n::t(lang, "in_reply_to")),
