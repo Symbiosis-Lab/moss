@@ -77,6 +77,14 @@ pub fn app_t(lang: AppLanguage, key: &str) -> &'static str {
             AppLanguage::ZhHant => "為新網站命名。青苔會建立這個資料夾，然後讓你選擇起始資料夾。",
             AppLanguage::De => "Gib deiner neuen Website einen Namen. moss legt diesen Ordner an und lässt dich einen Startordner wählen.",
         },
+        // The same save panel behind From an existing site: no starter folder
+        // is chosen there.
+        "import_site_panel_message" => match lang {
+            AppLanguage::En => "Name the folder for the imported site.",
+            AppLanguage::ZhHans => "为导入的站点命名文件夹。",
+            AppLanguage::ZhHant => "為匯入的網站命名資料夾。",
+            AppLanguage::De => "Gib dem Ordner für die importierte Website einen Namen.",
+        },
         // The toast after Remove from list in the launcher; `{name}` is the site.
         "site_removed" => match lang {
             AppLanguage::En => "Removed “{name}” from the list. The folder itself is untouched.",
@@ -791,6 +799,15 @@ mod tests {
         assert_eq!(app_t(AppLanguage::En, "tray_quit"), if cfg!(target_os = "windows") { "Exit" } else { "Quit" });
         assert_eq!(app_t(AppLanguage::ZhHans, "tray_quit"), "退出");
         assert_eq!(app_t(AppLanguage::ZhHant, "tray_quit"), "結束");
+    }
+
+    #[test]
+    fn import_panel_message_is_its_own_in_every_language() {
+        for lang in [AppLanguage::En, AppLanguage::ZhHans, AppLanguage::ZhHant, AppLanguage::De] {
+            let import = app_t(lang, "import_site_panel_message");
+            assert_ne!(import, app_t(lang, "new_site_panel_message"), "{lang:?}");
+            assert!(import != "import_site_panel_message", "{lang:?}: {import}");
+        }
     }
 
     #[test]
