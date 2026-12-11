@@ -284,7 +284,8 @@ fn migrate_with(folder: &Path, args: &Args, fetch: borders::Fetch) -> Result<Rep
     borders::install(folder, &report.borders).map_err(|e| format!("the borders could not be written into .moss/maps/: {e} — no page was changed"))?;
     write_all(folder, &mut report.changes, &mut report.skipped);
     if report.pack {
-        match crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), crate::build::place_map::embedded_stored()) {
+        let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).map_err(|e| e.to_string());
+        match stored.and_then(|stored| crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), stored).map_err(|e| e.to_string())) {
             Ok(wrote) => report.pack = wrote,
             Err(e) => {
                 report.pack = false;

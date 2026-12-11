@@ -63,6 +63,10 @@ fn another_pack() -> Vec<u8> {
 }
 
 fn build(root: &Path, trigger: BuildTrigger) -> serde_json::Value {
+    try_build(root, trigger).unwrap_or_else(|e| panic!("build failed: {e}"))
+}
+
+fn try_build(root: &Path, trigger: BuildTrigger) -> Result<serde_json::Value, String> {
     use moss_build::build::{run_pipeline, PipelineConfig};
     use moss_build::cli::host::cli_host_ports;
     use moss_build::vault_root::VaultRoot;
@@ -84,9 +88,9 @@ fn build(root: &Path, trigger: BuildTrigger) -> serde_json::Value {
         live_port: None,
         rename_pairs: Vec::new(),
     }))
-    .unwrap_or_else(|e| panic!("build failed: {e}"));
+    .map_err(|e| e.to_string())?;
     let text = fs::read_to_string(MossPaths::new(root).profile()).unwrap();
-    serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    Ok(serde_json::from_str(text.lines().last().unwrap()).unwrap())
 }
 
 /// The `_moss/map.<hash>/` folder the site's place pages draw from.
@@ -144,4 +148,29 @@ fn a_pack_that_fails_its_digest_fails_every_strict_build() {
         build(&root, BuildTrigger::Full);
         assert!(moss_build::build::cli_output::take_cli_problems() >= 1, "the {attempt} --strict build counts the bad pack");
     }
+}
+
+/// A damaged pack where `MOSS_PACK_DIR` points is read before the copy in the
+/// binary and stops the build, so pages without their maps are never published. The pack is read once per process, so the
+/// build runs in a child of this test binary with the variable set.
+#[test]
+fn a_damaged_pack_in_the_pack_dir_is_read_first_and_stops_the_build() {
+    let name = "a_damaged_pack_in_the_pack_dir_is_read_first_and_stops_the_build";
+    if std::env::var_os("MOSS_PACK_DIR").is_none() {
+        let packs = tempfile::tempdir().unwrap();
+        let file = moss_build::infra::packs::Pack::PlaceMap.file_name();
+        fs::write(packs.path().join(file), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        return;
+    }
+    let dir = site();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join(".moss/config.toml"), CONFIG.replace("landscape = \"detail\"\n", "")).unwrap();
+    let error = try_build(&root, BuildTrigger::Full).expect_err("a damaged pack stops the build");
+    assert!(error.contains("places pages need their maps") && error.contains("damaged"), "{error}");
 }

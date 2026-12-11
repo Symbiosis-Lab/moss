@@ -1,0 +1,218 @@
+//! Data packs: large read-only data the build reads, shipped as files beside
+//! the binary rather than inside it, so the download stays small and only a
+//! site that uses a feature ever reads its pack.
+//!
+//! A pack is the file `<name>-<sha12>.bin`. The first directory that holds it
+//! wins: `$MOSS_PACK_DIR`, then the install's own pack folder, then the user
+//! cache. Every read is checked against the sha256 compiled in here; a file
+//! that fails the check is an error, never used.
+//!
+//! Until releases attach the pack files, the lookup ends in a copy compiled
+//! into the binary, so a binary installed without them still works. That copy
+//! and its `include_bytes!` go in the same change that ships the files.
+
+use std::borrow::Cow;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pack {
+    PlaceMap,
+}
+
+// `static`, not `const`: a constant is copied into every codegen unit that reads it.
+static PLACE_MAP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/place-map/place-map-v1.bin.br"));
+
+impl Pack {
+    pub const ALL: [Pack; 1] = [Pack::PlaceMap];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Pack::PlaceMap => "place-map",
+        }
+    }
+
+    /// What a site loses without the pack, for the error a person reads.
+    pub fn feature(self) -> &'static str {
+        match self {
+            Pack::PlaceMap => "maps of places",
+        }
+    }
+
+    /// The sha256 of the pack file. `the_pinned_digest_is_the_source_files` keeps it true.
+    pub fn sha256(self) -> &'static str {
+        match self {
+            Pack::PlaceMap => "68ae96a84bc9c703e302d325e28f0cf0300ac77285fce60219cc92d7aa159442",
+        }
+    }
+
+    pub fn file_name(self) -> String {
+        let short: String = self.sha256().chars().take(12).collect();
+        format!("{}-{short}.bin", self.name())
+    }
+
+    /// The pack's source file, relative to this crate.
+    fn source(self) -> &'static str {
+        match self {
+            Pack::PlaceMap => "data/place-map/place-map-v1.bin.br",
+        }
+    }
+
+    fn embedded(self) -> &'static [u8] {
+        match self {
+            Pack::PlaceMap => PLACE_MAP,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackError {
+    Missing { pack: Pack, searched: Vec<PathBuf> },
+    Mismatch { pack: Pack, path: PathBuf },
+    Unreadable { pack: Pack, path: PathBuf, error: String },
+}
+
+impl std::fmt::Display for PackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PackError::Missing { pack, searched } => {
+                let files: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
+                write!(f, "{} need the data file {}, which is at none of: {} (set MOSS_PACK_DIR to the folder that holds it)", pack.feature(), pack.file_name(), files.join(", "))
+            }
+            PackError::Mismatch { pack, path } => write!(f, "{} is damaged: its sha256 is not {}; delete it so moss reads a good copy", path.display(), pack.sha256()),
+            PackError::Unreadable { path, error, .. } => write!(f, "{} could not be read: {error}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for PackError {}
+
+/// The pack's bytes, read once per process. Only a good read is kept, so a
+/// pack the person replaces after an error is read on the next call.
+pub fn get(pack: Pack) -> Result<&'static [u8], PackError> {
+    static CELLS: [OnceLock<Cow<'static, [u8]>>; Pack::ALL.len()] = [const { OnceLock::new() }; Pack::ALL.len()];
+    let cell = &CELLS[pack as usize];
+    if let Some(bytes) = cell.get() {
+        return Ok(bytes);
+    }
+    let bytes = load(pack, &candidates(pack), true)?;
+    Ok(cell.get_or_init(|| bytes))
+}
+
+/// The files that may hold the pack, in the order they are tried.
+fn candidates(pack: Pack) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(dir) = std::env::var_os("MOSS_PACK_DIR").filter(|d| !d.is_empty()) {
+        dirs.push(PathBuf::from(dir));
+    }
+    if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
+        // The CLI's `share/moss/packs`; a macOS app's `Contents/Resources`; beside the executable on Windows.
+        dirs.push(exe_dir.join("../share/moss/packs"));
+        dirs.push(exe_dir.join("../Resources/packs"));
+        dirs.push(exe_dir.join("packs"));
+    }
+    if let Some(cache) = dirs::cache_dir() {
+        dirs.push(cache.join("moss/packs"));
+    }
+    let mut files: Vec<PathBuf> = dirs.into_iter().map(|dir| dir.join(pack.file_name())).collect();
+    // A development build reads the source tree, so tests need no setup. Never
+    // in a release: it would bake the build machine's path into the binary.
+    #[cfg(debug_assertions)]
+    files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source()));
+    files
+}
+
+fn load(pack: Pack, files: &[PathBuf], embedded_fallback: bool) -> Result<Cow<'static, [u8]>, PackError> {
+    for file in files {
+        if let Some(bytes) = read_checked(pack, file)? {
+            return Ok(Cow::Owned(bytes));
+        }
+    }
+    if embedded_fallback {
+        return Ok(Cow::Borrowed(pack.embedded()));
+    }
+    Err(PackError::Missing { pack, searched: files.to_vec() })
+}
+
+/// `None` when the file is not there; an error when it is there but not this pack.
+fn read_checked(pack: Pack, path: &Path) -> Result<Option<Vec<u8>>, PackError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(PackError::Unreadable { pack, path: path.to_path_buf(), error: e.to_string() }),
+    };
+    if hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&bytes)) != pack.sha256() {
+        return Err(PackError::Mismatch { pack, path: path.to_path_buf() });
+    }
+    Ok(Some(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pinned_digest_is_the_source_files() {
+        for pack in Pack::ALL {
+            let source = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source())).unwrap();
+            assert_eq!(hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&source)), pack.sha256(), "{pack:?}");
+            assert_eq!(source, pack.embedded(), "{pack:?}");
+        }
+    }
+
+    /// `get` keeps its result per process, so this runs in a child with `MOSS_PACK_DIR` set.
+    #[test]
+    fn a_damaged_pack_is_read_again_once_replaced() {
+        let name = "infra::packs::tests::a_damaged_pack_is_read_again_once_replaced";
+        let Some(dir) = std::env::var_os("MOSS_PACK_DIR") else {
+            let packs = tempfile::tempdir().unwrap();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture", "--test-threads=1"])
+                .env("MOSS_PACK_DIR", packs.path())
+                .output()
+                .unwrap();
+            let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+            assert!(child.status.success() && out.contains("1 passed"), "{out}");
+            return;
+        };
+        let path = Path::new(&dir).join(Pack::PlaceMap.file_name());
+        std::fs::write(&path, b"not the pack").unwrap();
+        assert!(matches!(get(Pack::PlaceMap), Err(PackError::Mismatch { .. })));
+        std::fs::write(&path, PLACE_MAP).unwrap();
+        assert_eq!(get(Pack::PlaceMap), Ok(PLACE_MAP));
+    }
+
+    #[test]
+    fn the_first_file_that_is_there_is_read() {
+        let (empty, full) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(full.path().join("place-map-68ae96a84bc9.bin"), PLACE_MAP).unwrap();
+        let files = [empty.path().join(Pack::PlaceMap.file_name()), full.path().join(Pack::PlaceMap.file_name())];
+        assert!(matches!(load(Pack::PlaceMap, &files, false), Ok(Cow::Owned(bytes)) if bytes == PLACE_MAP));
+    }
+
+    #[test]
+    fn a_file_that_fails_its_digest_is_an_error_not_a_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(Pack::PlaceMap.file_name());
+        std::fs::write(&path, b"not the pack").unwrap();
+        assert_eq!(load(Pack::PlaceMap, std::slice::from_ref(&path), true), Err(PackError::Mismatch { pack: Pack::PlaceMap, path }));
+    }
+
+    #[test]
+    fn without_the_compiled_in_copy_a_missing_pack_names_the_feature_and_where_it_looked() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [dir.path().join(Pack::PlaceMap.file_name())];
+        let error = load(Pack::PlaceMap, &files, false).unwrap_err();
+        assert_eq!(error, PackError::Missing { pack: Pack::PlaceMap, searched: files.to_vec() });
+        let text = error.to_string();
+        assert!(text.contains("maps of places") && text.contains("MOSS_PACK_DIR") && text.contains(&files[0].display().to_string()), "{text}");
+        assert!(matches!(load(Pack::PlaceMap, &files, true), Ok(Cow::Borrowed(_))), "the compiled-in copy answers until the files ship");
+    }
+
+    #[test]
+    fn every_candidate_is_named_for_the_pack_and_a_debug_build_ends_in_the_source_tree() {
+        let files = candidates(Pack::PlaceMap);
+        assert!(files.iter().all(|f| f.ends_with(Pack::PlaceMap.file_name()) || f.ends_with(Pack::PlaceMap.source())));
+        assert!(files.last().unwrap().ends_with(Pack::PlaceMap.source()));
+    }
+}
