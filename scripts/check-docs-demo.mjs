@@ -673,7 +673,7 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
 const UNNAMED_FIELDS = /Missing chip label key: chip\.(color|members|syndicate)\.label/;
 async function checkEveryMarkerPlaysToDone(browser, engine) {
   const problems = [];
-  // A window, composer or settings scene plays in its own frame, which the rows below check.
+  // A window, composer, settings or analytics scene plays in its own frame, which the rows below check.
   const editorPages = [];
   for (const { path, markers: all } of DEMO_PAGES) {
     const markers = [];
@@ -1426,11 +1426,86 @@ const COMPOSER_TESTS = {
   },
 };
 
+// ---- The live Comments and Analytics surfaces: one test per `live-` row of the same spec. Each plays
+// its scene in every engine at 1280 and 390, light and dark, English and 简体, holds the figure
+// inside the page, then hands it to the reader.
+
+const LIVE_LOCALES = ['en', 'zh-hans'];
+const livePath = (scene, locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(scene)
+  && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+
+/** Plays `scene` in `tag` on each width, theme and language, then runs `reader` on the page with its frame. */
+async function eachLive(browser, engine, tag, scene, reader) {
+  for (const locale of LIVE_LOCALES) for (const width of [1280, 390]) for (const theme of ['light', 'dark']) {
+    const path = livePath(scene, locale);
+    assert(path, `[${engine}] no built page carries the ${scene} scene in ${locale}`);
+    const at = `[${engine} ${locale} ${width} ${theme}]`;
+    const page = await openPage(browser, { width, height: 900 });
+    try {
+      await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+      await page.waitForSelector(`${tag} iframe`, { timeout: 15000 });
+      await page.evaluate(async (want) => {
+        for (let guard = 0; document.documentElement.dataset.theme !== want && guard < 3; guard++) window.toggleTheme();
+      }, theme);
+      await page.locator(tag).scrollIntoViewIfNeeded();
+      await page.waitForFunction((t) => document.querySelector(`${t} iframe`)?.contentDocument?.documentElement?.dataset.ready === '1', tag, { timeout: 20000 });
+      await page.locator(`moss-demo-marker[name="${scene}"] button`).click();
+      await page.waitForFunction((t) => document.querySelector(t).phase === 'done', tag, { timeout: await paceBoundMs(scene) });
+      const box = await page.evaluate(([t, want]) => {
+        const el = document.querySelector(t);
+        const r = el.getBoundingClientRect();
+        const inner = el.querySelector('iframe').contentDocument;
+        const view = document.documentElement;
+        return {
+          inside: r.left >= 0 && r.right <= view.clientWidth + 0.5 && r.width > 0,
+          pageScroll: view.scrollWidth <= view.clientWidth,
+          frameScroll: inner.documentElement.scrollWidth <= inner.documentElement.clientWidth,
+          theme: inner.documentElement.dataset.theme === want,
+          r: [Math.round(r.left), Math.round(r.width)],
+        };
+      }, [tag, theme]);
+      assert(box.inside && box.pageScroll && box.frameScroll && box.theme, `${at} the figure: ${JSON.stringify(box)}`);
+      await reader(page, page.frameLocator(`${tag} iframe`), at, locale);
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+const LIVE_TESTS = {
+  // The scene opens the home page's comments and marks the spam; the reader's Show and Hide act on the list.
+  async 'live-comments-moderation'(browser, engine) {
+    await eachLive(browser, engine, 'moss-editor-demo', 'moderate-comments', async (page, frame, at) => {
+      const rows = frame.locator('.pc-bar[data-open] .pc-row');
+      assert(await rows.count() === 3, `${at} the comment list shows ${await rows.count()} comments, not 3`);
+      assert(await frame.locator('.pc-row.is-hidden').count() === 1 && await rows.last().evaluate((li) => li.classList.contains('is-hidden')), `${at} the scene's Spam did not hide the last comment`);
+      await rows.last().locator('button').click();
+      await frame.locator('.pc-row.is-hidden').waitFor({ state: 'detached', timeout: 5000 });
+      await rows.first().locator('button').first().click();
+      await frame.locator('.pc-row:first-child.is-hidden').waitFor({ timeout: 5000 });
+    });
+  },
+
+  // The scene picks 90 days and a country; the reader's own period press redraws, another tab is refused beside it.
+  async 'live-analytics-map'(browser, engine) {
+    await eachLive(browser, engine, 'moss-analytics-demo', 'analytics-map', async (page, frame, at, locale) => {
+      assert(await frame.locator('.moss-filter-chip').count() === 1, `${at} the country the scene pressed shows no filter`);
+      assert(await frame.locator('.moss-geo-map path[data-iso2]').count() > 100, `${at} the map is not drawn`);
+      await frame.locator('.moss-settings-content .moss-btn--small').first().click();
+      await frame.locator('.moss-settings-content .moss-btn--small').first().and(frame.locator('.moss-btn-primary')).waitFor({ timeout: 5000 });
+      await frame.locator('[role="tab"]').first().click();
+      const note = frame.locator('.docs-window-refusal');
+      await note.waitFor({ timeout: 5000 });
+      assert(await note.textContent() === string(locale, 'onlyInApp'), `${at} the other tab's note reads ${await note.textContent()}`);
+    });
+  },
+};
+
 // The spec file is the list: a row without a test, or a test without a row, is red.
 const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
 function checkInteractionSpec() {
-  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor|composer|settings)-[a-z-]+)` \|/gm)].map(([, id]) => id);
-  const tests = Object.keys({ ...WINDOW_TESTS, ...COMPOSER_TESTS });
+  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor|composer|settings|live)-[a-z-]+)` \|/gm)].map(([, id]) => id);
+  const tests = Object.keys({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS });
   const problems = [
     ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),
     ...tests.filter((id) => !rows.includes(id)).map((id) => `the test "${id}" has no row in the spec`),
@@ -1467,7 +1542,7 @@ const CHECKS = [
   checkPageEdges,
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
-  ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
+  ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
 const failures = [];

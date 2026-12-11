@@ -22,6 +22,7 @@ import { TARGET_NAMES as EDITOR_TARGET_NAMES } from '../site/home/ui/demo/surfac
 import { TARGET_NAMES as WINDOW_TARGET_NAMES } from '../site/home/ui/demo/surfaces/window.js';
 import { TARGET_NAMES as COMPOSER_TARGET_NAMES } from '../site/home/ui/demo/surfaces/composer.js';
 import { TARGET_NAMES as SETTINGS_TARGET_NAMES } from '../site/home/ui/demo/surfaces/settings.js';
+import { TARGET_NAMES as ANALYTICS_TARGET_NAMES } from '../site/home/ui/demo/surfaces/analytics.js';
 
 export const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 export const SITE_DIR = resolve(ROOT, 'site');
@@ -35,6 +36,7 @@ const SURFACES = {
   window: WINDOW_TARGET_NAMES,
   composer: COMPOSER_TARGET_NAMES,
   settings: SETTINGS_TARGET_NAMES,
+  analytics: ANALYTICS_TARGET_NAMES,
 };
 const DEFAULT_SURFACE = 'editor';
 

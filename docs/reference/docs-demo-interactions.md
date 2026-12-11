@@ -32,6 +32,15 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 
 Scroll sync, the preview following the editor's scroll, is not in the window yet. In the app the editor sends its top visible line to the preview webview, which scrolls to the element marked with that line; the window's preview is the docs' own renderer, which nothing sends that line to. It waits for the app's own preview to run in a browser, so the window does not grow a second scroll sync of its own.
 
+## Comments and Analytics
+
+Comments carries the editor with the sample site's home page and three invented comments; Hide, Show and Spam act on them in the page and nothing is sent. Analytics carries the app's Analytics tab in its settings dialog, over three months of invented visits; any other tab is refused with the "Only in the moss app" note. Each row is checked in Chromium and WebKit at 1280 and 390 px, light and dark, English and 简体, with the figure whole inside the page and nothing in it scrolling sideways.
+
+| id | The reader | Expected |
+| --- | --- | --- |
+| `live-comments-moderation` | Presses ▶ on Comments, then presses Show on the hidden comment and Hide on the first | The scene opens the home page, its comment count and marks the last comment as spam, which turns grey with Show; the reader's Show brings it back and Hide greys the first |
+| `live-analytics-map` | Presses ▶ on Analytics, then presses 7d and the Publishing tab | The scene picks 90d and the second country, and the counts show only that country's visits; 7d redraws the tab for seven days, and Publishing shows "Only in the moss app" beside it |
+
 ## Weight
 
 The still loads with the page. The window's two documents load only when it nears the screen, or on Play under reduced motion or Save-Data. As served by a deploy (Brotli), measured on 2026-12-08: `home/ui/app-window.html` transfers 169,159 bytes and `home/ui/app-editor.html` 563,474 bytes. Measure again with `curl -s -H 'Accept-Encoding: br, gzip' -o /dev/null -w '%{size_download}' <site>/home/ui/app-editor.html` when either changes.

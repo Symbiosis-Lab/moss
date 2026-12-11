@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildDemo, DEMO_FILE, ENGINE_SOURCES, MANIFEST, REPO } from '../packages/moss-ui/scripts/build-demo.mjs';
-import { buildComposer, buildWindow, COMPOSER_FILE, SETTINGS_FILE, WINDOW_FILE } from '../apps/desktop/scripts/docs-app/build.mjs';
+import { ANALYTICS_FILE, buildAnalytics, buildComposer, buildWindow, COMPOSER_FILE, SETTINGS_FILE, WINDOW_FILE } from '../apps/desktop/scripts/docs-app/build.mjs';
 
 const UPSTREAM = 'origin/develop';
 const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
@@ -23,11 +23,12 @@ const manifest = JSON.parse(readFileSync(resolve(REPO, MANIFEST), 'utf8'));
 const { html, sources } = await buildDemo();
 const shell = buildWindow();
 const composer = buildComposer();
+const analytics = buildAnalytics();
 
 // The engine draws the page with moss-core and the page stylesheet compiled into moss-bindings.
 const records = [
   ['editor', manifest.app_editor_source.commit, sources],
-  ['window', manifest.app_window_source.commit, shell.sources],
+  ['window', manifest.app_window_source.commit, [...new Set([...shell.sources, ...analytics.sources])]],
   ['composer', manifest.app_composer_source.commit, composer.sources],
   ['engine', manifest.engine_source.commit, ENGINE_SOURCES],
 ];
@@ -39,7 +40,7 @@ for (const [what, commit, paths] of records) {
   const newer = git('log', '--no-merges', '--date=short', '--format=  %h %ad %s', `${commit}..${UPSTREAM}`, '--', ...paths);
   if (newer) problems.push(`the ${what} changed on ${UPSTREAM} after ${commit.slice(0, 10)}, the commit the demo records:\n${newer}`);
 }
-for (const [file, built] of [[DEMO_FILE, html], [WINDOW_FILE, shell.html], [SETTINGS_FILE, shell.settingsHtml], [COMPOSER_FILE, composer.html]]) {
+for (const [file, built] of [[DEMO_FILE, html], [WINDOW_FILE, shell.html], [SETTINGS_FILE, shell.settingsHtml], [COMPOSER_FILE, composer.html], [ANALYTICS_FILE, analytics.html]]) {
   if (built !== readFileSync(resolve(REPO, file), 'utf8')) problems.push(`${file} is not what this checkout builds.`);
 }
 

@@ -17,7 +17,7 @@ Analytics shows which pages people read and how they found them.[^tab]
 In moss
 : Settings (the gear) › Analytics
 
-Choose a period to see its visits by page, country, the site readers came from, browser and screen size. Click a country to see only its visits.
+Choose a period to see its visits by page, country, the site readers came from, browser and screen size. Click a country to see only its visits. [▶](#scene=analytics-map)
 
 ## What's counted
 
