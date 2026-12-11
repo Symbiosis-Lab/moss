@@ -301,11 +301,16 @@ pub enum NewSiteOutcome {
     Opened { path: String },
 }
 
-/// Name a new site without creating or opening it. Both starter and import
-/// flows use the same picker; preparation remains in each existing owner.
+/// From an existing site: name the folder the import goes into, without
+/// creating or opening it.
 #[tauri::command]
 #[specta::specta]
 pub async fn launcher_pick_import_target(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    pick_site_folder(app, "import_site_panel_message").await
+}
+
+/// The save panel both flows share; `message_key` says what the flow does next.
+async fn pick_site_folder(app: tauri::AppHandle, message_key: &str) -> Result<Option<String>, String> {
     use tauri::Manager;
     use tauri_plugin_dialog::DialogExt;
     let lang = crate::infra::app_config::app_language();
@@ -316,7 +321,7 @@ pub async fn launcher_pick_import_target(app: tauri::AppHandle) -> Result<Option
         .dialog()
         .file()
         .set_directory(new_site_start_dir(&app_data_dir(&app)?, &home))
-        .set_title(t("new_site_panel_message"))
+        .set_title(t(message_key))
         .set_file_name(t("new_site_default_name"))
         .set_can_create_directories(true);
     if let Some(ref win) = app.get_webview_window(crate::startup::launcher::LAUNCHER_LABEL) {
@@ -342,7 +347,7 @@ pub async fn launcher_pick_import_target(app: tauri::AppHandle) -> Result<Option
 pub async fn launcher_new_site(app: tauri::AppHandle) -> Result<NewSiteOutcome, String> {
     use tauri::Manager;
     let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let Some(folder) = launcher_pick_import_target(app.clone()).await? else {
+    let Some(folder) = pick_site_folder(app.clone(), "new_site_panel_message").await? else {
         return Ok(NewSiteOutcome::Cancelled);
     };
     let path = std::path::PathBuf::from(folder);
