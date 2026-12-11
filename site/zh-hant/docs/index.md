@@ -85,4 +85,4 @@ translationKey: docs-start
 
 想找人代做？[symbiosis-lab.org →](https://symbiosis-lab.org)
 
-[[開發進度]] · [[求助|幫助]]
+[[求助|幫助]]

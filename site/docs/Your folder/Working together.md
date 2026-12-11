@@ -50,6 +50,12 @@ These are tested on a Mac. Have the drive keep the folder's files on each comput
 <li data-state="tested"><span class="mark" aria-hidden="true">D</span><a href="https://dropbox.com">Dropbox</a><span class="state">Tested</span><span class="check">Share with <b>Can edit</b>. Then right-click the folder and choose <b>Make available offline</b>.</span></li>
 <li data-state="tested"><span class="mark" aria-hidden="true">N</span><a href="https://nextcloud.com">Nextcloud</a><span class="state">Tested</span><span class="check">Share with the person's account and allow editing. When you add your account in the Mac app, choose <b>Synchronize everything</b>, not File Provider.</span></li>
 </ul>
+
+### On the way
+
+<ul class="providers">
+<li data-state="building"><span class="mark" aria-hidden="true">G</span><span class="what"><a href="https://github.com/Symbiosis-Lab/moss/blob/develop/crates/moss-core/src/frontmatter/plain_folders.rs">Guest folders</a> <small>Pages from people without an account</small></span><span class="state">Being built</span></li>
+</ul>
 <!-- /providers -->
 
 

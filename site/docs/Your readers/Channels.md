@@ -31,13 +31,21 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 
 <!-- providers:channels -->
 <ul class="providers">
-<li data-state="preview"><img src="/assets/providers/matters.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/matters/">Matters</a><span class="state">In preview</span></li>
-<li data-state="preview"><img src="/assets/providers/mastodon.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/mastodon/">Mastodon</a><span class="state">In preview</span></li>
-<li data-state="preview"><img src="/assets/providers/bluesky.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/bluesky/">Bluesky</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">T</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/threads/README.md">Threads</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">L</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/linkedin/README.md">LinkedIn</a><span class="state">In preview</span></li>
-<li data-state="preview"><img class="on-light" src="/assets/providers/x.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/x-dark.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/x/">X</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">S</span><a href="https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/substack/README.md">Substack</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/matters.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/matters">Matters</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/mastodon.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/mastodon">Mastodon</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/bluesky.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/bluesky">Bluesky</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">T</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/threads">Threads</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">L</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/linkedin">LinkedIn</a><span class="state">In preview</span></li>
+<li data-state="preview"><img class="on-light" src="/assets/providers/x.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/x-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/xcom">X</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">S</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/substack">Substack</a><span class="state">In preview</span></li>
+</ul>
+
+### On the way
+
+<ul class="providers">
+<li data-state="building"><span class="mark" aria-hidden="true">D</span><span>Douban</span><span class="state">Being built</span></li>
+<li data-state="building"><span class="mark" aria-hidden="true">W</span><span>WeChat Official Account</span><span class="state">Being built</span></li>
+<li data-state="building"><span class="mark" aria-hidden="true">R</span><span>RedNote</span><span class="state">Being built</span></li>
 </ul>
 <!-- /providers -->
 
@@ -45,7 +53,7 @@ Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/is
 
 A channel in preview is listed once **Preview features** is on: press the gear, then **App Settings**.
 
-What each network does with a changed or deleted post is on its page.
+What each network does with a changed or deleted post is in its plugin's README, linked above.
 
 ## Choose where a post goes
 

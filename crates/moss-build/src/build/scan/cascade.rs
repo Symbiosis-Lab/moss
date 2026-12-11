@@ -12,29 +12,7 @@
 //! values populated by the scan pass.
 
 use crate::build::types::ParsedDocument;
-
-/// Every key cascade carries. `apply_cascade_values` has an arm for each one; the
-/// test `test_cascade_keys_match_the_arms` holds the two in step.
-pub(crate) const CASCADE_KEYS: &[&str] = &[
-    "nav",
-    "breadcrumb",
-    "footer",
-    "children",
-    "children_style",
-    "children_group",
-    "children_depth",
-    "tags",
-    "author",
-    "description",
-    "content_width",
-    "block_width",
-    "sections",
-    "title_block",
-    "reader_controls",
-    "sort",
-    "timezone",
-    "syndicate",
-];
+use moss_core::fields::cascade::{cascadable_field, merge_cascaded_field, Cascaded, PageDeclared, CASCADE_KEYS};
 
 /// Apply frontmatter cascade: parent pages push values to descendants.
 ///
@@ -108,12 +86,6 @@ fn cascade_onto(
     }
 }
 
-/// The declared field a cascade key names. A group holds no value, so its name
-/// is not a key cascade carries.
-fn cascadable_field<'a>(fields: &'a [moss_core::fields::FieldDecl], key: &str) -> Option<&'a moss_core::fields::FieldDecl> {
-    fields.iter().find(|d| d.name == key && d.kind != moss_core::fields::FieldKind::Group)
-}
-
 /// Report what in a source page's cascade cannot take effect. This runs once per
 /// source page, not once per descendant: an unknown key has no effect, and a
 /// `timezone:` that is not a zone name is not applied to any event.
@@ -167,10 +139,8 @@ fn apply_cascade_values(
 ) {
     for (key, value) in cascade {
         if !CASCADE_KEYS.contains(&key.as_str()) {
-            if let Some(decl) = cascadable_field(fields, key) {
-                if apply_declared_field(doc, decl, value, page) {
-                    record_inherited(doc, key, value, from);
-                }
+            if apply_declared_field(doc, fields, key, value, page) {
+                record_inherited(doc, key, value, from);
             }
             continue;
         }
@@ -286,31 +256,22 @@ fn record_inherited(doc: &mut ParsedDocument, key: &str, value: &serde_yaml::Val
     }
 }
 
-/// Carry a cascaded declared field to one descendant, checked as the page's own
-/// value is. A value the page writes itself, blank or not, wins. So does a value
-/// an outer folder states, even one that does not fit, so a nested folder's value
-/// fills in only where no folder above has stated the field.
-fn apply_declared_field(doc: &mut ParsedDocument, decl: &moss_core::fields::FieldDecl, value: &serde_yaml::Value, page: &str) -> bool {
-    if doc.declared_written.contains(&decl.name) || doc.declared.contains_key(&decl.name) || doc.field_errors.contains_key(&decl.name) {
-        return false;
-    }
+/// Carry a cascaded declared field to one descendant, warning when the value does not fit.
+fn apply_declared_field(doc: &mut ParsedDocument, decls: &[moss_core::fields::FieldDecl], key: &str, value: &serde_yaml::Value, page: &str) -> bool {
     let file = doc.source_path.clone().unwrap_or_default();
     let lang = doc.lang;
     let format = moss_core::fields::PageFormat {
         lang: lang.as_bcp47_attr(),
         decimal: moss_core::fields::text::decimal_mark(lang),
     };
-    match moss_core::fields::declare_one(decl, &file, Some(value), format) {
-        Some(Ok(typed)) => {
-            doc.declared.insert(decl.name.clone(), typed);
-            true
-        }
-        Some(Err(reason)) => {
-            crate::build::cli_output::cli_warn!("[{file}] frontmatter: field '{}': {reason} (cascaded from {page})", decl.name);
-            doc.field_errors.insert(decl.name.clone(), reason);
+    let mut declared = PageDeclared { values: &mut doc.declared, errors: &mut doc.field_errors, written: &doc.declared_written };
+    match merge_cascaded_field(decls, key, value, &file, format, &mut declared) {
+        Cascaded::Took => true,
+        Cascaded::Rejected(reason) => {
+            crate::build::cli_output::cli_warn!("[{file}] frontmatter: field '{key}': {reason} (cascaded from {page})");
             false
         }
-        None => false,
+        Cascaded::Skipped => false,
     }
 }
 

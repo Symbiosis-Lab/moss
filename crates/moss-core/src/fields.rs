@@ -9,6 +9,7 @@ use crate::media::{split_pipe, wikilink_inner};
 use serde::{Deserialize, Serialize};
 
 pub mod card;
+pub mod cascade;
 pub mod config;
 pub mod text;
 use serde_json::Value;

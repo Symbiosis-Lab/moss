@@ -38,7 +38,8 @@ pub struct SendRequest {
     /// post on screen: other posts' due copies wait for their own publish.
     pub only_source: String,
     pub only_channel: Option<String>,
-    /// Channels whose unconfirmed copy the author said to post anyway.
+    /// Channels the author pressed Try again or Post anyway for: each is sent
+    /// even where it may already stand.
     #[serde(default)]
     pub retry: Vec<String>,
     #[serde(default)]
@@ -169,7 +170,8 @@ pub async fn stop_copies(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(manager) = open_manager(&app) {
         manager.stop_send();
     }
-    super::runtime::browser::close_browser_panel(&app, None).await.map(|_| ())
+    super::runtime::browser::close_browser_panel(&app, None);
+    Ok(())
 }
 
 /// Send the copies a publish or a row's fix asks for, telling `on_copy` about
