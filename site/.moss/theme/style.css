@@ -198,7 +198,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
       & .moss-footnotes-cloned { display: block; &.moss-footnotes-lifted { display: flex; } }
     }
 
-    & > moss-editor-demo { margin-block-end: var(--docs-gutter); }
+    & > :is(moss-editor-demo, moss-analytics-demo) { margin-block-end: var(--docs-gutter); }
     /* The moss window and its still take the column's full width, never the page's. */
     & > :is(moss-window-demo, figure[data-width]:has(+ .moss-links > a[href^="#scene="])) { --moss-escape: 100%; }
     /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo. The page is known by its scene links, before the script brings the demo, so the text never moves. */
@@ -211,7 +211,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
         & > dl:not([class]), & > .moss-facts > div { display: flex; }
         & > dl:not([class]) dd + dd { margin: 0; &::before { content: "· "; } }
         /* 5rem clears the returning bar. */
-        & > moss-editor-demo { float: inline-end; position: sticky; inset-block-start: 5rem; inline-size: 50%; max-inline-size: none; }
+        & > :is(moss-editor-demo, moss-analytics-demo) { float: inline-end; position: sticky; inset-block-start: 5rem; inline-size: 50%; max-inline-size: none; }
       }
     }
   }

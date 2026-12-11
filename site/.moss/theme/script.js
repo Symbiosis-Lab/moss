@@ -22,7 +22,7 @@
 
 // A page's ▶ is a plain link, `[▶](#scene=tree)` (docs/reference/docs-demo.md). Each becomes a
 // <moss-demo-marker>, and the page gets the one demo frame they drive, picked by the scenes'
-// `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor goes after the title
+// `surface` (scripts/check-demo-scenes.mjs holds a page to one). The editor, or the Analytics tab, goes after the title
 // where the stylesheet sets it beside the text, after the first paragraph where the window is
 // narrower. The whole window takes the place of the still after its first ▶, which ends the
 // sentence that introduces it. demo.css hides a
@@ -62,7 +62,7 @@ if (sceneLinks.length > 0) {
         marker.setAttribute('name', sceneOf(link));
         link.replaceWith(marker);
       }
-      if (kind === 'editor') {
+      if (kind !== 'window') {
         const beside = matchMedia('(min-width: 1100px)').matches;
         article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
       }

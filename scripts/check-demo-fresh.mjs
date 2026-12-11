@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildDemo, DEMO_FILE, ENGINE_SOURCES, MANIFEST, REPO } from '../packages/moss-ui/scripts/build-demo.mjs';
-import { buildWindow, WINDOW_FILE } from '../apps/desktop/scripts/docs-app/build.mjs';
+import { buildDocsApp } from '../apps/desktop/scripts/docs-app/build.mjs';
 
 const UPSTREAM = 'origin/develop';
 const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
@@ -21,12 +21,12 @@ const problems = [];
 spawnSync('git', ['fetch', '--quiet', 'origin', 'develop'], { cwd: REPO });
 const manifest = JSON.parse(readFileSync(resolve(REPO, MANIFEST), 'utf8'));
 const { html, sources } = await buildDemo();
-const shell = buildWindow();
+const docsApp = buildDocsApp();
 
 // The engine draws the page with moss-core and the page stylesheet compiled into moss-bindings.
 const records = [
   ['editor', manifest.app_editor_source.commit, sources],
-  ['window', manifest.app_window_source.commit, shell.sources],
+  ['window', manifest.app_window_source.commit, docsApp.sources],
   ['engine', manifest.engine_source.commit, ENGINE_SOURCES],
 ];
 for (const [what, commit, paths] of records) {
@@ -37,7 +37,7 @@ for (const [what, commit, paths] of records) {
   const newer = git('log', '--no-merges', '--date=short', '--format=  %h %ad %s', `${commit}..${UPSTREAM}`, '--', ...paths);
   if (newer) problems.push(`the ${what} changed on ${UPSTREAM} after ${commit.slice(0, 10)}, the commit the demo records:\n${newer}`);
 }
-for (const [file, built] of [[DEMO_FILE, html], [WINDOW_FILE, shell.html]]) {
+for (const [file, built] of [[DEMO_FILE, html], ...docsApp.files]) {
   if (built !== readFileSync(resolve(REPO, file), 'utf8')) problems.push(`${file} is not what this checkout builds.`);
 }
 
