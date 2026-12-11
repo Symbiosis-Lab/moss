@@ -86,10 +86,6 @@ const SHORTCODES = [
 				name: "scroll",
 				flag: true
 			},
-			{
-				name: "summary",
-				flag: true
-			},
 			{ name: "label" }
 		],
 		canonicalTemplate: "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",

@@ -1,4 +1,4 @@
-import { _ as SHORTCODES, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as isCloseFence, g as shortcodeBlockConfig, h as shortcodeAssetRef, i as inSrgbGamut, l as rgbToOklch, m as parseAttrKvSpans, n as contrastRatio, o as oklchToRgb, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "./colour-8Qv1g3vy.mjs";
+import { _ as SHORTCODES, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as isCloseFence, g as shortcodeBlockConfig, h as shortcodeAssetRef, i as inSrgbGamut, l as rgbToOklch, m as parseAttrKvSpans, n as contrastRatio, o as oklchToRgb, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "./colour-CswHZehN.mjs";
 
 //#region src/wikilink-grammar.ts
 const BANG = 33;
