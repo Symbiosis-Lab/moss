@@ -22,6 +22,8 @@ The other buttons work the same way, on any words you select. **Comment** leaves
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
+Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Danger** or **Example** callout. Press the `:::` beside a grid, gallery or hero for its options, such as **Per line** and **Width**.
+
 ## Files and folders
 
 Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
