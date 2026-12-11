@@ -140,9 +140,9 @@ function caretAtEnd(el) {
   select(el, range);
 }
 
-// The first paste replaces what the editor already holds, as a retry over an
-// earlier draft must. The range runs over the editor's own text nodes, as
-// caretAtEnd's does; an editor with no text yet just gets the caret.
+// Selects what the editor holds, for `cleared`'s delete and for a paste over a
+// draft that already holds the article. The range runs over the editor's own
+// text nodes, as caretAtEnd's does; an editor with no text yet gets the caret.
 function selectAll(el) {
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   var first = null, last = null;
@@ -220,6 +220,25 @@ async function changed(el, before, ms) {
     if (el.innerHTML !== before) return true;
   }
   return false;
+}
+
+// Until `el` has not changed for `quiet` ms, or `ms` passes.
+async function stillFor(el, quiet, ms) {
+  var until = Date.now() + ms;
+  while (Date.now() < until && await changed(el, el.innerHTML, quiet)) {}
+}
+
+var empty = function (el) { return !text(el) && !el.querySelector("img,video,iframe"); };
+
+// Empties the editor through its own delete, so its model drops the old
+// article too. False when it keeps any of it.
+async function cleared(el) {
+  if (empty(el)) return true;
+  selectAll(el);
+  await sleep(SELECT_MS);
+  edit(function () { document.execCommand("delete"); });
+  await sleep(SELECT_MS);
+  return empty(el);
 }
 
 // Whether the editor's text and picture count already are the html's.
@@ -362,6 +381,10 @@ async function fill(job) {
     }).join("");
     var shaped = reshape(html, job.rules, topLevel(pasted));
     if (!shaped.text && !/<img/i.test(shaped.html)) return answer;
+    // A saved draft can arrive after its editor; pasting before then, or over a
+    // selection the editor never took, appends to it.
+    await stillFor(body, 1500, wait);
+    if (!holds(body, shaped.html) && !(await cleared(body))) { answer.result = "refused"; answer.why = "not-cleared"; return answer; }
     selectAll(body);
     await sleep(SELECT_MS);
     var before = body.innerHTML;
