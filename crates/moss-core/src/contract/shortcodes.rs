@@ -20,18 +20,81 @@ use crate::ast::shortcode::ShortcodeKind;
 use crate::resolve::ext_kind::ExtKind;
 
 /// One attribute a shortcode accepts on its opening fence line.
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Clone, Copy)]
 pub struct ShortcodeAttrSpec {
     /// Attribute name as written in `{name=…}`.
     pub name: &'static str,
     /// Non-empty when the attribute's VALUE names an asset file: editors
     /// scope asset search to these kinds. Empty for plain attrs
-    /// (`cols=`, `button=`, …).
+    /// (`per-line=`, `button=`, …).
     pub asset_kinds: &'static [ExtKind],
     /// True for a bare keyword inserted without `=` (`{scroll}`); false for
     /// an ordinary `key=value` attribute.
     pub flag: bool,
+    /// The whole numbers a `key=value` attribute takes, when they are a short
+    /// closed range (`per-line`: 1 to 6), so an editor can offer them as choices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<(u8, u8)>,
+    /// The words a `key=value` attribute takes, when they are a closed set.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub values: &'static [&'static str],
+    /// Flags sharing a group exclude each other: the parser keeps the last one
+    /// written, so an editor sets one member by replacing any other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<&'static str>,
 }
+
+impl ShortcodeAttrSpec {
+    const fn value(name: &'static str) -> Self {
+        Self { name, asset_kinds: &[], flag: false, range: None, values: &[], group: None }
+    }
+    const fn flag(name: &'static str) -> Self {
+        Self { flag: true, ..Self::value(name) }
+    }
+    const fn asset(name: &'static str, asset_kinds: &'static [ExtKind]) -> Self {
+        Self { asset_kinds, ..Self::value(name) }
+    }
+    const fn width(name: &'static str) -> Self {
+        Self { group: Some("width"), ..Self::flag(name) }
+    }
+}
+
+const WIDTHS: [ShortcodeAttrSpec; 3] =
+    [ShortcodeAttrSpec::width("wide"), ShortcodeAttrSpec::width("page"), ShortcodeAttrSpec::width("screen")];
+const PER_LINE: ShortcodeAttrSpec = ShortcodeAttrSpec { range: Some((1, 6)), ..ShortcodeAttrSpec::value("per-line") };
+
+const SUBSCRIBE: &[ShortcodeAttrSpec] = &[ShortcodeAttrSpec::value("button"), ShortcodeAttrSpec::value("placeholder")];
+const GALLERY: &[ShortcodeAttrSpec] = &[PER_LINE, WIDTHS[0], WIDTHS[1], WIDTHS[2]];
+const HERO: &[ShortcodeAttrSpec] = &[
+    ShortcodeAttrSpec::asset("image", &[ExtKind::Image, ExtKind::Video]),
+    // Width words are bare keywords (`{wide}`), never `wide=…`.
+    WIDTHS[0],
+    WIDTHS[1],
+    WIDTHS[2],
+    ShortcodeAttrSpec::value("alt"),
+    ShortcodeAttrSpec::value("caption"),
+    ShortcodeAttrSpec::value("header"),
+    ShortcodeAttrSpec::value("mobile"),
+    ShortcodeAttrSpec::value("align"),
+    ShortcodeAttrSpec::value("panel"),
+    ShortcodeAttrSpec::value("fade"),
+    ShortcodeAttrSpec::value("max-height"),
+    ShortcodeAttrSpec::value("dark"),
+    ShortcodeAttrSpec::value("from"),
+];
+const GRID: &[ShortcodeAttrSpec] = &[
+    PER_LINE,
+    WIDTHS[0],
+    WIDTHS[1],
+    WIDTHS[2],
+    ShortcodeAttrSpec::flag("scroll"),
+    ShortcodeAttrSpec::flag("collage"),
+    ShortcodeAttrSpec { values: &["equal"], ..ShortcodeAttrSpec::value("rows") },
+    ShortcodeAttrSpec::value("label"),
+];
+const RECENT: &[ShortcodeAttrSpec] =
+    &[ShortcodeAttrSpec::value("count"), ShortcodeAttrSpec::value("since"), ShortcodeAttrSpec::value("last")];
+const FORM: &[ShortcodeAttrSpec] = &[ShortcodeAttrSpec::value("next"), ShortcodeAttrSpec::value("button")];
 
 /// The full authoring contract for one shortcode.
 pub struct ShortcodeCatalogEntry {
@@ -64,80 +127,14 @@ fn entry(kind: ShortcodeKind) -> ShortcodeCatalogEntry {
         Option<&'static str>,
         &'static str,
     ) = match kind {
-        ShortcodeKind::Subscribe => (
-            &[
-                ShortcodeAttrSpec { name: "button", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "placeholder", asset_kinds: &[], flag: false },
-            ],
-            None,
-            "subscribe {button=\"${1:Subscribe}\"}\n:::",
-        ),
-        ShortcodeKind::Buttons => (
-            &[],
-            None,
-            "buttons\n[${1:Get started}](${2:/})\n:::",
-        ),
-        ShortcodeKind::Gallery => (
-            &[
-                ShortcodeAttrSpec { name: "per-line", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "wide", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "page", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "screen", asset_kinds: &[], flag: true },
-            ],
-            None,
-            "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
-        ),
-        ShortcodeKind::Hero => (
-            &[
-                ShortcodeAttrSpec {
-                    name: "image",
-                    asset_kinds: &[ExtKind::Image, ExtKind::Video],
-                    flag: false,
-                },
-                // Width words are bare keywords (`{wide}`), never `wide=…`.
-                ShortcodeAttrSpec { name: "wide", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "page", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "screen", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "alt", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "caption", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "header", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "mobile", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "align", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "panel", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "fade", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "max-height", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "dark", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "from", asset_kinds: &[], flag: false },
-            ],
-            Some("image"),
-            "hero {image=${1:photo.jpg}}\n# ${2:Title}\n${3:Subtitle}\n:::",
-        ),
-        ShortcodeKind::Grid => (
-            &[
-                ShortcodeAttrSpec { name: "per-line", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "wide", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "page", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "screen", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "scroll", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "label", asset_kinds: &[], flag: false },
-            ],
-            None,
-            "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",
-        ),
-        ShortcodeKind::Recent => (
-            &[
-                ShortcodeAttrSpec { name: "count", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "since", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "last", asset_kinds: &[], flag: false },
-            ],
-            None,
-            "recent {count=${1:5}}\n${2:No posts yet.}\n:::",
-        ),
+        ShortcodeKind::Subscribe => (SUBSCRIBE, None, "subscribe {button=\"${1:Subscribe}\"}\n:::"),
+        ShortcodeKind::Buttons => (&[], None, "buttons\n[${1:Get started}](${2:/})\n:::"),
+        ShortcodeKind::Gallery => (GALLERY, None, "gallery ${1:3}\n![](${2:photo.jpg})\n:::"),
+        ShortcodeKind::Hero => (HERO, Some("image"), "hero {image=${1:photo.jpg}}\n# ${2:Title}\n${3:Subtitle}\n:::"),
+        ShortcodeKind::Grid => (GRID, None, "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::"),
+        ShortcodeKind::Recent => (RECENT, None, "recent {count=${1:5}}\n${2:No posts yet.}\n:::"),
         ShortcodeKind::Form => (
-            &[
-                ShortcodeAttrSpec { name: "next", asset_kinds: &[], flag: false },
-                ShortcodeAttrSpec { name: "button", asset_kinds: &[], flag: false },
-            ],
+            FORM,
             None,
             "form {#${1:request} next=${2:/thanks/}}\n- ${3:Your name} *\n- ${4:Email} * {type=email}\n:::",
         ),
@@ -389,5 +386,53 @@ mod tests {
             assert_eq!(got, if reads_width { expected.clone() } else { Vec::new() }, "{}: width words", e.name);
         }
         assert!(readers.contains(&"hero") && readers.contains(&"grid") && readers.contains(&"gallery"), "readers found: {readers:?}");
+    }
+
+    /// The parsed block a one-cell shortcode with `settings` in its braces
+    /// builds, as text, so two settings can be compared by what they change.
+    fn parsed_with(name: &str, settings: &str) -> String {
+        let body = if name == "gallery" { "![](a.jpg)" } else { "a" };
+        let doc = crate::ast::parser::parse(&format!(":::{name} {{{settings}}}\n{body}\n:::\n"));
+        format!("{:?}", doc.blocks)
+    }
+
+    #[test]
+    fn every_value_the_catalog_offers_changes_the_parsed_block() {
+        // Editors offer `range`, `values` and grouped flags as one-press
+        // choices, so each must parse and change the block it is offered on.
+        for e in catalog() {
+            let plain = parsed_with(e.name, "");
+            for a in e.attrs {
+                let mut written: Vec<String> = a.values.iter().map(|v| format!("{}={v}", a.name)).collect();
+                if let Some((min, max)) = a.range {
+                    // `1` is the default the parser falls back to, so compare
+                    // each choice with the next instead of with the plain block.
+                    let counts: Vec<String> = (min..=max).map(|n| parsed_with(e.name, &format!("{}={n}", a.name))).collect();
+                    assert!(counts.windows(2).all(|w| w[0] != w[1]), "{}: some `{}` choices build the same block", e.name, a.name);
+                }
+                if a.group.is_some() {
+                    written.push(a.name.to_string());
+                }
+                for w in written {
+                    assert_ne!(parsed_with(e.name, &w), plain, "{}: `{{{w}}}` changes nothing", e.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grid_lists_every_word_its_parser_reads() {
+        // `collage` and `rows=equal` were documented and parsed but missing
+        // here, so completion never offered them: any word that changes a
+        // parsed grid must be in its catalog.
+        let grid = catalog().into_iter().find(|e| e.kind == ShortcodeKind::Grid).expect("grid entry");
+        let plain = parsed_with("grid", "");
+        let candidates = ["per-line=2", "rows=equal", "label=x", "scroll", "collage", "accordion", "wide", "page", "screen"];
+        for w in candidates {
+            let name = w.split('=').next().unwrap_or(w);
+            let read = parsed_with("grid", w) != plain;
+            let listed = grid.attrs.iter().any(|a| a.name == name);
+            assert_eq!(read, listed, "grid: `{{{w}}}` read by the parser: {read}, listed: {listed}");
+        }
     }
 }

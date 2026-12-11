@@ -1,4 +1,4 @@
-import { _ as SHORTCODES, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as isCloseFence, g as shortcodeBlockConfig, h as shortcodeAssetRef, i as inSrgbGamut, l as rgbToOklch, m as parseAttrKvSpans, n as contrastRatio, o as oklchToRgb, p as isOpenMatch, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "./colour-CswHZehN.mjs";
+import { _ as shortcodeAssetRef, a as isNamedColour, c as relativeLuminance, d as SHORTCODE_OPEN_RE, f as fenceLineWith, g as scanAttrBlock, h as parseAttrKvSpans, i as inSrgbGamut, l as rgbToOklch, m as isOpenMatch, n as contrastRatio, o as oklchToRgb, p as isCloseFence, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, v as shortcodeBlockConfig, y as SHORTCODES } from "./colour-C6vL2WiW.mjs";
 
 //#region src/wikilink-grammar.ts
 const BANG = 33;
@@ -726,4 +726,4 @@ const footnoteConfig = {
 };
 
 //#endregion
-export { COLOUR_FUNCTIONS, KNOWN_SHORTCODES, SHORTCODES, SHORTCODE_OPEN_RE, attrValueSpan, contrastRatio, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, formatColour, inSrgbGamut, isCloseFence, isNamedColour, isOpenMatch, mathConfig, oklchToRgb, parseAttrKvSpans, parseAttrPhase, parseColour, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, relativeLuminance, renderShortcodeAttrValue, rgbToOklch, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, toHex, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };
+export { COLOUR_FUNCTIONS, KNOWN_SHORTCODES, SHORTCODES, SHORTCODE_OPEN_RE, attrValueSpan, contrastRatio, fenceLineWith, findEnclosingBlockName, findUnescapedPipe, footnoteConfig, formatColour, inSrgbGamut, isCloseFence, isNamedColour, isOpenMatch, mathConfig, oklchToRgb, parseAttrKvSpans, parseAttrPhase, parseColour, parseFenceLine, parseGalleryBodyLine, parseInlineTarget, parseInlineTargetPhase, parseWikilinkPhase, relativeLuminance, renderShortcodeAttrValue, rgbToOklch, scanAttrBlock, scanShortcodeBlocks, shortcodeAssetRef, shortcodeBlockConfig, stripWikilinkBrackets, toHex, wikilinkConfig, wikilinkTailLength, wikilinkTarget, wrapEmbedWikilink, wrapWikilink };

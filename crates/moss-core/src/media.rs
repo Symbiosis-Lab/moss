@@ -427,12 +427,10 @@ pub fn parse_media_attrs(raw: &str) -> MediaAttrs {
     }
 }
 
-/// Recognize the spec § P9 width tokens (`body | wide | page | screen | full`).
-///
-/// `full` is the author-facing alias for `screen` — both at the fenced-div
-/// AttrBlock layer (see [`crate::ast::attrs::match_width_token`]) and here at
-/// the wikilink pipe-alias layer. The returned `&'static str` is the
-/// canonical value-space term emitted as `data-width="..."`.
+/// Recognize the width words (`body | wide | page | screen | full`) of
+/// [`crate::ast::attrs::WIDTH_TOKENS`], at the fenced-div attribute layer and
+/// the wikilink pipe-alias layer alike. The returned `&'static str` is the
+/// canonical value-space term emitted as `data-width="..."` (`full` → `screen`).
 ///
 /// The check is exact-match on the full input (case-sensitive ASCII): a string
 /// like `"wide screen"` returns `None` so that multi-word captions like
@@ -440,13 +438,7 @@ pub fn parse_media_attrs(raw: &str) -> MediaAttrs {
 /// Callers that handle multi-pipe wikilink aliases should split on `|` and
 /// call this on each trimmed segment individually.
 pub fn match_width_token(s: &str) -> Option<&'static str> {
-    match s {
-        "body" => Some("body"),
-        "wide" => Some("wide"),
-        "page" => Some("page"),
-        "screen" | "full" => Some("screen"),
-        _ => None,
-    }
+    crate::ast::attrs::WIDTH_TOKENS.iter().find(|(word, _)| *word == s).map(|(_, value)| *value)
 }
 
 /// Recognize a single image-figure width segment: a named token

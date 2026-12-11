@@ -656,6 +656,12 @@ fn run_shortcode_catalog() -> Result<(), String> {
     out.push_str("  readonly assetKinds?: readonly string[];\n");
     out.push_str("  /** True for a bare keyword inserted WITHOUT `=` (e.g. `{scroll}`). Omitted (false) is an ordinary `key=value` attr. */\n");
     out.push_str("  readonly flag?: boolean;\n");
+    out.push_str("  /** The whole numbers a `key=value` attr takes, `[min, max]`, when an editor can offer them as choices. */\n");
+    out.push_str("  readonly range?: readonly [number, number];\n");
+    out.push_str("  /** The words a `key=value` attr takes, when they are a closed set. */\n");
+    out.push_str("  readonly values?: readonly string[];\n");
+    out.push_str("  /** Flags in one group exclude each other; the parser keeps the last written. */\n");
+    out.push_str("  readonly group?: string;\n");
     out.push_str("}\n\n");
     out.push_str("export interface ShortcodeInfo {\n");
     out.push_str("  /** Fence name: `:::name`. */\n");
@@ -689,6 +695,16 @@ fn run_shortcode_catalog() -> Result<(), String> {
                 }
                 if a.flag {
                     fields.push_str(", flag: true");
+                }
+                if let Some((min, max)) = a.range {
+                    fields.push_str(&format!(", range: [{min}, {max}]"));
+                }
+                if !a.values.is_empty() {
+                    let words = a.values.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(", ");
+                    fields.push_str(&format!(", values: [{words}]"));
+                }
+                if let Some(group) = a.group {
+                    fields.push_str(&format!(", group: {group:?}"));
                 }
                 out.push_str(&format!("      {{ {} }},\n", fields));
             }

@@ -15,18 +15,24 @@ const SHORTCODES = [
 	{
 		name: "gallery",
 		attrs: [
-			{ name: "per-line" },
+			{
+				name: "per-line",
+				range: [1, 6]
+			},
 			{
 				name: "wide",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "page",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "screen",
-				flag: true
+				flag: true,
+				group: "width"
 			}
 		],
 		canonicalTemplate: "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
@@ -41,15 +47,18 @@ const SHORTCODES = [
 			},
 			{
 				name: "wide",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "page",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "screen",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{ name: "alt" },
 			{ name: "caption" },
@@ -69,22 +78,36 @@ const SHORTCODES = [
 	{
 		name: "grid",
 		attrs: [
-			{ name: "per-line" },
+			{
+				name: "per-line",
+				range: [1, 6]
+			},
 			{
 				name: "wide",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "page",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "screen",
-				flag: true
+				flag: true,
+				group: "width"
 			},
 			{
 				name: "scroll",
 				flag: true
+			},
+			{
+				name: "collage",
+				flag: true
+			},
+			{
+				name: "rows",
+				values: ["equal"]
 			},
 			{ name: "label" }
 		],
@@ -177,32 +200,33 @@ const isKeyContinue = (c) => /[A-Za-z0-9_-]/.test(c);
 * build. `\p{Alphabetic}` + `\p{N}` is Rust's `char::is_alphanumeric`.
 */
 const isBareword = (c) => /[:/._-]/.test(c) || /[\p{Alphabetic}\p{N}]/u.test(c);
-/** MIRROR of `attrs::match_width_token` — the bare keywords that are NOT an error. */
-const WIDTH_TOKENS = new Set([
+/**
+* MIRROR of the bare-keyword match in `attrs.rs`: the width words
+* (`attrs::WIDTH_TOKENS`) and the flags `scroll`, `collage`, `accordion` and
+* the old `summary`. Any other bare keyword is an error.
+*/
+const BARE_KEYWORDS = new Set([
 	"body",
 	"wide",
 	"page",
 	"screen",
-	"full"
+	"full",
+	"scroll",
+	"collage",
+	"accordion",
+	"summary"
 ]);
 /**
-* MIRROR of the `scroll` branch in `attrs.rs`'s bare-keyword match: a second
-* bare flag, recognized the same way as the width tokens but not one of
-* them (grid-only semantics, checked separately rather than folded into
-* `WIDTH_TOKENS`).
-*/
-const SCROLL_FLAG = "scroll";
-/**
-* Read every `key=value` item out of an attribute block.
+* Read every item out of an attribute block.
 *
 * `input` must start (after whitespace) with `{`. Returns `null` for any
 * structural error, which is the caller-visible spelling of Rust's
 * `Err(AttrError)` + `.unwrap_or_default()`: no attributes, not partial ones.
 *
-* Classes (`.foo`) and the id (`#bar`) are consumed and discarded — this
-* reader exists to find asset paths, and neither can hold one.
+* Classes (`.foo`) and the id (`#bar`) are consumed and skipped: neither can
+* hold an asset path, and no editor rewrites them.
 */
-function parseAttrKvSpans(input) {
+function scanAttrBlock(input) {
 	const n = input.length;
 	let i = 0;
 	const skipWs = () => {
@@ -212,11 +236,16 @@ function parseAttrKvSpans(input) {
 	if (input[i] !== "{") return null;
 	i++;
 	const out = [];
+	const items = [];
 	for (;;) {
 		skipWs();
 		if (i >= n) return null;
 		const c = input[i];
-		if (c === "}") return out;
+		if (c === "}") return {
+			kv: out,
+			items,
+			close: i
+		};
 		if (c === "." || c === "#") {
 			i++;
 			while (i < n && isBareword(input[i])) i++;
@@ -230,8 +259,14 @@ function parseAttrKvSpans(input) {
 		const key = input.slice(keyFrom, keyTo);
 		skipWs();
 		if (input[i] !== "=") {
-			if (WIDTH_TOKENS.has(key) || key === SCROLL_FLAG) continue;
-			return null;
+			if (!BARE_KEYWORDS.has(key)) return null;
+			items.push({
+				key,
+				value: null,
+				from: keyFrom,
+				to: keyTo
+			});
+			continue;
 		}
 		i++;
 		skipWs();
@@ -250,6 +285,12 @@ function parseAttrKvSpans(input) {
 						to: i,
 						keyFrom,
 						keyTo
+					});
+					items.push({
+						key,
+						value,
+						from: keyFrom,
+						to: i + 1
 					});
 					i++;
 					break;
@@ -277,7 +318,42 @@ function parseAttrKvSpans(input) {
 			keyFrom,
 			keyTo
 		});
+		items.push({
+			key,
+			value: input.slice(from, i),
+			from: keyFrom,
+			to: i
+		});
 	}
+}
+/** The `key=value` items of an attribute block; see [`scanAttrBlock`]. */
+function parseAttrKvSpans(input) {
+	return scanAttrBlock(input)?.kv ?? null;
+}
+/**
+* `line`, a fence's opening line, with every item keyed in `remove` taken out
+* of its `{…}` block and `add` written where the first of them stood, else
+* last. Every other item, class and word stays as written; an emptied block
+* goes. Unchanged when the block does not close and parse on this line.
+*/
+function fenceLineWith(line, edit) {
+	const open = line.indexOf("{");
+	const scan = open < 0 ? null : scanAttrBlock(line.slice(open));
+	if (!scan) {
+		if (open >= 0 || !edit.add) return line;
+		return `${line.trimEnd()} {${edit.add}}`;
+	}
+	const gone = scan.items.filter((it) => edit.remove.includes(it.key));
+	let block = line.slice(open, open + scan.close + 1);
+	for (const it of [...gone].reverse()) block = block.slice(0, it.from) + block.slice(it.to).trimStart();
+	if (edit.add) {
+		const at = gone[0]?.from ?? block.length - 1;
+		block = `${block.slice(0, at).trimEnd()} ${edit.add} ${block.slice(at).trimStart()}`;
+	}
+	const inner = block.slice(1, -1).trim();
+	const head = line.slice(0, open);
+	const tail = line.slice(open + scan.close + 1);
+	return inner ? `${head}{${inner}}${tail}` : head.trimEnd() + tail;
 }
 /**
 * The attribute each shortcode names an asset in, read off the generated
@@ -673,4 +749,4 @@ function contrastRatio(text, background) {
 }
 
 //#endregion
-export { SHORTCODES as _, isNamedColour as a, relativeLuminance as c, SHORTCODE_OPEN_RE as d, isCloseFence as f, shortcodeBlockConfig as g, shortcodeAssetRef as h, inSrgbGamut as i, rgbToOklch as l, parseAttrKvSpans as m, contrastRatio as n, oklchToRgb as o, isOpenMatch as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u };
+export { shortcodeAssetRef as _, isNamedColour as a, relativeLuminance as c, SHORTCODE_OPEN_RE as d, fenceLineWith as f, scanAttrBlock as g, parseAttrKvSpans as h, inSrgbGamut as i, rgbToOklch as l, isOpenMatch as m, contrastRatio as n, oklchToRgb as o, isCloseFence as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u, shortcodeBlockConfig as v, SHORTCODES as y };

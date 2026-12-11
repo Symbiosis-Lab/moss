@@ -154,27 +154,42 @@ const isKeyContinue = (c: string): boolean => /[A-Za-z0-9_-]/.test(c);
  */
 const isBareword = (c: string): boolean => /[:/._-]/.test(c) || /[\p{Alphabetic}\p{N}]/u.test(c);
 
-/** MIRROR of `attrs::match_width_token` — the bare keywords that are NOT an error. */
-const WIDTH_TOKENS = new Set(['body', 'wide', 'page', 'screen', 'full']);
 /**
- * MIRROR of the `scroll` branch in `attrs.rs`'s bare-keyword match: a second
- * bare flag, recognized the same way as the width tokens but not one of
- * them (grid-only semantics, checked separately rather than folded into
- * `WIDTH_TOKENS`).
+ * MIRROR of the bare-keyword match in `attrs.rs`: the width words
+ * (`attrs::WIDTH_TOKENS`) and the flags `scroll`, `collage`, `accordion` and
+ * the old `summary`. Any other bare keyword is an error.
  */
-const SCROLL_FLAG = 'scroll';
+const BARE_KEYWORDS = new Set(['body', 'wide', 'page', 'screen', 'full', 'scroll', 'collage', 'accordion', 'summary']);
+
+/** One `key=value` pair or bare flag in an attribute block, with the span of the whole item. */
+export interface AttrItem {
+  key: string;
+  /** Null for a bare flag. */
+  value: string | null;
+  /** The item's span within the parsed string, quotes included. */
+  from: number;
+  to: number;
+}
+
+export interface AttrBlockScan {
+  kv: AttrKvSpan[];
+  /** Every pair and flag in written order; classes and the id are not items. */
+  items: AttrItem[];
+  /** Where `}` is. */
+  close: number;
+}
 
 /**
- * Read every `key=value` item out of an attribute block.
+ * Read every item out of an attribute block.
  *
  * `input` must start (after whitespace) with `{`. Returns `null` for any
  * structural error, which is the caller-visible spelling of Rust's
  * `Err(AttrError)` + `.unwrap_or_default()`: no attributes, not partial ones.
  *
- * Classes (`.foo`) and the id (`#bar`) are consumed and discarded — this
- * reader exists to find asset paths, and neither can hold one.
+ * Classes (`.foo`) and the id (`#bar`) are consumed and skipped: neither can
+ * hold an asset path, and no editor rewrites them.
  */
-export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
+export function scanAttrBlock(input: string): AttrBlockScan | null {
   const n = input.length;
   let i = 0;
   const skipWs = (): void => { while (i < n && /\s/.test(input[i])) i++; };
@@ -184,12 +199,13 @@ export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
   i++;
 
   const out: AttrKvSpan[] = [];
+  const items: AttrItem[] = [];
   for (;;) {
     skipWs();
     if (i >= n) return null; // UnclosedBrace
     const c = input[i];
 
-    if (c === '}') return out;
+    if (c === '}') return { kv: out, items, close: i };
 
     if (c === '.' || c === '#') {
       i++;
@@ -207,10 +223,9 @@ export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
 
     skipWs();
     if (input[i] !== '=') {
-      // A bare keyword is legal only for the width tokens and `scroll`;
-      // anything else is `InvalidKey`, which aborts the block.
-      if (WIDTH_TOKENS.has(key) || key === SCROLL_FLAG) continue;
-      return null;
+      if (!BARE_KEYWORDS.has(key)) return null; // InvalidKey aborts the block
+      items.push({ key, value: null, from: keyFrom, to: keyTo });
+      continue;
     }
     i++;
     skipWs();
@@ -222,7 +237,12 @@ export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
       for (;;) {
         if (i >= n) return null; // UnterminatedQuote
         const ch = input[i];
-        if (ch === '"') { out.push({ key, value, from, to: i, keyFrom, keyTo }); i++; break; }
+        if (ch === '"') {
+          out.push({ key, value, from, to: i, keyFrom, keyTo });
+          items.push({ key, value, from: keyFrom, to: i + 1 });
+          i++;
+          break;
+        }
         if (ch === '\\') {
           i++;
           if (i >= n) return null; // UnterminatedQuote
@@ -240,7 +260,40 @@ export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
     const from = i;
     while (i < n && isBareword(input[i])) i++;
     out.push({ key, value: input.slice(from, i), from, to: i, keyFrom, keyTo });
+    items.push({ key, value: input.slice(from, i), from: keyFrom, to: i });
   }
+}
+
+/** The `key=value` items of an attribute block; see [`scanAttrBlock`]. */
+export function parseAttrKvSpans(input: string): AttrKvSpan[] | null {
+  return scanAttrBlock(input)?.kv ?? null;
+}
+
+/**
+ * `line`, a fence's opening line, with every item keyed in `remove` taken out
+ * of its `{…}` block and `add` written where the first of them stood, else
+ * last. Every other item, class and word stays as written; an emptied block
+ * goes. Unchanged when the block does not close and parse on this line.
+ */
+export function fenceLineWith(line: string, edit: { remove: readonly string[]; add?: string }): string {
+  const open = line.indexOf('{');
+  const scan = open < 0 ? null : scanAttrBlock(line.slice(open));
+  if (!scan) {
+    if (open >= 0 || !edit.add) return line;
+    return `${line.trimEnd()} {${edit.add}}`;
+  }
+  const gone = scan.items.filter((it) => edit.remove.includes(it.key));
+  // Cut from the end, so earlier offsets stay true; an item takes its following space with it.
+  let block = line.slice(open, open + scan.close + 1);
+  for (const it of [...gone].reverse()) block = block.slice(0, it.from) + block.slice(it.to).trimStart();
+  if (edit.add) {
+    const at = gone[0]?.from ?? block.length - 1;
+    block = `${block.slice(0, at).trimEnd()} ${edit.add} ${block.slice(at).trimStart()}`;
+  }
+  const inner = block.slice(1, -1).trim();
+  const head = line.slice(0, open);
+  const tail = line.slice(open + scan.close + 1);
+  return inner ? `${head}{${inner}}${tail}` : head.trimEnd() + tail;
 }
 
 /**

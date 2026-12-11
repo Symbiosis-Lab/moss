@@ -10,6 +10,12 @@ export interface ShortcodeAttrInfo {
   readonly assetKinds?: readonly string[];
   /** True for a bare keyword inserted WITHOUT `=` (e.g. `{scroll}`). Omitted (false) is an ordinary `key=value` attr. */
   readonly flag?: boolean;
+  /** The whole numbers a `key=value` attr takes, `[min, max]`, when an editor can offer them as choices. */
+  readonly range?: readonly [number, number];
+  /** The words a `key=value` attr takes, when they are a closed set. */
+  readonly values?: readonly string[];
+  /** Flags in one group exclude each other; the parser keeps the last written. */
+  readonly group?: string;
 }
 
 export interface ShortcodeInfo {
@@ -43,10 +49,10 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
     name: "gallery",
     attrs: [
-      { name: "per-line" },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "per-line", range: [1, 6] },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
     ],
     canonicalTemplate: "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
     authorable: true,
@@ -55,9 +61,9 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
     name: "hero",
     attrs: [
       { name: "image", assetKinds: ["Image", "Video"] },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
       { name: "alt" },
       { name: "caption" },
       { name: "header" },
@@ -76,11 +82,13 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
     name: "grid",
     attrs: [
-      { name: "per-line" },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "per-line", range: [1, 6] },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
       { name: "scroll", flag: true },
+      { name: "collage", flag: true },
+      { name: "rows", values: ["equal"] },
       { name: "label" },
     ],
     canonicalTemplate: "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",
