@@ -6,23 +6,47 @@
 //! `ParsedDocument` with no `..`, so a field added later does not compile
 //! until capture explicitly saves it, rejects it, or uses the own shape.
 //!
-//! The file names the sealed generation it was written for and is read only
+//! The index names the sealed generation it was written for and is read only
 //! for a build proved against that same seal (see `ParseSession::begin`): an
 //! image a parse baked in can change between two processes without any page
 //! changing, and only the seal's proof says it did not.
+//!
+//! Entries live in one data file that a save only appends to, so an edit writes
+//! the entries that changed and a small index, not every page again. The index
+//! names the data file and how many of its bytes it vouches for; bytes past
+//! that are a cut-short append and are never read. When dead entries outweigh
+//! live ones, the save writes a new data file with only the live ones.
 
 use super::{ParseCache, ParseCacheEntry, Read};
 use crate::build::types::ParsedDocument;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::io::{Seek, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 9);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 10);
 
+/// Which bytes of which data file hold each page's entry.
 #[derive(Serialize, Deserialize)]
-struct Saved {
+struct Index {
     generation: String,
     inputs_fingerprint: String,
-    entries: Vec<(String, SavedEntry)>,
+    data_id: u64,
+    data_len: u64,
+    entries: Vec<(String, u64, u32)>,
+}
+
+/// Where a data file holds one entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Kept {
+    data_id: u64,
+    offset: u64,
+    len: u32,
+}
+
+fn data_path(dir: &Path, data_id: u64) -> PathBuf {
+    dir.join(format!("parse-cache.{data_id:016x}.data"))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -555,37 +579,128 @@ impl SavedDoc {
 }
 
 /// Keep `cache` for the next process, as the parse of the generation sealed as
-/// `generation`. A graph identity is not kept: it is stable only within one
-/// process, so a loaded entry asks its graph questions again.
+/// `generation`. Appends only the entries the data file does not already hold,
+/// and records where each went, so the next save in this process skips it too.
 pub(super) fn write(dir: &Path, generation: &str, cache: &ParseCache) {
     let started = std::time::Instant::now();
-    let entries: Vec<_> = cache
-        .entries
-        .iter()
-        .filter_map(|(path, entry)| {
-            let reads = entry.reads.iter().filter(|read| !matches!(read, Read::GraphIdentity(_))).cloned().collect();
-            Some((path.clone(), SavedEntry { content_hash: entry.content_hash.clone(), reads, doc: SavedDoc::split(&entry.doc)?, problems: entry.problems.clone() }))
+    match write_locked(dir, generation, cache) {
+        Ok(Written { appended, pages, fresh }) => log::info!(
+            target: "incremental",
+            "parse cache: kept {pages} pages, {appended} written{} in {:?}",
+            if fresh { " to a new data file" } else { "" },
+            started.elapsed()
+        ),
+        Err(e) => log::debug!("parse cache not kept in {}: {e}", dir.display()),
+    }
+}
+
+struct Written {
+    appended: usize,
+    pages: usize,
+    fresh: bool,
+}
+
+fn write_locked(dir: &Path, generation: &str, cache: &ParseCache) -> std::io::Result<Written> {
+    std::fs::create_dir_all(dir)?;
+    // Append, index and removal under one lock: two writers' appends must not
+    // interleave, nor one remove the data file the other's index names.
+    let lock = std::fs::File::create(dir.join("parse-cache.lock"))?;
+    lock.lock()?;
+    let current = FILE.read::<Index>(dir).filter(|i| std::fs::metadata(data_path(dir, i.data_id)).is_ok_and(|m| m.len() >= i.data_len));
+    let on_file = |entry: &ParseCacheEntry| {
+        let i = current.as_ref()?;
+        entry.kept().filter(|k| k.data_id == i.data_id && k.offset + u64::from(k.len) <= i.data_len)
+    };
+    let (kept, unkept): (Vec<_>, Vec<_>) = cache.entries.iter().partition(|(_, entry)| on_file(entry).is_some());
+    let mut to_write = encode(&unkept);
+    let live: u64 = kept.iter().filter_map(|(_, entry)| on_file(entry)).map(|k| u64::from(k.len)).sum();
+    let added: u64 = to_write.iter().map(|(_, _, bytes)| bytes.len() as u64).sum();
+    let fresh = match &current {
+        None => true,
+        Some(i) => live == 0 || i.data_len - live > live + added,
+    };
+    let mut index_entries = Vec::with_capacity(cache.entries.len());
+    let (data_id, mut data_len, mut file) = match &current {
+        Some(i) if !fresh => {
+            index_entries.extend(kept.iter().filter_map(|(path, entry)| on_file(entry).map(|k| ((*path).clone(), k.offset, k.len))));
+            let mut file = std::fs::OpenOptions::new().write(true).open(data_path(dir, i.data_id))?;
+            file.set_len(i.data_len)?;
+            file.seek(std::io::SeekFrom::End(0))?;
+            (i.data_id, i.data_len, file)
+        }
+        _ => {
+            to_write.extend(encode(&kept));
+            let data_id = uuid::Uuid::new_v4().as_u64_pair().0;
+            (data_id, 0, std::fs::File::create(data_path(dir, data_id))?)
+        }
+    };
+    let mut placed = Vec::with_capacity(to_write.len());
+    let mut out = std::io::BufWriter::new(&mut file);
+    for (path, entry, bytes) in &to_write {
+        let len = u32::try_from(bytes.len()).map_err(std::io::Error::other)?;
+        out.write_all(bytes)?;
+        let at = Kept { data_id, offset: data_len, len };
+        data_len += u64::from(len);
+        index_entries.push(((*path).clone(), at.offset, at.len));
+        placed.push((*entry, at));
+    }
+    out.flush()?;
+    drop(out);
+    let pages = index_entries.len();
+    let index = Index { generation: generation.to_owned(), inputs_fingerprint: cache.inputs_fingerprint.clone(), data_id, data_len, entries: index_entries };
+    if !FILE.write(dir, &index) {
+        return Err(std::io::Error::other("index not written"));
+    }
+    // Only now: a place the index does not vouch for would be overwritten by the next append.
+    for (entry, at) in placed {
+        *entry.kept.lock().unwrap_or_else(|e| e.into_inner()) = Some(at);
+    }
+    let ours = data_path(dir, data_id);
+    // Best effort: the save already holds; a stray file is removed by the next one.
+    for stale in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
+        let name = stale.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        if name.starts_with("parse-cache.") && name.ends_with(".data") && stale != ours {
+            let _ = std::fs::remove_file(&stale);
+        }
+    }
+    Ok(Written { appended: to_write.len(), pages, fresh })
+}
+
+/// Each entry's saved bytes. An entry whose document capture refuses is not kept.
+fn encode<'a>(entries: &[(&'a String, &'a Arc<ParseCacheEntry>)]) -> Vec<(&'a String, &'a ParseCacheEntry, Vec<u8>)> {
+    entries
+        .par_iter()
+        .filter_map(|&(path, entry)| {
+            let saved = SavedEntry { content_hash: entry.content_hash.clone(), reads: super::lasting(&entry.reads).cloned().collect(), doc: SavedDoc::split(&entry.doc)?, problems: entry.problems.clone() };
+            Some((path, &**entry, serde_json::to_vec(&saved).ok()?))
         })
-        .collect();
-    let skipped = cache.entries.len() - entries.len();
-    let saved = Saved { generation: generation.to_owned(), inputs_fingerprint: cache.inputs_fingerprint.clone(), entries };
-    FILE.write(dir, &saved);
-    log::info!(target: "incremental", "parse cache: kept {} pages ({skipped} with typed fields not kept) in {:?}", saved.entries.len(), started.elapsed());
+        .collect()
 }
 
 /// The cache kept for the generation sealed as `generation`, if that is the
-/// one the file was written for.
+/// one the index was written for. An entry that does not decode parses again.
 pub(super) fn read(dir: &Path, generation: &str) -> Option<ParseCache> {
-    let saved: Saved = FILE.read(dir)?;
-    if saved.generation != generation {
+    let index: Index = FILE.read(dir)?;
+    if index.generation != generation {
         return None;
     }
-    let entries = saved
+    let data = std::fs::read(data_path(dir, index.data_id)).ok()?;
+    if (data.len() as u64) < index.data_len {
+        return None;
+    }
+    let data_id = index.data_id;
+    let entries = index
         .entries
-        .into_iter()
-        .map(|(path, entry)| (path, ParseCacheEntry { content_hash: entry.content_hash, reads: entry.reads, doc: entry.doc.join(), problems: entry.problems }))
+        .into_par_iter()
+        .filter_map(|(path, offset, len)| {
+            let bytes = data.get(usize::try_from(offset).ok()?..)?.get(..usize::try_from(len).ok()?)?;
+            let saved: SavedEntry = serde_json::from_slice(bytes).ok()?;
+            let kept = Mutex::new(Some(Kept { data_id, offset, len }));
+            let entry = ParseCacheEntry { content_hash: saved.content_hash, reads: saved.reads, doc: Arc::new(saved.doc.join()), problems: saved.problems, kept };
+            Some((path, Arc::new(entry)))
+        })
         .collect();
-    Some(ParseCache { inputs_fingerprint: saved.inputs_fingerprint, entries })
+    Some(ParseCache { inputs_fingerprint: index.inputs_fingerprint, entries })
 }
 
 #[cfg(test)]
@@ -612,22 +727,156 @@ mod tests {
         assert!(restored.section.is_none());
     }
 
+    fn entry(hash: &str, doc: ParsedDocument) -> Arc<ParseCacheEntry> {
+        Arc::new(ParseCacheEntry { content_hash: hash.into(), reads: vec![Read::GraphIdentity(7)], doc: Arc::new(doc), problems: Vec::new(), kept: Mutex::new(None) })
+    }
+
+    fn cache(pages: &[(&str, &str)]) -> ParseCache {
+        let entries = pages.iter().map(|(path, hash)| ((*path).to_owned(), entry(hash, ParsedDocument { title: format!("{path} {hash}"), ..Default::default() }))).collect();
+        ParseCache { inputs_fingerprint: "f".into(), entries }
+    }
+
+    fn data_files(dir: &Path) -> Vec<PathBuf> {
+        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "data")).collect();
+        files.sort();
+        files
+    }
+
+    fn titles(cache: &ParseCache) -> Vec<(String, String)> {
+        let mut titles: Vec<_> = cache.entries.iter().map(|(path, entry)| (path.clone(), entry.doc.title.clone())).collect();
+        titles.sort();
+        titles
+    }
+
     /// A cache without the article count cannot supply the article header.
     #[test]
     fn a_cache_from_before_article_counts_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
         let doc = ParsedDocument { article_text_count: 1234, opening: Some("The opening.".into()), ..Default::default() };
-        let saved = |doc: &ParsedDocument| Saved {
-            generation: "g".into(),
-            inputs_fingerprint: String::new(),
-            entries: vec![("a.md".into(), SavedEntry { content_hash: String::new(), reads: Vec::new(), doc: SavedDoc::split(doc).unwrap(), problems: Vec::new() })],
-        };
-        crate::build::cache::MemoFile::new("parse-cache", 7).write(dir.path(), &saved(&doc));
+        let kept = ParseCache { inputs_fingerprint: String::new(), entries: [("a.md".to_owned(), entry("h", doc))].into() };
+        write_locked(dir.path(), "g", &kept).unwrap();
+        let index = std::fs::read(dir.path().join("parse-cache.json")).unwrap();
+        let body = index.splitn(2, |b| *b == b'\n').nth(1).unwrap();
+        let old: Index = serde_json::from_slice(body).unwrap();
+        crate::build::cache::MemoFile::new("parse-cache", 9).write(dir.path(), &old);
         assert!(read(dir.path(), "g").is_none(), "an old-format cache is a full pass");
-        FILE.write(dir.path(), &saved(&doc));
+        write_locked(dir.path(), "g", &kept).unwrap();
         let kept = read(dir.path(), "g").expect("the current format is read");
         assert_eq!(kept.entries["a.md"].doc.article_text_count, 1234);
         assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
+    }
+
+    /// The app never reloads its cache, so a second save in one process must
+    /// find the first save's entries already on file.
+    #[test]
+    fn a_second_save_in_one_process_appends_only_the_edited_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = cache(&[("a.md", "1"), ("b.md", "1"), ("c.md", "1")]);
+        let written = write_locked(dir.path(), "g1", &first).unwrap();
+        assert!(written.fresh);
+        assert_eq!(written.appended, 3);
+        let before = std::fs::metadata(&data_files(dir.path())[0]).unwrap().len();
+
+        let mut second = ParseCache { inputs_fingerprint: "f".into(), entries: first.entries.clone() };
+        second.entries.insert("b.md".into(), entry("2", ParsedDocument { title: "b.md 2".into(), ..Default::default() }));
+        let written = write_locked(dir.path(), "g2", &second).unwrap();
+        assert!(!written.fresh, "one edit appends to the data file it shares");
+        assert_eq!(written.appended, 1, "only the edited page is written");
+        let files = data_files(dir.path());
+        assert_eq!(files.len(), 1);
+        let grown = std::fs::metadata(&files[0]).unwrap().len() - before;
+        assert!(grown < before, "appended {grown} bytes after {before}");
+        assert_eq!(titles(&read(dir.path(), "g2").unwrap()), titles(&second));
+        assert!(read(dir.path(), "g1").is_none(), "the index names only its own generation");
+    }
+
+    #[test]
+    fn a_cut_short_append_is_never_read_and_the_next_save_writes_over_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = cache(&[("a.md", "1"), ("b.md", "1")]);
+        write_locked(dir.path(), "g1", &first).unwrap();
+        let data = data_files(dir.path()).remove(0);
+        let len = std::fs::metadata(&data).unwrap().len();
+        std::fs::OpenOptions::new().append(true).open(&data).unwrap().write_all(b"{\"torn").unwrap();
+        assert_eq!(titles(&read(dir.path(), "g1").unwrap()), titles(&first));
+
+        let mut second = ParseCache { inputs_fingerprint: "f".into(), entries: first.entries.clone() };
+        second.entries.insert("a.md".into(), entry("2", ParsedDocument { title: "a.md 2".into(), ..Default::default() }));
+        write_locked(dir.path(), "g2", &second).unwrap();
+        let after = std::fs::read(&data).unwrap();
+        assert!(!after.windows(6).any(|w| w == b"{\"torn"), "the torn tail is cut before the append");
+        assert!(after.len() as u64 > len);
+        assert_eq!(titles(&read(dir.path(), "g2").unwrap()), titles(&second));
+    }
+
+    #[test]
+    fn dead_entries_outweighing_live_ones_move_the_cache_to_a_new_data_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut current = cache(&[("a.md", "0"), ("b.md", "0"), ("c.md", "0"), ("d.md", "0")]);
+        write_locked(dir.path(), "g", &current).unwrap();
+        let first = data_files(dir.path());
+        let mut compacted = false;
+        for round in 1..12 {
+            for path in ["a.md", "b.md", "c.md"] {
+                current.entries.insert(path.into(), entry(&round.to_string(), ParsedDocument { title: format!("{path} {round}"), ..Default::default() }));
+            }
+            let written = write_locked(dir.path(), "g", &current).unwrap();
+            compacted |= written.fresh;
+            let files = data_files(dir.path());
+            assert_eq!(files.len(), 1, "a save leaves only the data file its index names");
+            assert_eq!(titles(&read(dir.path(), "g").unwrap()), titles(&current), "round {round}");
+        }
+        assert!(compacted, "rewrites accumulate dead bytes until a new data file is written");
+        assert_ne!(data_files(dir.path()), first);
+    }
+
+    /// A full reparse keeps nothing on file, so it writes a new data file
+    /// rather than appending everything and compacting.
+    #[test]
+    fn a_save_with_nothing_on_file_writes_a_new_data_file_and_removes_the_old() {
+        let dir = tempfile::tempdir().unwrap();
+        write_locked(dir.path(), "g1", &cache(&[("a.md", "1"), ("b.md", "1")])).unwrap();
+        let old = data_files(dir.path());
+        let reparsed = cache(&[("a.md", "1"), ("b.md", "1")]);
+        let written = write_locked(dir.path(), "g2", &reparsed).unwrap();
+        assert!(written.fresh);
+        let new = data_files(dir.path());
+        assert_eq!(new.len(), 1);
+        assert_ne!(new, old);
+    }
+
+    /// Another binary's index reads as none (the header names its builder), so
+    /// its data file is not this one's and the next save replaces it.
+    #[test]
+    fn a_foreign_index_is_discarded_with_its_data_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = cache(&[("a.md", "1")]);
+        write_locked(dir.path(), "g", &first).unwrap();
+        let theirs = data_files(dir.path());
+        let index = dir.path().join("parse-cache.json");
+        let text = std::fs::read(&index).unwrap();
+        let body = text.splitn(2, |b| *b == b'\n').nth(1).unwrap().to_vec();
+        std::fs::write(&index, [b"moss-memo parse-cache 10 another-builder\n".to_vec(), body].concat()).unwrap();
+        assert!(read(dir.path(), "g").is_none());
+        let written = write_locked(dir.path(), "g", &first).unwrap();
+        assert!(written.fresh, "entries on another builder's file are not on ours");
+        assert_ne!(data_files(dir.path()), theirs);
+        assert_eq!(titles(&read(dir.path(), "g").unwrap()), titles(&first));
+    }
+
+    #[test]
+    fn an_entry_that_does_not_decode_parses_again_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = cache(&[("a.md", "1"), ("b.md", "1")]);
+        write_locked(dir.path(), "g", &first).unwrap();
+        let at = first.entries["a.md"].kept().unwrap();
+        let data = data_files(dir.path()).remove(0);
+        let mut bytes = std::fs::read(&data).unwrap();
+        bytes[usize::try_from(at.offset).unwrap()] = b'#';
+        std::fs::write(&data, bytes).unwrap();
+        let kept = read(dir.path(), "g").unwrap();
+        assert!(!kept.entries.contains_key("a.md"));
+        assert_eq!(kept.entries["b.md"].doc.title, "b.md 1");
     }
 
     #[test]
