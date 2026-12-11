@@ -39,6 +39,33 @@ async fn moss_hosting_offers_the_link_seta_signed() {
     assert_eq!(url, Ok(Some(SIGNED.to_string())));
 }
 
+/// seta answers the link route with a 409 for a domain it sold, and the panel
+/// asked about one on every poll. The link is not for such a name, so the route
+/// is never called; the same domain owned from elsewhere (the control) is
+/// offered the link.
+#[tokio::test]
+async fn a_domain_moss_sold_is_never_asked_for_a_setup_link() {
+    for (source, offered) in [("moss", false), ("external", true)] {
+        let mut server = mockito::Server::new_async().await;
+        let link = server
+            .mock("GET", "/api/domains/example.com/connect")
+            .with_header("content-type", "application/json")
+            .with_body(format!(r#"{{"supported":true,"provider":"Cloudflare","url":"{SIGNED}"}}"#))
+            .expect(if offered { 2 } else { 0 })
+            .create_async()
+            .await;
+        let owned = format!(r#"{{"domains":[{{"host":"example.com","source":"{source}"}}]}}"#);
+        answer(&mut server, "GET", "/api/domains/owned", 200, &owned).await;
+
+        for host in [HOST, "www.example.com"] {
+            let url = setup_link(on_moss(), host, PATIENT, signed_in(&server)).await;
+            assert_eq!(url, Ok(offered.then(|| SIGNED.to_string())), "{source} {host}");
+        }
+        // `www.` folds into the apex on the server, so both asks reach one route.
+        link.assert_async().await;
+    }
+}
+
 /// The template writes moss's records. Offered on a site another host serves,
 /// approving it would point the domain away from that site. Signing in writes
 /// a key into the folder, so it must not happen for such a folder either.

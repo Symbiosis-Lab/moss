@@ -30,6 +30,9 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- A domain bought in the app is now attached to the site. The attach could be lost: saving the new domain starts a preview build whose domain check ran at the same moment, and the purchase's own check was turned away and forgotten, so the name kept answering "Domain registered with moss". Your own checks (a purchase, a publish, a settings save) now wait for a running check instead of being refused, and a failed one is logged.
+- A domain moss hosts is marked connected only once the server has it attached to the site, and a publish asks the server whether it is attached instead of trusting that the address answers: a bought name that was never attached answers from the server's holding page, which made every later publish skip the attach. A site marked connected by an earlier version while its name is still unattached is attached on its next publish.
+- The domain panel no longer asks the server for a Domain Connect link for a domain bought through moss, which the server refuses on every check.
 - On a page with `contents: pictures`, the open list of sections no longer covers the start of the text: its names, the picture and the fade behind them stop a gutter short of the text, as the plain contents' titles do. Where the margin has no room for a name, they still open over the text at full length.
 - `moss import` of a dark site (dark page, luminance under 0.18, light text) now fixes the site to the dark colour scheme instead of writing `light` beside dark colours.
 - `moss import --recursive` writes a page once when the site links it under addresses that differ only by scheme, a leading `www.`, a fragment or a trailing slash, and the pages declare the same canonical or have identical bodies, instead of a second copy named `name 2.md`.
