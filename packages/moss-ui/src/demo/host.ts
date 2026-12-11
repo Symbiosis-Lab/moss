@@ -21,12 +21,14 @@ const { vault, defaultOpenRel } = seed
 // The editor opens the page its address names, and the preview renders the page it names.
 const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ ...(seed && { seed: 'parent' }), lang, source })}`);
 openAt(defaultOpenRel);
-// The open page moves when it becomes a folder (Create page from `[[`); the address follows it,
-// after the command's own change, so the preview is told again.
-document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ newPath: string }>) => {
-  openAt(e.detail.newPath.replace(/^\/vault\/[^/]+\//, ''));
+// The address follows the open page: one picked from the files or a link, and one that moves when
+// it becomes a folder (Create page from `[[`), after the command's own change; the preview is told again.
+const follow = (path: string) => {
+  openAt(path.replace(/^\/vault\/[^/]+\//, ''));
   window.dispatchEvent(new Event('moss-demo-change'));
-}) as EventListener);
+};
+document.addEventListener('editor:file-selected', ((e: CustomEvent<{ filePath: string }>) => follow(e.detail.filePath)) as EventListener);
+document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ newPath: string }>) => follow(e.detail.newPath)) as EventListener);
 
 // A focus inside the frame must not scroll the docs page around it.
 const focus = HTMLElement.prototype.focus;
