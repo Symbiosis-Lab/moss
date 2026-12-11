@@ -113,8 +113,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         },
         CliCommandInfo {
             name: "guide",
-            args: "[<topic> [<heading>|--full] | <heading> | all | --list | --find <word>]",
-            description: "Read moss's guide offline. No argument prints the entry point. `--list` names the topics. A long topic prints its opening paragraph and headings with word counts. Add `--full` to read it all, or give a heading to read just that section. Quote headings that contain spaces. `--find <word>` lists matching headings without their text. `all` prints the whole guide.",
+            args: "[<topic> [<heading>|--full] | <heading> | all | --list | [<topic>] --find <word>]",
+            description: "Read moss's guide offline. No argument prints the entry point. `--list` names the topics. A long topic prints its opening paragraph and headings with word counts. Add `--full` to read it all, or give a heading to read just that section. Quote headings that contain spaces. `--find <word>` lists matching headings, each with the sentences that hold the word; with a topic first, it searches only that topic. `all` prints the whole guide.",
         },
         CliCommandInfo {
             name: "rename",

@@ -140,16 +140,73 @@ fn guide_full_prints_the_whole_long_topic() {
 }
 
 #[test]
-fn guide_find_prints_only_headings_where_the_section_contains_the_word() {
+fn guide_find_prints_each_matching_heading_with_the_sentence_that_matched() {
     let out = guide(&["--find", "VTIMEZONE"]);
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("- authoring: Events ("));
-    assert!(text
-        .lines()
-        .all(|line| line.starts_with("- ") && line.ends_with(" words)")));
-    assert!(!text.contains("The build warns"));
+    let sentences: Vec<_> = text.lines().filter(|l| l.starts_with("    ")).collect();
+    assert!(!sentences.is_empty(), "no sentence printed:\n{text}");
+    assert!(sentences.iter().all(|l| l.contains("VTIMEZONE")));
     assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn guide_find_shows_the_sentence_for_a_listing_row_with_no_page() {
+    let out = guide(&["authoring", "--find", "no page either"]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let (heading, rest) = text
+        .split_once("    A row in a folder listing needs no page either.")
+        .unwrap_or_else(|| panic!("sentence missing:\n{text}"));
+    assert!(heading.lines().last().unwrap().starts_with("- authoring: "), "{text}");
+    assert!(rest.starts_with('\n'));
+}
+
+#[test]
+fn guide_find_lists_a_heading_that_matches_only_by_its_name() {
+    let out = guide(&["--find", "Partials"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("- authoring: Partials ("), "{text}");
+}
+
+#[test]
+fn guide_a_topic_scopes_find_to_that_topic() {
+    let all = String::from_utf8(guide(&["--find", "VTIMEZONE"]).stdout).unwrap();
+    let scoped = guide(&["authoring", "--find", "VTIMEZONE"]);
+    assert!(scoped.status.success());
+    assert_eq!(String::from_utf8(scoped.stdout).unwrap(), all);
+    let other = guide(&["design", "--find", "VTIMEZONE"]);
+    assert!(other.status.success() && other.stdout.is_empty());
+    let unknown = guide(&["nonesuch", "--find", "VTIMEZONE"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(String::from_utf8(unknown.stderr).unwrap().contains("unknown guide topic"));
+}
+
+#[test]
+fn guide_find_reads_a_paragraph_that_opens_with_inline_code() {
+    let out = guide(&["--find", "classed div"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("    `moss doctor --surface` names"), "{text}");
+}
+
+#[test]
+fn guide_find_joins_a_hard_wrapped_paragraph_into_one_sentence() {
+    let out = guide(&["--find", "minified one line"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("minified to one line"), "{text}");
+}
+
+#[test]
+fn guide_find_bounds_the_sentences_per_heading() {
+    let out = guide(&["--find", "the"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains(" more)"), "no cap line");
+    let mut run = 0;
+    for line in text.lines() {
+        run = if line.starts_with("    ") && !line.contains(" more)") { run + 1 } else { 0 };
+        assert!(run <= 3, "more than three sentences under one heading");
+    }
 }
 
 #[test]
