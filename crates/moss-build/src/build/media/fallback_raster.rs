@@ -213,6 +213,16 @@ fn is_photographic(rgba: &image::RgbaImage) -> bool {
 /// gradient (sky, skin, out-of-focus background).
 struct NeuQuantMap {
     nq: color_quant::NeuQuant,
+    /// `color_map_rgba()` allocates a fresh Vec per call; dither asks per pixel.
+    rgba: Vec<u8>,
+}
+
+impl NeuQuantMap {
+    fn train(pixels: &[u8]) -> Self {
+        let nq = color_quant::NeuQuant::new(PNG_QUANT_SAMPLE_FACTOR, PNG_PALETTE_COLORS, pixels);
+        let rgba = nq.color_map_rgba();
+        NeuQuantMap { nq, rgba }
+    }
 }
 
 impl image::imageops::colorops::ColorMap for NeuQuantMap {
@@ -223,13 +233,13 @@ impl image::imageops::colorops::ColorMap for NeuQuantMap {
     }
 
     fn map_color(&self, color: &mut Self::Color) {
-        let cm = self.nq.color_map_rgba();
+        let cm = &self.rgba;
         let i = self.nq.index_of(&color.0);
         color.0 = [cm[i * 4], cm[i * 4 + 1], cm[i * 4 + 2], cm[i * 4 + 3]];
     }
 
     fn lookup(&self, index: usize) -> Option<Self::Color> {
-        let cm = self.nq.color_map_rgba();
+        let cm = &self.rgba;
         cm.get(index * 4 + 3)?;
         Some(image::Rgba([
             cm[index * 4],
@@ -279,13 +289,7 @@ fn encode_png_quantized(rgba: &image::RgbaImage) -> Result<Vec<u8>, String> {
         return Err("cannot quantize a zero-sized image".to_string());
     }
 
-    let map = NeuQuantMap {
-        nq: color_quant::NeuQuant::new(
-            PNG_QUANT_SAMPLE_FACTOR,
-            PNG_PALETTE_COLORS,
-            rgba.as_raw(),
-        ),
-    };
+    let map = NeuQuantMap::train(rgba.as_raw());
 
     // Dither into a scratch copy — `dither` rewrites pixels in place, and the
     // caller's `DynamicImage` must stay intact for the lossless fallback.
@@ -298,9 +302,8 @@ fn encode_png_quantized(rgba: &image::RgbaImage) -> Result<Vec<u8>, String> {
     }
 
     // The palette is RGB-only: the caller guaranteed opacity, so no `tRNS`.
-    let cm = map.nq.color_map_rgba();
-    let mut palette = Vec::with_capacity(cm.len() / 4 * 3);
-    for entry in cm.chunks_exact(4) {
+    let mut palette = Vec::with_capacity(map.rgba.len() / 4 * 3);
+    for entry in map.rgba.chunks_exact(4) {
         palette.extend_from_slice(&entry[..3]);
     }
 
