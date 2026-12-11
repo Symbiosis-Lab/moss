@@ -96,6 +96,11 @@ export function copiesInTrouble(c: ReceiptCopies | null | undefined, refused = f
   return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) && (refused || x.state !== 'failed')));
 }
 
+/** What the channels that refused said, in their marks' words; empty when none did. */
+export function copiesRefusal(c: ReceiptCopies | null | undefined): string {
+  return (c?.copies ?? []).filter((x) => x.state === 'failed').map((x) => x.message || t(STATUS.failed, { name: x.name })).join(' ');
+}
+
 function sentCount(c: ReceiptCopies): number {
   return c.copies.filter((x) => x.state === 'posted' || x.state === 'updated').length;
 }

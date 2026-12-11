@@ -35,7 +35,7 @@ import {
 import { buildReceiptRow, patchInPlace } from './receipt-row';
 import { buildPicturesRows, picturesGone, type ReceiptPictures } from './receipt-pictures';
 import { shutEmailComposer } from '../../editor/email-composer-panel-view';
-import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesRowsOpen, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
+import { adoptCopy, buildCopiesRows, copiesHeadline, copiesInTrouble, copiesRefusal, copiesRowsOpen, copiesToastClause, fixCopy, openPlace, stopRun, type CopiesActions, type CopyFixContext, type ReceiptCopies } from './receipt-copies';
 import {
   receiptLiveTitle,
   receiptLiveDetail,
@@ -857,8 +857,9 @@ export function noteCopies(copies: ReceiptCopies): void {
 /**
  * At the run's end, with the sheet closed: it comes back when something is
  * unresolved. Otherwise, after a step that took the panel (`announceDone`),
- * a toast says every step held and can open it. A channel's page still open in
- * the panel (`panelOpen`) is the hand-over: nothing opens over it.
+ * a toast that can open it says what a channel refused, or else that every
+ * step held. A channel's page still open in the panel (`panelOpen`) is the
+ * hand-over: nothing opens over it.
  */
 export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
   const r = lastRun?.receipt ?? null;
@@ -869,7 +870,7 @@ export function returnRunSheet(announceDone: boolean, panelOpen = false): void {
   }
   if (!announceDone) return;
   showToast(
-    { what: t('publish_run.all_done'), severity: 'ShippedDegraded' },
+    { what: copiesRefusal(r.copies) || t('publish_run.all_done'), severity: 'ShippedDegraded' },
     { actions: [{ label: t('publish_run.see_all'), onClick: () => openRunSheet() }] },
   );
 }
