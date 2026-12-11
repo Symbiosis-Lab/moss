@@ -368,7 +368,9 @@
       "letter": "ae",
       "disposition": "permanent-tripwire",
       "armed": true,
-      "value": {}
+      "value": {
+        "playwright/early-stop-fixture.config.ts": 1
+      }
     },
     "benched_tests": {
       "letter": "af",

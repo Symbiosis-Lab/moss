@@ -26,6 +26,8 @@ echo "start $g $w $$ $MOSS_BIN" >> "${log}"; [ "$g" = "$KILL_LANE" ] && kill -9 
   const env = {
     ...process.env, PATH: `${dir}:${process.env.PATH}`, MOSS_BIN: '/usr/bin/true', RENDER_GATES_MEM_GB: '32',
     RENDER_GATES_TIMES: path.join(dir, 'times.tsv'), RENDER_GATES_LOGS: path.join(dir, 'logs'),
+    // Run from inside a slot, its grant would otherwise reach the script under test.
+    MOSS_SLOT_HELD: '', MOSS_SLOT_LIMIT_SEC: '', RENDER_GATES_WORKERS: '',
   };
   const events = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' ')) : []);
   return { dir, env, events, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
