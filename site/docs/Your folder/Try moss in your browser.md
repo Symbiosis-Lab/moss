@@ -12,4 +12,4 @@ The playground runs moss in this browser on an example site, Garden Journal. Cho
 
 [Open the playground](/docs/playground/)
 
-It downloads about 17 MB. Your changes stay in the page and are gone when you close it. To keep a site, open a folder in moss.
+It downloads about 45 MB the first time. Your changes stay in the page and are gone when you close it. To keep a site, open a folder in moss.
