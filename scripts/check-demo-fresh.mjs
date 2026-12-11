@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Are the docs site's live editor (site/home/ui/app-editor.html), live window
-// (site/home/ui/app-window.html), email composer (site/home/ui/app-composer.html) and page-preview engine (site/home/ui/engine/) today's?
+// (site/home/ui/app-window.html and its Settings, app-settings.html), email composer (site/home/ui/app-composer.html) and page-preview engine (site/home/ui/engine/) today's?
 //
 //   node scripts/check-demo-fresh.mjs
 //
@@ -12,7 +12,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildDemo, DEMO_FILE, ENGINE_SOURCES, MANIFEST, REPO } from '../packages/moss-ui/scripts/build-demo.mjs';
-import { buildComposer, buildWindow, COMPOSER_FILE, WINDOW_FILE } from '../apps/desktop/scripts/docs-app/build.mjs';
+import { buildComposer, buildWindow, COMPOSER_FILE, SETTINGS_FILE, WINDOW_FILE } from '../apps/desktop/scripts/docs-app/build.mjs';
 
 const UPSTREAM = 'origin/develop';
 const git = (...args) => execFileSync('git', args, { cwd: REPO, encoding: 'utf8' }).trim();
@@ -39,7 +39,7 @@ for (const [what, commit, paths] of records) {
   const newer = git('log', '--no-merges', '--date=short', '--format=  %h %ad %s', `${commit}..${UPSTREAM}`, '--', ...paths);
   if (newer) problems.push(`the ${what} changed on ${UPSTREAM} after ${commit.slice(0, 10)}, the commit the demo records:\n${newer}`);
 }
-for (const [file, built] of [[DEMO_FILE, html], [WINDOW_FILE, shell.html], [COMPOSER_FILE, composer.html]]) {
+for (const [file, built] of [[DEMO_FILE, html], [WINDOW_FILE, shell.html], [SETTINGS_FILE, shell.settingsHtml], [COMPOSER_FILE, composer.html]]) {
   if (built !== readFileSync(resolve(REPO, file), 'utf8')) problems.push(`${file} is not what this checkout builds.`);
 }
 

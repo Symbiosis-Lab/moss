@@ -673,7 +673,7 @@ async function checkPlayDoesNotShiftPage(browser, engine) {
 const UNNAMED_FIELDS = /Missing chip label key: chip\.(color|members|syndicate)\.label/;
 async function checkEveryMarkerPlaysToDone(browser, engine) {
   const problems = [];
-  // A window or composer scene plays in its own frame, which its rows below check.
+  // A window, composer or settings scene plays in its own frame, which the rows below check.
   const editorPages = [];
   for (const { path, markers: all } of DEMO_PAGES) {
     const markers = [];
@@ -1308,6 +1308,62 @@ const WINDOW_TESTS = {
       }
     }
   },
+
+  // The Plugins page's Settings: its scene walks the gear, App Settings and Preview features back to
+  // the catalog, which then lists the preview plugins; adding one asks to trust the folder, and
+  // Trust is refused beside the button. Read at each width, theme and language.
+  async 'window-plugins-gate'(browser, engine) {
+    const SCENE = 'settings-preview-features';
+    for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
+      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      assert(path, `[${engine}] no ${locale} page links ${SCENE}`);
+      const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+      try {
+        const errors = [];
+        page.on('pageerror', (e) => errors.push(e.message));
+        await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, colorScheme);
+        await page.waitForSelector('moss-settings-demo iframe', { state: 'attached', timeout: 15000 });
+        await page.locator('moss-settings-demo').scrollIntoViewIfNeeded();
+        await clickMarker(page, SCENE);
+        await page.waitForFunction((n) => { const el = document.querySelector('moss-settings-demo'); return el.load?.name === n && el.phase === 'done'; }, SCENE, { timeout: 60000 });
+        const frame = page.frameLocator('moss-settings-demo iframe');
+        const seen = await page.evaluate(() => {
+          const el = document.querySelector('moss-settings-demo');
+          const doc = el.querySelector('iframe').contentDocument;
+          const box = el.getBoundingClientRect();
+          const article = el.closest('article').getBoundingClientRect();
+          return {
+            tiles: doc.querySelectorAll('.moss-plugin-catalog-item:not([hidden])').length,
+            channels: doc.querySelector('.moss-plugin-catalog-view[data-view="channels"]')?.getAttribute('aria-selected'),
+            appSettingsClosed: doc.querySelector('.docs-app-settings-window')?.hidden,
+            theme: doc.documentElement.dataset.theme,
+            lang: doc.querySelector('.moss-settings-tabs-bridge-label')?.textContent,
+            inside: box.left >= article.left - 1 && box.right <= article.right + 1 && box.right <= innerWidth,
+            pageScrolls: document.documentElement.scrollWidth > innerWidth,
+            modalFits: (() => { const m = doc.querySelector('.moss-modal--settings.visible')?.getBoundingClientRect(); return !!m && m.left >= 0 && m.right <= doc.documentElement.clientWidth && m.bottom <= doc.documentElement.clientHeight; })(),
+          };
+        });
+        const where = `[${engine}] ${locale} ${width} ${colorScheme}`;
+        assert(seen.tiles > 4 && seen.channels === 'true' && seen.appSettingsClosed, `${where} the scene did not end on the catalog's channels: ${JSON.stringify(seen)}`);
+        assert(seen.theme === colorScheme, `${where} the frame did not follow the page's theme: ${JSON.stringify(seen)}`);
+        assert(locale === 'en' ? seen.lang === 'App Settings' : seen.lang !== 'App Settings', `${where} the frame is not in the page's language: ${JSON.stringify(seen)}`);
+        assert(seen.inside && !seen.pageScrolls && seen.modalFits, `${where} the frame or its modal overflows: ${JSON.stringify(seen)}`);
+        await frame.locator('.moss-plugin-catalog-item[data-plugin-id="mastodon"]').click();
+        await frame.locator('.moss-modal--confirm.visible [data-action="confirm"]').click();
+        const note = await page.evaluate(() => document.querySelector('moss-settings-demo iframe').contentDocument.querySelector('.docs-window-refusal')?.textContent);
+        assert(note === string(locale, 'onlyInApp'), `${where} Trust was not refused beside the button: ${note}`);
+        assert(errors.length === 0, `${where} page errors: ${errors.join('; ')}`);
+        if (width === 1280 && colorScheme === 'light' && locale === 'en' || width === 390 && colorScheme === 'dark' && locale === 'zh-hans') {
+          await frame.locator('.moss-modal--confirm.visible [data-action="cancel"]').click().catch(() => {});
+          const dir = process.env.DEMO_SHOTS;
+          if (dir) await page.locator('moss-settings-demo').screenshot({ path: `${dir}/plugins-gate-${engine}-${locale}-${width}-${colorScheme}.png` });
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  },
 };
 
 // The email composer on Subscribers: its scene, its two refused sends, and its fit, per language,
@@ -1373,7 +1429,7 @@ const COMPOSER_TESTS = {
 // The spec file is the list: a row without a test, or a test without a row, is red.
 const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
 function checkInteractionSpec() {
-  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor|composer)-[a-z-]+)` \|/gm)].map(([, id]) => id);
+  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor|composer|settings)-[a-z-]+)` \|/gm)].map(([, id]) => id);
   const tests = Object.keys({ ...WINDOW_TESTS, ...COMPOSER_TESTS });
   const problems = [
     ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),

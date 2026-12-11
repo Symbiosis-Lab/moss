@@ -1,17 +1,19 @@
 // Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
-// (window.ts) from the shell markup and stylesheets moss ships, and site/home/ui/app-composer.html,
-// the email composer (composer.ts) in the editor's stylesheet. `node apps/desktop/scripts/docs-app/build.mjs`
-// writes both; scripts/check-demo-fresh.mjs imports buildWindow() and buildComposer() and compares.
+// (window.ts) from the shell markup and stylesheets moss ships; site/home/ui/app-settings.html,
+// its Settings for the Plugins page (settings.ts); and site/home/ui/app-composer.html, the email
+// composer (composer.ts) in the editor's stylesheet. `node apps/desktop/scripts/docs-app/build.mjs`
+// writes all three; scripts/check-demo-fresh.mjs imports buildWindow() and buildComposer() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
+import { allSheets, dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
 export const WINDOW_FILE = 'site/home/ui/app-window.html';
 export const COMPOSER_FILE = 'site/home/ui/app-composer.html';
+export const SETTINGS_FILE = 'site/home/ui/app-settings.html';
 
 // The preview pane as shipped, less the launch screen and the script that titles it.
 let previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
@@ -49,12 +51,14 @@ const bundle = (entry, define = {}) => buildSync({
 const { outputFiles, metafile } = bundle('window.ts', { __SHELL_HTML__: JSON.stringify(shellHtml) });
 const script = outputFiles[0].text;
 
-const css = buildSync({
-  stdin: { contents: [...shellSheets(), readFileSync(resolve(HERE, 'window.css'), 'utf8'), readFileSync(resolve(HERE, 'refusal.css'), 'utf8')].join('\n'), loader: 'css' },
+const sheetsCss = (sheets) => buildSync({
+  stdin: { contents: sheets.join('\n'), loader: 'css' },
   bundle: false,
   minify: true,
   write: false,
 }).outputFiles[0].text;
+const local = (f) => readFileSync(resolve(HERE, f), 'utf8');
+const css = sheetsCss([...shellSheets(), local('window.css'), local('refusal.css')]);
 
 const page = (css, body, script) => `<!doctype html>
 <html lang="en" data-theme="light" data-chrome-theme="light">
@@ -73,6 +77,12 @@ ${body}<script>window.__TAURI__={core:{}};</script>
 `;
 const html = page(css, '', script);
 
+// The Plugins page's window: the shell without the editor, under the Settings modal and the
+// launcher's App Settings form, so it carries every shared partial and the launcher's sheet.
+const settingsShell = `<div class="moss-app">${titlebarHtml}${previewHtml}${railHtml}</div>`.replace(/<!--[\s\S]*?-->/g, '');
+const settingsBuild = bundle('settings.ts', { __SHELL_HTML__: JSON.stringify(settingsShell) });
+const settingsHtml = page(sheetsCss([...allSheets(), local('window.css'), local('settings.css')]), '', settingsBuild.outputFiles[0].text);
+
 // The composer, in the slot of the editor's webview it takes over in the app.
 const composerBuild = bundle('composer.ts');
 const composerCss = buildSync({
@@ -89,7 +99,7 @@ const composerHtml = page(
   composerBuild.outputFiles[0].text,
 );
 
-/** The page, and every repo file it is built from: the bundle's inputs, the shell markup, the
+/** The pages, and every repo file each is built from: the bundle's inputs, the shell markup, the
  *  stylesheets and their fonts, and this script. A workspace package's files are named where they
  *  live in the repo; a published dependency is pinned by the lockfile instead. */
 const inputsOf = (...metas) => metas.flatMap((m) => Object.keys(m.inputs)).filter((p) => !p.includes('node_modules/.pnpm/')).map((p) => relative(REPO, resolve(process.cwd(), p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/'));
@@ -97,9 +107,9 @@ const OWN = (...files) => files.map((f) => relative(REPO, resolve(HERE, f)));
 
 export function buildWindow() {
   const repoPath = (p) => relative(REPO, resolve(REPO, 'apps/desktop', p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/');
-  const inputs = inputsOf(metafile);
-  const sources = [...new Set([...inputs, ...SHEET_SOURCES.map(repoPath), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'refusal.css')])].sort();
-  return { html, sources };
+  const inputs = inputsOf(metafile, settingsBuild.metafile);
+  const sources = [...new Set([...inputs, ...SHEET_SOURCES.map(repoPath), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'refusal.css', 'settings.css')])].sort();
+  return { html, settingsHtml, sources };
 }
 
 /** The composer page, and the repo files it is built from, as buildWindow() names them. */
@@ -109,7 +119,8 @@ export function buildComposer() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  writeFileSync(resolve(REPO, WINDOW_FILE), html);
-  writeFileSync(resolve(REPO, COMPOSER_FILE), composerHtml);
-  console.log(`wrote ${WINDOW_FILE} (${Math.round(html.length / 1024)} KB) and ${COMPOSER_FILE} (${Math.round(composerHtml.length / 1024)} KB)`);
+  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [COMPOSER_FILE, composerHtml]]) {
+    writeFileSync(resolve(REPO, file), text);
+    console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);
+  }
 }

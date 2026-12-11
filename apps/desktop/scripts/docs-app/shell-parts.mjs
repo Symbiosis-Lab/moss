@@ -55,9 +55,11 @@ const read = (p, encoding) => {
   return readFileSync(resolve(DESKTOP, p), encoding);
 };
 
+// The launcher's sheet names the site builder's assets by the alias the app's bundler gives them.
+const BUILD_ASSETS = '../../crates/moss-build/src/assets/';
 const inlineFonts = (css, from) =>
   css.replace(/url\(["']([^"')]+\.woff2)["']\)/g, (_m, rel) => {
-    const bytes = read(join(dirname(from), rel));
+    const bytes = read(rel.startsWith('@moss-build-assets/') ? rel.replace('@moss-build-assets/', BUILD_ASSETS) : join(dirname(from), rel));
     return `url("data:font/woff2;base64,${bytes.toString('base64')}")`;
   });
 
@@ -77,4 +79,10 @@ export function shellSheets() {
     readSheet(`${MOSS_UI}/styles/shared/primitives.css`),
     stripImports(read(`${MOSS_UI}/style.css`, 'utf8')),
   ];
+}
+
+/** Everything the shell's dialogs and the launcher's App Settings form read too: style.css with
+ *  every partial it imports, then launcher.css, whose own imports are those same partials. */
+export function allSheets() {
+  return [readSheet(`${MOSS_UI}/style.css`), stripImports(inlineFonts(read('app/launcher/launcher.css', 'utf8'), 'app/launcher/launcher.css'))];
 }

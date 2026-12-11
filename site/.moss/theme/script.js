@@ -57,6 +57,11 @@ if (sceneLinks.length > 0) {
           sceneLinks[0].closest('p')?.after(frame);
         }
       }
+      // The window's Settings goes under the paragraph whose ▶ opens it, at the column's width.
+      if (kind === 'settings') {
+        frame.dataset.width = 'wide';
+        sceneLinks[0].closest('p, li')?.after(frame);
+      }
       for (const link of sceneLinks) {
         const marker = document.createElement('moss-demo-marker');
         marker.setAttribute('name', sceneOf(link));
