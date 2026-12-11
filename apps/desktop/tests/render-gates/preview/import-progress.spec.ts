@@ -1,7 +1,7 @@
 // An import's row in the shipped ProgressPanel, fed the wire the desktop's
 // import task sends: a top-level preview task with no title, its message
 // naming the host and the pages so far.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "../../support/browser-test";
 import { buildSync } from "esbuild";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

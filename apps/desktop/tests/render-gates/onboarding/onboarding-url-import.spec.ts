@@ -22,7 +22,7 @@
  * Configuration of the underlying `scrape-website` mock happens through
  * `window.__onbHarness.scrapeBehavior` — set before clicking Import.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { recordTimingSample } from "../../e2e/helpers/timing-report";
 
 test.describe("Onboarding: URL import card", () => {

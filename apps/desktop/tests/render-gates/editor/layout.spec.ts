@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { importBundled } from '../../../scripts/node-bundle.mjs';
 import { ARTICLE_URL } from "../mock-site";
 const { TITLEBAR_H } = await importBundled<typeof import('@symbiosis-lab/moss-ui/ui/editor/tree/spine-projection')>(

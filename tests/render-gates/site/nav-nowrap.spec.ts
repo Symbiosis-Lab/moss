@@ -14,7 +14,7 @@
  *   npx playwright test -c playwright/nav-nowrap.config.ts
  */
 
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { gatePort } from "../../../playwright/gate-ports";
 
 const SITES = [

@@ -440,8 +440,8 @@ test.describe('when it shows', () => {
     expect(focused.outlineWidth).toBe('2px');
   });
 
-  test('under reduced motion it has no transitions', async ({ browser }) => {
-    const context = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1600, height: 900 } });
+  test('under reduced motion it has no transitions', async ({ holder }) => {
+    const context = await holder.newContext({ reducedMotion: 'reduce', viewport: { width: 1600, height: 900 } });
     const page = await newPage(context);
     await page.goto(ARTICLE);
     await page.waitForSelector('.moss-contents-ruler', { state: 'attached' });

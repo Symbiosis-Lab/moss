@@ -69,8 +69,8 @@ for (const [shape, sizes] of Object.entries(GOLDEN)) {
   const [w, h] = shape.split('x').map(Number);
   for (const [vw, vh] of VIEWPORTS) {
     for (const scale of [1, 2]) {
-      test(`${shape} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width, without gross excess`, async ({ browser }) => {
-        const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
+      test(`${shape} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width, without gross excess`, async ({ holder }) => {
+        const ctx = await holder.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
         const p = await newPage(ctx);
         const { picked, width, dpr } = await fetchVsBox(p, w, h, sizes);
         await ctx.close();

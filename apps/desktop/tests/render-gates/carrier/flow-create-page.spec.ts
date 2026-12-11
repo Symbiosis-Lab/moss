@@ -1,5 +1,5 @@
 /** FALSIFIER — a page created from the file tree lands on disk, over the browser carrier. */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { startFlowServer, stopFlowServer, openFlowPage, md, type Server } from './flow-harness';

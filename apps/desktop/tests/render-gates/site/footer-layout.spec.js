@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 // Visual-regression guards for the default footer:
 // `<p class="footer-default">…</p>` immediately followed by

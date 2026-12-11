@@ -16,7 +16,7 @@
  *
  *   npx playwright test -c playwright/file-tree-gestures.config.ts file-tree-derivations
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { mountFileTree, reportsDerivation, type DerivationFixture } from './harness/mount-file-tree';
 
 const FOLDER = '.nav-body .seg[data-path="Reports"]';

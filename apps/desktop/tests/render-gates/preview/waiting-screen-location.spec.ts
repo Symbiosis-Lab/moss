@@ -14,7 +14,7 @@
  * waiting-screen-grid.spec.ts) — the real FullWindowScreen, never
  * hand-copied markup.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 
 const HARNESS = "/playwright/fixtures/waiting-screen/index.html";
 

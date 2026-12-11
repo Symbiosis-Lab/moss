@@ -36,7 +36,7 @@
  * "+" open, detail) lands in target/test-tmp/versions-mode/ (gitignored),
  * prefixed by engine.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';

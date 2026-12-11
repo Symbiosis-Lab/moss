@@ -12,7 +12,7 @@
  * sibling specs have run) and synthetic samples (when this spec runs
  * in isolation).
  */
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import * as fs from "node:fs";
 import {
   aggregate,

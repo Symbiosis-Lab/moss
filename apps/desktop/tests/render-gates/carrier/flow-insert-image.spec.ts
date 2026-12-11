@@ -4,7 +4,7 @@
  * file input raises a real filechooser, the bytes go to `/__moss/upload`, and
  * the returned path is the copy inside the vault's attachment directory.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { startFlowServer, stopFlowServer, openFlowPage, md, type Server } from './flow-harness';

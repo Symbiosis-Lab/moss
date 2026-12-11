@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { PICTURES_URL } from '../mock-site';
 
 // Where a jump from the preview leaves its source line. The preview's

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { mountController, calls } from './harness/stable-layout-page';
 import { watchLayout, expectStill } from './harness/stability';
 

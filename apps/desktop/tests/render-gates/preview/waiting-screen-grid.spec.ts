@@ -18,7 +18,7 @@
  * Harness: playwright/fixtures/waiting-screen/index.html, which imports the
  * production modules rather than restating their markup.
  */
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 
 const HARNESS = "/playwright/fixtures/waiting-screen/index.html";
 

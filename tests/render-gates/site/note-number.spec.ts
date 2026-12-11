@@ -68,8 +68,8 @@ test.describe("footnote number returns to text", () => {
     expect(mark.y + mark.height).toBeLessThan(sheetTop);
   });
 
-  test("pressing the number works with scripts off", async ({ browser, baseURL }) => {
-    const context = await browser.newContext({
+  test("pressing the number works with scripts off", async ({ holder, baseURL }) => {
+    const context = await holder.newContext({
       javaScriptEnabled: false,
       viewport: { width: 390, height: 844 },
     });

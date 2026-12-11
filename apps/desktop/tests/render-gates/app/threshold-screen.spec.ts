@@ -15,7 +15,7 @@
  *
  *   npx playwright test -c playwright/threshold-screen.config.ts
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 
 const LOCALES = ['en', 'de', 'zh-hans', 'zh-hant'] as const;
 

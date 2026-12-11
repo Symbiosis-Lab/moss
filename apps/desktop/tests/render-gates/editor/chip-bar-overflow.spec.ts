@@ -23,7 +23,7 @@
  * Config:  playwright/chip-bar.config.ts  (Chromium + WebKit)
  * Run via: pnpm run test:chip-bar-layout
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 const URL = '/playwright/fixtures/chip-bar-overflow/live-css.html';
 

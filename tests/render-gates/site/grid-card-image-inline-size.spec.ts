@@ -504,9 +504,9 @@ test("a long row's count keeps one width as it changes, so nothing beside it mov
   expect(await boxes()).toEqual(start);
 });
 
-test("mounting a long row's indicator does not push the page below it", async ({ browser, baseURL }) => {
+test("mounting a long row's indicator does not push the page below it", async ({ holder, baseURL }) => {
   const after = async (javaScriptEnabled: boolean) => {
-    const context = await browser.newContext({ baseURL, viewport: DESKTOP, javaScriptEnabled });
+    const context = await holder.newContext({ baseURL, viewport: DESKTOP, javaScriptEnabled });
     const page = await newPage(context);
     await page.goto("/scroll-row-count/");
     if (javaScriptEnabled) await expect(page.locator(".moss-scroll-dots")).toBeVisible();

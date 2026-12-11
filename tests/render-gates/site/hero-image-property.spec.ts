@@ -29,8 +29,8 @@ for (const width of [390, 768, 1280]) {
   });
 }
 
-test("without scripts the property is unset and the page reads over the ground colour", async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
+test("without scripts the property is unset and the page reads over the ground colour", async ({ holder }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false });
   const page = await newPage(context);
   await page.goto(test.info().project.use.baseURL!);
   await expect(page.getByRole("heading", { name: "A season of films" })).toBeVisible();

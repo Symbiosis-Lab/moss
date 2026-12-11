@@ -141,8 +141,8 @@ test("selecting across a block and a line copies neither word", async ({ page })
   expect(selected).not.toContain("Cop");
 });
 
-test("on a touch screen the button shows at rest, 44 px both ways", async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+test("on a touch screen the button shows at rest, 44 px both ways", async ({ holder }) => {
+  const context = await holder.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
   await grantClipboard(context);
   const page = await newPage(context);
   await page.goto(test.info().project.use.baseURL!);
@@ -158,8 +158,8 @@ test("on a touch screen the button shows at rest, 44 px both ways", async ({ bro
   await context.close();
 });
 
-test("without scripts there is no button, and one click selects the whole line", async ({ browser }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false });
+test("without scripts there is no button, and one click selects the whole line", async ({ holder }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false });
   const page = await newPage(context);
   await page.goto(test.info().project.use.baseURL!);
   await expect(page.locator(".moss-copy")).toHaveCount(0);

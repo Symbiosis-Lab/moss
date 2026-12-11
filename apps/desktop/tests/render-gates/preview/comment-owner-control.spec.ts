@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { crateDir } from "../../../../../scripts/asset-aliases.mjs";

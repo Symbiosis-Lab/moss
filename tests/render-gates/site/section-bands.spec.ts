@@ -12,7 +12,7 @@
  *
  * Site: tests/e2e/helpers/section-bands-site.ts → SECTION_BANDS_GATE.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number };
