@@ -174,6 +174,12 @@ import { installCaptureResponder } from "./capture/responder";
   // programmatic scrolls) and the scroll observer (which reads it to avoid echo).
   let _scrollSyncLock = false;
 
+  // Until when a load leaving this page may still be under way. A reload asked
+  // before the shell heard of it would cancel that load, so it is dropped. The
+  // bound frees a page whose load never left it (a 204, a download).
+  let leavingUntil = 0;
+  window.addEventListener("pageshow", () => { leavingUntil = 0; });
+
   // ============================================================
   // Helper Functions
   // ============================================================
@@ -242,7 +248,7 @@ import { installCaptureResponder } from "./capture/responder";
           result = location.href;
           break;
         case "location.reload":
-          location.reload();
+          if (performance.now() >= leavingUntil) location.reload();
           result = undefined;
           break;
 
@@ -527,7 +533,10 @@ import { installCaptureResponder } from "./capture/responder";
   // #fragment) loads nothing, so announcing it would hold off the next refresh.
   type NavigateEvent = Event & { navigationType: string; downloadRequest: string | null; destination: { url: string; sameDocument: boolean } };
   const navigation = (window as unknown as { navigation?: EventTarget }).navigation;
-  const announceLeaving = (url: string) => window.parent.postMessage({ type: "moss-navigation-start", url }, "*");
+  const announceLeaving = (url: string) => {
+    leavingUntil = performance.now() + 10_000;
+    window.parent.postMessage({ type: "moss-navigation-start", url }, "*");
+  };
   if (isShellMounted && navigation) {
     navigation.addEventListener("navigate", (event) => {
       const e = event as NavigateEvent;

@@ -1694,6 +1694,19 @@ test('the create menu offers another language only for a page with no version in
   expect(await rows()).toContain('简体中文 version of this page');
 });
 
+test('a link clicked as a build reloads the page still opens the linked page', async ({ page }) => {
+  const { editor, preview } = await openEditor(page);
+  await expect.poll(() => serve.output, { timeout: 60_000, message: 'the first build promoted' }).toMatch(/promoted generation \S+ to current/);
+  await expect(preview.locator('a:has-text("About")').first()).toBeVisible();
+  // A build's reload, sent before the shell heard the click, arrives as the page starts leaving.
+  await preview.evaluate(() => document.addEventListener('click', () => {
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'moss-rpc-call', id: 'late-reload', method: 'location.reload' } }));
+  }));
+  await preview.click('a:has-text("About")');
+  await expect.poll(() => editor.evaluate(() => decodeURIComponent(location.search)), { timeout: 15_000 }).toContain('about.md');
+  await expect(preview.locator('body')).toContainText('About the garden', { timeout: 15_000 });
+});
+
 test('a page renamed in the folder while it is shown is followed to its folder address', async ({ page }) => {
   const { preview } = await openEditor(page);
   // The first build's pictures rebuild the site until it is promoted.
@@ -2039,7 +2052,8 @@ test.describe(PICTURE_MENU, () => {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => void w.__copied.push(text) } });
       window.open = (url) => (w.__opened.push(String(url)), null);
     });
-    await frames.preview.evaluate(() => location.assign('/pictures/'));
+    // Leaving after the call returns, so the page's unload cannot destroy the call.
+    await frames.preview.evaluate(() => void setTimeout(() => location.assign('/pictures/')));
     await frames.preview.waitForSelector('section.moss-hero img', { timeout: 30_000 });
     await expect(frames.editor.locator('.cm-content')).toContainText('![A room](room.png)', { timeout: 15_000 });
     return frames;
@@ -2255,8 +2269,16 @@ test.describe(POINT, () => {
     await shell.click('#moss-edit-button');
     await moveTo(page, preview, 'h2');
     await expect(outline(shell)).toHaveCount(0);
+    // The flash is gone within moments, so a loaded machine can poll past it: count each one drawn.
+    await shell.evaluate(() => {
+      const w = window as unknown as { __flashes: number };
+      w.__flashes = 0;
+      new MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) if (n instanceof Element && n.classList.contains('moss-point-flash')) w.__flashes++;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await shell.click('#moss-edit-button');
-    await expect.poll(() => shell.locator('.moss-point-flash').count(), { intervals: [50], message: 'every pickable element flashes once on opening' }).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => shell.evaluate(() => (window as unknown as { __flashes: number }).__flashes), { message: 'every pickable element flashes once on opening' }).toBeGreaterThanOrEqual(4);
     await expect(shell.locator('.moss-point-flash')).toHaveCount(0, { timeout: 3_000 });
     await moveTo(page, preview, 'h2');
     await expect(outline(shell)).toHaveCount(1);
