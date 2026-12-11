@@ -5,6 +5,22 @@ import { CM_PEERS, resolveCmPeerAliases } from '../scripts/esbuild-cm-peers.mjs'
 
 const MOCKED = IPC_MODULES;
 
+// pnpm gives the app no copy of some of them, so each is reached through moss-ui.
+const MOSS_UI_ONLY_PEERS = [
+  '@codemirror/lint',
+  '@codemirror/commands',
+  '@codemirror/search',
+  'codemirror',
+  '@codemirror/lang-html',
+  '@codemirror/lang-javascript',
+  '@codemirror/lang-css',
+  '@codemirror/lang-json',
+  '@codemirror/legacy-modes/mode/toml',
+  '@codemirror/autocomplete',
+  '@codemirror/lang-markdown',
+  '@lezer/markdown',
+].map((dep) => `@symbiosis-lab/moss-ui > ${dep}`);
+
 /**
  * Serve `mockPath` for every import that reaches a mocked module. It matches
  * the file reached, not the specifier's text: `../bindings`, `../../bindings`
@@ -17,7 +33,10 @@ export function mockAppModules(mockPath: string): Plugin {
     enforce: 'pre',
     // Vite pre-bundles an installed (unlinked) moss-ui with esbuild, where this
     // hook never runs: the page would get the real engine and its IPC.
-    config: () => ({ optimizeDeps: { exclude: ['@symbiosis-lab/moss-ui'] } }),
+    // An excluded package is not crawled, so vite's start-up scan misses the
+    // peers only moss-ui imports and finds them while the first page loads: it
+    // re-bundles and reloads that page, which a gate may be mid-click in.
+    config: () => ({ optimizeDeps: { exclude: ['@symbiosis-lab/moss-ui'], include: MOSS_UI_ONLY_PEERS } }),
     async resolveId(source, importer) {
       if (!importer || !(source.startsWith('.') || source.startsWith('@symbiosis-lab/moss-ui/'))) return null;
       const reached = (await this.resolve(source, importer, { skipSelf: true }))?.id;
