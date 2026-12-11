@@ -6151,6 +6151,11 @@ main {
   margin-inline: auto;
 }
 
+/* `::: {center}` centres a section's words and leaves its width alone. */
+div[data-text-align="center"] {
+  text-align: center;
+}
+
 /* A fenced-div `screen` band stays edge to edge on a phone too (the
  * collapse above skips it), so its content needs the page gutter the column
  * would have given it. */

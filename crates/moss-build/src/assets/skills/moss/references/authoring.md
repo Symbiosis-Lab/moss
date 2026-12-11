@@ -675,6 +675,8 @@ A folded callout opens and closes with a short motion: the answer's height eases
 
 To make folded callouts open one at a time, as a list of questions usually should, put them in a fenced div with the bare word `accordion`: `::: {accordion}`, the callouts, then `:::`. Every folded callout directly inside the fence gets the same generated `name`, which is the native `<details name>`, so opening one closes the others without script. A callout outside the fence, or inside a different fence, is not part of the group, and a page may hold any number of groups. The fence carries `class="moss-accordion"`; a class written beside the word (`::: {accordion .faq}`) is kept.
 
+To centre a section's words, put them in a fenced div with the bare word `center`: `::: {center}`, the section, then `:::`. Only the words are centred: the section keeps the reading width, and a width word beside it (`::: {wide center}`) sets the width as usual, so a wide fence is never needed just to centre text.
+
 ```
 moss describe --json | jq -r '.components[] | select(.authorable) | .class'
 ```
