@@ -96,9 +96,7 @@ impl Default for ContradictionTracker {
 }
 
 /// Releases a [`ContradictionTracker`]'s in-flight claim on drop — the RAII
-/// half of "release the slot on every exit path" (mirrors
-/// `orchestrator::AcquiredGuard`'s identical role for the orchestrator's own
-/// concurrency lock). Every `return` inside [`run_quiet_verification`]'s loop
+/// half of "release the slot on every exit path". Every `return` inside [`run_quiet_verification`]'s loop
 /// — confirmed, contradicted, inconclusive, or the site having switched out
 /// from under the cycle — drops this guard on the way out, so there is no
 /// path that claims the host and forgets to let go.

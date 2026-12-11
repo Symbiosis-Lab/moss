@@ -148,8 +148,8 @@ pub async fn get_domain_setup_link(
     setup_link(deploy_method, &host, SETUP_LINK_TIMEOUT, sign_in).await
 }
 
-/// On moss hosting only: the template writes moss's records, which would take
-/// any other host's site down. `sign_in` runs after that check because
+/// On moss hosting only, and never for a domain moss sold: the template writes
+/// moss's records, which would take any other host's site down. `sign_in` runs after that check because
 /// resolving an identity writes a key into the folder.
 async fn setup_link(
     deploy_method: Result<Option<String>, String>,
@@ -162,7 +162,14 @@ async fn setup_link(
     }
     let client = sign_in()?;
     let ask = async {
-        let name = super::server_name::server_name_for(&client, host).await;
+        let owned = client.get_assignable_domains().await.map(|r| r.domains).unwrap_or_default();
+        let names: Vec<String> = owned.iter().map(|d| d.host.clone()).collect();
+        let name = super::server_name::pick_server_name(host, &names);
+        // moss runs a bought domain's DNS: there is nothing for a provider to
+        // write, and the server refuses the link route with a 409.
+        if owned.iter().any(|d| d.host == name && d.source == "moss") {
+            return Ok(None);
+        }
         client.get_domain_connect(&name).await
     };
     match tokio::time::timeout(within, ask).await {
