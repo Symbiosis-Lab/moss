@@ -265,6 +265,10 @@ export class DeploymentSection implements SettingsSection {
   /** An assign/connect is awaiting the backend; a second one must not start. */
   private domainActionInFlight = false;
   private paymentWidget: DomainPaymentWidgetType | null = null;
+  /** Bumped on every teardown, so a widget still loading never mounts into a closed or replaced checkout. */
+  private checkoutMount = 0;
+  /** From Buy until the charge settles; the search box is read-only meanwhile. */
+  private paymentInFlight = false;
 
   /** ComboSearchController instance — created lazily on first dropdown open. */
   private comboSearch: ComboSearchController | null = null;
@@ -880,6 +884,7 @@ export class DeploymentSection implements SettingsSection {
         onRecheck: () => this.probeSession?.recheck(),
         onQuietLink: () => void this.finishAcceleration(),
       });
+      if (this.paymentInFlight) this.lockSearchForPayment(true);
     }
 
     this.syncProbeSession(currentHost);
@@ -962,7 +967,7 @@ export class DeploymentSection implements SettingsSection {
   private async handleComboFocus(): Promise<void> {
     // Closing the confirm menu hands focus back to the input; that is not a
     // request for the list.
-    if (this.dropdownOpen || this.confirmMenu) return;
+    if (this.dropdownOpen || this.confirmMenu || this.paymentInFlight) return;
 
     // Kick off a speculative preconnect so the first search's TLS handshake
     // is already warm by the time the user finishes typing. Emit a
@@ -1064,13 +1069,20 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private handleComboInput(value: string): void {
-    if (!this.comboSearch) return;
+    if (!this.comboSearch || this.paymentInFlight) return;
+    const query = value.trim().replace(/^www\./i, '');
+    // The open checkout's payment intent is for its own name; a new search
+    // must not leave it payable under a different name in the box.
+    if (isInCheckout(this.flowState) && query !== this.flowState.domain) {
+      this.leaveCheckout();
+      this.revertPendingPurchasePill({ keepValue: true });
+    }
     if (!this.dropdownOpen && value.trim().length > 0) {
       this.dropdownOpen = true;
       this.openDomainMenu();
     }
     // setQuery triggers onChange → the open menu refreshes
-    this.comboSearch.setQuery(value.trim().replace(/^www\./i, ''));
+    this.comboSearch.setQuery(query);
   }
 
   /** What the picker shows, from the controller's current state. */
@@ -1129,18 +1141,10 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private startPurchase(host: string, price: number | null, currency: string | null): void {
-    // Transition flow state FIRST so closeDropdown / closePurchaseFlow see
-    // `checkout` (or `email-gate`) and skip their revert-to-committed step.
-    this.flowState = selectForPurchase(
-      this.flowState,
-      host,
-      price ?? 0,
-      this.emailState.kind === 'verified',
-    );
+    // Checkout first, so closeDropdown sees the purchase flow and keeps the
+    // picked host in the pill instead of reverting it.
+    this.startCheckout(host, price ?? 0, currency ?? 'USD');
 
-    // Pin the selected host in the pill input and mark it as a purchase in
-    // progress. The dropdown-close revert guard (keyed on flowState) keeps
-    // the host visible while the payment widget mounts.
     const input = this.domainBodySlot?.querySelector<HTMLInputElement>('[data-action="domain-combo"]');
     if (input) {
       input.value = host;
@@ -1148,7 +1152,6 @@ export class DeploymentSection implements SettingsSection {
     }
 
     this.closeDropdown();
-    this.startCheckout(host, price ?? 0, currency ?? 'USD');
   }
 
   private closeDropdown(): void {
@@ -1179,10 +1182,7 @@ export class DeploymentSection implements SettingsSection {
     const slot = this.container?.querySelector<HTMLElement>('[data-slot="purchase-flow"]');
     if (!slot) return;
 
-    // Clean up any prior mount
-    this.closePurchaseFlow();
-
-    // Transition flow state
+    this.leaveCheckout();
     this.flowState = selectForPurchase(
       this.flowState,
       host,
@@ -1202,6 +1202,7 @@ export class DeploymentSection implements SettingsSection {
 
     slot.hidden = false;
     slot.innerHTML = '';
+    const mount = this.checkoutMount;
 
     // Fetch last-registrant cache in parallel with the Stripe bundle import.
     // Best-effort: if the cache is missing/malformed, we fall back to empty
@@ -1213,7 +1214,7 @@ export class DeploymentSection implements SettingsSection {
       import('../../workflows/domain/domain-payment-widget'),
       lastRegistrantPromise,
     ]).then(([{ DomainPaymentWidget }, lastRegistrantResult]) => {
-      if (!this.container || slot.hidden) return; // unmounted while loading
+      if (!this.container || mount !== this.checkoutMount) return; // closed or replaced while loading
 
       const lastRegistrant = lastRegistrantResult.status === 'ok' ? lastRegistrantResult.data : null;
 
@@ -1228,17 +1229,14 @@ export class DeploymentSection implements SettingsSection {
         // country_hint flows through the widget's own /create-payment response
         // (CF-IPCountry via the seta server). No caller-side value to pass today.
         countryHint: null,
+        onProcessing: (processing: boolean) => this.lockSearchForPayment(processing),
         onSuccess: (purchasedDomain: string) => {
           // Transition flow state: checkout → propagating
           this.flowState = paymentSucceeded(this.flowState);
           void this.handlePurchaseSuccess(purchasedDomain);
         },
         onCancel: () => {
-          // Transition flow state: checkout/email-gate → empty or active
-          this.flowState = cancelCheckout(this.flowState, this.domainConfig?.domain ?? null);
-          this.closePurchaseFlow();
-          // Revert pill: drop the pending-purchase class and restore the
-          // committed host (or empty placeholder).
+          this.leaveCheckout();
           this.revertPendingPurchasePill();
         },
         onError: (message: string, refunded?: boolean) => {
@@ -1262,10 +1260,28 @@ export class DeploymentSection implements SettingsSection {
     }
     this.closePurchaseFlow();
     this.domainConfig = null; // just changed — must not seed the old domain's pill
-    await this.refresh();
+    try {
+      await this.refresh();
+    } finally {
+      this.lockSearchForPayment(false);
+    }
+  }
+
+  private lockSearchForPayment(locked: boolean): void {
+    this.paymentInFlight = locked;
+    const input = this.domainBodySlot?.querySelector<HTMLInputElement>('[data-action="domain-combo"]');
+    if (input) input.readOnly = locked;
+  }
+
+  /** Leave checkout or the email gate without buying. */
+  private leaveCheckout(): void {
+    this.flowState = cancelCheckout(this.flowState, this.domainConfig?.domain ?? null);
+    this.pendingPurchase = null;
+    this.closePurchaseFlow();
   }
 
   private closePurchaseFlow(): void {
+    this.checkoutMount++;
     this.emailVerify?.destroy();
     this.emailVerify = null;
     const slot = this.container?.querySelector<HTMLElement>('[data-slot="purchase-flow"]');
@@ -1335,11 +1351,7 @@ export class DeploymentSection implements SettingsSection {
   }
 
   private cancelInlineVerify(): void {
-    // Same teardown triple as the payment widget's onCancel — the gate must
-    // not be a one-way door.
-    this.flowState = cancelCheckout(this.flowState, this.domainConfig?.domain ?? null);
-    this.pendingPurchase = null;
-    this.closePurchaseFlow();
+    this.leaveCheckout();
     this.revertPendingPurchasePill();
   }
 
@@ -1350,10 +1362,11 @@ export class DeploymentSection implements SettingsSection {
    * Called from the cancel and error paths. On a successful purchase the row
    * re-renders from the refresh() call, so this step is unnecessary there.
    */
-  private revertPendingPurchasePill(): void {
+  private revertPendingPurchasePill({ keepValue = false } = {}): void {
     const input = this.domainBodySlot?.querySelector<HTMLInputElement>('[data-action="domain-combo"]');
     if (!input) return;
     input.classList.remove('moss-pill-input--pending-purchase');
+    if (keepValue) return;
     const committed = this.domainConfig?.domain ?? '';
     if (input.value !== committed) input.value = committed;
   }

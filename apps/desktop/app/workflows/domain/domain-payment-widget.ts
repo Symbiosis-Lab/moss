@@ -56,6 +56,8 @@ export interface PaymentWidgetOptions {
   onSuccess: (domain: string) => void;
   onCancel: () => void;
   onError: (error: string, refunded?: boolean) => void;
+  /** True from Buy until the charge fails; on success onSuccess follows instead. */
+  onProcessing: (processing: boolean) => void;
 }
 
 interface StoredCard {
@@ -332,7 +334,7 @@ export class DomainPaymentWidget {
             ${t('domain.cancel')}
           </button>
           <button class="moss-payment-submit" ${this.state.isProcessing || this.state.isSwappingCard || !this.state.stripeConfigured ? 'disabled' : ''}>
-            ${this.state.isProcessing ? t('domain.processing') : (this.options.price ? t('domain.buy_for_price', { price: `$${this.options.price.toFixed(2)}` }) : t('domain.buy'))}
+            ${this.state.isProcessing ? t('domain.processing') : (this.options.price ? t('domain.buy_for_price', { domain: this.options.domain, price: `$${this.options.price.toFixed(2)}` }) : t('domain.buy', { domain: this.options.domain }))}
           </button>
         </div>
       </div>
@@ -644,7 +646,7 @@ export class DomainPaymentWidget {
       return;
     }
 
-    this.state.isProcessing = true;
+    this.setProcessing(true);
     this.state.error = null;
 
     const submitBtn = this.container.querySelector('.moss-payment-submit') as HTMLButtonElement;
@@ -687,7 +689,7 @@ export class DomainPaymentWidget {
           canceled: purchaseError.canceled,
           pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
         })}`);
-        this.state.isProcessing = false;
+        this.setProcessing(false);
         this.showRegistrationError(
           purchaseError.error,
           purchaseError.refunded ?? false,
@@ -707,7 +709,7 @@ export class DomainPaymentWidget {
         message: errMsg,
         pi16: this.state.paymentIntentId?.slice(0, 16) ?? null,
       })}`);
-      this.state.isProcessing = false;
+      this.setProcessing(false);
       this.state.error = e instanceof Error ? e.message : t('domain.error_payment_failed');
       this.render();
     }
@@ -829,6 +831,11 @@ export class DomainPaymentWidget {
       throw new Error(t('domain.error_not_successful', { status: confirmedIntent?.status ?? 'unknown' }));
     }
     return { paymentIntentId: confirmedIntent.id };
+  }
+
+  private setProcessing(processing: boolean): void {
+    this.state.isProcessing = processing;
+    this.options.onProcessing(processing);
   }
 
   private handlePaymentSuccess(): void {

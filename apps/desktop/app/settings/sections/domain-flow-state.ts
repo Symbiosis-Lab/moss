@@ -61,19 +61,10 @@ export function selectForPurchase(
   price: number,
   emailVerified: boolean,
 ): DomainFlowState {
-  // Valid from searching, empty, or active (user can search from any of
-  // these). Also valid from email-gate: the domain combo stays live while
-  // the inline verify widget occupies the purchase slot, so the user can
-  // pick a different domain mid-gate — the gate must follow the new
-  // selection or a later emailVerified() re-enters checkout carrying the
-  // FIRST domain's {domain, price}. From checkout onward it stays a no-op
-  // (the payment widget owns the slot).
-  if (
-    current.phase !== 'searching' &&
-    current.phase !== 'empty' &&
-    current.phase !== 'active' &&
-    current.phase !== 'email-gate'
-  ) {
+  // Valid from searching, empty, or active. A new pick mid-checkout first
+  // leaves the open checkout (cancelCheckout), so from email-gate onward
+  // this is a no-op.
+  if (current.phase !== 'searching' && current.phase !== 'empty' && current.phase !== 'active') {
     return current;
   }
   if (!emailVerified) {
@@ -194,6 +185,8 @@ export function showsCheckoutView(state: DomainFlowState): boolean {
  * Use this predicate wherever code needs to know "are we mid-purchase?" —
  * keeps the phase set in one place.
  */
-export function isInCheckout(state: DomainFlowState): boolean {
+export function isInCheckout(
+  state: DomainFlowState,
+): state is Extract<DomainFlowState, { phase: 'checkout' | 'email-gate' }> {
   return state.phase === 'checkout' || state.phase === 'email-gate';
 }

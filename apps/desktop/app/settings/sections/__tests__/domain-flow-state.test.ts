@@ -93,21 +93,9 @@ describe('DomainFlowState', () => {
         .toEqual({ phase: 'checkout', domain: 'a.com', price: 10 });
     });
 
-    it('re-targets the gate when a different domain is picked mid-email-gate', () => {
-      // The domain combo stays live while the inline verify widget occupies
-      // the purchase slot; the gate must follow the newest selection or a
-      // later emailVerified() enters checkout carrying the FIRST domain.
-      const result = selectForPurchase(
-        { phase: 'email-gate', domain: 'first.com', price: 10 },
-        'second.com',
-        20,
-        false,
-      );
-      expect(result).toEqual({ phase: 'email-gate', domain: 'second.com', price: 20 });
-    });
-
-    it('no-ops from checkout, propagating, and error states', () => {
+    it('no-ops from email-gate, checkout, propagating, and error states', () => {
       const states: DomainFlowState[] = [
+        { phase: 'email-gate', domain: 'w.com', price: 5 },
         { phase: 'checkout', domain: 'x.com', price: 5 },
         { phase: 'propagating', domain: 'z.com' },
         { phase: 'error', domain: 'e.com', price: 5, message: 'fail' },

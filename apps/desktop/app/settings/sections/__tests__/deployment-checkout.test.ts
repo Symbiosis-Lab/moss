@@ -50,7 +50,7 @@ const mockGetHostingEnvironment = vi.hoisted(() => {
 
 const mockPaymentWidgetConstructor = vi.hoisted(() => vi.fn());
 const mockPaymentWidgetDestroy = vi.hoisted(() => vi.fn());
-let mockPaymentWidgetCallbacks: { onSuccess?: (d: string) => void; onCancel?: () => void; onError?: (e: string, r?: boolean) => void } = {};
+let mockPaymentWidgetCallbacks: { onSuccess?: (d: string) => void; onCancel?: () => void; onError?: (e: string, r?: boolean) => void; onProcessing?: (on: boolean) => void } = {};
 
 vi.mock('../../../workflows/domain/domain-payment-widget', () => {
   class DomainPaymentWidget {
@@ -60,6 +60,7 @@ vi.mock('../../../workflows/domain/domain-payment-widget', () => {
         onSuccess: options.onSuccess,
         onCancel: options.onCancel,
         onError: options.onError,
+        onProcessing: options.onProcessing,
       };
       container.innerHTML = '<div data-slot="payment-widget-stub">PaymentWidget</div>';
     }
@@ -406,6 +407,177 @@ describe('DeploymentSection — Stripe payment widget', () => {
     expect(mockPaymentWidgetDestroy).toHaveBeenCalled();
     const slot = container.querySelector<HTMLElement>('[data-slot="purchase-flow"]');
     expect(slot?.hidden).toBe(true);
+
+    vi.useRealTimers();
+    section.unmount();
+    container.remove();
+  });
+
+  // A buyer picked one name, changed the search to another without picking it,
+  // and paid: the open checkout charged the first name.
+  it('changing the search after a pick cancels the open checkout, so paying buys the name picked next', async () => {
+    mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
+    mockSuggestDomainsFast.mockImplementation(async (q: string) => {
+      const domain = q.startsWith('second') ? 'second-pick.example' : 'first-pick.example';
+      return { status: 'ok', data: { lookup: [{ domain, status: 'available', price: 12, currency: 'USD' }], suggestions: [], available_count: 1 } };
+    });
+    mockSaveDomainSelection.mockResolvedValue({ status: 'ok', data: null });
+    const { section, container } = await mountDomain({ domain: null });
+    const input = container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!;
+    const search = async (value: string) => {
+      input.focus();
+      input.dispatchEvent(new Event('focus'));
+      await Promise.resolve();
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(600);
+      await Promise.resolve(); await Promise.resolve();
+    };
+    const pick = (domain: string) => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-action^="purchase:"]'))
+        .find(el => el.dataset.action === `purchase:${domain}`);
+      expect(row).toBeTruthy();
+      row!.click();
+    };
+
+    await search('first-pick');
+    pick('first-pick.example');
+    await vi.waitFor(() => expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(1));
+    expect(mockPaymentWidgetConstructor.mock.calls[0][1].domain).toBe('first-pick.example');
+
+    await search('second-pick');
+
+    // The first name's checkout (and with it its payment intent) is gone.
+    expect(mockPaymentWidgetDestroy).toHaveBeenCalledTimes(1);
+    const slot = container.querySelector<HTMLElement>('[data-slot="purchase-flow"]')!;
+    expect(slot.hidden).toBe(true);
+    expect(input.classList.contains('moss-pill-input--pending-purchase')).toBe(false);
+
+    pick('second-pick.example');
+    await vi.waitFor(() => expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(2));
+    expect(mockPaymentWidgetConstructor.mock.calls[1][1].domain).toBe('second-pick.example');
+
+    mockPaymentWidgetCallbacks.onSuccess!('second-pick.example');
+    await Promise.resolve(); await Promise.resolve();
+    expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'second-pick.example');
+    expect(mockSaveDomainSelection).not.toHaveBeenCalledWith(expect.any(String), 'first-pick.example');
+
+    vi.useRealTimers();
+    section.unmount();
+    container.remove();
+  });
+
+  it('while a payment is processing the search is locked, so the name being paid for stays on screen', async () => {
+    mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
+    mockSuggestDomainsFast.mockResolvedValue({
+      status: 'ok',
+      data: { lookup: [{ domain: 'first-pick.example', status: 'available', price: 12, currency: 'USD' }], suggestions: [], available_count: 1 },
+    });
+    mockSaveDomainSelection.mockResolvedValue({ status: 'ok', data: null });
+    const { section, container } = await mountDomain({ domain: null });
+    const input = container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!;
+    input.focus();
+    input.dispatchEvent(new Event('focus'));
+    await Promise.resolve();
+    input.value = 'first-pick';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(600);
+    await Promise.resolve(); await Promise.resolve();
+    Array.from(document.querySelectorAll<HTMLElement>('[data-action^="purchase:"]'))
+      .find(el => el.dataset.action === 'purchase:first-pick.example')!.click();
+    await vi.waitFor(() => expect(mockPaymentWidgetCallbacks.onProcessing).toBeTruthy());
+
+    // Buy pressed; the charge is in flight.
+    mockPaymentWidgetCallbacks.onProcessing!(true);
+    expect(input.readOnly).toBe(true);
+
+    // Neither a keystroke that reaches the handler anyway nor a click back into
+    // the box tears the checkout down or offers another name.
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.blur();
+    input.focus();
+    input.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(mockPaymentWidgetDestroy).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-action^="purchase:"]')).toBeNull();
+    expect(container.querySelector<HTMLElement>('[data-slot="purchase-flow"]')!.hidden).toBe(false);
+
+    // A status refresh mid-payment redraws the domain row; the new box is locked too.
+    await (section as unknown as { refresh(): Promise<void> }).refresh();
+    expect(container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!.readOnly).toBe(true);
+
+    mockPaymentWidgetCallbacks.onSuccess!('first-pick.example');
+    await Promise.resolve(); await Promise.resolve();
+    expect(mockSaveDomainSelection).toHaveBeenCalledWith(expect.any(String), 'first-pick.example');
+
+    vi.useRealTimers();
+    section.unmount();
+    container.remove();
+  });
+
+  it('a declined card unlocks the search again', async () => {
+    mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
+    mockSuggestDomainsFast.mockResolvedValue({
+      status: 'ok',
+      data: { lookup: [{ domain: 'first-pick.example', status: 'available', price: 12, currency: 'USD' }], suggestions: [], available_count: 1 },
+    });
+    const { section, container } = await mountDomain({ domain: null });
+    const input = container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!;
+    input.focus();
+    input.dispatchEvent(new Event('focus'));
+    await Promise.resolve();
+    input.value = 'first-pick';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(600);
+    await Promise.resolve(); await Promise.resolve();
+    Array.from(document.querySelectorAll<HTMLElement>('[data-action^="purchase:"]'))
+      .find(el => el.dataset.action === 'purchase:first-pick.example')!.click();
+    await vi.waitFor(() => expect(mockPaymentWidgetCallbacks.onProcessing).toBeTruthy());
+
+    mockPaymentWidgetCallbacks.onProcessing!(true);
+    mockPaymentWidgetCallbacks.onProcessing!(false);
+    expect(input.readOnly).toBe(false);
+
+    vi.useRealTimers();
+    section.unmount();
+    container.remove();
+  });
+
+  it('reopening the picker without a new pick keeps the open checkout and its name', async () => {
+    mockGetAssignableDomains.mockResolvedValue({ status: 'ok', data: [] });
+    mockSuggestDomainsFast.mockResolvedValue({
+      status: 'ok',
+      data: { lookup: [{ domain: 'first-pick.example', status: 'available', price: 12, currency: 'USD' }], suggestions: [], available_count: 1 },
+    });
+    const { section, container } = await mountDomain({ domain: null });
+    const input = container.querySelector<HTMLInputElement>('input[data-action="domain-combo"]')!;
+    input.focus();
+    input.dispatchEvent(new Event('focus'));
+    await Promise.resolve();
+    input.value = 'first-pick';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(600);
+    await Promise.resolve(); await Promise.resolve();
+    Array.from(document.querySelectorAll<HTMLElement>('[data-action^="purchase:"]'))
+      .find(el => el.dataset.action === 'purchase:first-pick.example')!.click();
+    await vi.waitFor(() => expect(mockPaymentWidgetConstructor).toHaveBeenCalledTimes(1));
+
+    // Twice into the picker and out again, picking nothing.
+    for (let i = 0; i < 2; i++) {
+      input.blur();
+      input.focus();
+      input.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(600);
+      await Promise.resolve(); await Promise.resolve();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await Promise.resolve();
+    }
+
+    expect(mockPaymentWidgetDestroy).not.toHaveBeenCalled();
+    expect(mockPaymentWidgetConstructor.mock.calls[0][1].domain).toBe('first-pick.example');
+    expect(input.value).toBe('first-pick.example');
+    const slot = container.querySelector<HTMLElement>('[data-slot="purchase-flow"]')!;
+    expect(slot.hidden).toBe(false);
 
     vi.useRealTimers();
     section.unmount();
