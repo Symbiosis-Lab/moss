@@ -62,6 +62,9 @@ pub struct AttrBlock {
     /// `accordion` bare flag, read only by a plain fenced div: the folded
     /// callouts directly inside it open one at a time. Inert elsewhere.
     pub accordion: bool,
+    /// `center` bare flag, read only by a plain fenced div: its words are
+    /// centred and its width is left to the width flag. Inert elsewhere.
+    pub center: bool,
 }
 
 impl AttrBlock {
@@ -73,6 +76,7 @@ impl AttrBlock {
             && !self.scroll
             && !self.collage
             && !self.accordion
+            && !self.center
     }
 
     /// Convenience for renderers: get the value for a key.
@@ -267,6 +271,8 @@ pub fn parse_attrs_spanned(input: &str) -> Result<(AttrBlock, Vec<KvSpan>), Attr
                             // An old form of `:::grid 1`: `old_forms` rewrites it.
                         } else if key == "accordion" {
                             block.accordion = true;
+                        } else if key == "center" {
+                            block.center = true;
                         } else {
                             return Err(AttrError::InvalidKey { token: key });
                         }

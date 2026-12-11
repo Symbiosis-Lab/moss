@@ -3577,3 +3577,24 @@ fn an_external_text_cell_keeps_its_link_title() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_center_fence_centres_its_words_and_sets_no_width() {
+    let sponsors = "::: {center}\n## Sponsors\n\nDWeb is made possible by our sponsors.\n:::\n";
+    let out = extract_shortcodes(sponsors).markdown_with_placeholders;
+    assert!(out.contains("<div data-text-align=\"center\">"), "{out}");
+    assert!(!out.contains("data-width"), "{out}");
+    let wide = extract_shortcodes("::: {wide center}\nText.\n:::\n").markdown_with_placeholders;
+    assert!(wide.contains("data-width=\"wide\""), "{wide}");
+    assert!(wide.contains("data-text-align=\"center\""), "{wide}");
+}
+
+#[test]
+fn center_on_a_hero_leaves_its_align_alone() {
+    let result = extract_shortcodes(":::hero {image=hero.jpg align=end center}\n# Title\n:::\n");
+    match &result.extracted[0].shortcode {
+        Shortcode::Hero(args) => assert_eq!(args.align.as_deref(), Some("end")),
+        other => panic!("expected Hero, got {other:?}"),
+    }
+    assert!(!result.markdown_with_placeholders.contains("data-text-align"), "{}", result.markdown_with_placeholders);
+}

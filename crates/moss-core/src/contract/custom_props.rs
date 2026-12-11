@@ -983,6 +983,12 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         description: "Set by block shortcodes, and by a fenced div that carries a width word (`::: {screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe.",
     },
     ScopeAttr {
+        selector: "div[data-text-align]",
+        name: "data-text-align",
+        values: &["center"],
+        description: "Set by a fenced div written `::: {center}`: its words are centred. It sets no width, so it combines with a width word (`::: {wide center}`) or stands alone at the reading width.",
+    },
+    ScopeAttr {
         selector: "body > header",
         name: "data-header",
         values: &["over"],

@@ -2470,6 +2470,22 @@ Text in the second cell.
 
 After the bands.
 `,
+    "center.md": `---
+title: Center
+---
+
+::: {.plain-fence}
+## Sponsors
+
+A plain fence, for its measure.
+:::
+
+::: {center}
+## Sponsors
+
+This event is made possible by our sponsors.
+:::
+`,
     "screen-page.md": `---
 title: Screen page
 content_width: screen
