@@ -38,7 +38,8 @@ pub struct SendRequest {
     /// post on screen: other posts' due copies wait for their own publish.
     pub only_source: String,
     pub only_channel: Option<String>,
-    /// Channels whose unconfirmed copy the author said to post anyway.
+    /// Channels the author pressed Try again or Post anyway for: each is sent
+    /// even where it may already stand.
     #[serde(default)]
     pub retry: Vec<String>,
     #[serde(default)]
