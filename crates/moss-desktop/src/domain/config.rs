@@ -173,11 +173,28 @@ pub use moss_build::vault::config::{save_site_bool, save_site_str, set_domain_in
 // app records. Nothing about writing that file is app-shaped: it is machine-owned, and the app never hand-edits it.
 // Re-exported so the existing `domain::config::` paths stay valid.
 pub use moss_build::vault::deployment_state::{
-    clear_site_id, record_cdn_status, record_dns_verified, record_publish, save_domain_config,
+    clear_site_id, record_cdn_status, record_publish, save_domain_config,
     set_onion_name, set_site_url, update_domain_observation, PublishOutcome,
 };
 
 pub use moss_build::config::environment::parse_env_name;
+
+/// Mark a moss-hosted domain as connected. Only the orchestrator calls this,
+/// and only once the server has linked the domain to the site.
+pub(crate) fn record_attached(project_path: &str) -> Result<(), String> {
+    moss_build::vault::deployment_state::record_dns_verified(project_path)
+}
+
+/// Record a probe's good verdict. Not for a moss-hosted domain: DNS pointing at
+/// moss and the holding page answering look the same before the name is
+/// attached, so a probe proves nothing there and only [`record_attached`] may
+/// mark it.
+pub fn record_dns_verified(project_path: &str) -> Result<(), String> {
+    if get_domain_config(project_path)?.deploy_method.as_deref() == Some("moss") {
+        return Ok(());
+    }
+    moss_build::vault::deployment_state::record_dns_verified(project_path)
+}
 
 // The one domain-preference rule the publish surfaces and the CLI's success
 // line share.

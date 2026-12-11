@@ -82,9 +82,8 @@ pub enum DomainCheckTrigger {
 /// Managed as Tauri state. The guard returned by [`Self::acquire`] releases on
 /// drop, including a panic or a timeout cancelling the future.
 ///
-/// A `Deploy` waits instead of being refused: saving a purchased domain to the
-/// config starts a build whose `Preview` check holds the guard, and refusing
-/// the purchase's own `Deploy` check then dropped the attach for good.
+/// A `Deploy` waits instead of being refused: it is the user's own request, and
+/// a build's `Preview` check can hold the guard when it arrives.
 ///
 /// Carries no link-failure backoff: a Preview-triggered call returns at the
 /// read-only gate in `run_orchestrator` before any link attempt, and a
@@ -188,8 +187,7 @@ enum Evidence {
 /// check against a good verdict is never evidence the domain broke, but the
 /// server saying the name is not attached overrides the verdict.**
 ///
-/// The three
-/// outcomes:
+/// The three outcomes:
 ///
 /// - `ReadyConfirmed` — the check just confirmed the good verdict.
 /// - `ReadyOnGoodVerdict` — a `Deploy`-triggered inconclusive check.
@@ -243,6 +241,77 @@ async fn moss_evidence(client: &MossSetaClient, domain: &str) -> Evidence {
     }
 }
 
+/// Who serves the site, decided once from the config. Every moss-vs-other
+/// difference in this module reads this, not the deploy-method string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HostKind {
+    /// moss's server owns the zone and attaches the domain to the site; seta
+    /// is the only witness of liveness.
+    Moss,
+    /// A deploy plugin sets the domain up; an HTTP probe is the witness.
+    Plugin,
+}
+
+impl HostKind {
+    fn of(config: &crate::domain::types::DomainDeploymentConfig) -> Self {
+        if config.deploy_method.as_deref() == Some("moss") {
+            HostKind::Moss
+        } else {
+            HostKind::Plugin
+        }
+    }
+}
+
+/// The one cheap liveness check, by host. `client` is seta, signed in; a moss
+/// host without one, or on a `Preview` (which never calls seta), has no
+/// evidence.
+async fn evidence_for(
+    host: HostKind,
+    client: Option<&MossSetaClient>,
+    domain: &str,
+    trigger: DomainCheckTrigger,
+) -> Evidence {
+    match (host, client, trigger) {
+        (HostKind::Plugin, _, _) => {
+            if quick_probe_live(domain).await {
+                Evidence::Confirmed
+            } else {
+                Evidence::Inconclusive
+            }
+        }
+        (HostKind::Moss, Some(client), DomainCheckTrigger::Deploy) => moss_evidence(client, domain).await,
+        (HostKind::Moss, _, _) => Evidence::Inconclusive,
+    }
+}
+
+/// The fast-path decision for a configured domain: the evidence for its host,
+/// then [`decide_fast_path`]. `run_orchestrator` and its tests both call this.
+async fn fast_path_for(
+    config: &crate::domain::types::DomainDeploymentConfig,
+    client: Option<&MossSetaClient>,
+    domain: &str,
+    trigger: DomainCheckTrigger,
+) -> (Evidence, FastPathOutcome) {
+    let evidence = if config.dns_configured {
+        evidence_for(HostKind::of(config), client, domain, trigger).await
+    } else {
+        Evidence::Inconclusive
+    };
+    (evidence, decide_fast_path(config.dns_configured, evidence, trigger))
+}
+
+/// Whether a Deploy that has just configured `domain` should poll for it to
+/// come up: always right after DNS was written, else unless it is already live.
+async fn poll_needed(
+    dns_was_configured: bool,
+    host: HostKind,
+    client: Option<&MossSetaClient>,
+    domain: &str,
+) -> bool {
+    dns_was_configured
+        || evidence_for(host, client, domain, DomainCheckTrigger::Deploy).await != Evidence::Confirmed
+}
+
 /// How linking a moss-hosted domain to its site went.
 ///
 /// A 409 means another site already owns the domain — a REAL error requiring
@@ -266,7 +335,7 @@ async fn link_moss_domain(
     let outcome = match client.link_custom_domain(site_id, domain).await {
         Ok(()) => {
             log::info!(target: "dns", "Custom domain {} linked to site {}", domain, site_id);
-            if let Err(e) = super::config::record_dns_verified(folder_path) {
+            if let Err(e) = super::config::record_attached(folder_path) {
                 log::warn!(target: "dns", "Failed to save domain observation: {}", e);
             }
             LinkOutcome::Ok
@@ -323,33 +392,26 @@ async fn run_orchestrator(
     // regardless (no verdict yet). A moss-hosted domain asks seta whether it is
     // attached (a Preview never calls seta, so it has no evidence); any other
     // host takes one HTTP probe.
-    let is_moss = config.deploy_method.as_deref() == Some("moss");
-    let evidence = if !config.dns_configured {
-        Evidence::Inconclusive
-    } else if !is_moss {
-        if quick_probe_live(&domain).await {
-            Evidence::Confirmed
-        } else {
-            Evidence::Inconclusive
-        }
-    } else if trigger == DomainCheckTrigger::Deploy {
-        match load_identity_eager(app, folder_path) {
-            Ok(identity) => {
-                let env = crate::domain::config::resolve_environment(folder_path);
-                moss_evidence(&MossSetaClient::for_environment(&identity, &env), &domain).await
-            }
-            Err(_) => Evidence::Inconclusive,
-        }
-    } else {
-        Evidence::Inconclusive
+    let host = HostKind::of(&config);
+    // Signed in only to ask seta, which only a Deploy on moss hosting does; a
+    // failed sign-in leaves that check inconclusive (the full path below
+    // reports it when it needs the identity).
+    let fast_seta = match (host, trigger) {
+        (HostKind::Moss, DomainCheckTrigger::Deploy) => load_identity_eager(app, folder_path)
+            .ok()
+            .map(|identity| {
+                MossSetaClient::for_environment(&identity, &crate::domain::config::resolve_environment(folder_path))
+            }),
+        _ => None,
     };
+    let (evidence, fast_path) = fast_path_for(&config, fast_seta.as_ref(), &domain, trigger).await;
     if evidence == Evidence::NotAttached {
         log::warn!(target: "dns", "Domain {} is marked configured but seta has it unattached — attaching", domain);
         if let Err(e) = super::config::record_dns_contradicted(folder_path) {
             log::warn!(target: "dns", "Failed to reset domain observation: {}", e);
         }
     }
-    match decide_fast_path(config.dns_configured, evidence, trigger) {
+    match fast_path {
         FastPathOutcome::ReadyConfirmed => {
             log::debug!(target: "dns", "Domain {} already configured and live — skipping orchestrator", domain);
             return Ok(DomainReadyResult::Ready { domain });
@@ -497,7 +559,7 @@ async fn run_orchestrator(
     // is a server-side no-op). Skip the redundant client-side write for moss; only
     // plugin-based deployers (GitHub Pages, etc.) still configure DNS from here.
     // The zone read above is kept (it surfaces the email-verification 403).
-    let dns_was_configured = if deploy_method != "moss" && !dns_records_match(&zone, &expected) {
+    let dns_was_configured = if host == HostKind::Plugin && !dns_records_match(&zone, &expected) {
         // Records differ — configure via OpenSRS (non-moss deployers only)
         if let Some(ref j) = domain_job {
             j.set_state(to_job_state(&DomainPhase::ConfiguringDns {
@@ -535,7 +597,7 @@ async fn run_orchestrator(
 
     // Record the fresh DNS verdict if it was just configured or wasn't marked
     // yet. Moss hosting records it after the link succeeds (`link_moss_domain`).
-    if deploy_method != "moss" && (dns_was_configured || !config.dns_configured) {
+    if host == HostKind::Plugin && (dns_was_configured || !config.dns_configured) {
         if let Err(e) = super::config::record_dns_verified(folder_path) {
             log::warn!(target: "dns", "Failed to save domain observation: {}", e);
         }
@@ -548,7 +610,7 @@ async fn run_orchestrator(
         }));
     }
 
-    let link_outcome = if deploy_method == "moss" {
+    let link_outcome = if host == HostKind::Moss {
         if let Some(ref site_id) = config.site_id {
             link_moss_domain(&client, folder_path, site_id, &domain).await
         } else {
@@ -603,14 +665,12 @@ async fn run_orchestrator(
 
     // Step 6: Poll only if needed
     // If DNS was just configured, always poll (propagation takes time).
-    // If DNS already matched, do a quick probe — domain may already be live.
-    // This avoids showing a progress bar + success toast on every preview
-    // when the domain is already fully configured and reachable.
-    let should_poll = if dns_was_configured {
-        true
-    } else {
-        !quick_probe_live(&domain).await
-    };
+    // Otherwise check once — the domain may already be live — which avoids a
+    // progress bar and success toast on every publish of a connected domain.
+    // The check is the host's own witness: seta for moss hosting (a probe would
+    // pass on the holding page of a name not yet attached), HTTP otherwise.
+    let seta = (host == HostKind::Moss).then(|| client.clone());
+    let should_poll = poll_needed(dns_was_configured, host, seta.as_ref(), &domain).await;
 
     if should_poll {
         let app_poll = app.clone();
@@ -619,6 +679,7 @@ async fn run_orchestrator(
         // Move the Domain Job into the detached poll — it owns the job's
         // remaining lifetime (Verifying -> Done/Failed). `TaskHandle` is `Send`.
         let job_poll = domain_job.take();
+        let seta_poll = seta.clone();
         let scope = app
             .try_state::<std::sync::Arc<crate::system::detached_registry::DetachedRegistry>>()
             .map(|s| crate::system::detached_registry::DetachedScope::new(
@@ -629,7 +690,7 @@ async fn run_orchestrator(
             ));
         tauri::async_runtime::spawn(async move {
             let _scope = scope; // move scope into future; Drop deregisters on any exit (incl. panic abort)
-            poll_and_notify(&app_poll, &domain_poll, &folder_poll, job_poll).await;
+            poll_and_notify(&app_poll, &domain_poll, &folder_poll, seta_poll, job_poll).await;
         });
     }
 
@@ -661,12 +722,13 @@ async fn poll_and_notify(
     app: &tauri::AppHandle,
     domain: &str,
     folder_path: &str,
+    seta: Option<MossSetaClient>,
     mut job: Option<TaskHandle>,
 ) {
     // The per-attempt `Verifying` fraction is driven on the Domain Job inside
     // `poll_domain_until_live` (borrowing the handle); the terminal transition
     // (Done / Failed) happens here once it returns.
-    let is_live = poll_domain_until_live(app, domain, folder_path, job.as_ref()).await;
+    let is_live = poll_domain_until_live(app, domain, folder_path, seta.as_ref(), job.as_ref()).await;
 
     if is_live {
         // Re-call platform hook now that site is verified live.
@@ -792,7 +854,8 @@ async fn quick_probe_live(domain: &str) -> bool {
     }
 }
 
-/// Poll a domain until it responds with HTTP 200 (or redirect).
+/// Poll a domain until it responds with HTTP 200 (or redirect); for moss
+/// hosting (`seta` given) until seta has it attached to a site.
 ///
 /// Tries every 5 seconds for up to 2 minutes (24 attempts).
 /// Uses `danger_accept_invalid_certs(true)` because the SSL certificate
@@ -809,6 +872,7 @@ async fn poll_domain_until_live(
     app: &tauri::AppHandle,
     domain: &str,
     folder_path: &str,
+    seta: Option<&MossSetaClient>,
     job: Option<&TaskHandle>,
 ) -> bool {
     let base_url = format!("https://{}", domain);
@@ -859,6 +923,14 @@ async fn poll_domain_until_live(
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis())
                 .unwrap_or(0));
+        if let Some(seta) = seta {
+            if moss_evidence(seta, domain).await == Evidence::Confirmed {
+                log::info!(target: "dns", "{} is attached and live", domain);
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            continue;
+        }
         match client.get(&url).send().await {
             Ok(resp) if resp.status().is_success() => {
                 log::info!(target: "dns", "{} is live! (HTTP 200)", domain);
@@ -1034,6 +1106,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().to_str().unwrap();
         std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[hooks]\ndeploy = \"moss\"\n").unwrap();
         let published = moss_build::config::deployment::DomainDeploymentConfig {
             site_id: Some("s1".into()),
             ..Default::default()
@@ -1063,15 +1136,11 @@ mod tests {
             .await;
     }
 
-    /// What a Deploy-triggered check decides for a moss-hosted domain.
+    /// What a Deploy-triggered check decides for the folder, as `run_orchestrator` does.
     async fn deploy_decision(client: &MossSetaClient, dir: &tempfile::TempDir) -> FastPathOutcome {
         let config = crate::domain::config::get_domain_config(dir.path().to_str().unwrap()).unwrap();
-        let evidence = if config.dns_configured {
-            moss_evidence(client, "example.com").await
-        } else {
-            Evidence::Inconclusive
-        };
-        decide_fast_path(config.dns_configured, evidence, DomainCheckTrigger::Deploy)
+        assert_eq!(HostKind::of(&config), HostKind::Moss);
+        fast_path_for(&config, Some(client), "example.com", DomainCheckTrigger::Deploy).await.1
     }
 
     #[tokio::test]
@@ -1112,7 +1181,7 @@ mod tests {
     async fn a_stale_verdict_on_an_unattached_name_is_attached_on_the_next_publish() {
         let dir = moss_folder("example.com");
         let path = dir.path().to_str().unwrap();
-        crate::domain::config::record_dns_verified(path).unwrap();
+        crate::domain::config::record_attached(path).unwrap();
 
         let mut parked = mockito::Server::new_async().await;
         seta_status(&mut parked, "null").await;
@@ -1136,5 +1205,34 @@ mod tests {
             deploy_decision(&seta_client(&silent), &dir).await,
             FastPathOutcome::ReadyOnGoodVerdict
         );
+    }
+
+    /// After a fresh attach the holding page answers 200 at once, so a probe
+    /// would call the name live and skip the poll; seta's word is the witness.
+    #[tokio::test]
+    async fn a_moss_domain_is_polled_until_seta_has_it_attached() {
+        let mut parked = mockito::Server::new_async().await;
+        seta_status(&mut parked, "null").await;
+        let client = seta_client(&parked);
+        assert!(poll_needed(false, HostKind::Moss, Some(&client), "example.com").await);
+
+        // Control: attached, nothing to wait for; and DNS just written always polls.
+        let mut attached = mockito::Server::new_async().await;
+        seta_status(&mut attached, "1700000000.0").await;
+        let client = seta_client(&attached);
+        assert!(!poll_needed(false, HostKind::Moss, Some(&client), "example.com").await);
+        assert!(poll_needed(true, HostKind::Moss, Some(&client), "example.com").await);
+    }
+
+    /// A probe's verdict (the panel's, the quiet check's, a DNS write) is not
+    /// attach evidence for moss hosting; only `record_attached` marks it.
+    #[test]
+    fn a_probe_cannot_mark_a_moss_domain_connected() {
+        let dir = moss_folder("example.com");
+        crate::domain::config::record_dns_verified(dir.path().to_str().unwrap()).unwrap();
+        assert!(!marked_configured(&dir));
+
+        crate::domain::config::record_attached(dir.path().to_str().unwrap()).unwrap();
+        assert!(marked_configured(&dir));
     }
 }

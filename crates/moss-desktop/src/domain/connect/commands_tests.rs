@@ -39,9 +39,8 @@ async fn moss_hosting_offers_the_link_seta_signed() {
     assert_eq!(url, Ok(Some(SIGNED.to_string())));
 }
 
-/// seta answers the link route with a 409 for a domain it sold, and the panel
-/// asked about one on every poll. The link is not for such a name, so the route
-/// is never called; the same domain owned from elsewhere (the control) is
+/// seta refuses the link route for a domain it sold, so the route is not
+/// called for one. The same domain owned from elsewhere (the control) is
 /// offered the link.
 #[tokio::test]
 async fn a_domain_moss_sold_is_never_asked_for_a_setup_link() {
