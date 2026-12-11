@@ -1,4 +1,5 @@
 import { toAbsolute, siblingPath } from './path-domain';
+import type { RenameResult } from './session/rename-via-tree';
 import type { HeadingSource } from '@symbiosis-lab/moss-ui';
 import { t } from "../i18n/index";
 
@@ -48,10 +49,7 @@ export interface RouteHeadingCommitArgs {
    * captured `source` is not yet trustworthy).
    */
   headingStateLoaded: boolean;
-  renameEntry(oldPath: string, newPath: string): Promise<{ status: 'ok'; data: null } | { status: 'error'; error: string }>;
-  /** Announce a rename moss is about to issue, so the watcher echo for
-   *  either side is swallowed rather than reloading a path mid-move. */
-  registerPendingRename(from: string, to: string, settled: Promise<unknown>): void;
+  renameEntry(oldPath: string, newPath: string): Promise<RenameResult>;
   /**
    * Title-mode commit: write the `title:` frontmatter field. Empty string is
    * written verbatim (`title: ""`), which makes `compute()` return
@@ -63,7 +61,7 @@ export interface RouteHeadingCommitArgs {
 }
 
 export async function routeHeadingCommit(args: RouteHeadingCommitArgs): Promise<RouteHeadingCommitResult> {
-  const { newText, currentFilePath, projectRoot, source, headingStateLoaded, renameEntry, registerPendingRename, setTitleField } = args;
+  const { newText, currentFilePath, projectRoot, source, headingStateLoaded, renameEntry, setTitleField } = args;
 
   if (!headingStateLoaded) {
     return { ok: false, error: t('heading.state_not_loaded') };
@@ -90,14 +88,10 @@ export async function routeHeadingCommit(args: RouteHeadingCommitArgs): Promise<
   const newPath = siblingPath(currentFilePath, `${newText}${ext}`);
 
   // rename_entry (Rust) requires absolute paths; convert at the FS boundary.
-  const renaming = renameEntry(
+  const result = await renameEntry(
     toAbsolute(currentFilePath, projectRoot),
     toAbsolute(newPath, projectRoot),
   );
-  // Relative paths, the domain the watcher echo carries. Both sides, so the
-  // echo about the new name is swallowed too.
-  registerPendingRename(currentFilePath, newPath, renaming);
-  const result = await renaming;
   // renamedTo stays relative — the editor (loadFile, registry, events) is
   // relative-domain; toRelative is idempotent at consumers anyway.
   if (result.status === 'ok') return { ok: true, renamedTo: newPath };

@@ -559,13 +559,13 @@ describe('handleEditorFileDrop', () => {
 
   test('while the folder is held, a dropped file is not copied in', async () => {
     const mod = await initWithFile();
-    const debug = (window as unknown as { __moss_debug: { setEditorCommitLock(locked: boolean): void } }).__moss_debug;
-    debug.setEditorCommitLock(true);
+    const debug = (window as unknown as { __moss_debug: { holdCommit(): () => Promise<void> } }).__moss_debug;
+    const release = debug.holdCommit();
 
     await mod.handleEditorFileDrop(['/external/photo.png']);
     expect(mockCopyIn).not.toHaveBeenCalled();
 
-    debug.setEditorCommitLock(false);
+    await release();
   });
 
   test('inserts the standard form, the name encoded as a Markdown destination', async () => {

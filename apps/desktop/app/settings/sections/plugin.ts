@@ -230,6 +230,12 @@ export class PluginSection implements SettingsSection {
       for (const input of asks) input.hidden = !open;
       btn.disabled = open && !readyToSignIn();
     };
+    /** Opened with its text selected, so typing replaces a saved or failed answer rather than adding to it. */
+    const askAgain = () => {
+      ask(true);
+      asks[0].focus();
+      asks[0].select();
+    };
     for (const input of asks) {
       input.addEventListener("input", () => { btn.disabled = !readyToSignIn(); });
       input.addEventListener("keydown", (event) => {
@@ -288,8 +294,7 @@ export class PluginSection implements SettingsSection {
     btn.addEventListener("click", async (event) => {
       if (event.detail > 1 || mountId !== this.mountId) return;
       if (offered === "sign-in" && asks[0]?.hidden && !btn.hasAttribute("aria-busy")) {
-        ask(true);
-        asks[0].focus();
+        askAgain();
         return;
       }
       const mine = ++press;
@@ -327,6 +332,7 @@ export class PluginSection implements SettingsSection {
             offer("sign-in");
             btn.textContent = t("copies.action.retry");
             failure.textContent = reason;
+            if (asks.length) askAgain();
           } else {
             const pressed = document.activeElement === btn;
             offer(offered);

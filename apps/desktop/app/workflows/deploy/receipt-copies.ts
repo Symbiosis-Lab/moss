@@ -86,13 +86,9 @@ const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft
 const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
-export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
-  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state)));
-}
-
 /** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
 export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
-  return copiesNeedAttention(c) || Boolean(c?.copies.some((x) => HANDOVER.has(x.state)));
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) || HANDOVER.has(x.state)));
 }
 
 /** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */

@@ -205,14 +205,14 @@ pub async fn send_copies(
     answer
 }
 
-/// The channel buttons' reads and writes: these only cross the IPC seam, off the
-/// main thread because a read scans the site's plugins and its records.
 /// The log's lines for the copies that did not go: what the desktop says, never a command to run.
 fn stuck_log(copies: &[Sent]) -> Option<String> {
     let stuck: Vec<Sent> = copies.iter().filter(|s| matches!(s.outcome, send::Outcome::Held { .. } | send::Outcome::Refused { .. } | send::Outcome::Unconfirmed { .. })).cloned().collect();
     (!stuck.is_empty()).then(|| send::render_for_app(&stuck))
 }
 
+/// The channel buttons' reads and writes: these only cross the IPC seam, off the
+/// main thread because a read scans the site's plugins and its records.
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())
 }

@@ -15,6 +15,7 @@ import { showToast, showAck, showOrUpdateToast, removeToastById } from "../../sh
 import { runAction } from "../../shared/ui/run-action";
 import { toAbsolute, toRelative, parentDirOf, baseName, childPath, shortenKnownPaths } from '../path-domain';
 import type { EntryRegistry, EntryRecord } from '../entry-registry';
+import type { PendingRenames } from '../session/pending-renames';
 import { DeleteConfirmModal, type DeleteQuestion } from '../delete-confirm-modal';
 import type { FileReferenceHit } from '@symbiosis-lab/moss-ui';
 import { reanchorAfterMove, type TreeView } from './model';
@@ -55,8 +56,8 @@ export interface OpsHost {
   showFolder(folder: string): void;
   /** The open documents: the pending save a move flushes first, the move itself, and the open file following its path. */
   readonly documents: Documents;
-  /** Freeze/unfreeze the open buffer for a commit's duration — see `EditorCommitHooks` (controller.ts). */
-  setEditorCommitLock(locked: boolean): void;
+  /** The moves in flight: a commit runs inside `during` — see `EditorCommitHooks` (controller.ts). */
+  moves(): PendingRenames;
   /** Re-parse the active file from disk once a commit (or its undo) completes — see `EditorCommitHooks` (controller.ts). */
   reloadActiveFileFromDisk(): Promise<void>;
 }
@@ -337,75 +338,46 @@ export class TreeOps {
    */
   async moveEntriesTo(paths: string[], targetDirRel: string): Promise<CommandResult<RenameToastSummary>> {
     const { host } = this;
-    // Locked BEFORE the flush below, not after — a keystroke landing while
-    // flushPendingSave's own IPC is still in flight would otherwise arm a
-    // fresh autosave debounce that nothing then cancels, and it can fire
-    // mid-move (or land after the reload, over the reloaded content) and
-    // overwrite this move's own rewrite with whatever the buffer held before
-    // the flush. Locking first makes the
-    // flush itself the only save this whole commit can produce.
-    host.setEditorCommitLock(true);
-    let result: CommandResult<RenameToastSummary>;
-    try {
-      // The planner reads the CURRENT bytes on disk; an unflushed edit in the
-      // open buffer is invisible to it, and a debounced autosave landing
-      // after the move would overwrite its own file's just-rewritten links
-      // with the stale pre-flush content. See commitRename's identical note.
-      await host.documents.flush();
-      const registry = host.registry();
-      const activePath = registry.pathOf(registry.activeEntryId);
-      const active = activePath !== null && paths.includes(activePath)
-        ? { from: activePath, predictedTo: childPath(targetDirRel, baseName(activePath)) }
-        : null;
-      const settle = active !== null ? host.documents.retarget(active.from, active.predictedTo, 'starting') : () => {};
-      // Tauri command boundary: registry stores relative, Rust opens via std::fs.
-      // A tree refresh can list a destination while the command runs, so the
-      // retarget below happens before the move's record closes.
-      const moving = await registry.duringMove(
-        paths.map(p => ({ from: p, to: childPath(targetDirRel, baseName(p)) })),
-        async () => {
-          const moved = await host.documents.move(
-            paths.map(p => toAbsolute(p, host.projectRoot())),
-            toAbsolute(targetDirRel, host.projectRoot()),
-          );
-          // The backend's OWN destination for the active file, if it actually
-          // moved (directly, or carried inside a selected ancestor folder) —
-          // `mapMovedPath` mirrors the Rust planner's own old→new resolution, so
-          // this is exact even when a collision suffixed the name. `null` means
-          // "no active-file lifecycle to fire": either there was no active file
-          // among `paths`, or the move failed, or it turned out to be a no-op
-          // (the active file's mapped destination is itself).
-          const to = active !== null && moved.status === 'ok' ? mapMovedPath(active.from, moved.data.moved) : null;
-          const move = active !== null && to !== null && to !== active.from ? { from: active.from, to } : null;
-          // BEFORE refreshTree: editor:file-renamed → registry.rename remaps the
-          // active EntryId so reconcileSnapshot keeps it, not retires it.
-          if (move !== null) host.documents.retarget(move.from, move.to, 'done');
-          return { result: moved, activeMove: move };
-        },
-      ).finally(settle);
-      result = moving.result;
-      const { activeMove } = moving;
-      await host.refresh.refreshTree();
-      if (result.status === 'ok') {
-        // The breadcrumb stays frozen unless the anchor itself moved
-        // Folded over every entry the backend actually moved,
-        // at its real destination. Captured into `moved` (not read off
-        // `result` inside the closure): `result` is a `let` reassigned
-        // above, so TS narrowing from this `if` doesn't persist into it.
-        const moved = result.data.moved;
-        host.update(v => reanchorAfterMove(v, moved));
-      }
-      host.render();
-      // The backend may have rewritten the open file's OWN content (a
-      // rebased relative link) or, if it's some OTHER open page, its
-      // incoming links — the rename lifecycle above is a path change only.
-      await host.reloadActiveFileFromDisk();
-      if (activeMove !== null) {
-        host.editSession.broadcastRenameComplete(activeMove.from, activeMove.to);
-      }
-    } finally {
-      host.setEditorCommitLock(false);
-    }
+    // The span opens BEFORE the flush, so the flush is the only save this
+    // commit can produce.
+    const pairs = paths.map(p => ({ from: p, to: childPath(targetDirRel, baseName(p)) }));
+    const result = await host.moves().during(
+      pairs,
+      async () => {
+        // The planner reads the CURRENT bytes on disk; an unflushed edit in the
+        // open buffer is invisible to it.
+        await host.documents.flush();
+        const registry = host.registry();
+        const activePath = registry.pathOf(registry.activeEntryId);
+        const active = activePath !== null && paths.includes(activePath) ? activePath : null;
+        // Tauri command boundary: registry stores relative, Rust opens via std::fs.
+        const moved = await host.documents.move(
+          paths.map(p => toAbsolute(p, host.projectRoot())),
+          toAbsolute(targetDirRel, host.projectRoot()),
+        );
+        // The backend's own destination for the active file, directly or
+        // inside a moved folder: exact even when a collision suffixed the name.
+        // Null: no active file among `paths`, a failed move, or a no-op.
+        const to = active !== null && moved.status === 'ok' ? mapMovedPath(active, moved.data.moved) : null;
+        const activeMove = active !== null && to !== null && to !== active ? { from: active, to } : null;
+        // BEFORE refreshTree: registry.rename remaps the active EntryId so
+        // reconcileSnapshot keeps it, not retires it.
+        if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to);
+        await host.refresh.refreshTree();
+        if (moved.status === 'ok') {
+          // The breadcrumb stays frozen unless the anchor itself moved.
+          const done = moved.data.moved;
+          host.update(v => reanchorAfterMove(v, done));
+        }
+        host.render();
+        // The backend may have rewritten the open file's own content (a rebased
+        // relative link) or another page's incoming links; the retarget is a path change only.
+        await host.reloadActiveFileFromDisk();
+        if (activeMove !== null) host.editSession.broadcastRenameComplete(activeMove.from, activeMove.to);
+        return moved;
+      },
+      (r) => r.status === 'ok',
+    );
     if (result.status === 'ok') {
       const summary = result.data;
       const itemCount = summary.moved.length;
@@ -431,7 +403,7 @@ function undoHostAdapter(host: OpsHost): RenameUndoHost {
     broadcastRenameComplete: (a, b) => host.editSession.broadcastRenameComplete(a, b),
     refresh: { refreshTree: () => host.refresh.refreshTree() },
     reanchor: (moved) => host.update(v => reanchorAfterMove(v, moved)),
-    setEditorCommitLock: (locked) => host.setEditorCommitLock(locked),
+    moves: () => host.moves(),
     reloadActiveFileFromDisk: () => host.reloadActiveFileFromDisk(),
     undoRename: (undoId) => host.commands.undoRename(undoId),
   };

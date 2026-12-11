@@ -22,6 +22,7 @@ import { t } from "../i18n/index";
 import { showToast } from "../shared/ui/toast/toast-manager";
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry, type CtxMenuHandle, type CtxMenuNote } from "../shared/ui/ctx-menu";
 import type { EntryId } from './entry-registry';
+import type { RenameResult } from './session/rename-via-tree';
 import { PROJECT_ROOT_REL, parentDirOf, resolveCreateTarget, siblingPath, toAbsolute, toRelative } from './path-domain';
 import {
   ONE_LANGUAGE,
@@ -180,13 +181,12 @@ export interface CreateFlowDeps {
   /** Same watcher-echo suppression the tree rename uses. */
   /** Announce a rename moss is about to issue (both sides, relative), so the
    *  watcher echo is swallowed rather than reloading a path mid-move. */
-  registerPendingRename(from: string, to: string, settled: Promise<unknown>): void;
   /** Point the preview at a page no build may have seen, by the address it
    *  will have. A rename's own build event cannot move the preview off an
    *  address that was never built. Relative path. */
   showInPreview(relativePath: string): void;
   /** Rename through the tree (renameEntryWithRefs + lifecycle). Absolute paths. */
-  renameEntry(oldAbs: string, newAbs: string): Promise<{ status: 'ok' } | { status: 'error'; error: string }>;
+  renameEntry(oldAbs: string, newAbs: string): Promise<RenameResult>;
   /** Write `title:` frontmatter via the chip-bar store (Title-mode precedent). */
   setTitleField(value: string): void;
   /** Push text into the heading controller's saved state (clears to placeholder). */
@@ -672,12 +672,10 @@ export class CreateFlow {
     if (gen !== s.currentName) {
       const root = this.deps.projectRoot();
       const newPath = siblingPath(currentPath, gen);
-      const renaming = this.deps.renameEntry(
+      const result = await this.deps.renameEntry(
         toAbsolute(currentPath, root),
         toAbsolute(newPath, root),
       );
-      this.deps.registerPendingRename(currentPath, newPath, renaming);
-      const result = await renaming;
       if (result.status !== 'ok') return { ok: false, error: result.error };
       s.currentName = gen;
       this.deps.showInPreview(newPath);

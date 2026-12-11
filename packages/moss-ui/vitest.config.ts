@@ -22,7 +22,6 @@ const UI_NODE_TESTS = [
   'src/ui/editor/tree/__tests__/selection.test.ts',
   'src/ui/editor/__tests__/file-types.test.ts',
   'src/ui/editor/__tests__/frontmatter-store.test.ts',
-  'src/ui/editor/__tests__/heading-routing.test.ts',
   'src/ui/editor/__tests__/narrator.test.ts',
   'src/ui/editor/tree/__tests__/spine-projection.test.ts',
   'src/ui/editor/__tests__/os-drag-in.test.ts',

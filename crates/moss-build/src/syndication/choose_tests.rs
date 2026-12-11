@@ -386,6 +386,19 @@ fn post_again_makes_a_copy_go_and_can_be_taken_back() {
     assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), first);
 }
 
+/// An unread outcome is not asked about: turning the channel back on publishes
+/// again from the one record the post has there, which the plugin's draft follows.
+#[test]
+fn post_again_after_an_unread_outcome_publishes_from_the_same_record() {
+    let dir = adoption_site();
+    let unread = seed_copy(&dir, State::Unconfirmed);
+    post_again(dir.path(), SOURCE, "bluesky", true).unwrap();
+    let again = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!((again.state, again.again), (State::Due, 1));
+    assert_eq!(again.next_op(false, true), Some(super::super::job::Op::Publish));
+    assert_eq!(again.take_back(), unread);
+}
+
 #[test]
 fn post_again_leaves_a_copy_being_sent_alone() {
     let dir = adoption_site();
