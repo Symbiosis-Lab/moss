@@ -207,7 +207,12 @@ pub fn set_shell_theme(app: tauri::AppHandle, theme: Option<ShellTheme>) -> Resu
         return Ok(());
     }
     config.shell_theme = theme;
-    write_config(&app, &config)
+    write_config(&app, &config)?;
+    #[cfg(target_os = "macos")]
+    if let Some(window) = tauri::Manager::get_window(&app, "main") {
+        crate::system::utils::chrome::paint_backing(&window);
+    }
+    Ok(())
 }
 
 impl Default for AppConfig {
@@ -687,6 +692,16 @@ mod tests {
         let saved = write_then_announce(&AppConfig::default(), |_| Err("disk full".into()), |_| announced.set(true));
         assert_eq!(saved, Err("disk full".to_string()));
         assert!(!announced.get());
+    }
+
+    /// Every open site window follows the setting, not only the one whose
+    /// Settings saved it: each window's preview listens for this event alone.
+    #[test]
+    fn a_save_announces_the_setting_to_every_window() {
+        let src = include_str!("app_config.rs");
+        let start = src.find("pub fn set_app_config(").expect("set_app_config exists");
+        let body = &src[start..start + src[start..].find("\n\u{7d}\n").expect("fn end")];
+        assert!(body.contains("emit_moss_event_all(&app, crate::events::MossEvent::PreviewFeatures"), "{body}");
     }
 
     #[test]

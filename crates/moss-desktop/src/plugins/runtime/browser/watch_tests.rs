@@ -80,6 +80,9 @@ fn a_fills_end_is_a_word_and_two_counts() {
     use super::super::park::Line;
     let answer = json!({ "result": "refused", "placed": 2, "missing": ["https://mira.example/a.png"], "error": "My private title", "url": DRAFT_PAGE });
     assert_eq!(Line::fill_end(&Ok(answer), "yes").to_string(), "fill-end result=refused placed=2 missing=1 at=yes");
+    let refused = json!({ "result": "refused", "why": "no-change", "error": "My private title" });
+    assert_eq!(Line::fill_end(&Ok(refused), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=no-change");
+    assert_eq!(Line::fill_end(&Ok(json!({ "result": "refused", "why": "My private title" })), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "My private title" })), "no").to_string(), "fill-end result=other placed=0 missing=0 at=no");
     assert_eq!(Line::fill_end(&Err("My private title".into()), "unset").to_string(), "fill-end result=failed placed=0 missing=0 at=unset");
 }
@@ -106,6 +109,25 @@ fn the_address_is_followed_in_the_document_that_was_filled_only() {
     assert_eq!(filled_at(&at(1.5), Some(1.5)), Some(DRAFT_PAGE), "also when the fill ended before the watch took over");
     assert_eq!(filled_at(&at(2.5), Some(1.5)), None, "a later document");
     assert_eq!(filled_at(&json!({ "gone": true }), None), None);
+}
+
+#[test]
+fn a_press_is_read_in_the_document_that_was_filled_after_the_fill_only() {
+    let line = json!({ "method": "POST", "path": "/api/v1/drafts/123456789/publish", "status": 200, "id": "123456789", "state": "published" });
+    let at = |page: f64| json!({ "seen": [line.to_string(), "{not a line"], "page": page });
+    let read = seen_in(&at(1.5), Some(1.5));
+    assert_eq!(read.len(), 1, "a line the page garbled is dropped");
+    assert_eq!((read[0].status, read[0].id.as_deref(), read[0].state.as_deref()), (200, Some("123456789"), Some("published")));
+    assert!(seen_in(&at(1.5), None).is_empty(), "before the fill ended");
+    assert!(seen_in(&at(2.5), Some(1.5)).is_empty(), "a later document");
+    assert!(seen_in(&json!({ "page": 1.5 }), Some(1.5)).is_empty());
+}
+
+#[test]
+fn the_watch_stops_after_a_press_ends_the_copy() {
+    assert!(ends(&json!({}), true));
+    assert!(ends(&json!({ "gone": true }), false) && ends(&json!({ "signIn": true }), false));
+    assert!(!ends(&json!({ "gone": false }), false), "a press that ended nothing leaves the watch on");
 }
 
 #[test]

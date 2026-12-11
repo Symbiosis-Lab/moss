@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `ast::shortcode_extract::old_forms::{cleaner, clean_openers}`: a block opener written in an older form and the form that replaced it, which the parser reads and `moss migrate` writes, so a migrated page builds as it did. `:::grid {.summary}`, `:::grid {summary}` and `cols=` are its forms.
 - `ast::shortcode::GridShortcode::is_one_per_row`: true when one cell takes the whole row at every width; the grid's open tag then carries `data-beside`, which sets a card's picture beside its words.
+- `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
+- A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
+- `media::parse_pixel_size` reads a pipe segment that is wholly `N` or `NxM` as a `media::Pixels` size, and `ImageWords::pixels` carries the one `read_image_words` found in the last segment, out of the caption. `Inline::Image::size` holds it as a `media::PictureSize`. A paragraph whose pictures all carry a size renders as `<p data-pictures="sized">` with each size kept, never as a gallery, and there a percent is a size too; a lone picture with a pixel size and no italic caption line stays in its paragraph, and with one it is a figure as wide as the picture. `image_word_warnings` names a pixel width of 1000 or more.
+- `FrontMatter::sections` and its `BUILTIN_FIELDS` row: `true` splits a page's body into a `<section>` per `##` heading. The component contract lists the class those sections carry, `moss-section`.
+- `FrontMatter::block_width` and its `BUILTIN_FIELDS` row: the width (`body`, `wide`, `page` or `screen`) a page's top-level grids and fenced-div bands take when they carry no width word.
+
+### Changed
+
+- **BREAKING:** `RenderHooks::render_image` takes one `ImageAttrs` (title, `img_style`, the figure's `width`, and `pixels`, the size the author wrote, which replaces the image's intrinsic `width`/`height` attributes) where it took three loose arguments. An `impl RenderHooks` that overrides `render_image` changes its signature to `(&self, out, src, alt, attrs: ImageAttrs<'_>)` and forwards `attrs` whole. `ImageRenderOptions` gains a `pixels` field.
+- **BREAKING:** `Inline::Image` gains `size: Option<media::PictureSize>`. A struct literal names it (`size: None`); a pattern that lists every field adds it or ends in `..`.
+- **BREAKING:** `contract::sizes::sizes_in_screen_block(sizes)` is now `sizes_in_widened_block(sizes, width)`, which restates a picture for a block widened to `wide`, `page` or `screen`. Pass `"screen"` for the old result.
+
+### Removed
+
+- **BREAKING:** `ast::attrs::AttrBlock::summary` and `AttrBlock::grid_class_string`, with the grid's `summary` flag in `contract::shortcodes`: `{summary}` on a `:::grid` is an old form of `1`.
+
+## [0.31.0] - 2026-12-08
+
+### Added
+
 - `contract::retired::RetiredKind::Command`, a `moss <name>` command that was renamed; its first row is `deploy`, now `publish`. `moss describe --json` gives it a null `migration`, since no file in a folder holds it.
 - `fields::field_key` makes a field name from the words a person typed: lower case, each run of anything but letters and digits one `_` (`Catalogue Number` → `catalogue_number`); `name_label` reads it back. `FieldDecl::definition` gives the editor's `FieldDefinition` for a `[fields.<name>]` declaration, on the widgets moss already has, and `None` for a group.
 - `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
@@ -37,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING (emitted HTML):** `render_heading` puts a heading's last run of text and its permalink mark in `<span class="moss-heading-end">`, so a flex or grid heading has no extra item. A heading that ends in another element keeps the mark as its own child.
 - **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
+- **BREAKING:** `SiteInputs` gains `now`, the host's clock as `YYYY-MM-DDTHH:MM`, which decides whether a listed event has ended; an empty string reads every event as not yet ended. A host that builds `SiteInputs` by struct literal sets it (`String::new()` keeps the old behaviour).
+- **BREAKING:** `SiteInputs` gains `root_name`, the site folder's name, which titles its home page; `None` keeps the old behaviour.
+- **BREAKING:** `SiteBundle` gains `series_position` (`[site].series_position`, `None` means on) and `SitePages` gains `series_position: bool`, whether series navigation says "2 of 4". A host that builds either by struct literal sets it.
+- **BREAKING:** `page::card::card_text` takes an `opening` closure after the byline, called for the opening of the page's body when there is no `description:` or `byline:`; pass `|| None` for the old behaviour.
+- **BREAKING:** `render::cards::listing::excerpt_and_rich` is removed; a card's text comes from `page::card::card_text`.
 - `render_page` renders a file that fills a slot as the build does: no heading ids, and a footer's columns and closing hero.
 - `SourceRole::prepare_fill` moves a fill's headings one level down when any is an `<h1>`, so a footer adds no second top-level heading to a page. `SourceRole::fill_of_page` gives the role of the copy a page that also fills a slot draws there.
 - `AnalyticsConfig::to_script_tag` writes `data-website-id` only when there is a `site_id`: a script address with neither a provider nor an id is a plain `<script defer src>`, where it used to carry an empty `data-website-id=""`.
@@ -58,7 +83,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING:** `ast::attrs::AttrBlock::summary` and `AttrBlock::grid_class_string`, with the grid's `summary` flag in `contract::shortcodes`: `{summary}` on a `:::grid` is an old form of `1`.
 - **BREAKING:** `resolve::editor::FolderEmbedInfo` and the `folder` field of `EditorReferenceResolution`, with `urls::FolderFacts` and `ChildCounts` that filled them: nothing read the counts or the title once a folder embed became one line of text. A folder embed's `resolved_path` now comes from `ArticleMapIndex::folder_index_source`. `UrlMap` loses `page_titles` and `Article` loses `frontmatter`, which only the counts read.
 
 ## [0.30.0] - 2026-11-27

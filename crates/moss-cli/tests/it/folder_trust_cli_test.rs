@@ -53,7 +53,8 @@ fn a_headless_build_runs_a_folder_s_plugins_only_when_the_app_trusted_the_folder
 
     let refused = build(&site, &home);
     assert!(refused.status.success(), "{}", stderr(&refused));
-    assert!(!page().contains("boardview"), "ran in a folder nobody trusted: {}", page());
+    assert!(!page().contains(r#"<ul class="boardview">"#), "ran in a folder nobody trusted: {}", page());
+    assert!(page().contains(r#"data-moss-style-off="boardview""#), "the stand-in listing does not name the plugin that is off: {}", page());
     assert!(stderr(&refused).contains("off until you trust this folder"), "{}", stderr(&refused));
 
     let record = serde_json::json!({"folders": [{"dir": site.canonicalize().unwrap(), "trusted": true}]}).to_string();
@@ -63,6 +64,7 @@ fn a_headless_build_runs_a_folder_s_plugins_only_when_the_app_trusted_the_folder
     let trusted = build(&site, &home);
     assert!(trusted.status.success(), "{}", stderr(&trusted));
     assert!(page().contains(r#"<ul class="boardview">"#), "the trusted folder's plugin did not run: {}", page());
+    assert!(!page().contains("data-moss-style-off"), "a trusted folder's listing is still marked off: {}", page());
     for file in trust_files(&home) {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), record, "a headless build wrote the record");
     }
@@ -73,7 +75,8 @@ fn a_headless_build_runs_a_folder_s_plugins_only_when_the_app_trusted_the_folder
     }
     let refused_again = build(&site, &home);
     assert!(refused_again.status.success(), "{}", stderr(&refused_again));
-    assert!(!page().contains("boardview"), "kept a plugin's output after trust was withdrawn: {}", page());
+    assert!(!page().contains(r#"<ul class="boardview">"#), "kept a plugin's output after trust was withdrawn: {}", page());
+    assert!(page().contains(r#"data-moss-style-off="boardview""#), "{}", page());
 }
 
 #[test]

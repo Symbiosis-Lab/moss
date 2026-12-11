@@ -237,3 +237,17 @@ fn a_name_search_link_to_a_file_that_did_not_move_is_not_reported() {
 
     assert!(!line.contains("not rewritten"), "{line}");
 }
+
+#[test]
+fn a_page_still_in_the_cloud_is_named_not_skipped() {
+    let dir = unbuilt_site();
+    let p = dir.path();
+    fs::write(p.join("away.md"), "[b](notes/beta.md)\n").unwrap();
+    // The scan asks about the canonical path (macOS: /private/var), and the
+    // pretend seam is keyed by exact path.
+    let _away = crate::build::icloud::pretend::evicted(&p.join("away.md").canonicalize().unwrap());
+
+    let line = rename_in(&args("notes/beta.md", "notes/gamma.md"), p, None).unwrap();
+
+    assert!(line.contains("1 page still in the cloud, not checked for links: away.md"), "{line}");
+}

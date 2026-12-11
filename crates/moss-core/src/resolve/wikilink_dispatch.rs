@@ -301,10 +301,30 @@ pub fn dispatch_wikilink_embed(
     };
 
     if is_embed {
-        dispatch_embed_form(&split, pothole_content, graph, from_path, assets)
+        if crate::resolve::ext_kind::is_web_address(split.file) {
+            let full_url = reassemble_url(&split);
+            if crate::resolve::ext_kind::is_remote_image_url(&full_url) {
+                return WikilinkEmit {
+                    output: EmitKind::Inline(remote_image_markdown(&full_url, pothole.unwrap_or(""))),
+                    outgoing_link: None,
+                    diagnostics: vec![],
+                };
+            }
+        }
+        let size = pothole.and_then(|p| crate::media::split_pixel_size(p).1);
+        dispatch_embed_form(&split, pothole_content, size, graph, from_path, assets)
     } else {
         dispatch_wikilink_form(&split, pothole_content, graph, from_path)
     }
+}
+
+/// A link to an image file is an image, not a frame around one: it lowers to
+/// the standard spelling, whose parser reads the same words, size included.
+/// A bare size goes after a pipe there, since `![400](x)` is alt text.
+fn remote_image_markdown(url: &str, words: &str) -> String {
+    let lead = if !words.contains('|') && crate::media::parse_pixel_size(words).is_some() { "|" } else { "" };
+    let words = words.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]");
+    format!("![{lead}{words}](<{url}>)")
 }
 
 /// Reassemble a `SplitDestUrl` back into a single URL string.
@@ -334,6 +354,8 @@ fn reassemble_url(split: &SplitDestUrl<'_>) -> String {
 fn dispatch_embed_form(
     split: &SplitDestUrl<'_>,
     pothole: PotholeContent,
+    // The pixel size ending the pothole as written, placement words included.
+    size: Option<crate::media::Pixels>,
     graph: &ContentGraph,
     from_path: &str,
     assets: &AssetSnapshot,
@@ -343,15 +365,6 @@ fn dispatch_embed_form(
     // A web address other than an image file is a player or a generic frame.
     if crate::resolve::ext_kind::is_web_address(split.file) {
         let full_url = reassemble_url(split);
-        // A link to an image file is an image, not a frame around one: it
-        // lowers to the standard spelling, which renders it as `<img>`.
-        if crate::resolve::ext_kind::is_remote_image_url(&full_url) {
-            return WikilinkEmit {
-                output: EmitKind::Inline(format!("![](<{full_url}>)")),
-                outgoing_link: None,
-                diagnostics: vec![],
-            };
-        }
         let html = crate::render::url_embed::synthesize_url_embed_html(
             &full_url,
             &pothole,
@@ -539,13 +552,14 @@ fn dispatch_embed_form(
             // dispatch → synth → Html; image now matches via
             // dispatch → Block::Figure → render_document.
             //
-            // Four sources of display params are assembled into the figure:
+            // Five sources of display params are assembled into the figure:
             //   1. width  ← `embed.width` (canonical WidthToken) → figure `data-width=`
             //   2. caption + alt ← `read_image_words` (structural → none,
             //      caption-text → both, empty → none; never `Some("")`)
             //   3. fit/position ← `build_image_media_attrs` → `to_inline_style()`
             //      → inner `<img>` `style=` (NOT the figure)
             //   4. align + class_names ← `build_image_media_attrs` → figure class list
+            //   5. pixel size ← `read_image_words` → the image's own `size`
             //
             // Emitting `EmitKind::Block` (not `EmitKind::Html`) keeps the
             // 1:1 `apply_emit` substitution so the figure inherits the source
@@ -557,12 +571,18 @@ fn dispatch_embed_form(
             if matches!(ext.as_deref(), Some(e) if IMAGE_EXTENSIONS.iter().any(|x| *x == e)) {
                 // The alias reaching here is the placement-stripped remainder,
                 // so what is left is display words and a caption.
-                let words = crate::media::read_image_words(parsed.alias.unwrap_or_default());
+                // Only a size that ended the whole pothole counts, so a number
+                // left last here by a placement word after it stays caption text.
+                let alias = parsed.alias.unwrap_or_default();
+                let rest = if size.is_some() { crate::media::split_pixel_size(alias).0 } else { alias };
+                let words = crate::media::sort_image_words(rest, size);
                 let media = build_image_media_attrs(&words.display, &pothole, parsed.attrs.as_ref());
-                // A bare trailing `|` means alt only, as in `![Description|](x.jpg)`.
+                // A bare trailing `|` means alt only, as in `![Description|](x.jpg)`,
+                // and so does a pixel size: a sized picture with no caption
+                // line under it is a picture in a paragraph, its text the alt.
                 let (alt, captioned) = match crate::ast::parser::alt_only_text(&words.caption) {
                     Some(alt) => (alt, false),
-                    None => (words.caption, true),
+                    None => (words.caption, words.pixels.is_none()),
                 };
                 let caption: Option<Vec<crate::ast::node::Inline>> =
                     (captioned && !alt.is_empty()).then(|| vec![crate::ast::node::Inline::Text(alt.clone())]);
@@ -593,6 +613,7 @@ fn dispatch_embed_form(
                     title: None,
                     is_wikilink: true,
                     wikilink_pothole: None,
+                    size: words.pixels.map(crate::media::PictureSize::Pixels),
                 };
                 // An image with nothing to say about its display is the same
                 // decorative image `![](x.png)` is: a bare paragraph, not a

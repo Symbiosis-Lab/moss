@@ -19,6 +19,7 @@ fn parses_basic_callout_with_inline_title() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,
@@ -28,6 +29,38 @@ fn parses_basic_callout_with_inline_title() {
             assert!(fold.is_none(), "non-foldable callout");
             assert_eq!(title.as_deref(), Some("Heads up"));
             assert!(!children.is_empty(), "body should remain");
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_title_written_as_a_heading_is_that_heading() {
+    match first_block("> [!faq]- ### What is it?\n> Body.\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("What is it?"));
+            let heading = heading.expect("a heading title");
+            assert_eq!((heading.level, heading.id.as_deref()), (3, Some("what-is-it")));
+        }
+        other => panic!("expected Callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_callout_heading_shares_the_page_id_counter() {
+    let doc = parse("## What is it?\n\n> [!faq]- ## What is it?\n> Body.\n");
+    match &doc.blocks[1] {
+        Block::Callout { heading: Some(h), .. } => assert_eq!(h.id.as_deref(), Some("what-is-it-1")),
+        other => panic!("expected a heading callout, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_hash_without_a_space_is_not_a_callout_heading() {
+    match first_block("> [!note] #tag title\n") {
+        Block::Callout { title, heading, .. } => {
+            assert_eq!(title.as_deref(), Some("#tag title"));
+            assert!(heading.is_none());
         }
         other => panic!("expected Callout, got {other:?}"),
     }
@@ -50,6 +83,7 @@ fn parses_titleless_callout() {
         Block::Callout {
             unknown_kind: _,
             group: _,
+            heading: _,
             kind,
             fold,
             title,
@@ -965,15 +999,44 @@ fn heading_id_with_inline_code_includes_code_payload() {
     );
 }
 
+/// A line break inside a heading, however it is written, is a space in the
+/// heading's text and so a hyphen in its id; the id that ran the two lines
+/// together still answers, with or without an attribute block after it.
 #[test]
-fn heading_id_with_inline_html_strips_html() {
-    // `# HELLO,<br>AND GOODBYE` — the `<br>` is Event::InlineHtml
-    // and must NOT appear in the slug. Production's slug for this is
-    // derived from "HELLO,AND GOODBYE".
-    let id = heading_id("# HELLO,<br>AND GOODBYE\n").expect("heading id");
-    // No `<br>` or `br` injected; the comma is dropped.
-    assert!(!id.contains("br"), "got: {id}");
-    assert_eq!(id, "helloand-goodbye");
+fn a_line_break_in_a_heading_is_a_space_in_its_text_and_id() {
+    for md in [
+        "#### Title<br>Sub\n",
+        "## Title<br/>Sub\n",
+        "### Title<BR>Sub\n",
+        "### Title<br class=\"x\">Sub\n",
+        "Title\nSub\n===\n",
+        "Title  \nSub\n---\n",
+        "## Title<br>Sub {contents=end}\n",
+        "## Title<br>Sub {contents-label=\"Short\"}\n",
+    ] {
+        let blocks = parse(md).blocks;
+        let Block::Heading { children, id, legacy_id, .. } = &blocks[0] else {
+            panic!("expected a heading for {md:?}, got {:?}", blocks[0]);
+        };
+        assert_eq!(crate::ast::plain_text::heading_text(children).split_whitespace().collect::<Vec<_>>(), ["Title", "Sub"], "{md:?}");
+        assert_eq!(id.as_deref(), Some("title-sub"), "{md:?}");
+        assert_eq!(legacy_id.as_deref(), Some("titlesub"), "{md:?}");
+    }
+}
+
+/// A one-line heading keeps the alias from before punctuation was dropped.
+#[test]
+fn a_one_line_heading_keeps_its_punctuation_alias() {
+    let blocks = parse("## Klein, hell.\n").blocks;
+    let Block::Heading { id, legacy_id, .. } = &blocks[0] else { panic!("expected a heading") };
+    assert_eq!(id.as_deref(), Some("klein-hell"));
+    assert_eq!(legacy_id.as_deref(), Some("klein,-hell."));
+}
+
+#[test]
+fn heading_id_reads_an_inline_br_as_a_space_and_keeps_other_html_out() {
+    assert_eq!(heading_id("# HELLO,<br>AND GOODBYE\n").as_deref(), Some("hello-and-goodbye"));
+    assert_eq!(heading_id("# Hello <span>big</span> world\n").as_deref(), Some("hello-big-world"));
 }
 
 #[test]

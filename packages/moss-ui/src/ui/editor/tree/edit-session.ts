@@ -361,7 +361,7 @@ export class TreeEditSession {
         }
       }
 
-      if (isActive) host.documents.retarget(oldPath, newPath, 'starting');
+      const settle = isActive ? host.documents.retarget(oldPath, newPath, 'starting') : () => {};
 
       // PREDICT. `rename_entry_with_refs` renames the file in its first line and
       // then spends the rest of its time walking every .md in the vault
@@ -373,33 +373,38 @@ export class TreeEditSession {
       // would make the row jump. Nor is a folder that carries a self-named home
       // file, whose child the backend renames too (see carriesSelfNamedHome).
       const predict = sameParent && !host.carriesSelfNamedHome(oldPath);
-      if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
 
       // Tauri command boundary: registry stores relative, Rust opens via std::fs.
       // Serialized through the gate, which is also what both gesture entry
       // points ask before opening a new inline edit. The gate stays OPEN across
       // this await on purpose: painting the predicted name while the vault-wide
       // link rewrite runs is the wait this path exists to remove.
+      const commit = () => host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
+        toAbsolute(oldPath, host.projectRoot()),
+        toAbsolute(newPath, host.projectRoot()),
+      ));
       try {
-        result = await host.gate.duringRenameCommit(() => via ? via.run() : host.documents.rename(
-          toAbsolute(oldPath, host.projectRoot()),
-          toAbsolute(newPath, host.projectRoot()),
-        ));
+        if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
+        // Unpredicted, a tree refresh can list the destination mid-command,
+        // so the move is applied before its record closes.
+        result = await (predict ? commit() : registry.duringMove([{ from: oldPath, to: newPath }], async () => {
+          const r = await commit();
+          if (r.status === 'ok') {
+            if (isActive) host.documents.retarget(oldPath, newPath, 'done');
+            registry.rename(oldPath, newPath);
+          }
+          return r;
+        }));
       } catch (err) {
         // ROLL BACK. A prediction with no rollback is a lie the user cannot see.
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
         throw err;
+      } finally {
+        settle();
       }
       if (result.status !== 'ok') {
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
         throw new Error(result.error);
-      }
-
-      // Dispatch BEFORE refreshTree (step 4 above); the predicted path has
-      // already done both in applyRenameLocally.
-      if (!predict) {
-        if (isActive) host.documents.retarget(oldPath, newPath, 'done');
-        registry.rename(oldPath, newPath);
       }
 
       await host.refresh.refreshTree();

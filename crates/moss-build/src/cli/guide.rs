@@ -155,16 +155,29 @@ fn heading_output(
 ) -> Result<String, String> {
     let docs = section_topics(topics);
     let key = query.to_lowercase();
-    let mut matches = Vec::new();
-    for (topic, sections) in &docs {
-        if scope.is_some_and(|name| name != *topic) {
-            continue;
-        }
-        for (i, section) in sections.iter().enumerate() {
-            if section.matches_heading(&key) {
-                matches.push((*topic, section, sections.iter().skip(i + 1)));
+    // An exact heading wins; otherwise the start of one ending at a word, so
+    // "From Ghost" opens "From Ghost — an export folder or All data zip" but
+    // "Event" does not open "Events".
+    let select = |hit: &dyn Fn(&str) -> bool| {
+        let mut matches = Vec::new();
+        for (topic, sections) in &docs {
+            if scope.is_some_and(|name| name != *topic) {
+                continue;
+            }
+            for (i, section) in sections.iter().enumerate() {
+                if hit(&section.name.to_lowercase()) {
+                    matches.push((*topic, section, sections.iter().skip(i + 1)));
+                }
             }
         }
+        matches
+    };
+    let mut matches = select(&|name| name == key);
+    if matches.is_empty() {
+        matches = select(&|name| {
+            name.strip_prefix(key.as_str())
+                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+        });
     }
     match matches.as_slice() {
         [(_, section, following)] => {
@@ -231,6 +244,17 @@ mod tests {
         let (text, note) = answer(&["notes"], &topics).expect("topic");
         assert_eq!(text, "# Introduction\n\nTopic body.\n");
         assert!(note.is_none());
+    }
+
+    #[test]
+    fn a_heading_opens_from_its_start_when_no_heading_matches_exactly() {
+        let topics = [("moving", "## From Example — a folder or zip\n\nFolder body.\n\n## From Example Two\n\nTwo body.")];
+        let (text, _) = answer(&["moving", "From Example —"], &topics).expect("one heading starts so");
+        assert!(text.contains("Folder body."), "{text}");
+        let (text, _) = answer(&["moving", "From Example Two"], &topics).expect("exact wins");
+        assert!(text.contains("Two body."), "{text}");
+        assert!(answer(&["moving", "From Example"], &topics).is_err(), "two headings start so: ambiguous");
+        assert!(answer(&["moving", "From Exam"], &topics).is_err(), "a start must end at a word");
     }
 
     #[test]

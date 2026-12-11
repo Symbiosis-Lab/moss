@@ -303,6 +303,56 @@ pub(crate) fn is_chrome_element(tag: &str, class: &str, id: &str, hook: &str, ro
         || token_matches(&format!("{class} {id} {hook} {role}"), CLUTTER_TOKENS)
 }
 
+/// Decoding of CDN email obfuscation. A CDN that hides addresses from
+/// scrapers serves `<a href="/cdn-cgi/l/email-protection#<hex>">` and
+/// `<span data-cfemail="<hex>">[email protected]</span>` and relies on a script
+/// to restore them. The encoding is public: the first byte is an XOR key and
+/// each following byte XOR the key is one character of the address.
+mod email_protection {
+    use lol_html::html_content::{ContentType, Element};
+
+    use lol_html::HandlerResult;
+
+    /// Selector of an obfuscated link: its address is in the URL fragment.
+    pub(crate) const LINK_SELECTOR: &str = "a[href*='/cdn-cgi/l/email-protection#']";
+    /// Selector of an obfuscated address: its address is in the attribute.
+    pub(crate) const SPAN_SELECTOR: &str = "[data-cfemail]";
+
+    /// The address `hex` encodes, or `None` unless it decodes to one plausible address.
+    pub(crate) fn decode(hex: &str) -> Option<String> {
+        let bytes = hex::decode(hex.trim()).ok()?;
+        let (&key, rest) = bytes.split_first()?;
+        let address = String::from_utf8(rest.iter().map(|b| b ^ key).collect()).ok()?;
+        plausible(&address).then_some(address)
+    }
+
+    /// One `@`, and no whitespace, control character or bracket, so the
+    /// address is safe in a `mailto:` link and in the text.
+    fn plausible(address: &str) -> bool {
+        address.matches('@').count() == 1 && !address.chars().any(|c| c.is_whitespace() || c.is_control() || "<>()[]\"".contains(c))
+    }
+
+    /// An obfuscated link becomes a `mailto:` link.
+    pub(crate) fn restore_link(el: &mut Element) -> HandlerResult {
+        let encoded = el.get_attribute("href").and_then(|h| h.split_once("/cdn-cgi/l/email-protection#").map(|(_, hex)| hex.to_string()));
+        if let Some(address) = encoded.as_deref().and_then(decode) {
+            el.set_attribute("href", &format!("mailto:{address}"))?;
+        }
+        Ok(())
+    }
+
+    /// An obfuscated address shows the address, and a link carrying it points at it.
+    pub(crate) fn restore_text(el: &mut Element) -> HandlerResult {
+        if let Some(address) = el.get_attribute("data-cfemail").as_deref().and_then(decode) {
+            if el.tag_name() == "a" {
+                el.set_attribute("href", &format!("mailto:{address}"))?;
+            }
+            el.set_inner_content(&address, ContentType::Text);
+        }
+        Ok(())
+    }
+}
+
 /// Run lol_html over the input HTML, removing clutter. Returns clean HTML.
 fn strip_clutter(html: &str) -> String {
     let mut output: Vec<u8> = Vec::with_capacity(html.len());
@@ -326,6 +376,8 @@ fn strip_clutter(html: &str) -> String {
                     el.remove();
                     Ok(())
                 }),
+                element!(email_protection::LINK_SELECTOR, email_protection::restore_link),
+                element!(email_protection::SPAN_SELECTOR, email_protection::restore_text),
                 // Fill in `src` from a lazy-load attribute before anything
                 // else inspects the image, then drop small images.
                 element!("img", |el| {
@@ -1091,5 +1143,69 @@ mod tests {
             "4 should keep its own image: {md}"
         );
         assert!(!md.contains("example.test/5"), "5 should be dropped: {md}");
+    }
+
+    use crate::vault::import::scrape::converter::extract_article_with_snapshot;
+
+    /// `address` encoded with key 0x4f, as the CDN writes it.
+    fn encode(address: &str) -> String {
+        let key = 0x4fu8;
+        std::iter::once(key).chain(address.bytes().map(|b| b ^ key)).map(|b| format!("{b:02x}")).collect()
+    }
+
+    #[test]
+    fn decodes_the_xor_encoding() {
+        assert_eq!(email_protection::decode(&encode("hello@example.test")).as_deref(), Some("hello@example.test"));
+    }
+
+    #[test]
+    fn a_non_hex_character_is_not_an_encoding() {
+        let mut hex = encode("hello@example.test");
+        hex.replace_range(6..7, "z");
+        assert_eq!(email_protection::decode(&hex), None);
+    }
+
+    #[test]
+    fn an_odd_length_is_not_an_encoding() {
+        let hex = encode("hello@example.test");
+        assert_eq!(email_protection::decode(&hex[..hex.len() - 1]), None);
+    }
+
+    #[test]
+    fn decode_refuses_a_value_that_is_not_one_plausible_address() {
+        for address in ["a@b@example.test", "hello world@example.test", "<hello@example.test>", "no-at-sign"] {
+            assert_eq!(email_protection::decode(&encode(address)), None, "{address}");
+        }
+    }
+
+    #[test]
+    fn an_obfuscated_address_on_the_link_itself_imports_as_a_mailto_link() {
+        let hex = encode("hello@example.test");
+        let html = format!(
+            "<html><body><article><p>Write to <a href=\"https://example.test/contact\" data-cfemail=\"{hex}\">\
+             [email&#160;protected]</a> for the Example Node, long enough to be extracted as content by the scorer.</p>\
+             </article></body></html>"
+        );
+
+        let md = extract_article_with_snapshot(&html, None, "https://example.test/").markdown;
+
+        assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
+    }
+
+    #[test]
+    fn a_protected_link_and_address_import_as_a_mailto_link_and_the_visible_address() {
+        let hex = encode("hello@example.test");
+        let html = format!(
+            "<html><body><article><p>Write to <a href=\"/cdn-cgi/l/email-protection#{hex}\">\
+             <span class=\"__cf_email__\" data-cfemail=\"{hex}\">[email&#160;protected]</span></a> \
+             for the Example Node, long enough to be extracted as content by the scorer.</p>\
+             <p>Or <span class=\"__cf_email__\" data-cfemail=\"{hex}\">[email&#160;protected]</span>.</p></article></body></html>"
+        );
+
+        let md = extract_article_with_snapshot(&html, None, "https://example.test/").markdown;
+
+        assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
+        assert!(md.contains("Or hello@example.test."), "{md}");
+        assert!(!md.contains("cdn-cgi") && !md.contains("protected"), "{md}");
     }
 }

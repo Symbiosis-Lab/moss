@@ -8,7 +8,7 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { COVER_PATH, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
+import { COVER_PATH, LABEL_LONG_PATH, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
 
 async function frames(page: Page, n = 3): Promise<void> {
   await page.evaluate(
@@ -167,4 +167,31 @@ test.describe('header_scroll = "sticky" (twin site)', () => {
     expect(await hidden(page)).toBe(false);
     expect(await bottom(page)).toBeGreaterThan(0);
   });
+});
+
+test.describe('home `breadcrumb: label` (twin site)', () => {
+  test.use({ baseURL: `http://localhost:${gatePort('header-scroll:label')}/` });
+
+  for (const width of [390, 768, 1100, 1440]) {
+    test(`at ${width}px the header has no trail and the returning island keeps the path`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(LABEL_LONG_PATH);
+      await page.evaluate(() => document.fonts.ready);
+      await frames(page);
+      await expect(page.locator('.moss-parent-label')).toBeVisible();
+      await expect(header(page).locator('.breadcrumb-separator')).toHaveCount(0);
+      await scrollTo(page, 1500);
+      await scrollTo(page, 900);
+      await page.waitForFunction(
+        () => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true',
+      );
+      await expect(page.locator('.moss-nav-island-trail a').first()).toBeVisible();
+      // Wide windows list the sections in the ruler at the left; narrow ones keep the button.
+      if (width >= 1100) {
+        await expect(page.locator('.moss-nav-island')).toHaveAttribute('data-ruler', /^(?!off$)./);
+      } else {
+        await expect(page.locator('.moss-nav-island-sections')).toBeVisible();
+      }
+    });
+  }
 });

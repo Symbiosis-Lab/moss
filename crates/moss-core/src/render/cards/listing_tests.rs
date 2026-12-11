@@ -51,11 +51,12 @@ fn folders_lead_and_pages_list_newest_first() {
 }
 
 #[test]
-fn upcoming_events_lead_soonest_first_in_their_own_section() {
-    let items = vec![card("past.html", Some("2026-01-01")), card("later.html", Some("2026-12-20")), card("soon.html", Some("2026-11-20"))];
+fn an_upcoming_listing_keeps_cores_order_and_draws_its_two_sections() {
+    // Core sends soonest first; a newest-first re-sort would swap the two events.
+    let items = vec![card("soon.html", Some("2026-11-20")), card("later.html", Some("2026-12-20")), card("past.html", Some("2026-01-01"))];
     let upcoming: HashSet<&str> = ["later.html", "soon.html"].into();
     let place = Default::default();
-    let ask = ask("list", "upcoming", &upcoming, &place);
+    let ask = RowsAsk { pre_ordered: true, ..ask("list", "upcoming", &upcoming, &place) };
     assert_eq!(order(&arrange(&items, &ask)), ["soon.html", "later.html", "past.html"]);
     let html = rows_html(&items, &ask, &(), Language::En, None);
     let (soon, earlier) = (html.find("data-group=\"upcoming\"").unwrap(), html.find("data-group=\"earlier\"").unwrap());
@@ -81,3 +82,90 @@ fn a_summary_divides_folders_from_pages_and_a_lead_marks_its_container() {
     assert!(!list.contains("moss-child-section-divider") && list.contains("data-layout=\"minimal\""), "{list}");
 }
 
+
+#[test]
+fn scoped_listing_at_half_ordered_hides_dates_in_every_card_style() {
+    let docs = [
+        PageFacts { url_path: "course/one/index.html".into(), date: Some("2023-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "course/two/index.html".into(), date: Some("2024-01-01".into()), ..Default::default() },
+    ];
+    let refs: Vec<_> = docs.iter().collect();
+    let sort = crate::sort::resolve_listing_sort("course", None, &refs);
+    let items = [
+        ChildItemProps { order: Some(1), ..card(&docs[0].url_path, Some("2023-01-01")) },
+        ChildItemProps { kicker: Some("Notes".into()), ..card(&docs[1].url_path, Some("2024-01-01")) },
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for style in ["list", "summary", "lead", "grid", "poster"] {
+        let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, "none", &none, &place) };
+        let html = rows_html(&items, &ask, &(), Language::En, None);
+        assert!(html.find("/course/one/").unwrap() < html.find("/course/two/").unwrap(), "{style}: {html}");
+        assert!(!html.contains("2023") && !html.contains("2024") && !html.contains("<h2>"), "{style}: {html}");
+    }
+}
+
+#[test]
+fn scoped_listing_card_resort_preserves_pins_and_scoped_date_ties_before_years() {
+    let docs = [
+        PageFacts { url_path: "pinned.html".into(), date: Some("2000-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "alpha.html".into(), date: Some("2024-05-01".into()), ..Default::default() },
+        PageFacts { url_path: "nested/zeta.html".into(), date: Some("2025-05-01".into()), order: Some(-1), ..Default::default() },
+    ];
+    let refs: Vec<_> = docs.iter().collect();
+    let sort = crate::sort::resolve_listing_sort("", None, &refs);
+    let items = [
+        // Card date sources can differ from page facts. The foreign order must
+        // not break the tie, even after the card date re-sort.
+        ChildItemProps { order: Some(-1), ..card("nested/zeta.html", Some("2025-05-01")) },
+        card("alpha.html", Some("2025-05-01")),
+        ChildItemProps { order: Some(1), ..card("pinned.html", Some("2000-01-01")) },
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for style in ["list", "summary", "lead", "grid", "poster"] {
+        let ask = RowsAsk { sort: Some(&sort), folder: Some("/"), ..ask(style, "year", &none, &place) };
+        assert_eq!(order(&arrange(&items, &ask)), ["pinned.html", "alpha.html", "nested/zeta.html"], "{style}");
+        let html = rows_html(&items, &ask, &(), Language::En, None);
+        let at = |s: &str| html.find(s).unwrap_or_else(|| panic!("{s} missing: {html}"));
+        assert!(at("pinned.html") < at("alpha.html") && at("alpha.html") < at("nested/zeta.html"), "{style}: {html}");
+        if matches!(style, "list" | "summary" | "lead") {
+            assert!(at("pinned.html") < at("<h2>2025</h2>") && at("<h2>2025</h2>") < at("alpha.html"), "{style}: {html}");
+            assert!(!html.contains("<h2>2000</h2>"), "{style}: {html}");
+        }
+    }
+}
+
+#[test]
+fn mixed_folder_and_article_pins_share_one_prefix_and_threshold() {
+    let docs = [
+        PageFacts { url_path: "course/section/index.html".into(), is_folder_index: true, order: Some(2), ..Default::default() },
+        PageFacts { url_path: "course/reading/index.html".into(), is_folder_index: true, ..Default::default() },
+        PageFacts { url_path: "course/lesson/index.html".into(), date: Some("2023-01-01".into()), order: Some(1), ..Default::default() },
+        PageFacts { url_path: "course/appendix/index.html".into(), date: Some("2024-01-01".into()), ..Default::default() },
+        PageFacts { url_path: "course/resources/index.html".into(), is_folder_index: true, ..Default::default() },
+    ];
+    let items = [
+        ChildItemProps { order: Some(2), ..folder(&docs[0].url_path) },
+        folder(&docs[1].url_path),
+        ChildItemProps { order: Some(1), ..card(&docs[2].url_path, Some("2023-01-01")) },
+        card(&docs[3].url_path, Some("2024-01-01")),
+        folder(&docs[4].url_path),
+    ];
+    let (none, place) = (HashSet::new(), Default::default());
+    for (n, sequence) in [(5, false), (4, true)] {
+        let refs: Vec<_> = docs[..n].iter().collect();
+        let sort = crate::sort::resolve_listing_sort("course", None, &refs);
+        assert_eq!(sort.is_sequence(), sequence, "two of {n} listed entries are pinned");
+        for style in ["list", "summary", "lead", "grid", "poster"] {
+            let ask = RowsAsk { sort: Some(&sort), folder: Some("/course/"), ..ask(style, if sequence { "none" } else { "year" }, &none, &place) };
+            let html = rows_html(&items[..n], &ask, &(), Language::En, None);
+            let position = |name: &str| html.find(name).unwrap_or_else(|| panic!("{name} missing: {html}"));
+            assert!(position("/course/lesson/") < position("/course/section/")
+                && position("/course/section/") < position("/course/reading/"), "{style}: mixed pins must lead in numeric order");
+            if sequence {
+                assert!(!html.contains("2023") && !html.contains("2024") && !html.contains("<h2>"), "{style}: sequence dates leaked");
+            } else if matches!(style, "list" | "summary" | "lead") {
+                assert!(position("/course/section/") < position("<h2>2024</h2>"), "{style}: pins belong outside the years");
+            }
+        }
+    }
+}

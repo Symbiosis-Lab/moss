@@ -126,6 +126,7 @@ impl SitePages {
             })
             .collect();
         let upcoming = ordered.limited.iter().filter(|p| super::listing::is_upcoming(**p, cards.now())).map(|p| p.url_path.as_str()).collect();
+        let folder = if ordered.folder.is_empty() { "/".to_string() } else { format!("/{}/", ordered.folder) };
         let ask = listing::RowsAsk {
             style,
             group: &ordered.group,
@@ -136,7 +137,7 @@ impl SitePages {
             placement: &Default::default(),
             lazy_cards: false,
             no_dates: false,
-            folder: Some(&crate::resolve::output_url::served_address(&host.url_path)),
+            folder: Some(&folder),
         };
         let rows = if style == "stream" {
             // The preview's bodies already resolve from its base, the site root.

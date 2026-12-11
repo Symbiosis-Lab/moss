@@ -198,6 +198,19 @@ pub struct HeadingNumber {
     pub place: usize,
 }
 
+/// A callout title written as a heading (`> [!faq]- ### Question`): it renders
+/// as that heading, numbered and outlined with the page's other headings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct CalloutHeading {
+    pub level: u8,
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub numbered_from: Option<HeadingNumber>,
+}
+
 /// A block-level AST node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -255,6 +268,9 @@ pub enum Block {
         /// directly inside `::: {accordion}`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         group: Option<String>,
+        /// Set when the title was written as a heading; `title` holds its text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        heading: Option<CalloutHeading>,
         children: Vec<Block>,
     },
     /// `- item` / `1. item`. Each item is a list of blocks (so list items
@@ -367,9 +383,10 @@ pub enum Block {
         image: Inline,
         caption: Option<Vec<Inline>>,
         /// Canonical width token (`body | wide | page | screen`) emitted as
-        /// `data-width="…"` on the `<figure>`. `None` omits the attribute.
+        /// `data-width="…"` on the `<figure>`, or a percent (`55%`) emitted as
+        /// its `style` width. `None` omits both.
         /// `String` (not `&'static str`) so `Block` keeps its `Deserialize`
-        /// derive; the value is always one of the canonical tokens.
+        /// derive.
         width: Option<String>,
         /// Figure-level align class (`moss-align-left` / `moss-align-right`),
         /// appended to the `<figure>` class list. `None` omits it.
@@ -505,6 +522,10 @@ pub enum Inline {
         /// is present).
         #[serde(default)]
         wikilink_pothole: Option<String>,
+        /// The size the author wrote after the last pipe (`|120`, `|200x150`),
+        /// or a percent kept by a paragraph of sized pictures.
+        #[serde(default)]
+        size: Option<crate::media::PictureSize>,
     },
     /// `*emphasis*`
     Emphasis(Vec<Inline>),
@@ -682,6 +703,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         };
         let b = Block::Figure {
             image: image.clone(),
@@ -717,6 +739,7 @@ mod tests {
                 title: None,
                 is_wikilink: false,
                 wikilink_pothole: None,
+                size: None,
             },
             caption: None,
             width: None,
@@ -767,6 +790,7 @@ mod tests {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         };
         match i {
             Inline::Image {
@@ -775,6 +799,7 @@ mod tests {
                 title: _,
                 is_wikilink: _,
                 wikilink_pothole: _,
+                size: _,
             } => {
                 let Url::Resolved(r) = src else {
                     panic!("expected Resolved, got {src:?}")
@@ -903,6 +928,7 @@ mod tests {
         let original = Block::Callout {
             unknown_kind: None,
             group: None,
+            heading: None,
             kind: CalloutKind::Warning,
             fold: Some(Fold::Open),
             title: Some("Hey".to_string()),
@@ -978,14 +1004,19 @@ pub fn is_code_line(inlines: &[Inline]) -> bool {
     matches!(inlines, [Inline::Code(_)])
 }
 
-/// The class a paragraph gets from its contents: `moss-links` when it holds only links,
-/// `moss-code-line` when it is one code span.
+/// The class a paragraph gets from its contents, a shape no CSS selector can
+/// tell from a sentence: `moss-links` when it holds only links,
+/// `moss-code-line` when it is one code span, `moss-bold-line` when it is one
+/// bold run and nothing else.
 pub fn paragraph_class(inlines: &[Inline]) -> Option<&'static str> {
     if is_text_link_row(inlines) {
-        Some("moss-links")
-    } else {
-        is_code_line(inlines).then_some("moss-code-line")
+        return Some("moss-links");
     }
+    if is_code_line(inlines) {
+        return Some("moss-code-line");
+    }
+    let mut shown = inlines.iter().filter(|i| !is_blank(i));
+    matches!((shown.next(), shown.next()), (Some(Inline::Strong(_)), None)).then_some("moss-bold-line")
 }
 
 /// [`is_link_row`] where every link has words in it. A link around nothing but

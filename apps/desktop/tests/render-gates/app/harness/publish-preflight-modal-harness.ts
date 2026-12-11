@@ -2,6 +2,7 @@
 
 import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { PublishPreflightModal, RemovedAddressModal } from '../../../../app/workflows/deploy/publish-preflight-modal';
+import type { PendingRemoval, PendingRemovals } from '../../../../app/platform/fs';
 
 const LONG_PATH = '文章/長篇資料夾名稱/需要在窄而短的桌面視窗中完整保留關閉按鈕/來源檔案名稱非常長而且沒有自然斷行的路徑.md';
 const LONG_REFERENCE = '素材/' + '未解析的參考名稱'.repeat(12) + '.png';
@@ -39,7 +40,7 @@ function openRemoved(locale: 'zh-hans' | 'zh-hant' | 'de' | 'en' = 'zh-hans', co
     { path: 'blog/old-post/index.html', address: '/blog/old-post/', cause: { kind: 'moved' as const, to } },
     { path: 'notes.html', address: '/notes.html', cause: { kind: 'still_in_folder' as const, source: 'notes.md' } },
   ];
-  current = openReport(all.slice(0, count));
+  current = openReport({ removals: all.slice(0, count), redirects: [] });
 }
 
 /** A members-only page that would be served to everyone, beside a lost page. */
@@ -50,14 +51,40 @@ function openOpened(): void {
     { path: 'essay/index.html', address: '/essay/', cause: { kind: 'generated' as const } },
     { path: 'letters/index.html', address: '/letters/', cause: { kind: 'opened' as const } },
   ];
-  current = openReport(removals);
+  current = openReport({ removals, redirects: [] });
 }
 
-function openReport(removals: ConstructorParameters<typeof RemovedAddressModal>[0]['removals']): RemovedAddressModal {
-  const modal = new RemovedAddressModal({ removals, host: 'www.example.com', onAccept: async () => true });
+/** A moved page, or a folder of them, with its proposed redirect; the spec
+ *  answers the Redirect press itself with `answerRedirect`. */
+function openRedirect(folder: boolean, withLost: boolean): void {
+  current?.close();
+  setLocale('en');
+  const to = folder ? '/writing/' : '/blog/new-post/';
+  const moved: PendingRemoval[] = (folder ? ['blog/one/', 'blog/two/', 'blog/three/'] : ['blog/old-post/']).map((address) => ({
+    path: `${address}index.html`,
+    address: `/${address}`,
+    cause: { kind: 'moved' as const, to: folder ? address.replace('blog/', '/writing/') : to },
+  }));
+  const lost: PendingRemoval[] = withLost ? [{ path: 'essay/index.html', address: '/essay/', cause: { kind: 'generated' as const } }] : [];
+  const redirects = [{ from: folder ? '/blog/' : '/blog/old-post/', to, paths: moved.map((m) => m.path) }];
+  current = openReport({ removals: [...lost, ...moved], redirects }, () =>
+    new Promise<PendingRemovals | null>((resolve) => { pendingAnswer = () => resolve({ removals: lost, redirects: [] }); }));
+}
+
+let pendingAnswer: (() => void) | null = null;
+function answerRedirect(): void {
+  pendingAnswer?.();
+  pendingAnswer = null;
+}
+
+/** How many times the modal carried on with the publish. */
+let continued = 0;
+
+function openReport(pending: PendingRemovals, onRedirect = async (): Promise<PendingRemovals | null> => null): RemovedAddressModal {
+  const modal = new RemovedAddressModal({ pending, host: 'www.example.com', onRedirect, onCleared: () => { continued += 1; }, onAccept: async () => true });
   modal.open();
   return modal;
 }
 
-(window as unknown as { publishPreflightHarness: { open: typeof open; openRemoved: typeof openRemoved; openOpened: typeof openOpened } })
-  .publishPreflightHarness = { open, openRemoved, openOpened };
+(window as unknown as { publishPreflightHarness: Record<string, unknown> })
+  .publishPreflightHarness = { open, openRemoved, openOpened, openRedirect, answerRedirect, continued: () => continued };

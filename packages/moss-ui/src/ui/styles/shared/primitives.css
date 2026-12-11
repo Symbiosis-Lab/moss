@@ -260,9 +260,6 @@
     line-height: 36px;
   }
 }
-.moss-info-grid .moss-field-body > .moss-select--pill {
-  max-width: 100%;
-}
 .moss-site-settings-map,
 .moss-disclosure__body {
   display: grid;
@@ -340,9 +337,6 @@
 }
 .moss-setting-line .moss-toggle {
   padding: 0;
-}
-.moss-setting-line .moss-select--pill {
-  max-width: 100%;
 }
 .moss-setting-part {
   display: flex;
@@ -962,6 +956,9 @@
    .moss-select chevron repositioned for the pill's inset. The pill is the
    only box a select gets now. Usage: <select class="moss-select moss-select--pill">. */
 .moss-select--pill {
+  /* Never wider than its column: a long option is cut inside the pill. */
+  min-width: 0;
+  max-width: 100%;
   height: 36px;
   border: 1px solid transparent;
   border-radius: 18px;

@@ -125,8 +125,13 @@
    a class only ever set on the shell body — inert in the editor webview, where the
    base `left: 50%` centering stands. */
 body.moss-action-panel-open .moss-modal {
-  left: calc(50% + var(--action-panel-width) / 2);
-  max-width: calc(100% - var(--action-panel-width) - 32px);
+  /* Margin at each side: 16px in a roomy band, none under 480px. The seam side never
+     drops below the divider's grab width, so the dialog never covers the grab zone;
+     the far side may touch the window's edge. */
+  --_modal-edge: clamp(0px, (100% - var(--action-panel-width) - 448px) / 2, 16px);
+  --_modal-seam: max(var(--_modal-edge), var(--moss-divider-width));
+  left: calc(50% + (var(--action-panel-width) + var(--_modal-seam) - var(--_modal-edge)) / 2);
+  max-width: calc(100% - var(--action-panel-width) - var(--_modal-seam) - var(--_modal-edge));
 }
 
 /* Shells reserve the title row only when they actually mount it. Editor

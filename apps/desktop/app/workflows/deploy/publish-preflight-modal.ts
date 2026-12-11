@@ -10,14 +10,16 @@
  * buttons. When the build would take offline a page the
  * author did not remove, or would open a members-only address to everyone,
  * the publish waits for an answer — keep it working (a redirect) or for
- * members, or accept the change here. Cancel changes nothing; "Publish
- * anyway" records the acceptance and lets the publish that was started
- * continue. The caller owns both effects; this module owns words and layout.
+ * members, or accept the change here. A moved page's row offers the
+ * redirect the engine proposes; Cancel changes nothing; "Publish anyway"
+ * records the acceptance of what is still pending and lets the publish that
+ * was started continue. The caller owns both effects; this module owns
+ * words and layout.
  */
 
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { BaseModal } from '@symbiosis-lab/moss-ui/ui/shared/ui/base-modal';
-import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval } from '../../platform/fs';
+import type { DraftLinkOccurrence, ReferenceOccurrence, PublishPreflightProjection, PendingRemoval, PendingRemovals, ProposedRedirect } from '../../platform/fs';
 import { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 
 export type { ReferenceOccurrence, PublishPreflightProjection } from '../../platform/fs';
@@ -275,20 +277,29 @@ function sectionWords(section: RemovalSection, count: number): { title: string; 
 }
 
 export interface RemovedAddressModalOptions {
-  /** The engine's pending removals, as `get_pending_removals` returned them. */
-  removals: PendingRemoval[];
+  /** The engine's answer, as `get_pending_removals` returned it. */
+  pending: PendingRemovals;
   /** The site's host (`www.example.com`), or `''` to print bare addresses. */
   host: string;
-  /** Record the acceptance of exactly the rows shown; `true` closes the modal
-   *  and continues the publish. */
+  /** Write one proposed redirect and answer with what is still pending once
+   *  it has built, or `null` when it could not be written. */
+  onRedirect: (from: string, to: string) => Promise<PendingRemovals | null>;
+  /** Redirects left nothing pending: the modal has closed, so carry on with
+   *  the publish that opened it. */
+  onCleared: () => void;
+  /** Record the acceptance of exactly these shown rows; `true` closes the
+   *  modal and continues the publish. */
   onAccept: (paths: string[]) => Promise<boolean>;
 }
 
 export class RemovedAddressModal extends PreflightReportModal {
   private accepting = false;
+  /** Output paths still pending, after any redirect written here. */
+  private stillPending: Set<string>;
 
   constructor(private readonly options: RemovedAddressModalOptions) {
     super();
+    this.stillPending = new Set(options.pending.removals.map((r) => r.path));
   }
 
   /** Escape and a backdrop click are Cancel, except while the acceptance is
@@ -298,7 +309,7 @@ export class RemovedAddressModal extends PreflightReportModal {
   }
 
   protected report(): PreflightReport {
-    const { removals, host } = this.options;
+    const { pending: { removals, redirects }, host } = this.options;
     const cancel = document.createElement('button');
     cancel.type = 'button';
     cancel.className = 'moss-btn moss-btn-secondary';
@@ -313,7 +324,9 @@ export class RemovedAddressModal extends PreflightReportModal {
     accept.addEventListener('click', () => {
       this.accepting = true;
       accept.disabled = cancel.disabled = true;
-      void this.options.onAccept(removals.map((r) => r.path)).then((accepted) => {
+      // Only rows still pending are accepted: a redirected address is kept, not lost.
+      const shown = removals.map((r) => r.path).filter((path) => this.stillPending.has(path));
+      void this.options.onAccept(shown).then((accepted) => {
         this.accepting = false;
         // A failed record leaves the modal up for another try, rather than
         // publishing something the engine will still refuse.
@@ -321,15 +334,32 @@ export class RemovedAddressModal extends PreflightReportModal {
         else accept.disabled = cancel.disabled = false;
       });
     });
+    const answered = (fresh: PendingRemovals): void => {
+      this.stillPending = new Set(fresh.removals.map((r) => r.path));
+      // Two redirects in flight may both answer empty; only the first continues.
+      if (fresh.removals.length || !this.isOpen()) return;
+      this.close();
+      this.options.onCleared();
+    };
+
+    const keptBy = new Map(redirects.flatMap((r) => r.paths.map((path) => [path, r] as const)));
+    const drawn = new Set<ProposedRedirect>();
     const rows: Record<RemovalSection, HTMLLIElement[]> = { opened: [], lost: [] };
+    const pages: Record<RemovalSection, number> = { opened: 0, lost: 0 };
     for (const removal of removals) {
       const { section, text } = described(removal.cause);
-      rows[section].push(this.row(removal, host, text));
+      pages[section] += 1;
+      const redirect = keptBy.get(removal.path);
+      if (!redirect) rows[section].push(this.row(`${host}${removal.address}`, text).row);
+      else if (!drawn.has(redirect)) {
+        drawn.add(redirect);
+        rows[section].push(this.redirectRow(redirect, host, answered));
+      }
     }
-    // Opened leads, as in `moss deploy`'s refusal; each section counts only its own rows.
+    // Opened leads, as in `moss deploy`'s refusal; each section counts only its own pages.
     const [first, second] = (['opened', 'lost'] as const)
       .filter((section) => rows[section].length)
-      .map((section) => ({ ...sectionWords(section, rows[section].length), rows: rows[section] }));
+      .map((section) => ({ ...sectionWords(section, pages[section]), rows: rows[section] }));
     return {
       title: first.title,
       body: first.body,
@@ -339,15 +369,48 @@ export class RemovedAddressModal extends PreflightReportModal {
     };
   }
 
-  private row(removal: PendingRemoval, host: string, causeText: string | null): HTMLLIElement {
+  /** A moved page, or a folder of them, with the redirect that keeps it. */
+  private redirectRow(redirect: ProposedRedirect, host: string, answered: (fresh: PendingRemovals) => void): HTMLLIElement {
+    const count = redirect.paths.length;
+    const { row, cause } = this.row(
+      `${host}${redirect.from}`,
+      count > 1
+        ? t('removed_addresses.cause_folder_moved', { count, to: redirect.to })
+        : t('removed_addresses.cause_moved', { to: redirect.to }),
+    );
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'moss-link--subtle moss-publish-preflight-open';
+    button.dataset.action = 'redirect';
+    button.textContent = t('removed_addresses.redirect');
+    button.addEventListener('click', () => {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      void this.options.onRedirect(redirect.from, redirect.to).then((fresh) => {
+        button.removeAttribute('aria-busy');
+        if (fresh) answered(fresh);
+        if (!fresh || redirect.paths.some((path) => this.stillPending.has(path))) {
+          button.disabled = false;
+          return;
+        }
+        if (cause) cause.textContent = t('removed_addresses.redirects_to', { to: redirect.to });
+        button.remove();
+      });
+    });
+    row.appendChild(button);
+    return row;
+  }
+
+  /** A row and its cause line, which a redirect rewrites in place. */
+  private row(reference: string, causeText: string | null): { row: HTMLLIElement; cause: HTMLSpanElement | null } {
     const row = document.createElement('li');
     row.className = 'moss-publish-preflight-row';
 
-    const reference = document.createElement('code');
-    reference.className = 'moss-publish-preflight-reference';
-    reference.textContent = `${host}${removal.address}`;
-    row.appendChild(reference);
-    if (causeText === null) return row;
+    const code = document.createElement('code');
+    code.className = 'moss-publish-preflight-reference';
+    code.textContent = reference;
+    row.appendChild(code);
+    if (causeText === null) return { row, cause: null };
 
     const cause = document.createElement('div');
     cause.className = 'moss-publish-preflight-source';
@@ -356,6 +419,6 @@ export class RemovedAddressModal extends PreflightReportModal {
     text.textContent = causeText;
     cause.appendChild(text);
     row.appendChild(cause);
-    return row;
+    return { row, cause: text };
   }
 }

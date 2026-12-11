@@ -18,8 +18,8 @@
 //!   column, an author ratio or a `mid` count changing the tracks; a
 //!   horizontal site collapses to 1 column below 768px, a vertical one never
 //!   does (site.css) — see `sizes_for_grid_cell`
-//! - `content_width: screen` widens a page's top-level grids and bands after
-//!   their pictures are rendered — see `sizes_in_screen_block`
+//! - `block_width` widens a page's top-level grids and bands after their
+//!   pictures are rendered — see `sizes_in_widened_block`
 //! - vertical typesetting: the column is a HEIGHT, not a width — see
 //!   [`sizes_vertical_body`]
 //!
@@ -175,13 +175,7 @@ pub fn sizes_for_data_width(width: &str) -> Option<&'static str> {
 /// `sizes="(min-width: 48rem) 47.25rem, 100vw"`, so the browser fetched the
 /// 800w candidate for a ~215px slot — ~12× the pixels needed, per tile.
 pub fn sizes_for_grid_cell(columns: u32, data_width: Option<&str>, mid: Option<u32>, ratio: Option<&str>) -> String {
-    let band: &str = match data_width {
-        Some("wide") => "min(63rem, 100vw)",
-        Some("page") => "min(1200px, 100vw)",
-        Some("screen") | Some("full") => "100vw",
-        // No data-width (or `body`): the content column.
-        _ => BODY_COLUMN,
-    };
+    let band = band(data_width);
     let even = |columns: u32| match columns.max(1) {
         1 => band.to_string(),
         n => format!("calc({band} / {n})"),
@@ -207,31 +201,44 @@ fn widest_share(ratio: &str) -> Option<(f64, f64)> {
     Some((parts.iter().copied().fold(0.0, f64::max), parts.iter().sum()))
 }
 
+/// The band a grid with this `data-width` spans, clamped to the window.
+fn band(data_width: Option<&str>) -> &'static str {
+    match data_width {
+        Some("wide") => "min(63rem, 100vw)",
+        Some("page") => "min(1200px, 100vw)",
+        Some("screen") | Some("full") => "100vw",
+        // No data-width (or `body`): the content column.
+        _ => BODY_COLUMN,
+    }
+}
+
 /// The content column as a grid cell's band, clamped to the window.
 const BODY_COLUMN: &str = "min(47.25rem, 100vw)";
 
-/// `sizes` as it should read in a top-level grid or band that
-/// `content_width: screen` widened to the window after its pictures were
-/// rendered against the content column, or `None` when it does not name that
-/// column (a card, a gallery, a figure with a width of its own). Left alone,
-/// the value understates the picture, and an eager image, or any image where
-/// `auto` is not supported, is enlarged from too small a rung.
-pub fn sizes_in_screen_block(sizes: &str) -> Option<String> {
+/// `sizes` as it should read in a top-level grid or band that the page's
+/// `block_width` widened to `width` (`wide`, `page` or `screen`) after its
+/// pictures were rendered against the content column, or `None` when it does
+/// not name that column (a card, a gallery, a figure with a width of its own)
+/// or `width` keeps it. Left alone, the value understates the picture, and an
+/// eager image, or any image where `auto` is not supported, is enlarged from
+/// too small a rung.
+pub fn sizes_in_widened_block(sizes: &str, width: &str) -> Option<String> {
+    let whole = sizes_for_data_width(width)?;
     if let Some(lead) = sizes.strip_suffix(SIZES_BODY.trim_start_matches("auto, ")) {
-        return Some(format!("{lead}{SIZES_FULL_BLEED}"));
+        return Some(format!("{lead}{whole}"));
     }
-    sizes.contains(BODY_COLUMN).then(|| sizes.replace(BODY_COLUMN, SIZES_FULL_BLEED))
+    sizes.contains(BODY_COLUMN).then(|| sizes.replace(BODY_COLUMN, band(Some(width))))
 }
 
 /// `sizes` as it should read on a page whose `content_width` widens the
-/// column (`wide`, `full`, or `screen`, whose column is the `full` one), or
+/// column (`wide` or `full`; the caller reads `screen` as `full`), or
 /// `None` when it does not name the default column or the page keeps it. The
 /// pictures were rendered before the page's width was resolved.
 pub fn sizes_in_page_column(sizes: &str, content_width: &str) -> Option<String> {
     let column = match content_width {
         // `calc(50 * var(--moss-reading-size))` at the default reading size.
         "wide" => "min(56.25rem, 100vw)",
-        "full" | "screen" => "min(1200px, 100vw)",
+        "full" => "min(1200px, 100vw)",
         _ => return None,
     };
     sizes.contains(DEFAULT_COLUMN).then(|| sizes.replace(BODY_COLUMN, column).replace(DEFAULT_COLUMN, column))
@@ -394,10 +401,10 @@ mod tests {
             Some("auto, (min-width: 48rem) min(56.25rem, 100vw), 100vw")
         );
         assert_eq!(
-            sizes_in_page_column(&sizes_for_grid_cell(2, None, Some(1), Some("5:7")), "screen").as_deref(),
+            sizes_in_page_column(&sizes_for_grid_cell(2, None, Some(1), Some("5:7")), "full").as_deref(),
             Some("auto, (min-width: 64rem) calc(min(1200px, 100vw) * 7 / 12), (min-width: 48rem) min(1200px, 100vw), 100vw")
         );
-        assert_eq!(sizes_in_page_column(SIZES_BODY, "full"), sizes_in_page_column(SIZES_BODY, "screen"));
+        assert_eq!(sizes_in_page_column(SIZES_BODY, "screen"), None);
         assert_eq!(sizes_in_page_column(SIZES_BODY, "body"), None);
         for sizes in [SIZES_CARD, SIZES_GALLERY, SIZES_WIDE, SIZES_PAGE, SIZES_FULL_BLEED] {
             assert_eq!(sizes_in_page_column(sizes, "full"), None, "{sizes}");
@@ -454,27 +461,44 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_grid_cell_reads_as_if_written_with_screen() {
-        for columns in 1..=4 {
-            assert_eq!(
-                sizes_in_screen_block(&sizes_for_grid_cell(columns, None, None, None)),
-                Some(sizes_for_grid_cell(columns, Some("screen"), None, None))
-            );
+    fn a_widened_grid_cell_reads_as_if_written_with_its_width() {
+        for width in ["wide", "page", "screen"] {
+            for columns in 1..=4 {
+                assert_eq!(
+                    sizes_in_widened_block(&sizes_for_grid_cell(columns, None, None, None), width),
+                    Some(sizes_for_grid_cell(columns, Some(width), None, None)),
+                    "{width} {columns}"
+                );
+            }
         }
     }
 
     #[test]
-    fn a_picture_at_the_column_reads_the_window_lazy_or_eager() {
-        assert_eq!(sizes_in_screen_block(SIZES_BODY).as_deref(), Some("auto, 100vw"));
-        assert_eq!(sizes_in_screen_block("(min-width: 48rem) 47.25rem, 100vw").as_deref(), Some("100vw"));
+    fn a_picture_at_the_column_reads_its_block_lazy_or_eager() {
+        assert_eq!(sizes_in_widened_block(SIZES_BODY, "screen").as_deref(), Some("auto, 100vw"));
+        assert_eq!(sizes_in_widened_block("(min-width: 48rem) 47.25rem, 100vw", "screen").as_deref(), Some("100vw"));
+        assert_eq!(sizes_in_widened_block(SIZES_BODY, "wide").as_deref(), Some("auto, (min-width: 48rem) min(63rem, 100vw), 100vw"));
+        assert_eq!(sizes_in_widened_block(SIZES_BODY, "page").as_deref(), Some("auto, (min-width: 48rem) min(1200px, 100vw), 100vw"));
+    }
+
+    #[test]
+    fn a_widened_value_no_longer_names_the_default_column() {
+        // The page-column pass that runs after it rewrites only values that do.
+        for width in ["wide", "page", "screen"] {
+            for sizes in [SIZES_BODY.to_string(), sizes_for_grid_cell(3, None, Some(2), None)] {
+                let widened = sizes_in_widened_block(&sizes, width).unwrap();
+                assert!(!widened.contains(DEFAULT_COLUMN), "{width}: {widened}");
+            }
+        }
     }
 
     #[test]
     fn sizes_that_do_not_name_the_content_column_are_left_alone() {
         for sizes in [SIZES_CARD, SIZES_GALLERY, SIZES_WIDE, SIZES_PAGE, SIZES_FULL_BLEED, SIZES_HERO_PLATE] {
-            assert_eq!(sizes_in_screen_block(sizes), None, "{sizes}");
+            assert_eq!(sizes_in_widened_block(sizes, "screen"), None, "{sizes}");
         }
-        assert_eq!(sizes_in_screen_block(&sizes_for_grid_cell(2, Some("wide"), None, None)), None);
+        assert_eq!(sizes_in_widened_block(&sizes_for_grid_cell(2, Some("wide"), None, None), "screen"), None);
+        assert_eq!(sizes_in_widened_block(SIZES_BODY, "body"), None);
     }
 
     /// The `screen-page` render gate fetches these against the real CSS in
@@ -483,7 +507,7 @@ mod tests {
     #[test]
     fn screen_page_render_gate_golden_matches() {
         let eager = |sizes: String| sizes.trim_start_matches("auto, ").to_string();
-        let screen = |sizes: &str| eager(sizes_in_screen_block(sizes).unwrap());
+        let screen = |sizes: &str| eager(sizes_in_widened_block(sizes, "screen").unwrap());
         let entries = [
             ("grid2", screen(&sizes_for_grid_cell(2, None, None, None))),
             ("grid3", screen(&sizes_for_grid_cell(3, None, None, None))),

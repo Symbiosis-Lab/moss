@@ -18,7 +18,7 @@ import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServ
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
 import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
-import { installBlueprintFallback } from "./blueprint-fallback";
+import { installBlueprintFallback, installStyleOffNotice } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
 import { startSiteAccent } from "./site-accent";
@@ -508,6 +508,8 @@ import { installCaptureResponder } from "./capture/responder";
   // Both exist only in pages the preview server serves. See
   // ./blueprint-fallback.ts.
   installBlueprintFallback();
+  // A plugin listing that waits on the folder's trust says so where it would be.
+  installStyleOffNotice();
 
   // Handle popstate (back/forward navigation). Wrapped: the listener must
   // not leak the Event object into notifyNavigation's navType parameter.

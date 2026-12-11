@@ -59,6 +59,8 @@ const PINS: &[Pin] = &[
     pin("body > footer > p", &[], &["a room by the harbour", "mailto:mail@example.org"]),
     // The button to a sign-up form on another service.
     pin("body > footer > .moss-buttons > .moss-btn", &[], &["forms.example/s/harbor-letter"]),
+    // A cell that opens with a line of nothing but bold; the sentence with one bold word stays out.
+    pin(".moss-grid-card:has(> p.moss-bold-line:first-child)", &[SHAPES], &["Opening hours"]),
     // Two links on consecutive lines; the paragraph holding one link stays out.
     pin("p.moss-links:has(> br)", &[SHAPES], &["Book the hall"]),
     // The people page opens with a hero too.
@@ -128,6 +130,14 @@ title: Shapes
 The hall seats ninety.
 +++
 The gallery seats thirty.
+:::
+
+:::grid 2
+**Opening hours**
+
+Nine to five.
++++
+The **stage** is six metres wide.
 :::
 
 [Book the hall](/work/harbour/)

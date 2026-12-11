@@ -97,7 +97,7 @@ pub(crate) fn required_page_outputs_present(
     mount: &crate::build::site_meta::mount::Mount,
 ) -> bool {
     use crate::build::markdown::html_post::html_reader;
-    use lol_html::{element, Settings};
+    use lol_html::{element, text, Settings};
 
     let Some(page_entry) = files.get(page) else { return false; };
     let (mode, expected) = crate::types::content::parse_entry(page_entry);
@@ -113,8 +113,18 @@ pub(crate) fn required_page_outputs_present(
     let Ok(html) = std::str::from_utf8(&page_bytes) else { return false; };
 
     let references = std::cell::RefCell::new(Vec::new());
+    let style_text = std::cell::RefCell::new(String::new());
     let mut rewriter = html_reader(Settings {
         element_content_handlers: vec![
+            // The theme arrives as `<style>@import url(…) layer(themes)</style>`.
+            text!("style", |chunk| {
+                style_text.borrow_mut().push_str(chunk.as_str());
+                if chunk.last_in_text_node() {
+                    let css = std::mem::take(&mut *style_text.borrow_mut());
+                    references.borrow_mut().extend(crate::build::render::css_import_urls(&css));
+                }
+                Ok(())
+            }),
             element!("link[rel][href]", |el| {
                 let stylesheet = el.get_attribute("rel").is_some_and(|rel| {
                     rel.split_ascii_whitespace().any(|token| token.eq_ignore_ascii_case("stylesheet"))

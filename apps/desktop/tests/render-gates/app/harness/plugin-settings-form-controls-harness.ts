@@ -23,7 +23,12 @@
 (globalThis as unknown as { __TAURI__: { core: unknown } }).__TAURI__ = { core: {} };
 
 import { SchemaFieldRenderer } from '../../../../app/settings/schema-field-renderer';
+import { answer } from './tauri-stub/core';
 import type { CredentialPrompt, PluginConfigInfo, SettingField } from '../../../../app/bindings';
+
+// The save round trip: the write succeeds, and the preview it refreshes is not here.
+answer('write_plugin_file', () => null);
+answer('refresh_slot_content', () => null);
 
 const field = (over: Partial<SettingField> & Pick<SettingField, 'key' | 'type'>): SettingField => ({
   label: over.key,

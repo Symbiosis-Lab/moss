@@ -36,24 +36,64 @@ async function misfits(page: Page): Promise<{ past: string[]; cut: string[] }> {
   return { past, cut };
 }
 
-// The last two stand on either side of the step where the rail leaves the page's side.
-for (const [region, band] of [['the narrowest preview', 390], ['the default split', 532], ['a wider split', 701], ['the widest band with the rail above', 920], ['the narrowest with it beside', 921]] as const)
+// Beside the editor, the last two stand on either side of the step where the rail leaves the page's side.
+const editor = (band: number) => ({ window: band + 390, inset: 390 });
+// A sign-in page opens at the window over 1 + φ, never under 390.
+const signIn = (window: number) => ({ window, panel: Math.max(390, Math.round(window / 2.618)) });
+const LAYOUTS = [
+  ['the narrowest preview', editor(390)], ['the default split', editor(532)], ['a wider split', editor(701)],
+  ['the widest band with the rail above', editor(920)], ['the narrowest with it beside', editor(921)],
+  ['the smallest window beside a sign-in page', signIn(640)], ['a window just past the step beside a sign-in page', signIn(922)],
+  ['a 1280 window beside a sign-in page', signIn(1280)],
+] as const;
+for (const [region, { window, ...layout }] of LAYOUTS)
   for (const locale of LOCALES)
     for (const section of SECTIONS)
       test(`${section} in ${locale} fits the modal at ${region}`, async ({ page }, info) => {
-        await page.setViewportSize({ width: band + 390, height: 760 });
-        await openSettings(page, section, { locale, inset: 390, answers });
+        await page.setViewportSize({ width: window, height: 760 });
+        await openSettings(page, section, { locale, ...layout, answers });
         const content = page.locator('.moss-settings-content');
         await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
         if (process.env.SETTINGS_SHOTS) {
           mkdirSync(process.env.SETTINGS_SHOTS, { recursive: true });
-          await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-${band}-${section}-${locale}.png`) });
+          await page.screenshot({ path: join(process.env.SETTINGS_SHOTS, `${info.project.name}-${window}-${section}-${locale}.png`) });
         }
         const { past, cut } = await misfits(page);
         expect(cut).toEqual([]);
         expect(await content.evaluate((el) => el.childElementCount)).toBeGreaterThan(0);
         expect(past).toEqual([]);
       });
+
+// The modal's own width decides where the rail stands and how wide the page's margins are. With no panel
+// those steps fall where they always have, at 920 and 480 windows; a sign-in page narrows the modal past them.
+const STEPS = [
+  ['a 920 window', { window: 920 }, 'above', 32], ['a 921 window', { window: 921 }, 'beside', 32],
+  ['a 480 window', { window: 480 }, 'above', 16], ['a 481 window', { window: 481 }, 'above', 32],
+  ['a 922 window beside a sign-in page', signIn(922), 'above', 32],
+] as const;
+for (const [region, { window, ...layout }, rail, margin] of STEPS)
+  test(`the rail stands ${rail} the page, with ${margin}px margins, at ${region}`, async ({ page }) => {
+    await page.setViewportSize({ width: window, height: 760 });
+    await openSettings(page, 'deployment', { locale: 'en', ...layout, answers });
+    await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
+    const railBox = (await page.locator('.moss-settings-rail').boundingBox())!;
+    const pageBox = (await page.locator('.moss-settings-content').boundingBox())!;
+    expect(railBox.y + railBox.height <= pageBox.y + 1 ? 'above' : 'beside').toBe(rail);
+    await expect(page.locator('.moss-settings-content')).toHaveCSS('padding-left', `${margin}px`);
+  });
+
+// Beside a sign-in page the dialog keeps the divider's grab zone clear on the seam side, even where the band is
+// too narrow for any margin, and never reaches past the window's far edge.
+for (const [region, { window, panel }] of [['the smallest window', signIn(640)], ['a window past the step', signIn(922)], ['a 1280 window', signIn(1280)]] as const)
+  test(`Settings keep the divider's grab zone clear and stay inside the window at ${region}`, async ({ page }) => {
+    await page.setViewportSize({ width: window, height: 760 });
+    await openSettings(page, 'deployment', { locale: 'en', panel, answers });
+    await expect(page.locator('.moss-modal--settings')).toHaveCSS('opacity', '1');
+    const grab = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--moss-divider-width')));
+    const box = (await page.locator('.moss-modal--settings').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(panel + grab - 0.5);
+    expect(box.x + box.width).toBeLessThanOrEqual(window + 0.5);
+  });
 
 const DOMAIN = 'example.com';
 const records = [

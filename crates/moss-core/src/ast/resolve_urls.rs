@@ -31,6 +31,7 @@ use crate::content_graph::ContentGraph;
 use crate::resolve::asset_class::{resolve_file_target, AssetResolution};
 use crate::resolve::embeds::missing_file_box;
 use crate::resolve::fuzzy_path::{resolve_reference, split_url_path, ResolvedRef};
+use crate::resolve::link_class::{is_external, is_off_site_source, is_resolver_sentinel};
 use crate::resolve::{Diagnostic, DiagnosticKind, LinkType, OutgoingLink};
 
 /// Classify a URL, delegating site paths to the host's URL mapping.
@@ -44,11 +45,7 @@ pub fn classify_url<R: Fn(&str) -> String>(raw: &str, resolve_link: &R) -> Url {
     if raw.starts_with('#') {
         return Url::Resolved(ResolvedUrl::new(raw.to_string(), UrlKind::Anchor));
     }
-    if raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-    {
+    if is_external(raw) {
         return Url::Resolved(ResolvedUrl::new(raw.to_string(), UrlKind::External));
     }
 
@@ -78,8 +75,7 @@ pub fn classify_url<R: Fn(&str) -> String>(raw: &str, resolve_link: &R) -> Url {
 /// - `transform_markdown_link("file.md#anchor")` → `"file/#anchor"`
 /// - `transform_markdown_link("https://example.com/file.md")` → unchanged
 pub fn transform_markdown_link(url: &str) -> String {
-    // Don't transform external URLs
-    if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("//") {
+    if is_external(url) {
         return url.to_string();
     }
 
@@ -297,13 +293,7 @@ fn resolve_asset_url(
     // External, anchor, and data URLs are not asset filesystem references.
     // Pass them through before resolving (which only understands
     // filesystem paths) so we don't misinterpret `https://...` as a path.
-    if raw.starts_with('#')
-        || raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-        || raw.starts_with("mailto:")
-    {
+    if raw.starts_with('#') || is_off_site_source(&raw) {
         *url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::Asset));
         return false;
     }
@@ -527,11 +517,7 @@ fn resolve_link_urls(
             *link_url = Url::Resolved(ResolvedUrl::new(href, UrlKind::Anchor));
             return;
         }
-        if raw.starts_with("http://")
-            || raw.starts_with("https://")
-            || raw.starts_with("//")
-            || raw.starts_with("data:")
-        {
+        if is_external(&raw) {
             *link_url = Url::Resolved(ResolvedUrl::new(raw, UrlKind::External));
             return;
         }
@@ -547,10 +533,7 @@ fn resolve_link_urls(
         // contract (no OutgoingLink emitted for already-resolved targets,
         // which were counted upstream) while letting the host close the
         // prefix-decoding loop.
-        if raw.starts_with("moss-resolved:")
-            || raw.starts_with("moss-newtab:")
-            || raw.starts_with("wikilink:")
-        {
+        if is_resolver_sentinel(&raw) {
             // Leave Unresolved; host pass classifies.
             return;
         }
@@ -698,11 +681,7 @@ fn classify_unresolved_kind(raw: &str) -> UrlKind {
         UrlKind::Tel
     } else if raw.starts_with('#') {
         UrlKind::Anchor
-    } else if raw.starts_with("http://")
-        || raw.starts_with("https://")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-    {
+    } else if is_external(raw) {
         UrlKind::External
     } else {
         UrlKind::Internal

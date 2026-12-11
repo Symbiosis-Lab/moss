@@ -115,6 +115,7 @@ fn renders_resolved_image() {
         title: None,
         is_wikilink: false,
         wikilink_pothole: None,
+        size: None,
     }])]);
     assert_eq!(html, "<p><img src=\"cat.jpg\" alt=\"Cat\" /></p>\n");
 }
@@ -260,6 +261,7 @@ fn renders_basic_callout_with_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Note,
         fold: None,
         title: Some("Heads up".into()),
@@ -285,6 +287,7 @@ fn renders_callout_falls_back_to_default_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Warning,
         fold: None,
         title: None,
@@ -301,6 +304,7 @@ fn folded_callout_renders_closed_details_with_summary_title() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Tip,
         fold: Some(Fold::Closed),
         title: Some("More".into()),
@@ -326,6 +330,7 @@ fn unfolded_plus_callout_renders_open_details() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Tip,
         fold: Some(Fold::Open),
         title: None,
@@ -348,6 +353,7 @@ fn callout_alias_renders_canonical_data_type_slug() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Abstract,
         fold: None,
         title: Some("TL;DR".into()),
@@ -368,6 +374,7 @@ fn callout_title_is_html_escaped() {
     let html = render(vec![Block::Callout {
         unknown_kind: None,
         group: None,
+        heading: None,
         kind: CalloutKind::Warning,
         fold: None,
         title: Some(r#"Use <script> & "quotes""#.into()),
@@ -634,6 +641,7 @@ fn figure_renders_with_caption() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Text("A logo".into())]),
         width: None,
@@ -676,6 +684,7 @@ fn figure_without_caption_keeps_alt_as_the_accessible_name() {
             title: None,
             is_wikilink: true,
             wikilink_pothole: None,
+            size: None,
         },
         caption: None,
         width: Some("55%".to_string()),
@@ -725,6 +734,7 @@ fn figure_with_empty_alt_has_empty_alt_not_a_copy_of_the_caption() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Emphasis(vec![Inline::Text("Lake".into())])]),
         width: None,
@@ -746,6 +756,7 @@ fn figure_alt_equal_to_the_caption_after_trimming_is_empty() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Emphasis(vec![Inline::Text("Lake".into())])]),
         width: None,
@@ -767,6 +778,7 @@ fn figure_with_explicit_alt_keeps_it_apart_from_the_caption() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Text("Hiroshige, 1833. CC0.".into())]),
         width: None,
@@ -834,6 +846,7 @@ fn figure_renders_without_caption_when_none() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: None,
         width: None,
@@ -861,6 +874,7 @@ fn figure_renders_no_figcaption_for_empty_caption_vec() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![]),
         width: None,
@@ -886,6 +900,7 @@ fn figure_percent_width_emits_inline_style() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: None,
         width: Some("55%".to_string()),
@@ -914,6 +929,7 @@ fn figure_named_width_still_emits_data_width() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: None,
         width: Some("wide".to_string()),
@@ -942,6 +958,7 @@ fn figure_caption_escapes_html_unsafe_chars() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Text("a<b>c".into())]),
         width: None,
@@ -1323,6 +1340,7 @@ fn figure_emits_data_source_line_on_outer_tag() {
             title: None,
             is_wikilink: false,
             wikilink_pothole: None,
+            size: None,
         },
         caption: Some(vec![Inline::Text("A".into())]),
         width: None,
@@ -1723,6 +1741,30 @@ fn a_sentence_or_a_picture_link_is_not_marked_moss_links() {
     }
 }
 
+#[test]
+fn a_paragraph_of_one_bold_run_is_marked_moss_bold_line() {
+    for md in ["**Opening hours**\n", "  **Opening hours**  \n", "**[Opening hours](https://e.com/x)**\n", "__Opening *hours*__\n"] {
+        let html = render_resolved(md);
+        assert!(html.starts_with("<p class=\"moss-bold-line\""), "{md:?} gave {html}");
+    }
+}
+
+#[test]
+fn a_sentence_with_bold_in_it_is_not_marked_moss_bold_line() {
+    for md in [
+        "The **stage** is six metres wide.\n",
+        "**Opening hours**:\n",
+        "**Opening hours**\nNine to five.\n",
+        "**Opening** **hours**\n",
+        "*__Opening hours__*\n",
+        "[**Opening hours**](https://e.com/x)\n",
+        "Opening hours\n",
+    ] {
+        let html = render_resolved(md);
+        assert!(!html.contains("moss-bold-line"), "{md:?} gave {html}");
+    }
+}
+
 fn long_section(word_count: usize) -> String {
     vec!["word"; word_count].join(" ")
 }
@@ -1765,4 +1807,12 @@ fn a_paragraph_that_is_one_code_span_is_a_code_line() {
     for sentence in ["Run `npm i`\n", "`a` `b`\n", "**`a`**\n", "[`a`](https://example.com)\n"] {
         assert!(!html(sentence).contains("moss-code-line"), "{sentence}");
     }
+}
+
+#[test]
+fn a_callout_heading_title_renders_as_a_heading_in_the_summary() {
+    let doc = super::super::parser::parse("> [!faq]- ### What is it?\n> Body.\n");
+    let html = render_document(&doc, &DefaultHooks::new());
+    assert!(html.contains(r#"<summary class="callout-title"><h3 id="what-is-it">"#), "{html}");
+    assert!(html.contains("What is it?<a") && html.contains("</h3></summary>"), "{html}");
 }

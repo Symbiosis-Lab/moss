@@ -5,7 +5,7 @@
 //!
 //! Why they are separate: 167 component entries would each need an empty array
 //! that says nothing, and several of these hooks have no single owning class at
-//! all — `--moss-nav-width` resolves against the `<body>`-level content width,
+//! all — `--moss-nav-width` is shared by the header and floating bar,
 //! `--moss-escape` is set by `[data-width]` on any block, and `data-page` lives
 //! on `<body>`, which carries no `moss-*` class. Inventing a `moss-body` entry
 //! to give it a home would have added an orphan contract entry for a class moss
@@ -55,7 +55,7 @@ pub struct CustomProp {
 /// Kept as its own table rather than a field on [`ComponentEntry`] for two
 /// reasons: 167 entries would each need a `custom_props: &[]` that says
 /// nothing, and several of these are not owned by a single class anyway
-/// (`--moss-nav-width` is read against the `<body>`-level content width;
+/// (`--moss-nav-width` is shared by the header and floating bar;
 /// `--moss-escape` is set by `[data-width]` on any block).
 ///
 /// Enforced by `every_escape_hatch_is_declared` in this crate's own
@@ -183,6 +183,18 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         owner: "moss-contents-ruler",
         default: "var(--moss-color-text-secondary)",
         description: "The colour the open contents list's names fade to, far from the pointer. The list's script sets it on the list when it opens, as the mix of the text colour toward the colour under the list (the page, or a band) that just reaches 4.6:1 against the fade behind the names over a black picture and over a white one, so a name never falls below AA. Until then, and where the text colour itself does not reach 4.6:1 there, the names fade to `--moss-color-text-secondary`. Written by the script, not a theme hook: set `--moss-color-text` and the background instead.",
+    },
+    CustomProp {
+        name: "--moss-contents-room",
+        owner: "moss-contents-ruler",
+        default: "100vw",
+        description: "How wide the open pictures list's names may run: from the first name to a gutter short of the text. The list's script sets it on the ruler when that margin holds a name beside its picture, and clears it otherwise, so the names run at full length over the text. Written by the script, not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-contents-reach",
+        owner: "moss-contents-ruler",
+        default: "100vw",
+        description: "How far from the ruler's own edge the open pictures list's veil reaches: to a gutter short of the text. The list's script sets and clears it with `--moss-contents-room`. Written by the script, not a theme hook.",
     },
     CustomProp {
         name: "--moss-hero-mobile-band",
@@ -631,8 +643,8 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-nav-width",
         owner: ".main-nav",
-        default: "var(--moss-content-width)",
-        description: "Width of the header nav's inner row. Unset (the default) the nav tracks the `<body>`-level content width, so it stays aligned with the article column through every `content_width` preset. Set it only to deliberately break that alignment.",
+        default: "var(--moss-site-max-width)",
+        description: "Width of the header and floating navigation, including the gutters. Defaults to the site maximum. To align navigation with each page's reading column, use `body { --moss-nav-width: var(--moss-content-width); }` in the theme.",
     },
     CustomProp {
         name: "--moss-escape",
@@ -775,19 +787,19 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-nav-island-edge",
         owner: "body",
-        default: "1px",
-        description: "The floating nav island bar's border width. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook.",
+        default: "0px",
+        description: "The floating nav island bar's border width, 0 since the bar is a borderless row on the page's own ground. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-island-pad-block",
         owner: "body",
-        default: "6px",
-        description: "The floating nav island bar's padding above and below its controls. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook.",
+        default: "calc((3rem - var(--moss-size-lg) - var(--moss-nav-island-control-pad)) / 2)",
+        description: "The floating nav island bar's padding above and below its controls, which makes the bar one 48px row. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-island-pad-end",
         owner: "body",
-        default: "8px",
+        default: "0px",
         description: "The floating nav island bar's padding at its end edge, before its last control or the headerless controls' slot. Declared on `body`, beside `--moss-nav-island-edge`. Not a theme hook.",
     },
     CustomProp {
@@ -974,7 +986,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "body",
         name: "data-content-width",
         values: &["wide", "full"],
-        description: "Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. This is what `--moss-content-width` — and therefore `--moss-nav-width`, which tracks it — resolves against, so it is the hook for a layout that should respond to the preset rather than to a fixed width.",
+        description: "Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. Use it to target the wider column. Navigation keeps the site width unless the theme explicitly ties it to the column.",
     },
     ScopeAttr {
         selector: "main :is(div, h1, h2, h3, h4, h5, h6)",

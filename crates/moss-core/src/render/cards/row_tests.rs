@@ -468,3 +468,26 @@ fn event_row_without_tickets_keeps_its_whole_row_anchor() {
         r#"<div class="moss-card" data-shape="minimal"><a href="spring-gala.html" class="moss-prefix-link"><span class="moss-prefix-link-prefix date">2026 · 11</span><span class="moss-prefix-link-title">Spring Gala</span></a></div>"#
     );
 }
+
+/// A `card = true` field is drawn on a `style:list` row as on a summary card,
+/// with or without dates on the rows.
+#[test]
+fn list_rows_draw_card_fields_whatever_the_dates() {
+    use crate::render::cards::listing::{rows_html, RowsAsk};
+    let field = r#"<span class="moss-card-field" data-field="mark">Wanted</span>"#;
+    let item = ChildItemProps {
+        title: "Piece".into(),
+        url: Some("/piece".into()),
+        url_path: "piece.html".into(),
+        date_raw: Some("2026-01-01".into()),
+        date_display: Some("2026-01-01".into()),
+        credits: Some(field.into()),
+        ..ChildItemProps::default()
+    };
+    let (upcoming, placement) = (std::collections::HashSet::new(), Default::default());
+    for (group, no_dates) in [("none", false), ("year", false), ("none", true), ("year", true)] {
+        let ask = RowsAsk { style: "list", group, pre_ordered: false, sort: None, upcoming: &upcoming, is_embed: false, placement: &placement, lazy_cards: false, no_dates, folder: None };
+        let html = rows_html(std::slice::from_ref(&item), &ask, &(), Language::En, None);
+        assert!(html.contains(field), "group:{group} no_dates:{no_dates}: {html}");
+    }
+}

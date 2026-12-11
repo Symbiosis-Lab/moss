@@ -1125,3 +1125,23 @@ fn a_save_asks_what_the_watchers_event_for_it_would() {
     assert_eq!((style.trigger, style.gate_paths), (BuildTrigger::ContentOnly(vec![dir.path().join("style.css")]), None));
     assert!(ask(".moss/build.nosync/site/index.html").is_none());
 }
+
+/// A build that lost a page gives way to a queued change at most
+/// `GIVE_WAY_LIMIT` times in a row, so a folder that never stops changing
+/// still ships; a build that ships starts the count again. With nothing
+/// queued, or no watcher at all (a one-shot build), a lost page ships.
+#[test]
+fn a_lost_page_gives_way_to_a_queued_change_a_bounded_number_of_times_in_a_row() {
+    let folder = "/give-way-bound";
+    assert!(!gives_way(folder, true), "no watcher: a one-shot build ships");
+    let handle = register(folder);
+    assert!(!gives_way(folder, true), "nothing queued: the page was deleted");
+    handle.enqueue(RebuildRequest::full());
+    assert!(!gives_way(folder, false), "a build that read every page ships");
+    for n in 0..GIVE_WAY_LIMIT {
+        assert!(gives_way(folder, true), "give way {n}");
+    }
+    assert!(!gives_way(folder, true), "the next one ships");
+    assert!(gives_way(folder, true), "and the count starts again");
+    deregister(folder, &handle);
+}

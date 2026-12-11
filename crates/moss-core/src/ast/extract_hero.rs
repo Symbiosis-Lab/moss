@@ -180,7 +180,7 @@ fn first_text_plain(blocks: &[Block]) -> String {
             _ => {}
         }
     }
-    heading.map(|c| crate::ast::plain_text::inlines_to_plain_text(c)).unwrap_or_default()
+    heading.map(|c| crate::ast::plain_text::heading_text(c)).unwrap_or_default()
 }
 
 // ── Source parsing: `:::hero` block → HeroShortcode ─────────────────────
@@ -419,9 +419,12 @@ pub(super) fn parse_hero(args: &str, body: &str, config: &ParseConfig) -> (HeroS
     let mut extra_images: Vec<Url> = Vec::new();
     let mut slide_captions: Vec<Vec<Inline>> = Vec::new();
     for &k in &run.media {
-        let Some(m) = hero_media_line_span(lines[k]) else {
+        let Some(mut m) = hero_media_line_span(lines[k]) else {
             continue;
         };
+        // The hero frame sizes its pictures, so a pixel size is dropped, never shown.
+        m.attrs = crate::media::split_pixel_size(&m.attrs).0.to_string();
+        m.alt = crate::media::split_alt_pixel_size(&m.alt).0.to_string();
         // A pipe made only of media keywords (`cover top`) is attributes; any
         // other pipe text is that slide's caption.
         let (slide_attrs, caption) = if is_media_attrs_pipe(&m.attrs) {

@@ -181,6 +181,7 @@ async fn what_reads_as_going_is_what_a_publish_sends() {
             Rest::Out { .. } => Out,
             Rest::Needs { failed: true, .. } => Failed,
             Rest::Needs { failed: false, .. } => Unsure,
+            Rest::Removing { .. } => unreachable!("no case asks for a removal"),
         };
         assert_eq!(rest, *reads, "{case}");
         let out = run(root, &articles, false, Some(SOURCE)).await;

@@ -446,7 +446,7 @@ fn a_grids_first_covers_load_with_the_page_and_only_the_first_at_high_priority()
     let cards: Vec<ChildItemProps> = (1..=5)
         .map(|n| ChildItemProps { title: format!("Card {n}"), url: Some(format!("c{n}/")), cover: Some(format!("cover{n}.jpg")), ..ChildItemProps::default() })
         .collect();
-    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title), std::collections::HashSet::new());
     let ask = moss_core::render::cards::listing::RowsAsk { style: "grid", group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
     let html = render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: Some(&lookup) }, Language::En, None, &ask);
     let img = |n: usize| {
@@ -521,7 +521,7 @@ fn a_poster_listing_is_the_grid_flagged_data_poster_and_a_coverless_card_is_unch
         ChildItemProps { title: "Covered".into(), url: Some("a/".into()), cover: Some("a.jpg".into()), ..ChildItemProps::default() },
         ChildItemProps { title: "Bare".into(), url: Some("b/".into()), ..ChildItemProps::default() },
     ];
-    let (sort, upcoming) = (moss_core::sort::ResolvedSort { axis: moss_core::sort::SortAxis::Title, explicit_order: None }, std::collections::HashSet::new());
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title), std::collections::HashSet::new());
     let draw = |style| {
         let ask = moss_core::render::cards::listing::RowsAsk { style, group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
         render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, &ask)

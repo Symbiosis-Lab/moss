@@ -643,14 +643,14 @@ type ArticleBlock = {
   };
 };
 /**
- * The one copy a channel's `publish_copy`, `update_copy` or `find_copy`
+ * The one copy a channel's `publish_copy`, `update_copy`, `find_copy` or `delete_copy`
  * receives, already shaped to the limits its manifest declares
  * under `contributes.channel.syndication`.
  *
  * @category Copies
  */
 interface CopyJob {
-  op: "publish" | "update" | "find";
+  op: "publish" | "update" | "find" | "delete";
   channel: string;
   /** The same on every send of this post to this channel, on every computer. */
   idempotency_key: string;
@@ -717,8 +717,8 @@ interface CopyJob {
  * `find_copy` answers the copy, a hand-off still waiting, or `absent: true`.
  * Any other answer, an empty one included, leaves whether the copy exists
  * unknown, and only `absent` lets moss send it again. `update_copy` may also
- * answer `absent: true`: the copy is left until the author presses retry on
- * that post, which makes it again. An edit the
+ * answer `absent: true`: moss forgets the copy, takes its link off the
+ * page and turns the channel off for it. An edit the
  * network will not take (past its edit window or revision limit) is
  * `success: false` with `refused.cause: "locked"`, said only on the network's
  * explicit refusal; the copy then stays as posted.

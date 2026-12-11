@@ -68,10 +68,10 @@ pub use extract_hero::{extract_hero, is_comment, promote_wide_banner, HeroDrawnF
 pub use grid_parts::{card_parts, render_grid_parts, GridCellParts, GridParts};
 pub use extract_form::{FieldKind, FormAction, FormField, FormShortcode, OtherBox};
 pub use crate::heading::contents_rule::wants_contents_list;
-pub use hooks::{DefaultHooks, HeadingAnchors, HookStrings, RenderHooks, RequestFormFn, SubscribeFormFn};
+pub use hooks::{DefaultHooks, HeadingAnchors, HookStrings, ImageAttrs, RenderHooks, RequestFormFn, SubscribeFormFn};
 pub use node::{is_link_row, is_text_link_row, without_marks, Block, CalloutKind, Fold, HeadingNumber, Inline};
 pub use parser::{clear_heading_ids, parse, parse_with_config, parser_options, pulldown, BrokenLinks, unwrap_implicit_figures, ParseConfig};
-pub use plain_text::{inlines_to_plain_text, render_plain_text};
+pub use plain_text::{heading_text, inlines_to_plain_text, render_plain_text};
 pub use query::{block_images, BlockImage, find_first_block_image, has_raw_style_block, has_viewable_picture_recursive, images_without_text, marked_media_at, image_word_warnings, MarkedMedia, MediaMarker};
 pub use render::{render_block_with_meta, render_blocks, render_plugin_block, render_blocks_with_meta, render_document};
 pub use resolve_urls::{classify_remaining_urls, classify_url, resolve_document, resolve_urls, transform_markdown_link, UrlResolution};

@@ -46,24 +46,26 @@ describe('view-zone backdrop covers the full preview, flush to the divider seam'
     }
   });
 
-  it('re-centers the dialog box into the preview region by half the panel inset, with no divider bias', () => {
-    // The dialog box (not the scrim) is re-centered into the visible preview
-    // region: `left: calc(50% + --action-panel-width / 2)`. This is load-bearing
-    // for the inset-left browser-panel case (recenters right of the plugin
-    // webview); in the tiled case `--action-panel-width` is 0 and it collapses to
-    // the base `left: 50%`. It must NOT carry a `--moss-divider-width` term — that
-    // was the sibling of the backdrop's stale inset.
+  it('re-centers the dialog box into the preview region, keeping the divider grab zone clear on the seam side only', () => {
+    // The dialog box (not the scrim) sits in the visible preview region, right of
+    // the panel. Its seam-side margin is never less than the divider's grab width
+    // and the far side may be 0; a roomy band keeps 16px each side. The scrim
+    // takes no such inset (above).
     const rule = MODAL_CSS.match(
       /body\.moss-action-panel-open\s+\.moss-modal\s*\{([^}]*)\}/,
     );
     expect(rule, 'body.moss-action-panel-open .moss-modal rule must exist').not.toBeNull();
-    expect(rule![1]).toMatch(
-      /left:\s*calc\(50%\s*\+\s*var\(--action-panel-width\)\s*\/\s*2\)/,
+    const body = rule![1];
+    expect(body).toMatch(/--_modal-edge:\s*clamp\(0px,[^;]*,\s*16px\)/);
+    expect(body).toMatch(
+      /--_modal-seam:\s*max\(\s*var\(--_modal-edge\)\s*,\s*var\(--moss-divider-width\)\s*\)/,
     );
-    expect(
-      rule![1],
-      'the dialog-box override must not carry a --moss-divider-width bias',
-    ).not.toMatch(/--moss-divider-width/);
+    expect(body).toMatch(
+      /left:\s*calc\(50%\s*\+\s*\(var\(--action-panel-width\)\s*\+\s*var\(--_modal-seam\)\s*-\s*var\(--_modal-edge\)\)\s*\/\s*2\)/,
+    );
+    expect(body).toMatch(
+      /max-width:\s*calc\(100%\s*-\s*var\(--action-panel-width\)\s*-\s*var\(--_modal-seam\)\s*-\s*var\(--_modal-edge\)\)/,
+    );
   });
 
 });

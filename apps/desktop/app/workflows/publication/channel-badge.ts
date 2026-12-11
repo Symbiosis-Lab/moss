@@ -6,12 +6,13 @@
  * its state to a ChannelIcon badge through THIS function, so the same logical
  * state always renders the same glyph.
  *
- * ## The four states
+ * ## The five states
  *
  *   no badge             the channel is off
  *   solid green dot      the next publish sends there
  *   check, gray logo     it is already out, with nothing new to send
  *   amber dot with "!"   it waits for the author, and no publish sends it
+ *   amber ring           its copy waits to be deleted, once moss is online
  *
  * That is the whole vocabulary, deliberately: in-flight progress belongs to
  * the ship ring around the publish button, and a chip that flickers through
@@ -30,7 +31,7 @@ import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
  * `pending` is also the honest answer while moss doesn't know whether something
  * waits: never a false check. `current` holds whether the channel is on or off.
  */
-export type ChannelLampState = "off" | "pending" | "current" | "attention";
+export type ChannelLampState = "off" | "pending" | "current" | "attention" | "waiting";
 
 export function channelBadge(state: ChannelLampState): ChannelIconBadge | undefined {
   switch (state) {
@@ -42,6 +43,8 @@ export function channelBadge(state: ChannelLampState): ChannelIconBadge | undefi
       return { kind: "check" };
     case "attention":
       return { kind: "bang" };
+    case "waiting":
+      return { kind: "circle", tone: "attention" };
   }
 }
 
@@ -77,6 +80,7 @@ const LAMP_STATE_KEY = {
   pending: "pubmgr.lamp.pending",
   current: "pubmgr.lamp.current",
   attention: "pubmgr.lamp.attention",
+  waiting: "pubmgr.lamp.waiting",
 } as const satisfies Record<ChannelLampState, string>;
 
 const LAMP_HINT_KEY = {
@@ -84,4 +88,5 @@ const LAMP_HINT_KEY = {
   pending: "pubmgr.lamp.hint_leave_out",
   current: null,
   attention: null,
+  waiting: null,
 } as const satisfies Record<ChannelLampState, string | null>;

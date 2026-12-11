@@ -72,6 +72,8 @@ Every setting is optional. A file with none is still a page, titled by its name.
 | `breadcrumb` | one_of | This Page | Breadcrumb style. Home page: true shows the trail in the header on every page, false hides it, and label hides the trail and shows each page's parent section as a small link above its title instead. Other pages: false hides the breadcrumb on this page only; true and label do nothing. |
 | `typesetting` | string | This Page | Typesetting direction: horizontal (default) or vertical (right-to-left columns for CJK content) |
 | `content_width` | string | This Page | Page width: default (42 reading sizes, 756px at 18px) for prose, wide (50 reading sizes, 900px at 18px) for grids/tables, full (the site max width) for dashboards, screen (the full column, with top-level grids and bands as wide as the window) |
+| `block_width` | string | This Page | The width a top-level grid or fenced-div band takes when it has no width word of its own: body (the text column), wide, page (the site max width) or screen (the window). The text column and its margin notes stay as they are. A folder sets it for its pages with cascade. |
+| `sections` | boolean | This Page | `true` wraps each `##` heading of the page and what follows it, up to the next, in a `<section>` as wide as the window, its text in the column; what comes before the first is a section of its own. A theme selects them with `article > section`. A folder sets it for its pages with cascade. |
 | `title_block` | string | This Page | Where the title block (eyebrow, title, subtitle, date, byline, key figures, facts) goes: after-picture puts it under the body's leading picture, beside-picture next to it (two columns on a wide screen, stacked on a phone). Absent keeps it first. A folder sets it for its pages with cascade. |
 | `chrome` | string | This Page | `none` draws this page without the site's header, floating nav island and footer, for a landing page that stands alone. The page keeps its title, the language, search and theme controls at its top, and the colophon. Absent or `site` keeps the site's frame. |
 | `contents` | string | This Page | `pictures` puts a small picture of each section in the contents list in the left margin of a wide screen. At rest the list is the usual ruler of short dashes; hovering it (or tabbing into it) magnifies it in place, each name on one line, and the row under the pointer shows its section's picture after its name and is the one a click follows. Where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, the text column narrows to keep a lane free for the list and the floating bar stays away; elsewhere the column is unchanged and the bar is the contents. The nav island's sections panel carries the same pictures. Absent keeps the plain ruler. Independently of this field, `contents=end` on a fenced div (`::: {screen contents=end}`) or a heading (`## Proposals {contents=end}`) marks where the main sections stop: the ruler lists only the sections before it and steps aside once it passes the middle of the window |
@@ -179,7 +181,9 @@ Without `children_style`, moss picks: `summary` when more than half the pages ha
 | `title` | A to Z |
 | `[intro, setup]` | These pages first, in this order, then the rest |
 
-When `sort` is missing, a folder where any page has an `order` sorts by it, one where at least half the pages have a date sorts by date, and the rest sort by title. A folder with its own `date:` sorts among the pages by that date. ^sort-order
+When `sort` is missing, pages with an `order` in the listed folder come first, lowest number first. If at least half of the remaining pages have dates, those pages sort newest first with undated pages last. Otherwise the remaining pages sort by title. If half or more of all the listed pages, including subfolder cards, have their own `order` set in this folder, the listing hides dates and year headings. When fewer than half are pinned, the pins sit above the first year heading.
+
+Pages with the same `order` (or none) list dated pages first, newest first, then by filename. `order` belongs to the folder the page lives in. A page pulled up from a subfolder or included with `also_in` doesn't bring its number into another folder's listing, even to break a tie on the same date. Explicit `sort: order` uses those numbers too. A dated subfolder's own card can sit among the pages by date when there are no year sections. ^sort-order
 
 ### Events
 
@@ -195,6 +199,10 @@ A page with `start:` is an event. `date:` stays the day you posted it.
 | `online` | The address to attend online |
 
 Write the time as the clock reads where it happens (`14:00`, no offset), and name the zone in `timezone:`. moss warns when `end` comes before `start`.
+
+Without an explicit sort, `children_when: upcoming` (or `when:upcoming` in an embed) lists only upcoming events, soonest first. Numbering those events does not pin them or hide their dates.
+
+With `children_group: upcoming` (or `group:upcoming`) and no explicit sort, the upcoming run is shown first, soonest first. Pins apply only to the rest of the list, after the upcoming events. A limit counts from the start of the upcoming run, so a single slot shows the next event if there is one.
 
 ### Places
 

@@ -192,6 +192,12 @@ impl<'a> NavigationBuilder<'a> {
         self
     }
 
+    /// Give the island a trail the header does not draw.
+    pub fn with_island_trail(mut self, segments: Vec<BreadcrumbSegment>) -> Self {
+        self.island = island::IslandShape::OwnTrail(segments);
+        self
+    }
+
     /// Give a page with no trail an island whose only crumb is `title`.
     pub fn with_island_only(mut self, title: &str) -> Self {
         if self.island == island::IslandShape::Trail {

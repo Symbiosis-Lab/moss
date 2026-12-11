@@ -132,6 +132,26 @@ fn a_root_sort_list_orders_the_nav() {
     assert_eq!(bar_labels(&site), ["zeta", "alpha"]);
 }
 
+/// Two weighted root pages make the root a sequence, but the header links
+/// kept in a subfolder are menu entries, and their weights still count.
+#[test]
+fn header_links_in_a_subfolder_keep_their_weight_beside_a_sequenced_root() {
+    let link = |title: &str, weight: u8, url: &str| format!("---\ntitle: {title}\npartial: true\nnav: true\nweight: {weight}\nexternal_url: \"{url}\"\n---\n");
+    let (lessons, alumni, app, contact) = (link("Lessons", 2, "/services/#lessons"), link("Alumni", 3, "/#alumni"), link("App", 4, "/#app"), link("Contact", 5, "/contact/"));
+    let site = pages(&[
+        ("index.md", "---\ntitle: Harbor Watch\nchildren: false\n---\n# Home\n"),
+        ("Services.md", "---\ntitle: Patrol and training\nnav_label: Services\nnav: true\nweight: 1\n---\nBody\n"),
+        ("Contact.md", "---\ntitle: Talk to us\nnav_label: Book a call\nnav: true\nweight: 6\nexternal_url: \"mailto:team@example.com\"\n---\nBody\n"),
+        ("footer.md", "---\nslot: footer-left\n---\nFooter\n"),
+        ("404.md", "---\nnav: false\n---\nNot here\n"),
+        ("Header links/Lessons.md", lessons.as_str()),
+        ("Header links/Alumni.md", alumni.as_str()),
+        ("Header links/App.md", app.as_str()),
+        ("Header links/Contact page.md", contact.as_str()),
+    ]);
+    assert_eq!(bar_labels(&site), ["Services", "Lessons", "Alumni", "App", "Contact", "Book a call"]);
+}
+
 #[test]
 fn a_header_folders_entries_follow_that_folders_sort() {
     let site = pages(&[

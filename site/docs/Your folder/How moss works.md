@@ -8,11 +8,9 @@ description: "How a folder of files becomes a website."
 goes_on_to: ["[[Folders and pages]]", "[[Bringing a site in]]", "[[The editor]]", "[[Sites in several languages]]"]
 ---
 
-Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**.
+Your website is a folder on your computer. moss shows the site beside you as you write, and puts it on the web when you press **Publish**. [▶](#scene=write-and-preview)
 
 ![[write-and-preview.png|The moss window. The editor on the left holds a poem, and the page preview on the right shows the same page.||wide]]
-
-[▶](#scene=write-and-preview)
 
 ## Open a folder
 

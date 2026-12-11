@@ -7,7 +7,7 @@ use super::site_page::SitePage;
 use crate::frontmatter_typed::BreadcrumbSetting;
 use crate::i18n::Language;
 use crate::media::{html_escape, html_escape_attr};
-use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortAxis, SortField, SortableDoc, SortableLabel};
+use crate::sort::{inferred_sort, sort_by_resolved, ResolvedSort, SortField, SortableDoc, SortableLabel};
 
 pub mod footer;
 pub mod slot;
@@ -193,17 +193,18 @@ impl SortableLabel for NavItem<'_> {
     fn label(&self) -> &str { self.sort_label }
 }
 
-/// The top level of a nav bar in the order of the root's own listing. The
-/// root's resolved sort comes from its home page's children alone, which a term
-/// kind's entry is not one of: unless the home declares an axis, an entry with an
-/// `order` (a kind's, in the config) makes the root hand-ordered, as a page's
-/// does. A root with no home page is ordered by the axis its entries imply.
+/// The top level of a nav bar in the order of the root's own listing, except
+/// that unless the home declares an axis, an entry with an `order` (a term
+/// kind's, in the config) makes the bar hand-ordered by `order` alone, wherever
+/// its page lies. The root's cards go by pins, then date, so the bar clears the
+/// whole scope, not only its pins: a kept scope would still drop the `order` of
+/// entries in other folders.
 pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P], edition: &str) -> Vec<NavItem<'a>> {
     let home = pages.iter().find(|p| p.edition() == edition && crate::home::is_language_root(p.url_path()));
-    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|mut sort| {
+    let resolved = home.and_then(|h| h.direct_children_sort().cloned()).map(|sort| {
         let axis_declared = matches!(home.and_then(|h| h.declared_sort()), Some(SortField::Axis(_)));
         if !axis_declared && items.iter().any(|i| i.order.is_some()) {
-            sort.axis = SortAxis::Order;
+            return sort.by_order_alone();
         }
         sort
     });
@@ -211,7 +212,8 @@ pub fn sort_root_nav_items<'a, P: SitePage>(items: Vec<NavItem<'a>>, pages: &[P]
 }
 
 /// Header order, for both levels: the order of the folder's own listing under
-/// `resolved`, so the nav and the folder's cards never disagree. A folder with
+/// `resolved`, so the nav and the folder's cards agree but for a pinned root
+/// ([`sort_root_nav_items`]). A folder with
 /// no resolved sort is ordered by the axis its entries imply.
 pub fn sort_nav_items<'a>(items: Vec<NavItem<'a>>, resolved: Option<&ResolvedSort>) -> Vec<NavItem<'a>> {
     let order: Vec<usize> = {
@@ -367,9 +369,20 @@ impl<'a> TrailRule<'a> {
 
     /// Whether `page` shows one; `force` is [`breadcrumb_segments`]'s.
     pub fn shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, false)
+    }
+
+    /// Whether the floating island draws `page`'s path: `breadcrumb: label`
+    /// swaps only the header's trail for a parent link, so the island keeps it.
+    pub fn island_shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
+        self.enabled(page, force, true)
+    }
+
+    fn enabled<P: SitePage>(&self, page: &P, force: bool, label_is_on: bool) -> bool {
         let has_nav = self.with_nav.contains(page.edition());
         let enabled = match self.home {
             Some(BreadcrumbSetting::On) => true,
+            Some(BreadcrumbSetting::Label) if label_is_on => true,
             Some(_) => force && !has_nav,
             None => !has_nav,
         };
@@ -378,9 +391,15 @@ impl<'a> TrailRule<'a> {
 
     /// [`breadcrumb_segments`] for a caller that asks about many pages.
     pub fn segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
-        if !self.shows(page, force) {
-            return None;
-        }
+        self.shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
+    }
+
+    /// The path the island draws, by [`Self::island_shows`].
+    pub fn island_segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
+        self.island_shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
+    }
+
+    fn trail<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str) -> Option<Vec<BreadcrumbSegment>> {
         let (home_url, tail) = trail_tail(page, pages)?;
         let mut segments = vec![BreadcrumbSegment { title: site_title.to_string(), url: home_url, is_current: false }];
         segments.extend(tail);

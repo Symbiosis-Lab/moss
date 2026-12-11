@@ -44,13 +44,16 @@ impl ImportedPage {
         out
     }
 
-    pub fn images(&self) -> Vec<(String, String)> {
-        super::scrape::converter::extract_image_urls_in_markdown(&self.body)
+    pub fn images(&self) -> Vec<media::Picture> {
+        super::scrape::converter::extract_images_in_markdown(&self.body)
             .into_iter()
-            .filter_map(|raw| match raw.strip_prefix("//") {
-                Some(rest) => Some((raw.clone(), format!("https://{rest}"))),
-                None if raw.starts_with("http") => Some((raw.clone(), raw)),
-                None => None,
+            .filter_map(|(raw, alt)| {
+                let url = match raw.strip_prefix("//") {
+                    Some(rest) => format!("https://{rest}"),
+                    None if raw.starts_with("http") => raw.clone(),
+                    None => return None,
+                };
+                Some(media::Picture { raw, url, alt })
             })
             .collect()
     }
@@ -150,6 +153,15 @@ pub(crate) fn with_fields_absent(content: &str, fields: &FrontMatter) -> Option<
 /// Replace the entire title value, including a multiline YAML scalar. Other
 /// fields and the body retain their original bytes and ordering.
 pub(crate) fn with_title(content: &str, title: &str) -> Option<String> {
+    replace_title(content, Some(title))
+}
+
+/// [`with_title`] removing the field, so the file name names the page.
+pub(crate) fn without_title(content: &str) -> Option<String> {
+    replace_title(content, None)
+}
+
+fn replace_title(content: &str, title: Option<&str>) -> Option<String> {
     let span = moss_core::frontmatter::frontmatter_span(content)?;
     if span.kind != moss_core::frontmatter::FrontmatterKind::Yaml { return None; }
     let fields = content.get(span.fields.clone())?;
@@ -165,7 +177,7 @@ pub(crate) fn with_title(content: &str, title: &str) -> Option<String> {
         if line.starts_with("title:") { start = Some(offset); }
         offset += line.len();
     }
-    let fields = FrontMatter { title: Some(title.to_string()), ..Default::default() };
+    let fields = FrontMatter { title: title.map(str::to_string), ..Default::default() };
     let line = field_values(&fields).into_iter().map(|(k, v)| field_line(&k, &v)).collect::<String>();
     Some(format!("{}{line}{}", content.get(..start?)?, content.get(end..)?))
 }

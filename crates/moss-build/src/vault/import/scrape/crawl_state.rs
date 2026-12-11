@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use super::crawler::{host_of, path_identity};
 use super::sitemap::{block_if_locale_alternate, SitemapDiscovery};
 use super::run::PageGap;
+use super::writer::origin_key;
 use crate::vault::import::widgets::WidgetCount;
 
 /// The crawl's frontier (cap bookkeeping), duplicate detection, the asset
@@ -201,7 +202,7 @@ impl Dedupe {
     /// before any of the more expensive snapshot-fetch/article-extraction
     /// work runs, so a duplicate never pays for work it will discard.
     pub(crate) fn is_duplicate_identity(&mut self, url: &str, canonical: &str) -> bool {
-        let is_dup = self.imported_identities.contains(canonical);
+        let is_dup = origin_key(canonical).is_some_and(|key| self.imported_identities.contains(&key));
         if is_dup {
             self.confirm_duplicate_path(url);
         }
@@ -242,8 +243,9 @@ impl Dedupe {
     /// rule 2 matches against any already-written page at that path, not
     /// only ones that also lacked a canonical of their own.
     pub(crate) fn record_written(&mut self, url: &str, canonical: Option<&str>, body_hash: u64) {
-        self.imported_identities
-            .insert(canonical.map(str::to_string).unwrap_or_else(|| url.to_string()));
+        if let Some(key) = origin_key(canonical.unwrap_or(url)) {
+            self.imported_identities.insert(key);
+        }
         if let Some(id) = path_identity(url) {
             self.written_path_bodies.entry(id).or_default().insert(body_hash);
         }
@@ -761,6 +763,13 @@ mod tests {
             !dedupe.is_duplicate_identity("https://example.com/other", "https://example.com/nope"),
             "an unimported canonical is not a duplicate"
         );
+    }
+
+    #[test]
+    fn dedupe_rule_1_matches_a_bare_canonical_after_its_slashed_page_is_written() {
+        let mut dedupe = Dedupe::default();
+        dedupe.record_written("https://example.com/a/", None, 1);
+        assert!(dedupe.is_duplicate_identity("https://example.com/variant", "https://example.com/a"));
     }
 
     #[test]

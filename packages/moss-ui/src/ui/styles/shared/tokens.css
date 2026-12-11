@@ -187,9 +187,10 @@
   --moss-error-subtle: rgba(200, 84, 80, 0.1);
 
   /* How far right of the seam a press grabs the divider. The left side is the
-     same width (DIVIDER_GRAB_LEFT); a wider target steals presses meant for
-     the preview. */
-  --moss-divider-width: 6px;
+     same width (DIVIDER_GRAB_LEFT). 7, not 6: the hairline takes the first
+     point, so 6 pt lie past it; a wider target steals presses meant for the
+     preview. */
+  --moss-divider-width: 8px;
 
   /* ── Glass Pill System ── */
   --moss-pill-size: 36px;

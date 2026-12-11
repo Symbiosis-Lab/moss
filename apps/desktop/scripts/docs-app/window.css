@@ -1,0 +1,76 @@
+/* What the app's native side does for the shell, done in CSS: the editor's webview sits left of the
+   divider, full height, and the window has no launch screen to wait behind. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.moss-docs-editor {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--action-panel-width);
+  height: 100%;
+  border: 0;
+  z-index: 1;
+  background: var(--moss-color-bg);
+}
+
+/* The app relays a drag's moves from the other webviews natively; here they would stop at each
+   iframe, so for the length of a drag the shell document gets them all. */
+body.divider-dragging iframe {
+  pointer-events: none;
+}
+
+/* macOS draws these into the space the title bar leaves for them. */
+.moss-titlebar-traffic-light-space::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff5f57;
+  box-shadow:
+    20px 0 0 #febc2e,
+    40px 0 0 #28c840;
+}
+.moss-titlebar-traffic-light-space {
+  position: relative;
+}
+
+/* Too narrow for two panes: the editor above, the page below, as on a phone. */
+body.docs-window-stacked {
+  --action-panel-width: 0px !important;
+}
+body.docs-window-stacked .moss-docs-editor {
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 50%;
+  border-bottom: 1px solid var(--moss-border-light);
+}
+body.docs-window-stacked .moss-preview-container {
+  top: 50% !important;
+  height: 50% !important;
+}
+body.docs-window-stacked .moss-titlebar,
+body.docs-window-stacked .moss-webview-divider,
+body.docs-window-stacked .moss-device-toggle,
+body.docs-window-stacked .moss-control-panel,
+body.docs-window-stacked .moss-publish-button {
+  display: none !important;
+}
+
+.docs-window-refusal {
+  position: fixed;
+  z-index: 10;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: var(--moss-color-text);
+  color: var(--moss-color-bg);
+  font: 500 12px/1.4 var(--moss-font-body, system-ui, sans-serif);
+  pointer-events: none;
+  white-space: nowrap;
+}

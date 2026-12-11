@@ -69,7 +69,7 @@ pub(crate) fn shell_facts(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: &Pa
 /// only the pages whose answer moved.
 pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: Option<&ParsedDocument>) -> bool {
     layout.floating_nav && layout.header == crate::build::components::nav::HeaderMode::Brand
-        && doc.is_some_and(|d| !d.bare && trail.shows(d, layout.is_explorer_root(d)))
+        && doc.is_some_and(|d| !d.bare && trail.island_shows(d, layout.is_explorer_root(d)))
 }
 
 /// `contents: pictures`, and whether the island lists the page's sections:
@@ -104,6 +104,7 @@ impl PageChromeContext<'_, '_> {
         family: PageFamily,
         is_homepage: bool,
         force_breadcrumb: bool,
+        column: Option<&str>,
         site_url: &crate::build::site_url::SiteUrl,
     ) -> ShellVars {
         let generated = matches!(family, PageFamily::GeneratedFolder);
@@ -144,6 +145,10 @@ impl PageChromeContext<'_, '_> {
         if let Some(d) = doc {
             if let Some(segments) = self.trail.segments(d, self.documents, &site_title, force_breadcrumb) {
                 nav = nav.with_breadcrumb(segments, force_breadcrumb);
+            } else if path_menu {
+                if let Some(segments) = self.trail.island_segments(d, self.documents, &site_title, force_breadcrumb) {
+                    nav = nav.with_island_trail(segments);
+                }
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
             let multi = super::lang_roots::site_publishes_multiple_languages(self.documents, &roots, self.site_lang);
@@ -206,9 +211,7 @@ impl PageChromeContext<'_, '_> {
         let analytics_home = if generated {
             self.documents.iter().find(|d| d.url_path == "index.html")
         } else { homepage };
-        let column = |w: &String| crate::build::page::default_width::column_preset(w).to_string();
-        let page_width = doc.and_then(|d| d.content_width.as_ref()).map(column);
-        let site_width = self.layout.content_width.as_ref().map(column);
+        let column = column.map(str::to_string);
         ShellVars {
             title: String::new(),
             css_path: paths.css_path(), js_path: paths.js_path(),
@@ -241,8 +244,7 @@ impl PageChromeContext<'_, '_> {
             user_css_link: Some(format!(
                 "{}{}",
                 self.assets.has_user_css.then(|| format!(
-                    "{}<link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">",
-                    if generated { "\n    " } else { "" }, paths.user_css_path(),
+                    "{}{}", if generated { "\n    " } else { "" }, themes_layer_import(&paths.user_css_path()),
                 )).unwrap_or_default(),
                 page_css_link,
             )).filter(|tags| !tags.is_empty()),
@@ -256,7 +258,7 @@ impl PageChromeContext<'_, '_> {
             runtime_js_tags: self.assets.scripts.shell_tags(&self.layout.assets, doc.map(|d| &d.features), paths),
             inline_js: self.assets.scripts.inline_tags(&self.layout.assets),
             nav_themed,
-            content_width_attr: resolve_data_attr(page_width.as_ref(), site_width.as_ref(), "content-width", None),
+            content_width_attr: resolve_data_attr(column.as_ref(), None, "content-width", None),
             typesetting_attr: resolve_data_attr(doc.and_then(|d| d.typesetting.as_ref()), self.layout.typesetting.as_ref(), "typesetting", Some("horizontal")),
             comments_attr: resolve_comments_attr(doc.and_then(|d| d.comments), self.layout.comments),
             homepage_content: String::new(), latest_list: None, latest_sidebar: None,
@@ -326,14 +328,14 @@ impl PageOwnedAssets {
     }
 
     fn href(owned: &Owned, paths: &PathResolver) -> String {
-        escape_html_attr(&format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash))
+        format!("{}?v={}", paths.resolve_url(&owned.source), owned.hash)
     }
 
-    /// The `<link>` for the page's stylesheet, with its leading indent, or `""`.
+    /// The import of the page's stylesheet, with its leading indent, or `""`.
     pub fn link(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.css.as_ref()).map_or_else(
             String::new,
-            |css| format!("\n    <link rel=\"stylesheet\" href=\"{}\" layer=\"themes\">", Self::href(css, paths)),
+            |css| format!("\n    {}", themes_layer_import(&Self::href(css, paths))),
         )
     }
 
@@ -341,9 +343,54 @@ impl PageOwnedAssets {
     pub fn script(&self, page_source: Option<&str>, paths: &PathResolver) -> String {
         page_source.and_then(|p| self.by_page.get(p)).and_then(|pair| pair.js.as_ref()).map_or_else(
             String::new,
-            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", Self::href(js, paths)),
+            |js| format!("\n    <script type=\"module\" src=\"{}\"></script>", escape_html_attr(&Self::href(js, paths))),
         )
     }
+}
+
+/// A stylesheet imported into the `themes` cascade layer. Browsers ignore a
+/// `layer` attribute on `<link>`; `@import … layer()` is the standard form.
+/// `<style>` is raw text, so the URL is a CSS string and `<` is escaped so
+/// it can never close the element. It needs no `style-src` beyond the inline
+/// `<style>` moss already ships.
+pub(crate) fn themes_layer_import(href: &str) -> String {
+    let mut url = String::with_capacity(href.len());
+    for c in href.chars() {
+        match c {
+            '\\' | '"' => { url.push('\\'); url.push(c); }
+            '<' => url.push_str("\\3c "),
+            c if c.is_control() => url.push_str(&format!("\\{:x} ", u32::from(c))),
+            c => url.push(c),
+        }
+    }
+    format!(r#"<style>@import url("{url}") layer(themes);</style>"#)
+}
+
+/// The URL of every top-level `@import` in `css`, as written.
+pub(crate) fn css_import_urls(css: &str) -> Vec<String> {
+    use cssparser::Token;
+    let mut input = cssparser::ParserInput::new(css);
+    let mut parser = cssparser::Parser::new(&mut input);
+    let mut urls = Vec::new();
+    let mut after_import = false;
+    while let Ok(token) = parser.next() {
+        let url = match token.clone() {
+            Token::AtKeyword(name) => {
+                after_import = name.eq_ignore_ascii_case("import");
+                continue;
+            }
+            Token::UnquotedUrl(url) | Token::QuotedString(url) if after_import => Some(url.to_string()),
+            Token::Function(name) if after_import && name.eq_ignore_ascii_case("url") => parser
+                .parse_nested_block(|p| -> Result<String, cssparser::ParseError<'_, ()>> {
+                    Ok(p.expect_string()?.to_string())
+                })
+                .ok(),
+            _ => None,
+        };
+        after_import = false;
+        urls.extend(url);
+    }
+    urls
 }
 
 /// The members-only version of every members page among the `published`
@@ -365,4 +412,26 @@ pub(super) fn render_gated_pages<'d>(
         let html = super::html::render_page(context, Some(&whole), crate::build::render::lang_roots::is_language_root(&doc.url_path), None)?;
         Ok((address.gated(), html))
     }).collect()
+}
+
+#[cfg(test)]
+mod theme_import_tests {
+    use super::{css_import_urls, themes_layer_import};
+
+    #[test]
+    fn the_import_reads_back_the_url_it_was_given() {
+        let href = r#"/a "b"\c</style>.css"#;
+        let tag = themes_layer_import(href);
+        assert!(!tag.trim_end_matches("</style>").contains("</style"), "{tag}");
+        let css = tag.strip_prefix("<style>").and_then(|t| t.strip_suffix("</style>")).unwrap();
+        assert!(css.ends_with(" layer(themes);"), "{css}");
+        assert_eq!(css_import_urls(css), vec![href.to_string()]);
+    }
+
+    #[test]
+    fn every_import_form_is_read_and_nothing_else() {
+        let css = r#"@charset "utf-8"; @import "/a.css"; @import url(/b.css) layer(x);
+            @IMPORT url( "/c.css" ); /* @import "/no.css"; */ p { background: url("/no.png") }"#;
+        assert_eq!(css_import_urls(css), vec!["/a.css", "/b.css", "/c.css"]);
+    }
 }

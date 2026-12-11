@@ -162,11 +162,24 @@ function waitForRectStable(el, signal) {
  *   (site/home/ui/demo/surfaces/*.js) — demo-frame.js supplies it, so this module never imports a
  *   surface directly.
  */
+/** `el`'s box in this page's viewport, through any frames that hold it (the window's editor sits
+ * inside the window's own frame). */
+function rectOnPage(el) {
+  const rect = el.getBoundingClientRect();
+  let { left, top } = rect;
+  for (let win = el.ownerDocument.defaultView; win !== window && win.frameElement; win = win.parent) {
+    const outer = win.frameElement.getBoundingClientRect();
+    left += outer.left + win.frameElement.clientLeft;
+    top += outer.top + win.frameElement.clientTop;
+  }
+  return { left, top };
+}
+
 export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
   // `pointerEl` must already be shown: hidden, its `offsetWidth` is 0 and the pointer lands half
   // its size below and right of the target.
   function pointerTargetXY(el) {
-    const frameRect = frame.getBoundingClientRect();
+    const frameRect = rectOnPage(frame);
     const hostRect = frameWrap.getBoundingClientRect();
     const targetRect = el.getBoundingClientRect();
     // CSS owns the pointer's size (demo.css); measuring it here keeps that the only place
@@ -460,7 +473,12 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       const range = await awaitTarget(findTarget, frame.contentDocument, name, signal);
       if (!range) return false;
       placeCaret(range);
-      for (const ch of text) insertChar(frame.contentDocument, ch);
+      // The editor reads each character as typed, as in `write`, but without its pace: one bulk
+      // insertion opens no `[[` completion and leaves the lines the next step's target reads stale.
+      for (const ch of text) {
+        insertChar(frame.contentDocument, ch);
+        if (!(await sleep(0, signal))) return false;
+      }
       return true;
     },
     click(name, opts = {}) {

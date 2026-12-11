@@ -34,6 +34,7 @@ export interface RenameToastSummary {
   edited_link_count: number;
   edited_pages: string[];
   skipped_pages: string[];
+  in_cloud_pages: string[];
   undo_id: string;
 }
 
@@ -68,9 +69,14 @@ export type RenameToastSubject =
  */
 export function buildRenameToastMessage(
   subject: RenameToastSubject,
-  summary: Pick<RenameToastSummary, 'edited_link_count' | 'edited_pages' | 'skipped_pages'>,
+  summary: Pick<RenameToastSummary, 'edited_link_count' | 'edited_pages' | 'skipped_pages' | 'in_cloud_pages'>,
 ): string | null {
-  if (summary.edited_link_count <= 0) return null;
+  // Pages still in the cloud were not checked, so they are named even when no link changed.
+  const notes = [
+    pageNote('tree.rename_toast_skipped', summary.skipped_pages),
+    pageNote('tree.rename_toast_in_cloud', summary.in_cloud_pages),
+  ].filter((note) => note !== null);
+  if (summary.edited_link_count <= 0) return notes.length ? notes.join(' ') : null;
 
   const n = summary.edited_link_count;
   const linkWord = n === 1 ? 'link' : 'links';
@@ -91,11 +97,16 @@ export function buildRenameToastMessage(
       : t('tree.move_toast_many_pages', { ...base, m: pages.length });
   }
 
-  if (summary.skipped_pages.length === 0) return main;
-  const p = summary.skipped_pages.length;
-  const pageWord = p === 1 ? 'page' : 'pages';
-  const skipped = t('tree.rename_toast_skipped', { p, pageWord, names: summary.skipped_pages.join(', ') });
-  return `${main} ${skipped}`;
+  return [main, ...notes].join(' ');
+}
+
+const MAX_NAMED = 5;
+
+function pageNote(key: 'tree.rename_toast_skipped' | 'tree.rename_toast_in_cloud', pages: string[]): string | null {
+  if (pages.length === 0) return null;
+  const p = pages.length;
+  const names = pages.slice(0, MAX_NAMED).join(', ') + (p > MAX_NAMED ? ` +${p - MAX_NAMED}` : '');
+  return t(key, { p, pageWord: p === 1 ? 'page' : 'pages', names });
 }
 
 /**
@@ -225,8 +236,8 @@ export async function performRenameUndo(host: RenameUndoHost, summary: RenameToa
       return to === activePathNow ? null : { from: activePathNow, to };
     })();
 
-    if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to, 'starting');
-    const undoResult = await host.undoRename(summary.undo_id);
+    const settle = activeMove !== null ? host.documents.retarget(activeMove.from, activeMove.to, 'starting') : () => {};
+    const undoResult = await host.undoRename(summary.undo_id).finally(settle);
     if (undoResult.status !== 'ok') throw new Error(undoResult.error);
 
     if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to, 'done');

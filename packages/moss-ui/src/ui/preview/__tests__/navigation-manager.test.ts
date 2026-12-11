@@ -2809,6 +2809,20 @@ describe("NavigationManager navigation deadline", () => {
     expect(required).toHaveBeenLastCalledWith("/x/");
   });
 
+  test("a navigation settles once, landed or abandoned, with the shown page already in place", () => {
+    const settled = vi.fn(() => [manager.getActivePage()?.url, manager.isNavigationPending()]);
+    manager.setNavigationSettledListener(settled);
+    echoAt(manager, "/y/");
+    expect(settled).toHaveBeenLastCalledWith("landed");
+    expect(settled.mock.results.at(-1)!.value).toEqual([`${origin}/y/`, false]);
+    manager.beginNavigation(`${origin}/x/`);
+    settled.mockClear();
+    vi.advanceTimersByTime(30000);
+    expect(settled.mock.calls).toEqual([["abandoned"]]);
+    expect(settled.mock.results[0].value).toEqual([`${origin}/y/`, false]);
+    manager.setNavigationSettledListener(null);
+  });
+
   test("a pending navigation is not reloaded or morphed over", async () => {
     const call = vi.fn().mockResolvedValue(undefined);
     (manager as any).rpc = { call, destroy: vi.fn() };
@@ -2893,5 +2907,44 @@ describe("NavigationManager navigation deadline", () => {
     vi.advanceTimersByTime(1);
     expect(history._stack).toEqual([`${origin}/`]);
     expect((manager as any).pendingNavType).toBeNull();
+  });
+});
+
+describe("NavigationManager moss-trust-request handling", () => {
+  let iframe: HTMLIFrameElement;
+  let asked: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    document.body.innerHTML = `
+      <button id="btn-nav-back"></button>
+      <button id="btn-nav-forward"></button>
+      <span id="moss-url-text">/</span>
+      <div class="moss-device-toggle"></div>
+      <div class="moss-preview-container"></div>
+    `;
+    iframe = document.createElement("iframe");
+    document.body.appendChild(iframe);
+    asked = vi.fn();
+    new NavigationManager(iframe).setTrustRequestListener(asked);
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  const post = (source: MessageEventSource | null) =>
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-trust-request" }, source }));
+
+  test("a request from the preview frame reaches the shell", () => {
+    post(iframe.contentWindow);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked).toHaveBeenCalledWith();
+  });
+
+  test("a request from any other window, or none, asks nothing", () => {
+    post(window);
+    post(null);
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -17,6 +17,16 @@ import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 const trustCommands = vi.hoisted(() => ({ setFolderTrust: vi.fn(), getFolderTrust: vi.fn() }));
 vi.mock("../../../platform/plugin-trust", () => trustCommands);
+const mossEventHandlers = vi.hoisted(() => new Map<string, Set<(msg: { kind: string; payload: unknown }) => void>>());
+vi.mock("@symbiosis-lab/moss-ui/ui/utils/moss-events", () => ({
+  onMossEvent: (kind: string, handler: (msg: { kind: string; payload: unknown }) => void) => {
+    const set = mossEventHandlers.get(kind) ?? new Set();
+    set.add(handler);
+    mossEventHandlers.set(kind, set);
+    return Promise.resolve(() => set.delete(handler));
+  },
+}));
+const fireMossEvent = (kind: string, payload: unknown) => mossEventHandlers.get(kind)?.forEach((h) => h({ kind, payload }));
 // Once for the file: each call adds a chip listener and a locale subscription.
 initFolderTrust(() => "/Users/a/Sites/Notes");
 
@@ -25,7 +35,7 @@ initFolderTrust(() => "/Users/a/Sites/Notes");
 // the backend list (pill morph), so a fixture button for a channel the
 // backend doesn't report would be scaled out and detached mid-test.
 const { chosen } = vi.hoisted(() => ({ chosen: new Map<string, string>() }));
-const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false, gone: false };
+const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false };
 const choices = () => [...chosen].map(([channel, origin]) => ({
   channel, origin, on: !["left-out", "live-before", "not-included", "unknown"].includes(origin),
   rest: origin === "copied" ? OUT : { at: "goes", second: false }, edit_goes: origin !== "copied",
@@ -467,6 +477,43 @@ describe("PublicationManager", () => {
       await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge')).toBeNull());
     });
 
+    test("an address added to or taken out of syndicated: on disk changes the mark without opening the page again", async () => {
+      chosen.set('matters', 'post');
+      onPost();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+
+      chosen.set('matters', 'copied');
+      fireMossEvent('FileChanged', { modified_paths: ['posts/other.md'] });
+      await Promise.resolve();
+      expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull();
+
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--check')).not.toBeNull());
+
+      chosen.set('matters', 'post');
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+    });
+
+    test("the change a click writes to the page's file does not repaint the mark from a read taken before the write", async () => {
+      chosen.set('matters', 'left-out');
+      onPost();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge')).toBeNull());
+
+      let finish!: () => void;
+      const base = invokeMock.getMockImplementation()!;
+      invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'set_post_channel') return new Promise((resolve) => { finish = () => resolve(base(cmd, args)); });
+        return base(cmd, args);
+      });
+      button().click();
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      // The watcher names the page while the write is still in flight; a read now sees the file before it.
+      fireMossEvent('FileChanged', { modified_paths: ['posts/hello.md'] });
+      finish();
+      await vi.waitFor(() => expect(button().querySelector('.channel-icon-badge--dot')).not.toBeNull());
+    });
+
     describe("a gray or amber network", () => {
       const now = { publish: vi.fn(), sendOnly: vi.fn() };
       let account: unknown;
@@ -507,24 +554,201 @@ describe("PublicationManager", () => {
         find()!.click();
       };
 
+      describe("a copy's menu", () => {
+        let online: boolean;
+        let gone: unknown[];
+        const REMOVING = { at: 'removing', url: OUT.url };
+        const item = (id: string) => document.querySelector<HTMLElement>(`[data-action="${id}"]`);
+        const items = () => [...document.querySelectorAll<HTMLElement>('[data-action]')].map((e) => e.dataset.action).filter((a) => !a!.startsWith('choice-'));
+        const rightClick = () => button().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+
+        beforeEach(() => {
+          online = true;
+          gone = [];
+          Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+          const previous = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'remove_copy') { state.on = !args!.remove; state.rest = args!.remove ? REMOVING : OUT; return Promise.resolve([{ channel: 'matters', origin: 'post', ...state }]); }
+            // A forgotten copy leaves the page and turns its channel off.
+            if (cmd === 'check_copies') { if (gone.length) { state.on = false; state.rest = { at: 'goes', second: false }; } return Promise.resolve(gone); }
+            return previous(cmd, args);
+          });
+        });
+        afterEach(() => {
+          Reflect.deleteProperty(navigator, 'onLine');
+          document.querySelectorAll('.ctx-menu').forEach((e) => e.remove());
+        });
+
+        test("a posted copy's right-click offers Open copy and Remove copy, and settings stay reachable", async () => {
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'remove-copy', 'settings']));
+        });
+
+        test("Remove copy deletes it after one confirm, at once when online", async () => {
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          await vi.waitFor(() => expect(document.querySelector('.moss-modal--confirm')?.textContent).toContain('Its replies and likes go with it.'));
+          await pick(t('pubmgr.copy.delete'));
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toEqual([{ folderPath: '/site', source: 'posts/hello.md', channel: 'matters', remove: true }]));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+        });
+
+        test("offline, a removal waits amber and can be kept; back online it runs", async () => {
+          online = false;
+          onPost();
+          await shows('check');
+          expect(callsOf('check_copies')).toEqual([]);
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          await pick(t('pubmgr.copy.delete'));
+          await shows('circle');
+          expect(now.sendOnly).not.toHaveBeenCalled();
+
+          rightClick();
+          await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'keep-copy', 'settings']));
+          online = true;
+          window.dispatchEvent(new Event('online'));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
+          expect(callsOf('check_copies')).toEqual([{ folderPath: '/site', source: 'posts/hello.md' }]);
+        });
+
+        test("back online, every removal that waited runs, in one send", async () => {
+          online = false;
+          state.on = false;
+          state.rest = REMOVING;
+          const previous = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'matters', login_capable: true }, { name: 'bluesky', login_capable: true }]);
+            if (cmd === 'read_post_channels') return Promise.resolve(['matters', 'bluesky'].map((channel) => ({ channel, origin: 'post', ...state })));
+            return previous(cmd, args);
+          });
+          await manager.reloadPlugins();
+          onPost();
+          await shows('circle');
+          online = true;
+          window.dispatchEvent(new Event('online'));
+          await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters', 'bluesky']]));
+        });
+
+        test("Keep the copy takes the removal back", async () => {
+          online = false;
+          state.on = false;
+          state.rest = REMOVING;
+          onPost();
+          await shows('circle');
+          rightClick();
+          await vi.waitFor(() => expect(item('keep-copy')).not.toBeNull());
+          item('keep-copy')!.click();
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toEqual([{ folderPath: '/site', source: 'posts/hello.md', channel: 'matters', remove: false }]));
+          await shows('check');
+        });
+
+        test("a page opened online asks whether its copies are still there, and repaints a forgotten one", async () => {
+          gone = [{ channel: 'matters' }];
+          onPost();
+          await vi.waitFor(() => expect(callsOf('check_copies')).toEqual([{ folderPath: '/site', source: 'posts/hello.md' }]));
+          await shows(undefined);
+        });
+
+        /** Publish awaits this check, so a page without a copy must not wait on the network. */
+        test("a page with no copy asks no network before Publish", async () => {
+          state.on = true;
+          state.rest = { at: 'goes', second: false };
+          onPost();
+          await shows('dot');
+          await vi.waitFor(() => expect(callsOf('check_copies')).toHaveLength(1));
+          expect(await manager.checkCopies()).toBe(false);
+          expect(callsOf('check_copies')).toHaveLength(1);
+        });
+      });
+
+      test("a refused copy shows its reason on the channel's mark and opens no dialog", async () => {
+        state.rest = FAILED;
+        onPost();
+        await vi.waitFor(() => expect(button().getAttribute('data-tooltip')).toContain('try again when you’re online'));
+        expect(document.querySelector('.moss-modal')).toBeNull();
+        expect(button().getAttribute('aria-pressed')).toBe('true');
+      });
+
+      describe("pressing a channel whose copy state is unknown", () => {
+        const unread = async () => {
+          state.on = false;
+          state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+          let finish!: () => void;
+          const gate = new Promise<void>((done) => { finish = done; });
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd !== 'post_again') return base(cmd, args);
+            await gate;
+            state.rest = { at: 'goes', second: true };
+            return [{ channel: 'matters', origin: 'post', ...state }];
+          });
+          onPost();
+          await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          return finish;
+        };
+
+        test("the press answers at once, and Send waits for the write", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('true'));
+          expect(shape()).toBe('dot');
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          finish();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        });
+
+        test("a page left during the write is never written to", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          finish();
+          await new Promise((done) => setTimeout(done, 30));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+      });
+
+      test("turning on a channel whose last copy state is unknown enables Send with no dialog", async () => {
+        state.on = false;
+        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
+        onPost();
+        await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+        await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+        button().click();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        expect(state.on).toBe(true);
+        expect(callsOf('post_again')).toHaveLength(1);
+        expect(document.querySelector('.moss-modal')).toBeNull();
+      });
+
       describe("LinkedIn with a recorded article", () => {
         const target = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
         const linkedin = () => document.querySelector<HTMLButtonElement>('.moss-syndication-button[data-platform="linkedin"]')!;
         const shown = async (named: boolean, kind: 'known' | 'blocked' | 'new' = 'known') => {
           state.on = named;
           state.rest = kind === 'new' ? { at: 'goes', second: false } : { at: 'needs', failed: false, url: 'https://www.linkedin.com/article/edit/12345/', reason: null, cause: null };
-          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null, blocked_draft: kind === 'blocked' }];
+          const choice = () => [{ channel: 'linkedin', origin: state.on ? 'post' : 'left-out', ...state, resume_draft: kind === 'known' ? target : null }];
           const previous = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'linkedin', login_capable: true }]);
             if (cmd === 'read_post_channels') return Promise.resolve(choice());
             if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve(choice()); }
+            if (cmd === 'post_again') { state.rest = { at: 'goes', second: true }; return Promise.resolve(choice()); }
             return previous(cmd, args);
           });
           await manager.reloadPlugins();
           onPost();
-          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: kind !== 'new' }));
-          expect(linkedin().getAttribute('aria-pressed')).toBe(String(kind === 'blocked' && named));
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: kind === 'known' }));
+          await vi.waitFor(() => expect(callsOf('read_post_channels')).not.toHaveLength(0));
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
         };
 
         test.each([true, false])("selecting LinkedIn queues this page's recorded draft for ordinary Publish (named %s)", async (named) => {
@@ -575,19 +799,13 @@ describe("PublicationManager", () => {
           expect(callsOf('connect_account')).toHaveLength(1);
         });
 
-        test("a handoff missing proof can be disabled silently and explains a failed enable without sending", async () => {
+        test("a handoff whose state is unknown turns on without a dialog and sends again", async () => {
           await shown(true, 'blocked');
           linkedin().click();
-          await vi.waitFor(() => expect(state.on).toBe(false));
-          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
-          expect(callsOf('channel_account')).toEqual([]);
-          linkedin().click();
-          await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toContain('couldn’t tell'));
-          expect(document.querySelectorAll('.moss-modal--confirm button')).toHaveLength(1);
-          expect(state.on).toBe(false);
-          expect(sent.at(-1)?.copiesDue).toEqual([]);
-          expect(now.sendOnly).not.toHaveBeenCalled();
-          expect(callsOf('post_again')).toEqual([]);
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          expect(callsOf('post_again')).toHaveLength(1);
+          expect(state.on).toBe(true);
+          expect(document.querySelector('.moss-modal')).toBeNull();
         });
 
         test("the wrong signed-in account cannot select the recorded draft", async () => {
@@ -772,23 +990,6 @@ describe("PublicationManager", () => {
         button().click();
         await pick('Sign in');
         await vi.waitFor(() => expect(now.sendOnly.mock.calls).toEqual([['matters']]));
-      });
-
-      test.each([['posts/hello', 1], ['posts/other', 0]])("Post again on a send cut off partway sends only the post it was asked on, with %s on screen after", async (path, times) => {
-        state.rest = { at: 'needs', failed: false, url: null, reason: null, cause: null };
-        const base = invokeMock.getMockImplementation()!;
-        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
-          if (cmd !== 'post_again') return base(cmd, args);
-          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: path, sourcePath: `/site/${path}.md`, isArticle: true, syndicated: [], takeover: null });
-          return new Promise((done) => setTimeout(() => done([{ channel: 'matters', origin: 'post', ...state }])));
-        });
-        onPost();
-        await shows('bang');
-        button().click();
-        await pick('Post again');
-        await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
-        await new Promise((done) => setTimeout(done, 20));
-        expect(now.sendOnly).toHaveBeenCalledTimes(times);
       });
 
       test.each([[null], [{ state: 'unread', name: null, bound: true, why: null }]])("an account that could not be read is not amber: %j", async (answer) => {

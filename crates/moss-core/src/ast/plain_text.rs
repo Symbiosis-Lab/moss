@@ -46,41 +46,16 @@ use super::math_text::math_source_from_other;
 use super::node::{Block, CalloutKind, Fold, Inline};
 use super::url::Url;
 
-/// The vocabulary [`push_atom`] speaks — every distinguishable kind of
-/// content a plain-text-flattening walker can encounter. Moved verbatim
-/// from `heading::text` (see that module for [`super::super::heading::text::events_to_text`],
-/// the mid-parse sibling that reads `pulldown_cmark::Event`s instead of
-/// `Inline`s and therefore cannot share this walker, only its policy).
-pub(crate) enum TextAtom<'a> {
-    /// Author text or code-span content. Reproduced verbatim: a code span's
-    /// backticks are markup, its contents are prose.
-    Verbatim(&'a str),
-    /// An equation, already in **delimited markdown-source** form
-    /// (`$…$` / `$$…$$`). See [`super::math_text`] for why plain-text
-    /// contexts get the source rather than the bare TeX.
-    Math(Cow<'a, str>),
-    /// An explicit line break inside the flattened run.
-    Break,
-}
-
-/// **THE** policy for [`inlines_to_plain_text`] / `events_to_text`: the
-/// single place that decides what each kind of content contributes to
-/// flattened plain text. Both walkers funnel through it.
-pub(crate) fn push_atom(out: &mut String, atom: TextAtom<'_>) {
-    match atom {
-        TextAtom::Verbatim(t) => out.push_str(t),
-        TextAtom::Math(src) => out.push_str(&src),
-        TextAtom::Break => out.push(' '),
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InlineTextPurpose {
     Plain,
     ArticleCount,
 }
 
-fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose) {
+/// The one inline-flattening walk: what each kind of content contributes to
+/// bare text. A line break (`LineBreak`, an inline `<br>`) contributes
+/// `line_break`.
+fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose, line_break: &str) {
     let skip_urls = purpose == InlineTextPurpose::ArticleCount;
     let mut inlines = inlines.iter().peekable();
     while let Some(inline) = inlines.next() {
@@ -93,15 +68,15 @@ fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose
                     run.to_mut().push_str(next);
                     inlines.next();
                 }
-                push_atom(out, TextAtom::Verbatim(&without_visible_urls(&run)));
+                out.push_str(&without_visible_urls(&run));
             }
-            Inline::Text(t) => push_atom(out, TextAtom::Verbatim(t)),
-            Inline::Code(_) if purpose == InlineTextPurpose::ArticleCount => push_atom(out, TextAtom::Break),
-            Inline::Code(c) => push_atom(out, TextAtom::Verbatim(c)),
+            Inline::Code(_) if skip_urls => out.push(' '),
+            // A code span's backticks are markup, its contents are prose.
+            Inline::Text(t) | Inline::Code(t) => out.push_str(t),
             Inline::Emphasis(children)
             | Inline::Strong(children)
             | Inline::Strikethrough(children)
-            | Inline::Mark(children) => push_inlines(children, out, purpose),
+            | Inline::Mark(children) => push_inlines(children, out, purpose, line_break),
             // A footnote marker is a pointer, not reading text: it must not
             // shift a heading's anchor slug or leak into a description.
             Inline::FootnoteRef(_) => {}
@@ -112,21 +87,48 @@ fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose
             {
                 // Keep prose on either side of a URL label distinct, even
                 // when the autolink had no surrounding spaces in the source.
-                push_atom(out, TextAtom::Break);
+                out.push(' ');
             }
-            Inline::Link { children, .. } => push_inlines(children, out, purpose),
-            Inline::Image { alt, .. } if skip_urls => push_atom(out, TextAtom::Verbatim(&without_visible_urls(alt))),
-            Inline::Image { alt, .. } => push_atom(out, TextAtom::Verbatim(alt)),
-            Inline::LineBreak => push_atom(out, TextAtom::Break),
-            // A math fallback node is raw HTML, but it is the only
-            // `Inline::Other` that carries author text.
+            Inline::Link { children, .. } => push_inlines(children, out, purpose, line_break),
+            Inline::Image { alt, .. } if skip_urls => out.push_str(&without_visible_urls(alt)),
+            Inline::Image { alt, .. } => out.push_str(alt),
+            Inline::LineBreak => out.push_str(line_break),
+            // A math fallback node is raw HTML, but it and a `<br>` are the
+            // only `Inline::Other` that say anything in plain text. Math is
+            // given in its delimited markdown source (see `super::math_text`).
             Inline::Other(html) => {
                 if let Some(src) = math_source_from_other(html) {
-                    push_atom(out, TextAtom::Math(Cow::Owned(src)));
+                    out.push_str(&src);
+                } else if is_br_tag(html) {
+                    out.push_str(line_break);
                 }
             }
         }
     }
+}
+
+/// Whether `html` is one `<br>` tag, however it is closed, cased or attributed.
+pub(crate) fn is_br_tag(html: &str) -> bool {
+    let inner = html.trim().strip_prefix('<').and_then(|h| h.strip_suffix('>')).unwrap_or_default();
+    let name = inner.trim_end_matches('/').split_whitespace().next().unwrap_or_default();
+    name.eq_ignore_ascii_case("br")
+}
+
+/// A heading's words on one line: [`inlines_to_plain_text`] with every line
+/// break, written as `<br>` or by breaking the line in a setext heading, read
+/// as a space. The id, the contents list and every other reader of a heading's
+/// text take it from here, so two lines never run together into one word.
+pub fn heading_text(inlines: &[Inline]) -> String {
+    inlines_to_plain_text(inlines).replace('\n', " ")
+}
+
+/// A heading's words with its lines run together, as its id was read before a
+/// line break counted as a space. Only the alias that keeps a stored link
+/// answering uses it.
+pub(crate) fn heading_text_fused(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    push_inlines(inlines, &mut out, InlineTextPurpose::Plain, "");
+    out.replace('\n', "")
 }
 
 /// Flatten an inline slice to plain text: emphasis/link/image markup
@@ -140,7 +142,7 @@ fn push_inlines(inlines: &[Inline], out: &mut String, purpose: InlineTextPurpose
 /// body wants (that's [`render_plain_text`]).
 pub fn inlines_to_plain_text(inlines: &[Inline]) -> String {
     let mut out = String::new();
-    push_inlines(inlines, &mut out, InlineTextPurpose::Plain);
+    push_inlines(inlines, &mut out, InlineTextPurpose::Plain, " ");
     out
 }
 
@@ -237,7 +239,7 @@ pub fn article_text_count(markdown: &str) -> usize {
     let mut count = 0;
     let mut add_inlines = |inlines: &[Inline]| {
         let mut text = String::new();
-        push_inlines(inlines, &mut text, InlineTextPurpose::ArticleCount);
+        push_inlines(inlines, &mut text, InlineTextPurpose::ArticleCount, " ");
         count += mixed_text_count(&text);
     };
     super::visit_blocks(&super::parse(markdown), |block| {
@@ -451,6 +453,7 @@ fn render_block(
             kind,
             fold,
             title,
+            heading,
             children,
         } => {
             let body = render_blocks_to_string(children, index, hoisted, list_depth);
@@ -460,6 +463,10 @@ fn render_block(
             let mut marker_line = callout_marker(*kind, *fold);
             if let Some(t) = title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
                 marker_line.push(' ');
+                if let Some(h) = heading {
+                    marker_line.push_str(&"#".repeat(h.level.into()));
+                    marker_line.push(' ');
+                }
                 marker_line.push_str(t);
             }
             let mut full = marker_line;
@@ -701,9 +708,10 @@ fn render_inline_plain(inline: &Inline, index: &FootnoteIndex, out: &mut String)
                 out.push('`');
                 out.push_str(&src);
                 out.push('`');
+            } else if is_br_tag(html) {
+                out.push('\n');
             }
-            // A non-math `Inline::Other` is raw inline HTML — invisible in
-            // plain text, matching the pre-migration walker (no Html arm).
+            // Any other raw inline HTML is invisible in plain text.
         }
     }
 }
@@ -785,9 +793,14 @@ mod tests {
     }
 
     #[test]
+    fn an_inline_br_is_a_line_break_in_plain_text() {
+        assert_eq!(render("one<br>two\n"), "one\ntwo\n\n");
+    }
+
+    #[test]
     fn blockquote_prefixes_every_line_with_gt() {
         // A soft break inside a paragraph folds to a literal "\n" in the AST
-        // (matching `heading::text`'s documented SoftBreak handling), so this
+        // so this
         // stays two lines, each carrying its own `> ` prefix.
         assert_eq!(
             render("> line one\n> line two\n"),
@@ -891,6 +904,12 @@ mod tests {
     fn callout_reconstructs_marker_line() {
         let out = render("> [!note] Heads up\n> Body text.\n");
         assert_eq!(out, "> [!note] Heads up\n> Body text.\n\n");
+    }
+
+    #[test]
+    fn callout_heading_title_keeps_its_marker() {
+        let out = render("> [!question]- ### What is it?\n> Body.\n");
+        assert_eq!(out, "> [!question]- ### What is it?\n> Body.\n\n");
     }
 
     #[test]

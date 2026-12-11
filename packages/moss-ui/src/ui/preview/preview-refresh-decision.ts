@@ -23,6 +23,7 @@ export type RefreshOutcome =
   | 'deferred(first navigation)'
   | 'skipped(no page)'
   | 'skipped(navigation pending)'
+  | 'skipped(navigation moved)'
   | 'none(page unaffected)'
   | 'redirect-home'
   | 'url-moved'
@@ -31,12 +32,14 @@ export type RefreshOutcome =
 /** What a decision compared against. `action` is `getFileChangeAction`'s
  *  verdict, `'reload-linked'` when the event named a file the page loads, or a
  *  stand-in (`'recheck'`) for the newPageWait branch, which bypasses
- *  smart-diff; `'refresh'` for a direct call. `path` is the currentPath compared against.
+ *  smart-diff; `'refresh'` for a direct call. `path` is the currentPath compared against;
+ *  `shown` is the page on screen, logged when a pending navigation makes it differ.
  *  `changedCount` is `changed_output_files.length`, 0 for a call with no
  *  event of its own. */
 export interface RefreshDecisionContext {
   action: string;
   path: string | null;
+  shown?: string | null;
   changedCount: number;
 }
 
@@ -47,7 +50,8 @@ export function formatRefreshDecisionLine(
   ctx: RefreshDecisionContext,
   outcome: RefreshOutcome,
 ): string {
-  return `[preview-refresh] trigger=${trigger} action=${ctx.action} path=${ctx.path ?? 'null'} changed=${ctx.changedCount} outcome=${outcome}`;
+  const shown = ctx.shown && ctx.shown !== ctx.path ? ` shown=${ctx.shown}` : '';
+  return `[preview-refresh] trigger=${trigger} action=${ctx.action} path=${ctx.path ?? 'null'}${shown} changed=${ctx.changedCount} outcome=${outcome}`;
 }
 
 /** Decision context for a `refresh()` call with no smart-diff verdict of its

@@ -20,7 +20,20 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-locale` | Opens the page in English, Simplified Chinese or Traditional Chinese | The window loads that language's sample folder: its scene text is typed, and the editor, the preview and their labels are in that language |
 | `window-hold-load` | Has reduced motion or Save-Data turned on | The window loads nothing and plays nothing, showing the still, until the reader presses Play |
 | `window-hold-load-play` | Presses Play on the ▶ marker below the window, with reduced motion or Save-Data on | The press reaches the marker and not the still above it: the window is marked live and the editor and engine are requested only after the press, and the scene plays |
+| `window-first-interaction` | On a phone (390 px) on a slow mobile connection (Slow 4G: 150 ms round trip, 1.6 Mbps), scrolls the window on screen, clicks in the editor and types | The key lands in the editor; the time from the scroll to the key is printed and recorded under Weight |
+| `window-marker-inline` | Reads the sentence that introduces the window, in English, 简体 and 繁體 | The ▶ sits at the end of that sentence, and the window follows the paragraph |
 | `window-narrow` | Opens the page at 390 px wide | The editor sits above the preview with no sideways scrolling, and the preview comes into view to show what the scene typed |
+| `window-divider-drag` | Drags the divider between the editor and the preview 120 px left, then 200 px right | The editor's width follows each drag, and the release ends it; at 390 px the stacked window shows no divider |
+| `window-refusal` | Presses Publish in the window's corner, waits 3 seconds, then clicks in the editor | Publish asks for the publish the app runs and the window refuses it: "Only in the moss app" (the player's `onlyInApp` string) shows beside the button, whole inside the window, and stays until the click in the editor; at 390 px the stacked window shows no app controls |
+| `window-app-controls` | Presses Settings, the website channel, the + below the channels, the pencil and the device toggle in turn | Each asks for what the app does on that press and the window refuses it: the same "Only in the moss app" note shows beside the control just pressed; at 390 px the stacked window shows none of them |
+
+Scroll sync, the preview following the editor's scroll, is not in the window yet. In the app the editor sends its top visible line to the preview webview, which scrolls to the element marked with that line; the window's preview is the docs' own renderer, which nothing sends that line to. It waits for the app's own preview to run in a browser, so the window does not grow a second scroll sync of its own.
+
+## Weight
+
+The still loads with the page. The window's two documents load only when it nears the screen, or on Play under reduced motion or Save-Data. As served by a deploy (Brotli), measured on 2026-12-08: `home/ui/app-window.html` transfers 169,159 bytes and `home/ui/app-editor.html` 563,474 bytes. Measure again with `curl -s -H 'Accept-Encoding: br, gzip' -o /dev/null -w '%{size_download}' <site>/home/ui/app-editor.html` when either changes.
+
+On a phone on a slow mobile connection, a reader waits about 10 to 11 seconds from scrolling the window on screen to their first key landing in the editor (`window-first-interaction`, 390 px, Slow 4G: 150 ms round trip, 1.6 Mbps, the CPU 4x slower in Chromium; measured on 2026-12-08 in Chromium and WebKit). The row fails over 15 seconds. Without the throttle it is under half a second, so the wait is the transfer.
 
 ## What the film showed, and where it went
 

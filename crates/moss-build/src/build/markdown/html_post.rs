@@ -682,18 +682,12 @@ where
 }
 
 /// URL values the attribute rewriters must never touch: absolute paths,
-/// protocol/external URLs, data URIs, fragments, mailto. Shared by the
+/// addresses in any URI scheme, fragments. Shared by the
 /// whole-value check in [`rewrite_relative_src_attrs`] and the
 /// per-candidate check in [`rewrite_srcset_candidates`] so the two
 /// skip-lists cannot drift.
 fn should_skip_url(url: &str) -> bool {
-    url.starts_with('/')
-        || url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("//")
-        || url.starts_with("data:")
-        || url.starts_with('#')
-        || url.starts_with("mailto:")
+    url.starts_with('/') || url.starts_with('#') || moss_core::resolve::link_class::has_scheme(url)
 }
 
 /// Comma-aware srcset splitter for the responsive ladder

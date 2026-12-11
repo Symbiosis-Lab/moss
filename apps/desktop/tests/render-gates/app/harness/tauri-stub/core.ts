@@ -1,27 +1,33 @@
 /**
- * Stub for `@tauri-apps/api/core` — the IPC boundary, and the only thing the
- * launcher-settings gate replaces. `get_app_config` answers with the defaults
- * the real backend ships, and `get_terminal_path` as an installed Windows build
- * does, so the settings form is measured with its fifth row, its tallest form;
- * every other command is a no-op, because the gate measures layout, not
- * persistence. `update_line` and `about_section` answer with what the harness
- * put in `__mossUpdateLine` and `__mossAboutSection`. The answer about crash
- * reports is yes unless the harness set `__mossReports`, which also saves.
+ * Stub for `@tauri-apps/api/core`, the IPC boundary, for a shipped surface shown
+ * in a browser page: a render gate's harness, or the docs' live window. A command
+ * is answered only by a handler the page registers with `answer()`; any other
+ * refuses, so nothing pretends to have worked, and each refusal reaches the
+ * listeners `onRefusal()` registered before the caller sees it.
  */
-type Reports = { answer: boolean | null; save(answer: boolean): Promise<void> };
-const reports = (): Reports | undefined => (globalThis as { __mossReports?: Reports }).__mossReports;
+type Handler = (args: Record<string, unknown>) => unknown;
+const handlers = new Map<string, Handler>();
+const refusalListeners = new Set<(cmd: string) => void>();
 
-export async function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
-  if (cmd === 'get_app_config') {
-    return {
-      auto_update: 'notify', language: 'en', language_source: 'auto',
-      experimental: {}, send_reports: reports() ? reports()!.answer : true,
-    };
+export class Refusal extends Error {}
+
+export function answer(cmd: string, handler: Handler): void {
+  handlers.set(cmd, handler);
+}
+
+export function onRefusal(listener: (cmd: string) => void): void {
+  refusalListeners.add(listener);
+}
+
+export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const handler = handlers.get(cmd);
+  if (!handler) {
+    for (const listener of refusalListeners) listener(cmd);
+    throw new Refusal(cmd);
   }
-  if (cmd === 'set_send_reports') return reports()?.save(args!.answer as boolean);
-  if (cmd === 'get_terminal_path') return true;
-  // Whatever line the harness set (`__mossUpdateLine`), or none.
-  if (cmd === 'update_line') return (globalThis as { __mossUpdateLine?: unknown }).__mossUpdateLine ?? null;
-  if (cmd === 'about_section') return (globalThis as { __mossAboutSection?: unknown }).__mossAboutSection ?? null;
-  return undefined;
+  return handler(args) as T;
+}
+
+export class Channel<T = unknown> {
+  onmessage: (message: T) => void = () => {};
 }

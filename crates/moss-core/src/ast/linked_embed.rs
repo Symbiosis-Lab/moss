@@ -294,11 +294,11 @@ impl Restore<'_> {
             Block::Heading { children, id, legacy_id, .. } => {
                 // The id was slugged from the sentinel text. Recompute it only
                 // when it is that slug: an id the author named stays.
-                let derived = crate::heading::anchor::obsidian_heading_anchor(&crate::ast::plain_text::inlines_to_plain_text(children));
+                let derived = crate::heading::anchor::derived_heading_ids(children).0;
                 if self.in_inlines(children) && id.as_deref() == Some(derived.as_str()) {
-                    let text = crate::ast::plain_text::inlines_to_plain_text(children);
-                    *id = Some(crate::heading::anchor::obsidian_heading_anchor(&text));
-                    *legacy_id = Some(crate::heading::anchor::legacy_heading_anchor(&text)).filter(|l| Some(l) != id.as_ref());
+                    let (restored, alias) = crate::heading::anchor::derived_heading_ids(children);
+                    *id = Some(restored);
+                    *legacy_id = alias;
                 }
             }
             Block::Paragraph(children) | Block::DefinitionTitle(children) => {
@@ -334,6 +334,7 @@ impl Restore<'_> {
             Block::Callout {
                 unknown_kind: _,
                 group: _,
+                heading: _,
                 title,
                 children,
                 kind: _,
@@ -463,6 +464,7 @@ impl Restore<'_> {
                 title,
                 wikilink_pothole,
                 is_wikilink: _,
+                size: _,
             } => {
                 let mut changed = self.literal_url(src);
                 changed |= self.literal(alt);

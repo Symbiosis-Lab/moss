@@ -141,8 +141,18 @@ pub(crate) fn is_page_body(element: &str, has_container: bool) -> bool {
     has_container && matches!(element, "article" | "footer")
 }
 
-/// Whether a compound names the page body.
+/// Whether a compound names the page body, also as one of the arguments of a
+/// leading `:is()` or `:where()`, the way a rule reaches both the body and a
+/// band. What follows the closing parenthesis (`:not(.x)`, `[data-y]`) only
+/// narrows the same compound, so the arguments decide.
 fn is_body(compound: &str) -> bool {
+    let prefix = [":is(", ":where("].into_iter().find(|p| compound.starts_with(p));
+    if let Some(prefix) = prefix {
+        let chars: Vec<char> = compound.chars().collect();
+        let open = prefix.len() - 1;
+        let list: String = chars[open + 1..argument_end(&chars, open)].iter().collect();
+        return split_top_level(&list, ',').into_iter().any(|arg| compounds(arg).last().is_some_and(|c| is_body(c.text)));
+    }
     is_page_body(&element_of(compound), super::count_complete_class(compound, ".container") > 0)
 }
 

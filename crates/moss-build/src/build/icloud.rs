@@ -93,7 +93,7 @@ pub fn is_evicted(path: &Path) -> bool {
 /// [`is_evicted`], asking for the file to be downloaded when it is. The build
 /// hands this to the readers that skip an offline page, so the page they skip
 /// this build is on disk for the next; a reader that only looks, such as
-/// planning a rename, hands them [`is_evicted`].
+/// working out served addresses, hands them [`is_evicted`].
 pub fn is_evicted_and_requested(path: &Path) -> bool {
     let evicted = is_evicted(path);
     if evicted {

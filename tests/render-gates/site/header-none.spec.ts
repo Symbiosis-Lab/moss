@@ -8,9 +8,10 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { AFTER_END, BAND_PATH, BAND_SECTIONS, CLOSING_PATH, COLLECTIONS, LONG_TITLE, LONG_TITLE_PATH, BAND_TINT, PICTURES_PATH, UPRIGHT_PATH, PICTURE_SECTIONS, SITE_SUBTITLE } from '../../e2e/helpers/header-none-site';
+import { AFTER_END, BAND_PATH, BAND_SECTIONS, CLOSING_PATH, COLLECTIONS, LONG_TITLE, LONG_TITLE_PATH, BAND_TINT, SHELF_PATH, PICTURES_PATH, UPRIGHT_PATH, PICTURE_SECTIONS, SITE_SUBTITLE } from '../../e2e/helpers/header-none-site';
 
 const BAND_PAGE = `http://localhost:${gatePort('header-none:band')}${BAND_PATH}`;
+const SHELF_PAGE = `http://localhost:${gatePort('header-none:bare')}${SHELF_PATH}`;
 const ALL = [...COLLECTIONS, AFTER_END];
 
 async function frames(page: Page, n = 3): Promise<void> {
@@ -65,8 +66,6 @@ const rulerOn = (page: Page) => island(page).evaluate((el) => (el as HTMLElement
 /** Widths with the contents ruler on screen beside the text, and without it. */
 const WIDE = 1600;
 const NARROW = 900;
-const nameOf = (page: Page) =>
-  page.locator('.moss-nav-island-section-name').evaluate((el) => (el.textContent ?? '').trim());
 
 test.describe('a one-page site with header = "none"', () => {
   test.beforeEach(async ({ page }) => {
@@ -127,17 +126,10 @@ test.describe('a one-page site with header = "none"', () => {
     expect(await shown(page)).toBe('false');
   });
 
-  test('the button is labelled with the current section and opens the panel, pictures aside', async ({ page }) => {
+  test('the button keeps its own label and opens the panel, pictures aside', async ({ page }) => {
     await open(page, '/', NARROW, 900);
-    for (const k of [0, 2, 4]) {
-      await jumpTo(page, k);
-      expect(await nameOf(page), `section ${k}`).toBe(COLLECTIONS[k]);
-    }
-    // A section is current once its heading passes 35% of the window.
-    await placeTop(page, 'main h2[id="nets"]', 0.3);
-    expect(await nameOf(page)).toBe(COLLECTIONS[2]);
-    await placeTop(page, 'main h2[id="nets"]', 0.45);
-    expect(await nameOf(page)).toBe(COLLECTIONS[1]);
+    await jumpTo(page, 2);
+    await expect(page.locator('.moss-nav-island-sections')).toHaveAccessibleName('Sections on this page');
     const button = page.locator('.moss-nav-island-sections');
     await expect(button).toBeVisible();
     await button.click();
@@ -322,7 +314,7 @@ test.describe('one theme toggle', () => {
     await jumpTo(page, 2);
     s = await toggleState(page);
     expect(s.position).toBe('fixed');
-    expect(s.bar.right - s.box.right, 'its padding and border from the bar\'s end').toBeCloseTo(9, 0);
+    expect(s.bar.right - s.box.right, 'it ends where the flat bar ends').toBeCloseTo(0, 0);
     expect(s.stack[0].top, 'in a row').toBeCloseTo(s.stack[2].top, 0);
     expect((s.box.top + s.box.bottom) / 2).toBeCloseTo((s.bar.top + s.bar.bottom) / 2, 0);
     const name = await page.locator('.moss-nav-island-sections').boundingBox();
@@ -665,12 +657,38 @@ test.describe('a headerless page gives its first element the header\'s top space
 });
 
 test.describe('a headerless page with fewer than two sections', () => {
-  test('shows the controls from the start, without a sections button', async ({ page }) => {
+  test('shows the controls from the start on the title line, without a sections button', async ({ page }) => {
     await open(page, '/short/');
-    expect(await shown(page)).toBe('true');
     await expect(page.locator('.nav-theme-btn')).toBeVisible();
+    expect(await island(page).evaluate((el) => el.hasAttribute('data-top')), 'the controls stand on the title line').toBe(true);
+    expect(await shown(page), 'the bar is away while they do').toBe('false');
     await expect(page.locator('.moss-nav-island-sections')).toBeHidden();
     expect(await page.locator('.moss-contents-ruler').count()).toBe(0);
+  });
+
+  test('on a phone the bar of an island without controls leaves a folder title clear, and shows once the title has passed', async ({ page }) => {
+    await open(page, SHELF_PAGE, 390, 400);
+    await expect(page.locator('main h1.moss-folder-title')).toBeVisible();
+    expect(await page.locator('.moss-nav-island + .nav-icons > *').count(), 'the island has no controls').toBe(0);
+    const coverage = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector<HTMLElement>('.moss-nav-island-bar')!;
+        const cs = getComputedStyle(bar);
+        const visible = !bar.closest('[inert]') && cs.visibility === 'visible' && Number(cs.opacity) > 0;
+        const b = bar.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('main h1')!);
+        const covered = [...range.getClientRects()].some((r) => r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right);
+        const doc = document.documentElement;
+        return { visible, covered, scrolls: doc.scrollHeight > doc.clientHeight };
+      });
+    const top = await coverage();
+    expect(top.scrolls, 'the page scrolls, so the title can pass').toBe(true);
+    expect(top.visible && top.covered, 'a visible bar covers the title').toBe(false);
+
+    await scrollTo(page, 10_000);
+    expect(await shown(page)).toBe('true');
+    expect((await coverage()).visible).toBe(true);
   });
 });
 
@@ -748,43 +766,10 @@ test.describe('the plain ruler and a full-width band', () => {
   });
 });
 
-test.describe('the island names a long section in the room the bar has', () => {
-  /** The label's text, whether it is clipped, and the bar's room left of the buttons. */
-  const label = (page: Page) =>
-    page.evaluate(() => {
-      const name = document.querySelector<HTMLElement>('.moss-nav-island-section-name')!;
-      const text = (name.textContent ?? '').trim();
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
-      const cs = getComputedStyle(name);
-      probe.style.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      probe.textContent = text;
-      document.body.append(probe);
-      const need = probe.getBoundingClientRect().width;
-      probe.remove();
-      return { text, room: name.getBoundingClientRect().width, need, cut: name.scrollWidth > name.clientWidth, ellipsis: cs.textOverflow };
-    });
-
-  test('at 1360px the whole title shows, the bar having hundreds of pixels to spare', async ({ page }) => {
-    await open(page, '/', 1360, 800);
-    await jumpTo(page, COLLECTIONS.indexOf(LONG_TITLE));
-    await expect.poll(() => nameOf(page)).toBe(LONG_TITLE);
-    const l = await label(page);
-    expect(l.cut).toBe(false);
-    expect(l.room, 'the label box is wider than the old 16rem button').toBeGreaterThan(300);
-    expect(l.need).toBeLessThanOrEqual(l.room);
-    const bar = await page.locator('.moss-nav-island-bar').boundingBox();
-    expect(bar!.width).toBeGreaterThan(l.room);
-  });
-
-  test('at 390px it is cut only because it no longer fits', async ({ page }) => {
+test.describe('the pinned bar on a phone', () => {
+  test('at 390px the site name stays whole and the controls keep their place', async ({ page }) => {
     await open(page, '/', 390, 800);
     await jumpTo(page, COLLECTIONS.indexOf(LONG_TITLE));
-    await expect.poll(() => nameOf(page)).not.toBe('');
-    const l = await label(page);
-    expect(l.text, 'the whole title, cut at its end by CSS').toBe(LONG_TITLE);
-    expect(l.cut).toBe(l.need > l.room);
-    expect(l.ellipsis).toBe('ellipsis');
     const site = await island(page).locator('.site-name').evaluate((el) => ({ text: el.textContent, cut: el.scrollWidth > el.clientWidth }));
     expect(site, 'the site name stays whole').toEqual({ text: 'Shelf', cut: false });
     const bar = await page.locator('.moss-nav-island-bar').boundingBox();

@@ -39,8 +39,11 @@ pub enum Transfer {
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Owner {
     Answered { site: String, access: SiteAccess },
-    /// Nothing was asked, or no answer came; the reason says which.
+    /// Nothing was asked; the reason says why.
     Unchecked { reason: String },
+    /// The server was asked and did not answer, so the publish check is not
+    /// complete.
+    Unreached { reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -212,10 +215,12 @@ impl DryRun {
             Owner::Answered { site, access: SiteAccess::NotSignedIn } => format!("Publishing: this folder isn't signed in to the site \"{site}\".\n"),
             Owner::Answered { site, access: SiteAccess::NotFound } => format!("Publishing: not known, because the server does not know the site \"{site}\".\n"),
             Owner::Unchecked { reason } => format!("Publishing: not asked, because {reason}: whether this folder's key may publish, and whether another copy published since.\n"),
+            Owner::Unreached { reason } => format!("Publishing: not known, because the server could not be asked ({reason}).\n"),
         });
-        match &self.refusal {
-            Some(r) => out.push_str(&format!("Publish check: a real deploy would be refused:\n{}\n", r.text)),
-            None => out.push_str("Publish check: passes.\n"),
+        match (&self.refusal, &self.owner) {
+            (Some(r), _) => out.push_str(&format!("Publish check: a real deploy would be refused:\n{}\n", r.text)),
+            (None, Owner::Unreached { .. }) => out.push_str("Publish check: not complete, because the server did not answer; a real deploy may still be refused.\n"),
+            (None, _) => out.push_str("Publish check: passes.\n"),
         }
         out.push_str("Not run: the upload itself, where a real deploy can still stop.\n");
         for c in &self.copies {
@@ -336,6 +341,7 @@ async fn check_locally(
     }
     let _phase = crate::build::phase::PhaseTrace::start("local_checks");
     let config = crate::build::site_config::get_domain_config(&folder_str)?;
+    crate::deploy::refuse_another_site(config.site_id.as_deref(), requested_site_id)?;
     let mut no_environment = None;
     let would_register = match &config.site_id {
         Some(_) => None,
@@ -344,9 +350,7 @@ async fn check_locally(
             None
         }
         None => {
-            let chosen = requested_site_id.map(str::to_string).unwrap_or_else(|| {
-                crate::deploy::derive_site_id_from_root(&crate::vault::paths::VaultRoot::resolve(folder))
-            });
+            let chosen = crate::deploy::first_publish_site_id(folder, requested_site_id);
             crate::deploy::validate_site_id(&chosen)?;
             Some(chosen)
         }
@@ -393,9 +397,10 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
     use crate::seta::sites::Generation;
     let none = || ServerRefusals { stale_copy: None, at_upload: None };
     let unchecked = |reason: String| (Owner::Unchecked { reason }, none());
-    let site = match &local.ask {
-        Ok(site) => site.clone(),
-        Err(reason) => return unchecked(reason.to_string()),
+    let site = match (&local.ask, &local.would_register) {
+        (Ok(site), _) => site.clone(),
+        (Err(reason), Some(name)) => return ask_name(folder, name, reason).await,
+        (Err(reason), None) => return unchecked(reason.to_string()),
     };
     let client = match crate::seta::client::MossSetaClient::for_folder(folder) {
         Ok(client) => client,
@@ -420,7 +425,29 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
             at_upload(RefusalKind::NotSignedIn, crate::identity::verify_email::not_signed_in(folder, &address)),
         ),
         Ok(Generation::NotFound { .. }) => (answered(SiteAccess::NotFound), none()),
-        Err(e) => unchecked(format!("the server could not be asked ({e})")),
+        Err(e) => (Owner::Unreached { reason: e.to_string() }, none()),
+    }
+}
+
+/// Ask the server whether the name a first publish would register is free:
+/// the one question it can answer before the site exists.
+async fn ask_name(folder: &Path, name: &str, not_asked: &str) -> (Owner, ServerRefusals) {
+    use crate::deploy::{Refusal, RefusalKind};
+    let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
+    let client = crate::seta::client::MossSetaClient::new_for_environment(&env);
+    let owner = Owner::Unchecked { reason: not_asked.to_string() };
+    let none = ServerRefusals { stale_copy: None, at_upload: None };
+    match client.check_site_id_available(name).await {
+        Ok(answer) if answer.available => (owner, none),
+        Ok(answer) => {
+            let taken = crate::deploy::PublishError::NameTaken { address: format!("{name}{}", env.site_suffix()) };
+            let text = match answer.reason {
+                Some(why) => format!("{}. {}", why.trim_end_matches('.'), taken.cli_text(folder)),
+                None => taken.cli_text(folder),
+            };
+            (owner, ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(RefusalKind::NameTaken, text)) })
+        }
+        Err(e) => (Owner::Unreached { reason: e.to_string() }, none),
     }
 }
 

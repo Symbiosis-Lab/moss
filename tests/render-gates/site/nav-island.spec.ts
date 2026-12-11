@@ -167,7 +167,7 @@ for (const width of WIDTHS) {
       expect(test.info().errors).toHaveLength(0);
     });
 
-    test('the island aligns to the text column, not the window', async ({ page }) => {
+    test('the island aligns to the masthead, not the window', async ({ page }) => {
       await reveal(page);
       const m = await page.evaluate(() => {
         const bar = document.querySelector('.moss-nav-island-bar')!.getBoundingClientRect();
@@ -183,60 +183,109 @@ for (const width of WIDTHS) {
   });
 }
 
-test.describe('shared article measure', () => {
-  test.use({ viewport: { width: 1440, height: 800 } });
-
-  for (const ancestor of [':root:lang(en)', 'body:lang(en)']) {
-    test(`${ancestor} changes article and both navigation widths together`, async ({ page }) => {
-      await page.evaluate(() => { document.documentElement.lang = 'en'; });
-      await reveal(page);
-      const measure = () => page.evaluate(() => {
-        const article = document.querySelector('main > article.container')!;
-        const style = getComputedStyle(article);
-        const box = article.getBoundingClientRect();
-        const nav = document.querySelector('.nav-content')!.getBoundingClientRect();
-        const bar = document.querySelector('.moss-nav-island-bar')!.getBoundingClientRect();
-        const probe = document.createElement('div');
-        probe.style.cssText = 'position: absolute; width: var(--moss-reading-size); height: 0';
-        article.append(probe);
-        const readingSize = probe.getBoundingClientRect().width;
-        probe.remove();
-        return {
-          readingSize,
-          articleWidth: box.width,
-          articleLeft: box.left + parseFloat(style.paddingLeft),
-          articleRight: box.right - parseFloat(style.paddingRight),
-          navLeft: nav.left, navRight: nav.right,
-          barLeft: bar.left, barRight: bar.right,
-        };
-      });
-      const original = await measure();
-      expect(original.articleWidth).toBeCloseTo(42 * original.readingSize, 0);
-      await page.addStyleTag({ content: `@layer themes {
-        ${ancestor} { --moss-content-width: calc(35 * var(--moss-reading-size)); }
-        article { text-wrap: pretty; }
-      }` });
-      const themed = await measure();
-      expect(themed.articleWidth).toBeCloseTo(35 * themed.readingSize, 0);
-      expect(themed.articleWidth).toBeLessThan(original.articleWidth);
-      for (const m of [original, themed]) {
-        expect(Math.abs(m.barLeft - m.articleLeft)).toBeLessThanOrEqual(2);
-        expect(Math.abs(m.barRight - m.articleRight)).toBeLessThanOrEqual(2);
-        expect(Math.abs(m.navLeft - m.articleLeft)).toBeLessThanOrEqual(2);
-        expect(Math.abs(m.navRight - m.articleRight)).toBeLessThanOrEqual(2);
-      }
-      // The intentional nav escape hatch still widens both bars independently.
-      await page.addStyleTag({ content: `@layer themes {
-        ${ancestor} { --moss-nav-width: calc(39 * var(--moss-reading-size)); }
-      }` });
-      const escaped = await measure();
-      expect(escaped.articleWidth).toBeCloseTo(themed.articleWidth, 0);
-      expect(escaped.barRight - escaped.barLeft).toBeGreaterThan(themed.barRight - themed.barLeft);
-      expect(Math.abs(escaped.navLeft - escaped.barLeft)).toBeLessThanOrEqual(2);
-      expect(Math.abs(escaped.navRight - escaped.barRight)).toBeLessThanOrEqual(2);
+// The bar that returns on a scroll up is a running head, not a floating card:
+// one 48px row at the window's top, no border, corner, shadow or fill of its
+// own, standing on a rule as wide as itself that fills with the text's ink.
+for (const width of [1280, 390]) {
+  test(`at ${width}px the returning bar is a flat row on the reading line`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await reveal(page);
+    // Let the reveal's 0.16s transform finish before measuring.
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.moss-nav-island')!).transform === 'none');
+    const look = await page.evaluate(() => {
+      const bar = document.querySelector('.moss-nav-island-bar')!;
+      const s = getComputedStyle(bar);
+      const box = bar.getBoundingClientRect();
+      const line = document.querySelector('.moss-nav-island-progress')!.getBoundingClientRect();
+      return {
+        top: box.top,
+        height: box.height,
+        shadow: s.boxShadow,
+        radius: s.borderTopLeftRadius,
+        border: s.borderBottomWidth,
+        fill: s.backgroundColor,
+        lineEnds: [line.left - box.left, box.right - line.right],
+        ink: getComputedStyle(document.querySelector('.moss-nav-island-progress-fill')!).backgroundColor
+          === getComputedStyle(document.body).color,
+      };
     });
-  }
-});
+    expect(look).toEqual({
+      top: 0,
+      height: 48,
+      shadow: 'none',
+      radius: '0px',
+      border: '0px',
+      fill: 'rgba(0, 0, 0, 0)',
+      lineEnds: [0, 0],
+      ink: true,
+    });
+  });
+}
+
+for (const width of [390, 1280, 1920]) {
+  test.describe(`reading and navigation widths at ${width}px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+
+    test('navigation keeps its site measure unless the theme follows the page', async ({ page }) => {
+      await reveal(page);
+      const measure = (preset: string, sidebar = false) => page.evaluate(
+        ({ preset, sidebar }) => {
+          document.body.dataset.contentWidth = preset;
+          document.querySelector('main')!.classList.toggle('has-sidebar', sidebar);
+          const box = (selector: string) => {
+            const { left, right, width } = document.querySelector(selector)!.getBoundingClientRect();
+            return { left, right, width };
+          };
+          return { nav: box('.nav-content'), bar: box('.moss-nav-island-bar'), article: box('article.container') };
+        },
+        { preset, sidebar },
+      );
+
+      const plain = await measure('');
+      for (const [preset, sidebar] of [['wide', false], ['full', false], ['', true]] as const) {
+        const pageWidth = await measure(preset, sidebar);
+        expect(pageWidth.nav).toEqual(plain.nav);
+        expect(Math.abs(pageWidth.bar.left - pageWidth.nav.left)).toBeLessThanOrEqual(2);
+        expect(Math.abs(pageWidth.bar.right - pageWidth.nav.right)).toBeLessThanOrEqual(2);
+      }
+
+      await page.addStyleTag({ content: '@layer themes { body { --moss-nav-width: var(--moss-content-width); } }' });
+      const alignedPlain = await measure('');
+      const alignedWide = await measure('wide');
+      if (width > 390) {
+        expect(alignedWide.article.width).toBeGreaterThan(alignedPlain.article.width);
+        expect(alignedWide.nav.width).toBeGreaterThan(alignedPlain.nav.width);
+      }
+      expect(Math.abs(alignedWide.bar.left - alignedWide.nav.left)).toBeLessThanOrEqual(2);
+      expect(Math.abs(alignedWide.bar.right - alignedWide.nav.right)).toBeLessThanOrEqual(2);
+    });
+  });
+}
+
+for (const width of [390, 1280]) {
+  test.describe(`quotation inset at ${width}px`, () => {
+    test.use({ viewport: { width, height: 800 } });
+    test('the gap follows the reading size in Latin and Chinese prose', async ({ page }) => {
+      const insets = await page.evaluate(() => {
+        const article = document.querySelector('article.container')!;
+        const quote = article.appendChild(document.createElement('blockquote'));
+        return ['en', 'zh-Hant'].flatMap((lang) => {
+          document.documentElement.lang = lang;
+          quote.textContent = lang === 'en' ? 'A line of prose.' : '一段引文。';
+          return [0.89, 1, 1.25].map((scale) => {
+            document.documentElement.style.setProperty('--moss-reading-step', String(scale));
+            const font = getComputedStyle(document.body).fontSize;
+            const gap = getComputedStyle(quote).paddingInlineStart;
+            return { font: parseFloat(font), gap: parseFloat(gap) };
+          });
+        });
+      });
+      for (const { font, gap } of insets) expect(gap).toBeCloseTo(1.1 * font, 1);
+      expect(insets[0].font).toBeLessThan(insets[2].font);
+      expect(insets[3].font).toBeLessThan(insets[5].font);
+    });
+  });
+}
 
 test.describe('behaviour at desktop width', () => {
   test.use({ viewport: { width: 1100, height: 800 } });

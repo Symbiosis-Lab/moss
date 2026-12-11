@@ -22,6 +22,7 @@ pub mod listing_style;
 pub mod provider;
 pub mod platform;
 pub mod public_data;
+pub mod site_action;
 pub mod site_settings;
 pub mod settings;
 pub mod stack;
@@ -221,7 +222,7 @@ pub struct ChannelContribution {
     pub login: Option<Login>,
 
     /// What the network can carry, for a channel that posts one copy per call
-    /// (`publish_copy`, `update_copy`, `find_copy`). moss plans and shapes
+    /// (`publish_copy`, `update_copy`, `find_copy`, `delete_copy`). moss plans and shapes
     /// the copies; such a channel is never called through `syndicate`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub syndication: Option<crate::syndication::channel::ChannelSpec>,

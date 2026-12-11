@@ -2250,7 +2250,7 @@ describe('FileTree row identity and the double-click', () => {
       listenCb = cb;
       return vi.fn();
     });
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
@@ -2289,7 +2289,7 @@ describe('FileTree row identity and the double-click', () => {
     // The event detail
     // carries project-root-relative paths (the registry domain), and
     // data-path on rendered DOM does too.
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await fileTree.mount(container, PROJECT_ROOT, false);
     const oldPath = 'posts/article-one.md';
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
@@ -2317,7 +2317,7 @@ describe('FileTree row identity and the double-click', () => {
     // editor:file-renaming must fire BEFORE the disk rename so editor-main
     // can register pending paths and silence the watcher's file-changed echo.
     expect(renaming).toHaveBeenCalledTimes(1);
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath });
+    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath, settled: expect.any(Promise) });
     expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(
       renamed.mock.invocationCallOrder[0],
     );
@@ -2340,7 +2340,7 @@ describe('FileTree row identity and the double-click', () => {
       status: 'ok',
       data: {
         moved: [{ old_path: 'posts/article-one.md', new_path: 'article-one.md', is_dir: false }],
-        edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1',
+        edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1',
       },
     });
     mockListTree.mockResolvedValue({ status: 'ok', data: defaultTree() });
@@ -2394,7 +2394,7 @@ describe('FileTree row identity and the double-click', () => {
     });
     // Lifecycle: renaming BEFORE renamed (so editor-main can register pending
     // before the move), and the canonical rename-complete broadcast fires.
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
+    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md', settled: expect.any(Promise) });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
     expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
     expect(renameComplete).toHaveBeenCalledTimes(1);
@@ -2409,7 +2409,7 @@ describe('FileTree row identity and the double-click', () => {
     // (see the active-file regression test above); readme.txt is not active.
     mockMoveEntries.mockResolvedValue({
       status: 'ok',
-      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' },
+      data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' },
     });
     mockListTree.mockResolvedValue({ status: 'ok', data: defaultTree() });
     await fileTree.mount(container, PROJECT_ROOT, false);
@@ -2529,13 +2529,13 @@ describe('FileTree row identity and the double-click', () => {
     expect(container.querySelector('.moss-tree-rename-input')).toBeNull();
 
     // Resolve renameEntry so finish completes and frees state for afterEach.
-    resolveRename!({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    resolveRename!({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await vi.waitFor(() => expect(fileTree.isEditing()).toBe(false));
   });
 
   test('renaming a non-active file does not dispatch editor:file-renamed', async () => {
     // The current file's editor state needs the rename signal; siblings do not.
-    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' } });
+    mockRenameEntry.mockResolvedValue({ status: 'ok', data: { moved: [], edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' } });
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/article-one.md`);
     enterDirMode(fileTree);

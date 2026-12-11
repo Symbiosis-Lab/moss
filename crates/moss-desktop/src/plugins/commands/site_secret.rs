@@ -7,7 +7,7 @@
 //! a provider that lost it can be sent it again; the service keeps the working
 //! copy and answers only its state.
 
-use super::site_settings::{declared, manifest_of, resolve_call, NOT_PUBLISHED};
+use moss_build::plugins::contributions::site_action::{declared, manifest_of, resolve_call, NOT_PUBLISHED};
 use crate::state::AppState;
 use crate::system::window_controller::require_app_shell;
 use moss_build::identity::keystore::Scope;

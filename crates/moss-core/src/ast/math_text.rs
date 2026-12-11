@@ -83,8 +83,8 @@ pub fn math_source(tex: &str, display: bool) -> String {
 /// payload, or `None` if the payload is some other raw-HTML passthrough.
 ///
 /// The inverse of [`math_inline`]. Plain-text walkers that see the AST
-/// rather than the event stream (`heading::text::inlines_to_text`, the
-/// crate's one AST walker — `extract_hero` delegates to it) have no access
+/// (`plain_text::inlines_to_plain_text`; `link_card.rs::push_inlines_text`
+/// is the other inline walker) have no access
 /// to the original event, so recovering from the node is the only way to
 /// honor P1's never-silently-delete contract. Round-tripping is pinned by
 /// `math_source_round_trips_through_the_node` below — that test is what

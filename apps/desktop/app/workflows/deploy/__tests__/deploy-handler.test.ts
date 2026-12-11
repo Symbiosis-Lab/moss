@@ -7,7 +7,7 @@ import * as leftNotice from "../ship-ring";
 import { channelOnlyReceipt, startRun } from "../publish-receipt";
 import * as panelBar from "../../../action-panel-titlebar";
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { DeployHandler, buildOnionPressCommands } from "../deploy-handler";
+import { DeployHandler, buildOnionPressCommands, COPY_CHECK_MS } from "../deploy-handler";
 import { channelOutcome, copiesHeadline } from "../receipt-copies";
 import * as publishReceipt from "../publish-receipt";
 import { UIUtils } from "../../../app";
@@ -39,7 +39,8 @@ vi.mock("../../../bindings", () => ({
     deploySite: vi.fn(),
     pushSite: vi.fn(),
     acceptRemovedAddresses: vi.fn(),
-    getPendingRemovals: vi.fn().mockResolvedValue([]),
+    getPendingRemovals: vi.fn().mockResolvedValue({ removals: [], redirects: [] }),
+    addRedirect: vi.fn(),
     getDeployConfig: vi.fn().mockResolvedValue({ status: "ok", data: { site_id: "my-site", deploy_method: "github-pages" } }),
     getServerRows: vi.fn().mockResolvedValue({ status: "ok", data: { server: "sftp://you@example.com" } }),
     checkServer: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("../../../bindings", () => ({
     readProjectFile: vi.fn().mockResolvedValue({ status: "ok", data: "body" }),
     // Guard against closing the ordinary editor during a publish abort.
     closeActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
+    browserPanelOpen: vi.fn().mockResolvedValue(false),
     openActionPanel: vi.fn().mockResolvedValue({ status: "ok", data: null }),
     // buildOnionPressCommands' register adapter (site_url and onion_name
     // persistence).
@@ -594,6 +596,69 @@ describe("DeployHandler", () => {
       // And the click is repeatable — `isDeploying` was released, not stuck.
       mockButton.click();
       await vi.waitFor(() => expect((commands.checkPublishSetup as any).mock.calls.length).toBe(2));
+    });
+  });
+
+  describe("Publish checks the page's copies first", () => {
+    const deployed = () => {
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands.deploySite as any).mockResolvedValue({
+        status: "ok",
+        data: { result: { status: "completed", result: { success: true, message: "ok", toast: null, context: null, deployment: { method: "github-pages", url: "https://user.github.io/repo", deployed_at: new Date().toISOString(), metadata: {} } } }, receipt: null },
+      });
+    };
+    const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
+    const rail = (checkCopies: () => Promise<boolean>) =>
+      vi.stubGlobal("mossPublicationManager", { checkCopies, refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    /** A copy deleted on its network switches the channel off before this run reads its channels. */
+    test("a channel the check switched off sends no copy", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, enabledPlatforms: ["website"], copiesDue: [] });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(withCopy);
+      mockButton.click();
+
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect((commands as any).sendCopies).not.toHaveBeenCalled();
+    });
+
+    test("a check that never answers holds Publish only briefly, loading, then runs as the channels stand", async () => {
+      deployed();
+      rail(() => new Promise(() => {}));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+        await enableDeployButton(withCopy);
+        mockButton.click();
+        expect(mockButton.classList.contains("loading")).toBe(true);
+        expect(commands.readyToPublishFolder).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(COPY_CHECK_MS);
+        await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+        expect((commands as any).sendCopies).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("a failed check still publishes with the same channels", async () => {
+      deployed();
+      rail(() => Promise.reject(new Error("offline")));
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(withCopy);
+      mockButton.click();
+
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect((commands as any).sendCopies).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -3236,6 +3301,29 @@ describe("DeployHandler", () => {
       publishReceipt.PublishReceiptModal.getOpen()?.close();
     });
 
+    test("a channel-only send that ends with a network's page open in the panel opens no sheet over it", async () => {
+      vi.mocked(publishReceipt.openRunSheet).mockRestore?.();
+      (commands as any).getDeploymentStatus.mockResolvedValue({
+        status: "ok",
+        data: { has_deployment: true, url: "https://user.github.io/repo", deployed_at: "2025-01-01T00:00:00Z", dns_target: null, metadata: null },
+      });
+      (commands as any).sendCopies.mockResolvedValue({
+        status: "ok",
+        data: sent([{ source_path: "posts/test.md", channel: "linkedin", outcome: "held", why: "signed_out", reason: "signed out of linkedin" }]),
+      });
+      (commands as any).browserPanelOpen.mockResolvedValue(true);
+
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["linkedin"], isOnArticle: true, articleSourcePath: "posts/test.md" });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      mockButton.click();
+      await vi.waitFor(() => { expect((commands as any).sendCopies).toHaveBeenCalledTimes(1); });
+      await vi.waitFor(() => { expect((commands as any).browserPanelOpen).toHaveBeenCalled(); });
+      await new Promise((r) => setTimeout(r, 20));
+      (commands as any).browserPanelOpen.mockResolvedValue(false);
+      expect(publishReceipt.PublishReceiptModal.getOpen()).toBeNull();
+    });
+
     test("syndicate-only with an armed email still sends the email (opens the composer)", async () => {
       // Regression: the syndicate-only path (website unchecked) must not skip the
       // email send entirely while shipStart counts + seals an email
@@ -4516,7 +4604,7 @@ describe("DeployHandler", () => {
       const states = () => run().copies.map((c) => [c.channel, c.state]);
       tell("matters", { outcome: "open" });
       expect(states()).toEqual([["matters", "in-editor"], ["substack", "waiting"]]);
-      expect(copiesHeadline(run())).toContain("0 of 2 sent");
+      expect(copiesHeadline(run())).toBe("Matters · Open");
       end([{ source_path: "posts/test.md", channel: "matters", outcome: "posted", url: "https://matters.town/a/1" }]);
       await vi.advanceTimersByTimeAsync(0);
       expect(states()).toEqual([["matters", "posted"], ["substack", "skipped"]]);
@@ -4551,7 +4639,7 @@ describe("DeployHandler", () => {
       const setChannelError = vi.fn();
       const bar = vi.spyOn(panelBar, "setPanelSkip");
       const { tell, end } = await walkNetworks();
-      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError, clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+      vi.stubGlobal("mossPublicationManager", { checkCopies: async () => true, refreshChannels, setChannelError, clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
       const row = () => noteCopies.mock.lastCall![0].copies[0].state;
       tell("matters", { outcome: "open" });
       (commands as any).skipCopy = vi.fn().mockResolvedValue({ status: "ok", data: [] });
@@ -4572,7 +4660,7 @@ describe("DeployHandler", () => {
       const noteCopies = vi.spyOn(publishReceipt, "noteCopies");
       const refreshChannels = vi.fn();
       const { tell, end } = await walkNetworks();
-      vi.stubGlobal("mossPublicationManager", { refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+      vi.stubGlobal("mossPublicationManager", { checkCopies: async () => true, refreshChannels, setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
       const draft = { outcome: "handed_off", text: "", open_url: "https://matters.town/d/1" };
       const held = { source_path: "posts/test.md", channel: "substack", outcome: "held", why: "stopped", reason: "" };
       tell("matters", { outcome: "open" });
@@ -5776,7 +5864,7 @@ describe("DeployHandler", () => {
     ])("%s goes on to the networks; only the author's Skip turns the email off for the post", async (_, how, off) => {
       const register = vi.spyOn(publishReceipt, "registerReceiptEmailHooks");
       const skipEmail = vi.fn();
-      (window as any).mossPublicationManager = { skipEmail, setSite: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), getPluginDisplayName: (id: string) => id, refreshChannels: vi.fn() };
+      (window as any).mossPublicationManager = { checkCopies: async () => true, skipEmail, setSite: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), getPluginDisplayName: (id: string) => id, refreshChannels: vi.fn() };
       try {
         armMattersMoss();
         (commands.getArticleEmailDefaults as any).mockResolvedValue({ status: "ok", data: { title: "Hello", preview: "Preview", article_path: "posts/hello.md" } });
@@ -5828,6 +5916,7 @@ describe("DeployHandler", () => {
       clearSpy = vi.fn();
       refreshChannels = vi.fn();
       (window as any).mossPublicationManager = {
+        checkCopies: async () => true,
         setSite: vi.fn(),
         setChannelError: errorSpy,
         clearChannelError: clearSpy,
@@ -6597,7 +6686,7 @@ describe("DeployHandler", () => {
       await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
       expect(noteEmail).toHaveBeenCalledWith({ kind: "sent", recipients: 5 });
       expect(noteCopies).toHaveBeenLastCalledWith({ kind: "new", post: "posts/hello.md", copies: [expect.objectContaining({ channel: "matters", state: "posted", url: "https://matters.town/a/1" })] });
-      expect(ret).toHaveBeenCalledWith(true);
+      expect(ret).toHaveBeenCalledWith(true, false);
     });
 
     test("Skip email settles the Newsletter row as skipped", async () => {
@@ -6898,7 +6987,7 @@ describe("DeployHandler", () => {
       });
 
       expect(mockRunPanelSwap).toHaveBeenCalledTimes(1);
-      expect(ret).toHaveBeenLastCalledWith(false);
+      expect(ret).toHaveBeenLastCalledWith(false, false);
       // Confirm email composer was never opened (would indicate site 1 fired wrongly).
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });
@@ -7491,7 +7580,7 @@ describe("DeployHandler", () => {
     });
 
     async function clickPublish(pending: unknown[]): Promise<void> {
-      (commands.getPendingRemovals as any).mockResolvedValue(pending);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: pending, redirects: [] });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton();
       mockButton.click();
@@ -7508,7 +7597,7 @@ describe("DeployHandler", () => {
         status: "ok",
         data: { has_deployment: true, url: "https://x.dev", deployed_at: null, dns_target: null, metadata: null },
       });
-      (commands.getPendingRemovals as any).mockResolvedValue([feed]);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [feed], redirects: [] });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["matters"], isOnArticle: true, articleSourcePath: "posts/hello.md" });
       await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
@@ -7540,7 +7629,7 @@ describe("DeployHandler", () => {
     test("Publish anyway accepts the rows shown and the same click's publish continues", async () => {
       await clickPublish([feed]);
       await vi.waitFor(() => expect(modal()).not.toBeNull());
-      (commands.getPendingRemovals as any).mockResolvedValue([]); // the engine now has it accepted
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [], redirects: [] }); // the engine now has it accepted
       button("publish-anyway").click();
       await vi.waitFor(() => expect(commands.deploySite).toHaveBeenCalledTimes(1));
       expect(commands.acceptRemovedAddresses).toHaveBeenCalledTimes(1);
@@ -7552,7 +7641,7 @@ describe("DeployHandler", () => {
       await clickPublish([feed]);
       await vi.waitFor(() => expect(modal()).not.toBeNull());
       // The engine accepts only the shown path; the rebuild's new one is still pending.
-      (commands.getPendingRemovals as any).mockResolvedValue([atom]);
+      (commands.getPendingRemovals as any).mockResolvedValue({ removals: [atom], redirects: [] });
       button("publish-anyway").click();
       await vi.waitFor(() => expect(rowsShown()).toEqual(["/atom.xml"]));
       expect(commands.acceptRemovedAddresses).toHaveBeenCalledWith("/test/folder", ["feed.xml"]);

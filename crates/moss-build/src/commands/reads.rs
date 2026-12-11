@@ -143,8 +143,15 @@ pub async fn compute_heading_state(
     host: &dyn CommandHost,
     a: HeadingStateArgs,
 ) -> Result<moss_core::heading::HeadingState, String> {
-    let path = resolve(host, &a.file_path)?;
-    Ok(crate::editor::content::compute_heading_state_inner(&lossy(&path), &a.frontmatter, &a.body))
+    // Site-relative, so the site home is told from a folder's home.
+    let (path, root_name) = match host.folder() {
+        Some(_) if matches!(host.scope(), EditorScope::Site) => {
+            let (root, rel) = site_relative(host, &a.file_path)?;
+            (rel, root.file_name().and_then(|n| n.to_str()))
+        }
+        _ => (lossy(&resolve(host, &a.file_path)?), None),
+    };
+    Ok(crate::editor::content::compute_heading_state_inner(&path, root_name, &a.frontmatter, &a.body))
 }
 
 pub async fn describe_source_role(host: &dyn CommandHost, a: FileArgs) -> Result<SourceRole, String> {
@@ -317,7 +324,9 @@ pub async fn wikilink_completions(
     use crate::editor::completions::{heading_completions, link_completions};
     let root = lossy(host.root());
     match a.page {
-        Some(page) => heading_completions(&root, &page, a.syntax, &a.prefix),
+        Some(page) => tokio::task::spawn_blocking(move || heading_completions(&root, &page, a.syntax, &a.prefix))
+            .await
+            .map_err(|e| format!("completion task failed: {e}"))?,
         None => {
             let from_file = lossy(&resolve(host, &a.from_file)?);
             Ok(link_completions(&root, &from_file, a.syntax, &a.prefix, a.allowed_kinds.as_deref(), host.scope()))
@@ -420,10 +429,18 @@ pub struct ExpandedDerived {
 
 /// The editor's text with every ready derived-text embed written out as
 /// markdown. Pending, skipped and failed embeds stay as written, and nothing is
-/// written to disk: the editor applies the result as its own edit.
+/// written to disk: the editor applies the result as its own edit. An embedded
+/// note still in the cloud is waited for, so the work runs off the runtime.
 pub async fn expand_derived(host: &dyn CommandHost, a: ExpandDerivedArgs) -> Result<ExpandedDerived, String> {
-    use moss_core::resolve::embeds::derived::{DerivedFragment, DerivedTable, Derivations};
     let (root, page) = site_relative(host, &a.page_path)?;
+    let root = root.to_path_buf();
+    tokio::task::spawn_blocking(move || expand_derived_blocking(&root, &page, &a.content))
+        .await
+        .map_err(|e| format!("expand task failed: {e}"))?
+}
+
+fn expand_derived_blocking(root: &std::path::Path, page: &str, content: &str) -> Result<ExpandedDerived, String> {
+    use moss_core::resolve::embeds::derived::{DerivedFragment, DerivedTable, Derivations};
     let root_str = root.to_str().ok_or("the site path is not valid UTF-8")?;
     let structure = crate::build::scan::scan::scan_folder_with_dedup_emit(root_str, None, None, true)?;
     let graph = crate::build::scan::scan::build_content_graph(&structure);
@@ -434,7 +451,12 @@ pub async fn expand_derived(host: &dyn CommandHost, a: ExpandDerivedArgs) -> Res
         None => DerivedFragment::Pending,
     };
     let derivations = Derivations { table: site.as_ref().map_or(&empty, |s| s.table()), reader: &read_derived };
-    let read_note = |path: &str| std::fs::read_to_string(on_disk(root, path)).ok();
-    let expansion = moss_core::resolve::embeds::expand::expand_page(&page, &a.content, &graph, &read_note, &derivations);
+    // Every embedded note shares one wait; a note still away when it runs out stays as written.
+    let started = std::time::Instant::now();
+    let read_note = |path: &str| {
+        let left = crate::build::cloud_readiness::INTERACTIVE_DEADLINE.saturating_sub(started.elapsed());
+        crate::editor::content::read_vault_text_within(&on_disk(root, path).to_string_lossy(), left).ok().flatten()
+    };
+    let expansion = moss_core::resolve::embeds::expand::expand_page(page, content, &graph, &read_note, &derivations);
     Ok(ExpandedDerived { content: expansion.content, replaced: u32::try_from(expansion.expanded.len()).unwrap_or(u32::MAX) })
 }

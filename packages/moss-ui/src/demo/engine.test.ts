@@ -1,6 +1,7 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { demoTransport } from './engine';
 import { Vault } from './vault';
+import type { JsonValue } from '@symbiosis-lab/moss-ui';
 
 const call = demoTransport(new Vault('/site', 'site', 'en'));
 
@@ -18,4 +19,39 @@ test('a command the demo does not answer fails with a warning, which check-docs-
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   await expect(call('get_all_pages', {})).rejects.toBe('Not available in this demo');
   expect(warn).toHaveBeenCalledWith('[demo] get_all_pages has no answer');
+});
+
+// The cases and answers of crates/moss-build/src/editor/rename_plan/create_for_page_tests.rs, which
+// the vault's pageDestination and createForPage follow.
+describe('a new page or folder for a page lands where the app puts it', () => {
+  const vault = (...files: [string, Record<string, JsonValue>?][]) => {
+    const v = new Vault('/site', 'site', 'en');
+    for (const [path, frontmatter] of files) v.seedFile(path, frontmatter ?? {}, 'x');
+    return { v, send: demoTransport(v) };
+  };
+  const create = (send: ReturnType<typeof demoTransport>, page: string, kind: 'page' | 'folder', name: string) =>
+    send('create_for_page', { page: `/site/${page}`, kind, name, frontmatter: {}, slot: null }) as Promise<{ path: string; reference: string }>;
+
+  test("a folder's own page gets the new page in its folder", async () => {
+    const { v, send } = vault(['notes/notes.md'], ['notes/Other.md']);
+    expect(await create(send, 'notes/notes.md', 'page', 'Idea')).toMatchObject({ path: 'notes/Idea.md', reference: '[[Idea]]' });
+    expect(Object.keys(v.texts()).sort()).toEqual(['notes/Idea.md', 'notes/Other.md', 'notes/notes.md']);
+  });
+
+  test("an index and a marked page are their folder's own page", async () => {
+    const { send } = vault(['index.md'], ['docs/start.md', { home: true }]);
+    expect(await send('page_destination', { page: '/site/index.md' })).toMatchObject({ becomes_folder: false });
+    expect(await send('page_destination', { page: '/site/docs/start.md' })).toEqual({ dir: 'docs', becomes_folder: false });
+  });
+
+  test('a plain page becomes a folder, and the new page lands inside it', async () => {
+    const { v, send } = vault(['index.md'], ['About.md']);
+    expect(await create(send, 'About.md', 'page', 'Team')).toMatchObject({ path: 'About/Team.md' });
+    expect(Object.keys(v.texts()).sort()).toEqual(['About/About.md', 'About/Team.md', 'index.md']);
+  });
+
+  test('a folder row makes the folder with its own page', async () => {
+    const { send } = vault(['index.md']);
+    expect(await create(send, 'index.md', 'folder', 'Essays')).toMatchObject({ path: 'Essays/Essays.md', reference: '![[Essays/]]' });
+  });
 });

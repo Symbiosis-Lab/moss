@@ -30,7 +30,7 @@ use super::writer::{OutputPaths, PendingPage};
 use super::crawl_state::{AssetMap, HostPacer};
 use crate::vault::import::items::{ImportedPages, Progress};
 use crate::vault::import::widgets::WidgetCount;
-use crate::vault::import::page::{ImportedPage, PageStyle, media::MediaWriter};
+use crate::vault::import::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 
 // Re-exported at this module's old path: a consumer outside this crate
 // already names `refuse_unsafe_scrape_url` here, from before the SSRF/fetch
@@ -377,6 +377,9 @@ pub(crate) async fn scrape_into(
     // Where the site's chrome is read from: the start page, else the first page.
     let mut home_page: Option<HomePage> = None;
     let mut post_html: Option<String> = None;
+    // The start page's `og:image`: the share image a builder gives every page
+    // that declares none, so a page carrying it took no cover of its own.
+    let mut site_image: Option<String> = None;
 
     while let Some(url) = state.frontier.pop() {
         if state.frontier.is_visited(&url) {
@@ -546,22 +549,14 @@ pub(crate) async fn scrape_into(
             break 'page PageOutcome::Duplicate;
         }
 
-        // Prefer og:image for the card cover — it is explicitly declared for
-        // social sharing and is always the best choice. Fall back to the first
-        // in-order content image (never a header/nav/footer logo or an icon, see
-        // `metadata::fallback_cover`) when og:image is absent. We capture the REMOTE
-        // URL here so we can look up the local hash filename after the download
-        // loop below. If the chosen image's download fails, `cover_remote`
-        // simply isn't in the asset map and the `cover:` frontmatter stays
-        // unset — better than emitting a path pointing at a file that didn't
-        // land on disk.
-        let cover_remote = article
-            .metadata
-            .og_image
-            .clone()
-            .or_else(|| {
-                super::metadata::fallback_cover(&article.markdown, &article.metadata.chrome_images, &url)
-            });
+        // The REMOTE cover URL, looked up in the asset map after the downloads
+        // below; a cover whose download failed leaves `cover:` unset rather
+        // than pointing at a file that never landed.
+        // The start page is popped first, so it reads `site_image` unset.
+        let cover_remote = super::metadata::cover_source(&article.metadata, &article.markdown, &url, site_image.as_deref());
+        if norm_url(&url) == norm_url(&config.start_url) {
+            site_image = article.metadata.og_image.clone();
+        }
 
         let linked_files = linked_file_urls(&article.markdown, &url, &scope);
         // A picture is often linked as well as shown, so count each address once.
@@ -569,7 +564,7 @@ pub(crate) async fn scrape_into(
             article.media_urls.iter().chain(&linked_files).filter(|u| !state.assets.is_settled(u)).collect();
         let mut progress = FileProgress::new(pending.len());
 
-        let images: Vec<_> = article.media_urls.iter().map(|u| (u.clone(), u.clone())).collect();
+        let images = pictures_in_order(&article.markdown, &article.media_urls);
         let media = MediaWriter {
             directory: &assets_dir, prefix: ASSETS_PREFIX,
             client: &config.client, referer: Some(&url),
@@ -748,6 +743,22 @@ pub(crate) async fn scrape_into(
         error: None,
     };
     Ok(Crawl { result, fetched: state.tally.scraped(), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+}
+
+/// The page's pictures in document order with their alt text, then the
+/// other media it queued (the cover, file embeds) sorted, so names are
+/// claimed the same way on every import.
+fn pictures_in_order(markdown: &str, media_urls: &std::collections::HashSet<String>) -> Vec<Picture> {
+    let mut seen = std::collections::HashSet::new();
+    let mut pictures: Vec<Picture> = super::converter::extract_images_in_markdown(markdown)
+        .into_iter()
+        .filter(|(url, _)| media_urls.contains(url) && seen.insert(url.clone()))
+        .map(|(url, alt)| Picture { raw: url.clone(), url, alt })
+        .collect();
+    let mut rest: Vec<&String> = media_urls.iter().filter(|u| !seen.contains(*u)).collect();
+    rest.sort();
+    pictures.extend(rest.into_iter().map(|u| Picture::at(u)));
+    pictures
 }
 
 #[cfg(test)]

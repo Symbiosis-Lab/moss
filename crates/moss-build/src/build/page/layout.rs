@@ -15,6 +15,10 @@ pub struct LayoutConfig {
     pub typesetting: Option<String>,
     /// Content width preset from site config: "wide" or "full"
     pub content_width: Option<String>,
+    /// `[site].block_width`, read with `content_width` by `default_width::of_page`
+    pub block_width: Option<String>,
+    /// `[site].sections`, read with the widths by `default_width::of_page`
+    pub sections: Option<bool>,
     /// Site-wide comments preference: true = opt-in, false = opt-out, None = plugin default
     pub comments: Option<bool>,
     /// The site-level facts that gate optional assets — which runtime
@@ -89,6 +93,8 @@ impl LayoutConfig {
             logo_path: None,
             typesetting: None,
             content_width: None,
+            block_width: None,
+            sections: None,
             comments: None,
             assets: SiteAssets {
                 math: true,
@@ -157,8 +163,20 @@ impl LayoutConfig {
     }
 
     /// Set the content width preset (from site config)
-    pub fn with_content_width(mut self, content_width: String) -> Self {
-        self.content_width = Some(content_width);
+    pub fn with_content_width(mut self, content_width: Option<String>) -> Self {
+        self.content_width = content_width;
+        self
+    }
+
+    /// Set the default block width (from site config)
+    pub fn with_block_width(mut self, block_width: Option<String>) -> Self {
+        self.block_width = block_width;
+        self
+    }
+
+    /// Set whether pages are split into sections at their `##` headings (from site config)
+    pub fn with_sections(mut self, sections: Option<bool>) -> Self {
+        self.sections = sections;
         self
     }
 

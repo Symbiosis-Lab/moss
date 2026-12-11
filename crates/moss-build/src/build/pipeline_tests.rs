@@ -193,6 +193,7 @@ fn build_test_with_stash(
             cancelled: _cancelled,
             home_ready: _home_ready,
             publishable: _publishable,
+            gave_way: _gave_way,
             reloads: _,
             render: _render,
             unready_derivations: _unready,
@@ -2500,7 +2501,7 @@ async fn a_rebuild_storm_enters_the_encoder_once_and_stops_on_its_own() {
 /// in another process, that entered after that tail swept and died before
 /// sealing. Then a render is put
 /// on screen that nothing has promoted — what a rebuild meets when it starts
-/// before the last tail lands — and build 3 must leave the orphan intact.
+/// before the last tail lands — and build 3 gets no permit to unlink.
 /// The preview may use the immutable prior route while staging is rewritten.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
@@ -2575,10 +2576,14 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     crate::build::seal_phase::settle(&mp).await;
 
     crate::build::lifecycle::show_render(&mp, true);
-    let orphan = mp.staging_dir().join("orphan-2.txt");
-    fs::write(&orphan, "left behind").unwrap();
+    // Build 3's park, asked directly: once build 3 renders, its own seal tail
+    // may sweep staging as the newest render on screen, and that detached tail
+    // races any check of staging made after the build returns.
+    assert!(
+        crate::build::lifecycle::park_for_rebuild(&mp, false, Default::default()).is_none(),
+        "and a rebuild ahead of the promotion gets no permit to unlink"
+    );
     build().await.expect("build 3");
-    assert!(orphan.exists(), "and a rebuild ahead of the promotion unlinks nothing");
     assert_eq!(cell.read().unwrap().dir, mp.staging_dir(), "a ready render returns to staging");
     drained().await;
     crate::system::folder_session::registry().remove(&folder_key);

@@ -15,18 +15,57 @@ pub enum LinkClass {
     Moved { canonical: String },
     /// Internal reference/absolute path with no deployed page (best-effort).
     Broken,
-    /// http(s)/protocol-relative/mailto/tel/data — not checked.
+    /// Any URI scheme or protocol-relative (`is_external`): not checked.
     External,
     /// Same-page #fragment.
     Anchor,
 }
 
+/// Whether `target` begins with a URI scheme (RFC 3986: a letter, then
+/// letters, digits, `+`, `-` or `.`, then `:`). One letter is a Windows
+/// drive (`C:\`), not a scheme.
+pub fn has_scheme(target: &str) -> bool {
+    let Some((scheme, _)) = target.split_once(':') else { return false };
+    scheme.len() >= 2
+        && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+}
+
+/// Whether `target` carries a scheme the resolver writes into a link it has
+/// already settled (`moss-resolved:`, `moss-newtab:`, `wikilink:`): it names
+/// a page of this site.
+pub fn is_resolver_sentinel(target: &str) -> bool {
+    ["moss-resolved:", "moss-newtab:", "wikilink:"].iter().any(|s| target.starts_with(s))
+}
+
+/// Whether `target` points off the site: any URI scheme, or `//host`.
+/// `javascript:`, `vbscript:` and a `data:` that is not an image never are,
+/// so an imported page cannot carry script out as an ordinary link.
+pub fn is_external(target: &str) -> bool {
+    if target.starts_with("//") {
+        return true;
+    }
+    if !has_scheme(target) {
+        return false;
+    }
+    let (scheme, rest) = target.split_once(':').unwrap_or_default();
+    match scheme.to_ascii_lowercase().as_str() {
+        "javascript" | "vbscript" => false,
+        "data" => rest.trim_start().get(..6).is_some_and(|m| m.eq_ignore_ascii_case("image/")),
+        _ => !is_resolver_sentinel(target),
+    }
+}
+
+/// Whether a picture or media source names no file of the site: any address
+/// `is_external` accepts, or a `data:` URI of any type, whose bytes are inline
+/// and run no script as a source.
+pub fn is_off_site_source(target: &str) -> bool {
+    is_external(target) || target.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+}
+
 pub fn classify_link(target: &str, from_source: &str, index: &dyn UrlIndex) -> LinkClass {
     // 1. Author-facing short-circuits.
-    if target.starts_with("http://") || target.starts_with("https://")
-        || target.starts_with("//") || target.starts_with("mailto:")
-        || target.starts_with("tel:") || target.starts_with("data:")
-    {
+    if is_external(target) {
         return LinkClass::External;
     }
     if target.starts_with('#') {

@@ -486,6 +486,12 @@ pub struct FrontMatter {
     pub typesetting: Option<String>,
     /// Content width preset: "wide" or "full"
     pub content_width: Option<String>,
+    /// The width a top-level grid or band takes when it has no width word:
+    /// "body", "wide", "page" or "screen"
+    pub block_width: Option<String>,
+    /// `true` wraps each `##` heading's run of the page in a `<section>`
+    #[serde(default, deserialize_with = "deserialize_bool_lenient")]
+    pub sections: Option<bool>,
     /// Where the title block goes: "after-picture" puts it under the body's leading picture, "beside-picture" next to it
     pub title_block: Option<String>,
     /// `none` draws the page without the site's header, nav island and footer

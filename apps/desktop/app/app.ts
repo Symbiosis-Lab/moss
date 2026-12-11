@@ -479,6 +479,12 @@ export class MossApp {
         // stale one left by a warm swap.
         if (msg.payload.is_below_titlebar) raisePanelLoading();
         else clearPanelLoading();
+        // A new panel webview is added only once this frame is on screen: the
+        // second callback runs after the first frame has been painted.
+        const cover = msg.payload.cover;
+        if (cover != null) {
+          requestAnimationFrame(() => requestAnimationFrame(() => void commands.actionPanelLoadingPainted(cover)));
+        }
       });
 
       await onMossEvent('ActionPanelClosed', () => {
@@ -1169,21 +1175,16 @@ export class MossApp {
    * Start (or re-start) the live deployment tab-dot subscription.
    *
    * Tears down any previous subscription so a folder switch doesn't leak
-   * a listener pointed at the old project's snapshots. The dot color is
-   * derived from the live `deployment-setup-state` event when a setup
-   * session is active, falling back to the persisted deploy/domain config
-   * when no session exists (dismissed or never started).
+   * a listener pointed at the old project's snapshots.
    */
   private async startDeploymentTabDot(): Promise<void> {
     if (!this.settingsModal) return;
-    const config = getBuildConfig();
-    const projectPath = config?.folder_path ?? '';
 
     // Replace any previous subscription. Calling stop() on a not-yet-started
     // controller is a no-op, so this is safe at first init too.
     this.deploymentTabDot?.stop();
     const tabs = this.settingsModal.getTabs();
-    this.deploymentTabDot = new DeploymentTabDot(projectPath, (color) => {
+    this.deploymentTabDot = new DeploymentTabDot((color) => {
       tabs.updateDot('deployment', color);
     });
     await this.deploymentTabDot.start();
@@ -1795,7 +1796,7 @@ export class MossApp {
 
       this.publicationManager.setPublishNow({
         publish: () => this.deployHandler?.publish(),
-        sendOnly: (channel) => this.deployHandler?.sendOnly(channel),
+        sendOnly: (...channels) => this.deployHandler?.sendOnly(...channels),
       });
 
       await this.publicationManager.initialize();

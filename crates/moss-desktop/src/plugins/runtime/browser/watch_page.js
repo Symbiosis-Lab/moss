@@ -91,6 +91,41 @@
     write.f = Object.keys(fields).map(function (k) { return fields[k]; }).sort(function (a, b) { return rank(a) - rank(b); }).slice(0, MAX_FIELDS);
   }
 
+  // A value the engine may compare; never cut short, so nothing matches by its start.
+  var walk = function (value, path) {
+    path.split(".").forEach(function (key) {
+      value = value !== null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
+    });
+    return value;
+  };
+  var word = function (value, path, max) {
+    value = walk(value, path);
+    var plain = typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value);
+    return plain && String(value).length <= max ? String(value) : null;
+  };
+
+  // A declared answer's reply `value` as the engine's `Seen` lines. A list's `*`
+  // (one, mid-path) gives one line for each entry that has an id, each field read
+  // from that entry, the one `holds` names first so a cap never drops it; with
+  // none, one line says what the answer lacked.
+  function seenOf(answer, request, status, value, holds) {
+    var fields = ["id", "draft", "state", "url"].filter(function (field) { return answer[field]; });
+    var names = answer.draft ? "draft" : answer.id ? "id" : null;
+    var list = names && answer[names].split(".*.")[0], star = list + ".*.";
+    var entries = names && answer[names].indexOf(star) === 0 ? walk(value, list) : null;
+    var lineOf = function (entry) {
+      var line = { method: request.method, path: request.path, status: status };
+      fields.forEach(function (field) {
+        var path = answer[field], max = field === "url" ? MAX_ADDRESS : MAX_WORD;
+        line[field] = entry !== undefined && path.indexOf(star) === 0 ? word(entry, path.slice(star.length), max) : word(value, path, max);
+      });
+      return line;
+    };
+    var found = Array.isArray(entries) ? entries.map(lineOf).filter(function (line) { return line[names] !== null; }) : [];
+    found.sort(function (x, y) { return holds(y[names]) - holds(x[names]); });
+    return found.length ? found : [lineOf(undefined)];
+  }
+
   // The declared answers of a draft's load, as the engine's `Seen`.
   function loading() {
     var editor = job.editors.find(function (e) { return e.host === location.hostname && matches(e.path, location.pathname); });
@@ -130,18 +165,6 @@
     }
     document.addEventListener("DOMContentLoaded", carried);
 
-    // A value the engine may compare; never cut short, so nothing matches by its start.
-    var walk = function (value, path) {
-      path.split(".").forEach(function (key) {
-        value = value !== null && typeof value === "object" && Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
-      });
-      return value;
-    };
-    var word = function (value, path, max) {
-      value = walk(value, path);
-      var plain = typeof value === "string" || typeof value === "boolean" || Number.isSafeInteger(value);
-      return plain && String(value).length <= max ? String(value) : null;
-    };
     // The shape of a GET no declared answer matched, never what is in it: a
     // segment that is not one plain word is `{id}` for a number, else `*`;
     // the query is gone, so a log may carry it.
@@ -181,9 +204,6 @@
         if (!answer) return method === "GET" ? other(to) : null;
         return { answer: answer, line: { method: method, path: to.pathname }, other: method === "GET" ? shapeOf(to) : null };
       },
-      // A list's `*` (one, mid-path) gives one line for each entry that has an
-      // id, each field read from that entry, the draft's own first so the cap
-      // never drops it; with none, one line says what the answer lacked.
       end: function (call, status, text) {
         var value = text === null ? null : quiet(function () { return JSON.parse(text); }), answer = call.answer;
         if (call.other) {
@@ -192,21 +212,7 @@
           write.f.forEach(function (f) { if (f[2] && at.indexOf(plain(f[0])) < 0) at.push(plain(f[0])); });
           if (!answer) { if (at.length) held[call.other] = at.slice(0, MAX_OTHER_PATHS); return; }
         }
-        var fields = ["id", "draft", "state", "url"].filter(function (field) { return answer[field]; });
-        var names = answer.draft ? "draft" : answer.id ? "id" : null;
-        var list = names && answer[names].split(".*.")[0], star = list + ".*.";
-        var entries = names && answer[names].indexOf(star) === 0 ? walk(value, list) : null;
-        var lineOf = function (entry) {
-          var line = { method: call.line.method, path: call.line.path, status: status };
-          fields.forEach(function (field) {
-            var path = answer[field], max = field === "url" ? MAX_ADDRESS : MAX_WORD;
-            line[field] = entry !== undefined && path.indexOf(star) === 0 ? word(entry, path.slice(star.length), max) : word(value, path, max);
-          });
-          return line;
-        };
-        var found = Array.isArray(entries) ? entries.map(lineOf).filter(function (line) { return line[names] !== null; }) : [];
-        found.sort(function (x, y) { return holds(y[names]) - holds(x[names]); });
-        var read = found.length ? found : [lineOf(undefined)];
+        var read = seenOf(answer, call.line, status, value, holds);
         read.forEach(function (line) { if (lines.length < MAX_LINES) lines.push(line); });
         // A declared answer that names no draft says where its reply holds the id, as another GET does.
         if (at && at.length && !read.some(function (line) { return holds(line.id) || holds(line.draft); }) && !held[call.other]) {
@@ -219,6 +225,8 @@
 
   // The shapes of the page's requests. They are held here until moss's world,
   // which sees whether the document asks for a password, takes or drops them.
+  // An answer a channel declares for a press on Publish is also read, as the
+  // engine's `Seen`, once moss's world has taken the page: none before.
   function watching() {
     var channel = null, held = [], calls = 0, looks = {}, me, timer = setTimeout(stop, WATCH_HOLD_MS);
     // moss's world cancels the event when it wants what follows.
@@ -247,19 +255,29 @@
     var draftId = function () {
       return (location.pathname.match(/\d{5,}/g) || []).reduce(function (a, b) { return b.length >= a.length ? b : a; }, "");
     };
+    var pressed = function (method, to) {
+      var answer = null;
+      (job.press || []).some(function (p) {
+        if (to.pathname.length > MAX_ADDRESS || !onDomain(p.domains, to.hostname)) return false;
+        answer = p.answers.find(function (a) { return a.method.toUpperCase() === method && matches(a.path, to.pathname); }) || null;
+        return !!answer;
+      });
+      return answer;
+    };
     return me = {
       max: 512 * 1024,
       call: function () { calls++; if (channel) ask("-count", "1"); },
       begin: function (method, to, body) {
         var read = method === "GET", key = to.hostname + to.pathname.replace(/\d+/g, "#");
         if (METHODS.indexOf(method) < 0 || !onDomain(job.domains, to.hostname)) return null;
+        var press = pressed(method, to);
         // A read is looked at until it has given a line, and a few times at most.
-        if (read && (looks[key] || 0) >= MAX_LOOKS) return null;
+        if (read && !press && (looks[key] || 0) >= MAX_LOOKS) return null;
         if (channel && !ask("-ask")) return null;
         if (read) looks[key] = (looks[key] || 0) + 1;
         var id = draftId();
         return {
-          key: key, id: id,
+          key: key, id: id, press: press && { answer: press, method: method, path: to.pathname },
           line: {
             m: method, h: to.hostname, p: to.pathname.slice(0, 512),
             i: [hasId(to.pathname, id), hasId(to.search, id), !read && !!id && typeof body === "string" && hasId(body, id), false], n: [], v: [], f: [],
@@ -274,6 +292,10 @@
           line.i[3] = hasId(text, call.id);
           shape(line, value, location.href.match(/\d{5,}/g) || []);
         });
+        if (call.press && channel) {
+          var holds = function (v) { return hasId(String(v), call.id); };
+          seenOf(call.press.answer, call.press, status, line.j ? value : null, holds).slice(0, MAX_LINES).forEach(function (seen) { ask("-seen", JSON.stringify(seen)); });
+        }
         if (line.m === "GET") {
           if (!line.f.length) return;
           looks[call.key] = MAX_LOOKS;

@@ -74,6 +74,18 @@ details.callout:not([open]) > .callout-title {
   margin-bottom: 0;
 }
 
+/* A title written as a heading (`> [!faq]- ### Question`) is a heading for the
+   outline and links, and looks like any other callout title. Inline, so the
+   disclosure marker stays on its line. */
+.callout > .callout-title > :is(h1, h2, h3, h4, h5, h6) {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
 /* A folded callout's answer grows and shrinks instead of appearing. Engines
    without `::details-content` or `interpolate-size` open it at once, and a
    reader who asks for reduced motion gets that everywhere. `content-visibility`

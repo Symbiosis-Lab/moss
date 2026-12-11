@@ -143,6 +143,7 @@ for (const width of [1440, 390]) {
   });
 }
 
+// 660px: both engines place these names the same way from 600px to 720px; they part at 740px.
 // Links that leave the name's row end under the toggles, a clearance below them; links that fit beside a second name line sit before them. Either way a touch link's hit area stays out of the toggles'.
 const SHORT_LAST_LINE = "Header Hit Areas With A Much Longer Name That Fills Row One Across";
 const FULL_LAST_LINE = "Header Hit Areas With A Much Longer Name That Fills Row One Across And Then Runs On Over Most Of A Second Row";
@@ -150,8 +151,8 @@ test.describe("on a touch screen with a long name", () => {
   test.use({ hasTouch: true });
   for (const [width, name, place] of [
     [390, SHORT_LAST_LINE, "under"],
-    [900, FULL_LAST_LINE, "under"],
-    [900, SHORT_LAST_LINE, "before"],
+    [660, FULL_LAST_LINE, "under"],
+    [660, SHORT_LAST_LINE, "before"],
   ] as const) {
     test(`a tap anywhere on the toggles' 44px hit area is theirs with the links ${place} them, at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -305,6 +306,7 @@ test("dark theme does not move either toggle's hit area", async ({
 // purpose — contents-ruler.spec.ts). Either way the button must be there, and
 // reachable 20px from its icon's centre on every side.
 for (const [width, rulerOff] of [
+  [390, false],
   [900, false],
   [1440, true],
 ] as const) {
@@ -324,6 +326,12 @@ for (const [width, rulerOff] of [
       "true",
     );
     await expect(page.locator(".moss-nav-island-sections")).toBeVisible();
+    // The island slides in over 0.16s from 12px above; it is a flat row from
+    // the top edge now, so a probe 20px above the icon lands off-screen
+    // (elementFromPoint is null) until the slide ends.
+    await page.waitForFunction(
+      () => getComputedStyle(document.querySelector(".moss-nav-island")!).transform === "none",
+    );
 
     // The button may carry the current section's name before its icon, so the
     // icon is measured through its svg: 20px plus 6px of padding each side.

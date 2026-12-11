@@ -27,13 +27,13 @@
  * asserted in tests/render-gates/site/nav-island.spec.ts.
  */
 
-import { applyFold, foldedCrumbs, inlineAvailableExtent, trailOverflows } from "./trail/breadcrumb-fold";
+import { applyFold, foldedCrumbs, inlineAvailableExtent } from "./trail/breadcrumb-fold";
 import { barPanels } from "./trail/bar-panels";
 import { mountTrailPanel } from "./trail/path-menu";
 import { mountContentsRuler } from "./contents-ruler";
+import { lineText } from "../block-text";
 import { contentsPictures, inGridCell, pictureImg, sectionPictures } from "./section-pictures";
 import { markRows, SECTION_SYNC_EVENT } from "./section-event";
-import { mountSectionName } from "./section-name";
 import { teardownStack } from "./teardown";
 
 /**
@@ -129,13 +129,14 @@ export function mainSectionCount(headings: HTMLElement[], end: Element | null): 
 }
 
 /** A section's name: the author's short name for it (`contents-label`), else
- *  the heading's title without the permalink anchor moss appends to it. */
+ *  the heading's title without the permalink anchor moss appends to it, a
+ *  line break in it read as a space, as the build reads it for the id. */
 export function headingText(heading: HTMLElement): string {
   const label = heading.dataset.contentsLabel?.trim();
   if (label) return label;
   const copy = heading.cloneNode(true) as HTMLElement;
   copy.querySelector(".moss-heading-anchor")?.remove();
-  return (copy.textContent ?? "").trim();
+  return lineText(copy);
 }
 
 export function initNavIsland(): void {
@@ -183,9 +184,10 @@ export function initNavIsland(): void {
   const sectionsMenu = island.querySelector<HTMLElement>('[data-island-menu="sections"]');
   const progress = island.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const header = document.querySelector<HTMLElement>("header");
-  // A pinned island's controls are its next sibling (see site.css).
+  // A pinned island's controls are its next sibling (see site.css); a site
+  // with neither search nor a scheme toggle leaves it empty, which is none.
   const next = island.nextElementSibling as HTMLElement | null;
-  const controls = shape === "pinned" && next?.matches(".nav-icons") ? next : null;
+  const controls = shape === "pinned" && next?.matches(".nav-icons") && next.childElementCount > 0 ? next : null;
 
   /**
    * Where a pinned island's controls stand matters to two things, both read
@@ -210,12 +212,15 @@ export function initNavIsland(): void {
     placeAtTitle(controls, tallest);
   }
 
-  /** The page's title: the article's first or second child (after a kicker). */
+  /**
+   * The page's title: the first or second top-level block (after a kicker),
+   * which on a sectioned page is inside the lead `section.moss-section`.
+   */
   const pageTitle = (): Element | undefined => {
     const article = document.querySelector("main > article");
-    return article && getComputedStyle(article).writingMode === "horizontal-tb"
-      ? [...article.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"))
-      : undefined;
+    if (!article || getComputedStyle(article).writingMode !== "horizontal-tb") return undefined;
+    const lead = article.querySelector(":scope > section.moss-section");
+    return [...(lead ?? article).children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"));
   };
 
   /**
@@ -227,19 +232,25 @@ export function initNavIsland(): void {
    * under the ruler when this measures, so its own height is not the row's.
    */
   function placeAtTitle(box: HTMLElement, rowHeight: number): void {
-    const title = pageTitle();
-    const range = document.createRange();
-    if (title) range.selectNodeContents(title);
-    const line = title && range.getClientRects()[0];
-    if (!line) {
+    const centre = titleCentre();
+    if (centre === undefined) {
       document.body.style.removeProperty("--moss-nav-title-line");
       return;
     }
     const parent = box.offsetParent as HTMLElement | null;
     const top = parent ? parent.getBoundingClientRect().top + window.scrollY + parent.clientTop : 0;
-    const centre = line.top + window.scrollY + line.height / 2;
     topEdge = centre - rowHeight / 2;
     document.body.style.setProperty("--moss-nav-title-line", `${centre - top}px`);
+  }
+
+  /** The centre of the title's first line, from the top of the document. */
+  function titleCentre(): number | undefined {
+    const title = pageTitle();
+    if (!title) return undefined;
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const line = range.getClientRects()[0];
+    return line && line.top + window.scrollY + line.height / 2;
   }
 
   stack.add(() => {
@@ -278,12 +289,36 @@ export function initNavIsland(): void {
     island.inert = false;
     return;
   }
-  // With no header, the island is the page's only chrome: a page with no
-  // contents table shows it, controls alone, from the start.
+  // With no header, the island is the page's only chrome. A page with no
+  // contents table keeps the bar off its title, which it would cover: at the
+  // top the controls stand on the title line, and the bar shows once the
+  // title has scrolled up to it.
   if (headings.length < MIN_SECTIONS && shape === "pinned") {
-    island.dataset.shown = "true";
-    island.inert = false;
-    measureControls();
+    const measure = (): void => {
+      if (controls) return measureControls();
+      const centre = titleCentre();
+      topEdge = centre === undefined ? 0 : centre - bar.offsetHeight / 2;
+    };
+    const place = (): void => {
+      const top = window.scrollY < topEdge;
+      if (controls) island.toggleAttribute("data-top", top);
+      island.dataset.shown = String(!top);
+      island.inert = top;
+    };
+    let frame = 0;
+    const later = (remeasure: boolean) => (): void => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (remeasure) measure();
+        place();
+      });
+    };
+    stack.add(() => cancelAnimationFrame(frame));
+    measure();
+    place();
+    on(window, "scroll", later(false), { passive: true });
+    on(window, "resize", later(true));
     return;
   }
 
@@ -345,7 +380,6 @@ export function initNavIsland(): void {
         }),
       );
     }
-    stack.add(mountSectionName({ button: sectionsBtn, island, titles }));
   }
 
   // -------------------------------------------------------------------------
@@ -396,7 +430,7 @@ export function initNavIsland(): void {
     frame = 0;
     if (relayout) {
       relayout = false;
-      layoutTrail();
+      foldTrail();
       measureControls();
     }
     const y = window.scrollY;
@@ -483,26 +517,6 @@ export function initNavIsland(): void {
     });
   }
 
-  /**
-   * Fold the trail around a sections button that carries the section's name.
-   *
-   * The name's box is a fixed width (see section-name.ts), so the fold has a
-   * neighbour that stays put while the reader scrolls. On a window too narrow
-   * for it the trail cannot fit even fully folded, and the name is what gives:
-   * the button goes back to its glyph alone. Decided here, on layout, by trying
-   * the name first — never on scroll, and never from the current width of the
-   * trail, which would flip the name off and on as the trail grew and shrank.
-   */
-  function layoutTrail(): void {
-    if (!trail) return;
-    island.removeAttribute("data-nameless");
-    foldTrail();
-    if (trailOverflows(trail)) {
-      island.setAttribute("data-nameless", "");
-      foldTrail();
-    }
-  }
-
   // The trail is a flex item that resizes with the window, with the font, and
   // with a sibling appearing after a morph. Observing the bar catches all three
   // — `resize` alone catches only the first.
@@ -511,7 +525,7 @@ export function initNavIsland(): void {
   // sections button hides (the ruler is up) or changes its name, but the trail
   // beside it gains or loses exactly that room.
   if (typeof ResizeObserver !== "undefined") {
-    const ro = new ResizeObserver(() => layoutTrail());
+    const ro = new ResizeObserver(() => foldTrail());
     ro.observe(bar);
     if (trail) ro.observe(trail);
     // The title line the controls stand on moves when a font arrives or the title wraps.
@@ -583,7 +597,7 @@ export function initNavIsland(): void {
     });
   }
 
-  layoutTrail();
+  foldTrail();
   measureControls();
   pass();
 }

@@ -10,8 +10,15 @@ const lang = new URLSearchParams(location.search).get('lang') ?? 'en';
 const { vault, defaultOpenRel } = openProject(lang);
 
 (window as unknown as { __MOSS_LOCALE__: string }).__MOSS_LOCALE__ = lang;
-// The editor opens the page its address names.
-history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ lang, source: defaultOpenRel })}`);
+// The editor opens the page its address names, and the preview renders the page it names.
+const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ lang, source })}`);
+openAt(defaultOpenRel);
+// The open page moves when it becomes a folder (Create page from `[[`); the address follows it,
+// after the command's own change, so the preview is told again.
+document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ newPath: string }>) => {
+  openAt(e.detail.newPath.replace(/^\/vault\/[^/]+\//, ''));
+  window.dispatchEvent(new Event('moss-demo-change'));
+}) as EventListener);
 
 // A focus inside the frame must not scroll the docs page around it.
 const focus = HTMLElement.prototype.focus;

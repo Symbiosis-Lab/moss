@@ -19,6 +19,7 @@
  * The Tauri IPC boundary is stubbed by the spec's esbuild plugin — everything
  * inside it is the shipped module graph.
  */
+import './launcher-answers';
 import { host } from '@symbiosis-lab/moss-ui/ui/host';
 import { listen } from '../../../../app/platform/listen';
 import { mountAppSettings } from '../../../../app/launcher/app-settings';
@@ -55,7 +56,7 @@ declare const __LAUNCHER_BAR_HTML__: string;
 
 // inTauri() (platform/in-tauri.ts) must report true, or every invoke goes to
 // the browser carrier, which this page does not have, and the stubbed answers
-// in tauri-stub/core.ts are never asked.
+// in launcher-answers.ts are never asked.
 (globalThis as unknown as { __TAURI__: { core: unknown } }).__TAURI__ = { core: {} };
 
 // The engine events the form subscribes to, over the stubbed Tauri event API.

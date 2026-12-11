@@ -24,7 +24,8 @@ pub(super) enum Line {
     Reveal(&'static str),
     /// `read`: the pictures whose file the plugin could give.
     FillStart { parts: usize, pictures: usize, read: usize, cover: bool },
-    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str },
+    /// `why`: the exit a refusal took, in `fill_editor.js`'s fixed words.
+    FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str, why: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
     /// How one picture's paste ended in the editor.
@@ -53,7 +54,8 @@ impl std::fmt::Display for Line {
             Self::PanelOpen(_) => write!(f, "panel-open shown=on-load"),
             Self::Reveal(why) => write!(f, "reveal why={why}"),
             Self::FillStart { parts, pictures, read, cover } => write!(f, "fill-start parts={parts} pictures={pictures} read={read} cover={cover}"),
-            Self::FillEnd { result, placed, missing, at } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
+            Self::FillEnd { result, placed, missing, at, why: "" } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
+            Self::FillEnd { result, placed, missing, at, why } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
@@ -79,9 +81,10 @@ impl Line {
     }
 
     pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
-        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at } };
+        let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at, why: "" } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
-        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at }
+        let why = ["no-upload", "no-body", "no-change", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
+        Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why }
     }
 
     /// One line per picture the fill tried to paste (`answer.pastes` in `fill_editor.js`).
@@ -200,5 +203,134 @@ pub(super) fn fill_ended(app: &tauri::AppHandle, more: bool) {
         reveal(app, "fill");
     } else if let Some(token) = next {
         spawn_deadline(app.clone(), token);
+    }
+}
+
+/// A new panel webview is added only once the shell has painted its loading
+/// view in the slot. Parked or hidden, the webview shows whatever lies beneath
+/// it, and beneath it is the shell: until the shell repaints, its old layout.
+pub(crate) mod cover {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
+    use std::time::Duration;
+    use tokio::sync::oneshot;
+
+    /// Longest a create waits for the shell. Past it the panel opens anyway.
+    pub(crate) const CAP: Duration = Duration::from_millis(400);
+
+    static SEQ: AtomicU32 = AtomicU32::new(0);
+    static WAITING: Mutex<Option<(u32, oneshot::Sender<()>)>> = Mutex::new(None);
+
+    fn waiting() -> std::sync::MutexGuard<'static, Option<(u32, oneshot::Sender<()>)>> {
+        WAITING.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A token for the open about to be announced, and where its paint arrives.
+    /// An earlier open still waiting is dropped.
+    pub(crate) fn expect() -> (u32, oneshot::Receiver<()>) {
+        let token = SEQ.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        let (tx, rx) = oneshot::channel();
+        *waiting() = Some((token, tx));
+        (token, rx)
+    }
+
+    /// The shell painted the loading view for `token`. A late one is ignored.
+    pub(crate) fn painted(token: u32) {
+        let mut slot = waiting();
+        if slot.as_ref().is_some_and(|(t, _)| *t == token) {
+            if let Some((_, tx)) = slot.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    /// A close ends the open still waiting. `true` when there was one.
+    pub(crate) fn drop_waiting() -> bool {
+        waiting().take().is_some()
+    }
+
+    /// Runs `create` once the shell has painted or `cap` has passed, never on the
+    /// main thread, where WebKit paints the shell. `None` when a close dropped the open.
+    pub(crate) async fn then<T>(paint: oneshot::Receiver<()>, cap: Duration, create: impl FnOnce() -> T) -> Option<T> {
+        match tokio::time::timeout(cap, paint).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return None,
+            Err(_) => log::info!(target: "plugin", "[browser-panel] loading view not painted in {cap:?}; opening anyway"),
+        }
+        Some(create())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::sync::atomic::AtomicBool;
+        use std::sync::Arc;
+
+        // One global wait slot: the tests take turns.
+        static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+        fn spawn_create(paint: oneshot::Receiver<()>) -> (Arc<AtomicBool>, tokio::task::JoinHandle<Option<()>>) {
+            let created = Arc::new(AtomicBool::new(false));
+            let flag = created.clone();
+            let task = tokio::spawn(then(paint, CAP, move || flag.store(true, Ordering::SeqCst)));
+            (created, task)
+        }
+
+        async fn settle() {
+            for _ in 0..5 {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn the_webview_is_added_only_after_the_shell_paints() {
+            let _turn = SERIAL.lock().await;
+            let (token, paint) = expect();
+            let (created, task) = spawn_create(paint);
+            tokio::time::advance(CAP / 2).await;
+            settle().await;
+            assert!(!created.load(Ordering::SeqCst), "added before the loading view was painted");
+            painted(token);
+            assert_eq!(task.await.unwrap(), Some(()));
+            assert!(created.load(Ordering::SeqCst));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_shell_that_never_paints_holds_the_open_only_to_the_cap() {
+            let _turn = SERIAL.lock().await;
+            let (_token, paint) = expect();
+            let (created, task) = spawn_create(paint);
+            tokio::time::advance(CAP - Duration::from_millis(1)).await;
+            settle().await;
+            assert!(!created.load(Ordering::SeqCst));
+            tokio::time::advance(Duration::from_millis(2)).await;
+            assert_eq!(task.await.unwrap(), Some(()));
+            drop_waiting();
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_paint_for_an_earlier_open_does_not_release_the_next() {
+            let _turn = SERIAL.lock().await;
+            let (first, first_paint) = expect();
+            let (second, paint) = expect();
+            let (created, task) = spawn_create(paint);
+            painted(first);
+            settle().await;
+            assert!(!created.load(Ordering::SeqCst), "a stale paint released the open");
+            assert!(first_paint.await.is_err(), "the replaced open is dropped");
+            painted(second);
+            assert_eq!(task.await.unwrap(), Some(()));
+        }
+
+        #[tokio::test(start_paused = true)]
+        async fn a_close_while_waiting_adds_no_webview() {
+            let _turn = SERIAL.lock().await;
+            let (_token, paint) = expect();
+            let (created, task) = spawn_create(paint);
+            assert!(drop_waiting());
+            assert_eq!(task.await.unwrap(), None);
+            assert!(!created.load(Ordering::SeqCst));
+            assert!(!drop_waiting(), "nothing left waiting");
+        }
     }
 }

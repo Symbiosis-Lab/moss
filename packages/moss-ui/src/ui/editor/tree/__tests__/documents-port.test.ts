@@ -29,7 +29,7 @@ import { performRenameUndo } from '../rename-toast';
 
 const ROOT = '/Users/me/Sites/Ada';
 const summary = (moved: Array<{ old_path: string; new_path: string; is_dir: boolean }>) =>
-  ({ moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], undo_id: 'undo-1' });
+  ({ moved, edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo-1' });
 
 let calls: string[];
 const recording: Documents = {
@@ -42,7 +42,10 @@ const recording: Documents = {
     calls.push(`move ${paths.join(',')} -> ${toDir}`);
     return { status: 'ok', data: summary([{ old_path: 'about.md', new_path: 'posts/about.md', is_dir: false }]) };
   },
-  retarget: (from, to, phase) => { calls.push(`retarget ${phase} ${from} -> ${to}`); },
+  retarget: (from, to, phase) => {
+    calls.push(`retarget ${phase} ${from} -> ${to}`);
+    return () => { calls.push(`settled ${from} -> ${to}`); };
+  },
 };
 
 let registry: EntryRegistry;
@@ -77,6 +80,7 @@ describe("the host's documents", () => {
       // An in-place rename is painted before the write returns, the open file with it.
       'retarget done about.md -> colophon.md',
       `rename ${ROOT}/about.md -> ${ROOT}/colophon.md`,
+      'settled about.md -> colophon.md',
     ]);
   });
 
@@ -87,6 +91,7 @@ describe("the host's documents", () => {
       'retarget starting about.md -> posts/about.md',
       `move ${ROOT}/about.md -> ${ROOT}/posts`,
       'retarget done about.md -> posts/about.md',
+      'settled about.md -> posts/about.md',
     ]);
   });
 
@@ -108,6 +113,7 @@ describe("the host's documents", () => {
       'flush',
       'retarget starting posts/about.md -> about.md',
       'undo',
+      'settled posts/about.md -> about.md',
       'retarget done posts/about.md -> about.md',
     ]);
   });

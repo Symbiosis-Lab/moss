@@ -1,7 +1,7 @@
 /**
  * The scratch site the folded-callouts render gate builds: one page with a
- * group of folded callouts (`::: {accordion}`) and one folded callout outside
- * it. All text is invented. Served by playwright/folded-callouts.config.ts.
+ * group of folded callouts (`::: {accordion}`), a folded callout outside it, and
+ * one whose title is written as a heading. All text is invented. Served by playwright/folded-callouts.config.ts.
  */
 import type { ScratchSiteSpec } from "./scratch-site";
 
@@ -25,6 +25,9 @@ uid: "fcg00001"
 
 > [!faq]- Is there a cafe on board?
 > A kettle and a tin of biscuits, mostly.
+
+> [!faq]- ### Where do I buy a ticket?
+> At the kiosk on the quay, or from the crew once aboard.
 `,
     ".moss/config.toml": `schema_version = 5
 

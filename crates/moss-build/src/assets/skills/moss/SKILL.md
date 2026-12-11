@@ -11,10 +11,10 @@ moss turns a folder of markdown into a portable, semantic website, and your job 
 ## What are you doing?
 
 - **Starting a site in an empty folder** → `moss guide example`: the first steps, the folder shape and the files to copy.
-- **Deciding how a site should look**, a new one or a redesign → `moss guide design`.
+- **Redesigning a site or deciding how one should look** ("redesign this site with moss", "make this site look better"), whether or not it is a moss folder yet → `moss guide design`. One loop: the mood board and local references, prior-art research by subagents, two or three visionary versions for the person to pick from, then the build; it also names collections of public-domain pictures to fetch from. A site not in moss yet is imported first, as that topic's opening says.
 - **Writing pages or styling a site**, in one language or several → `moss guide authoring`.
 - **Bringing an existing website, a folder of files or a spreadsheet of items into moss** → `moss guide importing`.
-- **Importing a site and redesigning it**, so it looks better than the original while the folder stays easy to edit → `moss guide import-and-redesign`.
+- **The import half of a redesign**: importing the site, measuring the original, the prototype and the handover → `moss guide import-and-redesign`. Its look comes from the design loop above.
 - **Building a plugin** (deploy, syndicate, comments, anything needing the network or an external API) → `moss guide plugins`.
 - **Putting the site online**, on mosspub.com, another host or a custom domain → `moss guide publishing`.
 - **Fixing a build, plugin or shortcode that misbehaves** → `moss guide debugging`.
@@ -196,6 +196,8 @@ Never hand-apply a rewrite `moss migrate` offers: run it, so it saves a version 
   Drawings and your own JavaScript: `moss guide authoring`.
 - Words live in the page's HTML, readable with JavaScript off; a script never supplies text. See "Pages read without JavaScript" in `moss guide authoring`.
 - Never write inline `style="..."` — put the rule in `.moss/theme/style.css`.
+- Leave the author's words as they wrote them: change layout, styling and structure around their sentences, never the sentences, unless they ask.
+- To change how something looks, edit the stylesheet rule that already styles it; do not add a second rule after it that overrides it. Two rules fighting over one element leave the next reader guessing which one wins.
 - A button that sends or waits changes the moment it is pressed and shows moss's loading state until the answer comes; a form the theme writes itself uses moss's button for it. See `moss guide authoring`, "A press answers at once".
 - A refused press says why: each missing field's reason beside it, focus on the first, the status line naming the rest; never a disabled button or the browser's bubble alone. A form a theme or plugin draws adds `data-moss-check`. See `moss guide authoring`, "A refused press says why".
 - Images and media use the standard form: `![](photo.jpg)`, written as a path relative to the page. Wikilinks (`![[photo.jpg]]`) work too and find the file by name. Either way moss resolves the file, so never write a site-absolute or `https://` address for a file in the folder.

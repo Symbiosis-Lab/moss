@@ -631,14 +631,9 @@ pub fn orphaned_webp_keys(
 /// normalizer ([`moss_core::resolve::fuzzy_path::decode_html_reference_path`]),
 /// which every pass deriving an asset key from emitted HTML must use so their
 /// keys cannot disagree. Returns `None` for anything that is not a same-site
-/// path (absolute URL, protocol-relative, `data:`, `mailto:`).
+/// path (an address in any URI scheme, or protocol-relative).
 fn decode_reference(raw: &str) -> Option<String> {
-    if raw.starts_with("http:")
-        || raw.starts_with("https:")
-        || raw.starts_with("//")
-        || raw.starts_with("data:")
-        || raw.starts_with("mailto:")
-    {
+    if moss_core::resolve::link_class::has_scheme(raw) || raw.starts_with("//") {
         return None;
     }
     let path_only = moss_core::resolve::fuzzy_path::decode_html_reference_path(raw);

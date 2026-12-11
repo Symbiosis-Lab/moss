@@ -207,6 +207,25 @@ fn list_rows_draw_card_fields_for_dated_dateless_and_event_pages() {
     );
 }
 
+/// A `card = true` field stays on a list row embedded with `dates:none` under year headings.
+#[test]
+fn list_rows_without_dates_draw_card_fields() {
+    let (_guard, out) = build_site(
+        "rows_no_dates",
+        &[
+            (".moss/config.toml", CONFIG),
+            ("index.md", "---\ntitle: Home\nchildren: false\n---\n\n![[rows/|style:list,group:year,dates:none]]\n"),
+            ("rows/index.md", "---\ntitle: Rows\nchildren: false\n---\n"),
+            ("rows/a.md", "---\ntitle: Row A\ndate: 2026-10-01\nholder: HFirst\n---\n\nA.\n"),
+            ("rows/b.md", "---\ntitle: Row B\ndate: 2025-10-01\nholder: HSecond\n---\n\nB.\n"),
+        ],
+    );
+    let page = fs::read_to_string(out.join("index.html")).unwrap();
+    for holder in ["HFirst", "HSecond"] {
+        assert!(page.contains(&span("holder", holder)), "{holder} is drawn:\n{page}");
+    }
+}
+
 #[test]
 fn a_card_field_follows_the_term_credits_with_one_separator() {
     let config = format!("{CONFIG}\n[terms.performers]\nfields = [\"conductor\"]\ntitle = \"Performers\"\ncards = true\n");

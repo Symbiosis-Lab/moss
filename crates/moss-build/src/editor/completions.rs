@@ -25,6 +25,8 @@ use crate::editor::resolve::asset_resolver::EditorScope;
 /// Max ranked results returned to the editor. Large CJK sites have hundreds
 /// of notes; the dropdown only needs the top slice.
 const RESULT_CAP: usize = 50;
+/// A heading lookup runs as someone types, so a page still downloading is reported soon.
+const HEADING_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// One completion row, ready to render.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
@@ -82,8 +84,8 @@ pub fn link_completions(
 }
 
 /// Rank the headings of one project-relative page against `prefix`. Reads the
-/// file path-guarded; an unreadable file yields no rows (autocomplete
-/// degrades silently).
+/// file path-guarded, waiting briefly for one still in the cloud, so it
+/// **blocks**; a missing or unreadable file yields no rows.
 pub fn heading_completions(
     project_path: &str,
     relative_page: &str,
@@ -179,8 +181,10 @@ fn heading_targets(project_path: &str, relative_page: &str) -> Result<Vec<Target
     let project_root = Path::new(project_path);
     let file_path = project_root.join(relative_page);
     crate::vault::fs::validate_entry_path(project_root, &file_path.to_string_lossy())?;
-    let Ok(src) = std::fs::read_to_string(&file_path) else {
-        return Ok(Vec::new());
+    let src = match crate::editor::content::read_vault_text_within(&file_path.to_string_lossy(), HEADING_WAIT) {
+        Ok(Some(src)) => src,
+        Ok(None) => return Err(format!("{relative_page} is still downloading")),
+        Err(_) => return Ok(Vec::new()),
     };
     let math = crate::build::site_config::get_site_math(project_path)
         .ok()
