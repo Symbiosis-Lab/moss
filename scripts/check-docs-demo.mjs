@@ -1204,7 +1204,7 @@ const WINDOW_TESTS = {
           gap: Math.max(r.top - control.bottom, control.top - r.bottom),
         };
       });
-      const want = string('en', 'onlyInApp');
+      const want = string('en', 'refusedPublish');
       const seen = await note();
       assert(seen && seen.text === want && seen.inside && seen.gap <= 12, `[${engine}] pressing Publish: ${JSON.stringify(seen)}`);
       await page.waitForTimeout(3000);

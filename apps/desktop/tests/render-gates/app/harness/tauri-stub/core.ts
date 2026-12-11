@@ -7,23 +7,38 @@
  */
 type Handler = (args: Record<string, unknown>) => unknown;
 const handlers = new Map<string, Handler>();
-const refusalListeners = new Set<(cmd: string) => void>();
+const refusalListeners = new Set<(refusal: Refusal) => void>();
 
-export class Refusal extends Error {}
+/** What a refused command would have done in the app, so the page can say what it needs. */
+export const REFUSAL_KINDS = ['in-app', 'publish', 'send', 'sign-in', 'dialog', 'open-external'] as const;
+export type RefusalKind = (typeof REFUSAL_KINDS)[number];
+const kinds = new Map<string, RefusalKind>();
+
+export class Refusal extends Error {
+  constructor(readonly cmd: string, readonly kind: RefusalKind) {
+    super(cmd);
+  }
+}
 
 export function answer(cmd: string, handler: Handler): void {
   handlers.set(cmd, handler);
 }
 
-export function onRefusal(listener: (cmd: string) => void): void {
+/** Names what `cmd` would do; a command never named refuses as `in-app`. */
+export function refuse(cmd: string, kind: RefusalKind): void {
+  kinds.set(cmd, kind);
+}
+
+export function onRefusal(listener: (refusal: Refusal) => void): void {
   refusalListeners.add(listener);
 }
 
 export async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const handler = handlers.get(cmd);
   if (!handler) {
-    for (const listener of refusalListeners) listener(cmd);
-    throw new Refusal(cmd);
+    const refusal = new Refusal(cmd, kinds.get(cmd) ?? 'in-app');
+    for (const listener of refusalListeners) listener(refusal);
+    throw refusal;
   }
   return handler(args) as T;
 }

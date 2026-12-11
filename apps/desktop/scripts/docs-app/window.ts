@@ -1,9 +1,11 @@
 // The moss window for the docs: the shipped title bar, rail and divider, with the editor (the
 // demo editor page) left of the divider and the page preview right of it. In the app the divider
 // moves two native webviews; here `set_divider_position` is answered with the shell's own CSS
-// inset, so the shipped drag code runs unchanged. Every other command is refused, and a refusal says
-// beside the control just pressed that it needs the app, until the reader's next input.
-import { answer, invoke, onRefusal } from '../../tests/render-gates/app/harness/tauri-stub/core';
+// inset, so the shipped drag code runs unchanged. Every other command is refused (answers.ts), and a
+// refusal, here or posted by a pane, says beside the control just pressed what it needs.
+import { answer, invoke, onRefusal, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import './answers';
+import { postedKind, showRefusal } from './refusal';
 import {
   applyPreviewTiling,
   getDividerPosition,
@@ -17,7 +19,6 @@ import {
 } from '../../app/divider';
 import { setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { applyStaticStrings } from '@symbiosis-lab/moss-ui/ui/i18n/apply-static-strings';
-import { string } from '../../../../site/home/ui/demo/strings.js';
 
 declare const __SHELL_HTML__: string;
 
@@ -106,21 +107,16 @@ for (const [selector, command] of IN_APP) {
   });
 }
 
-/** Says beside the pressed control that it needs the app. */
-onRefusal(() => {
-  const control = pressed?.closest?.(IN_APP.map(([selector]) => selector).join(', '));
-  if (!control || control.ownerDocument !== document) return;
+function noteRefusal(kind: RefusalKind): void {
+  if (!pressed?.isConnected) return;
   refusal?.remove();
-  refusal = document.createElement('div');
-  refusal.className = 'docs-window-refusal';
-  refusal.setAttribute('role', 'status');
-  refusal.textContent = string(lang, 'onlyInApp');
-  document.body.append(refusal);
-  const box = control.getBoundingClientRect();
-  const left = Math.min(Math.max(8, box.left + box.width / 2 - refusal.offsetWidth / 2), innerWidth - refusal.offsetWidth - 8);
-  refusal.style.left = `${left}px`;
-  const below = box.bottom + 6;
-  refusal.style.top = `${below + refusal.offsetHeight <= innerHeight ? below : box.top - 6 - refusal.offsetHeight}px`;
+  refusal = showRefusal(kind, pressed, lang);
+}
+onRefusal((r) => noteRefusal(r.kind));
+// A pane has its own stub, so it posts its refusals here.
+addEventListener('message', (event) => {
+  const kind = event.origin === location.origin ? postedKind(event.data) : null;
+  if (kind) noteRefusal(kind);
 });
 
 // The page that shows this window loads both panes, so a replay can reload the editor alone.

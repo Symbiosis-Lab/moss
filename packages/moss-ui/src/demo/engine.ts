@@ -8,6 +8,7 @@ import { ENGINE_PARAMS } from '@symbiosis-lab/moss-ui';
 import type { ContentSchema, EngineClient, EngineResult, EngineTransport } from '@symbiosis-lab/moss-ui';
 import { NO_PAGE_FACTS } from '../ui/editor/field-applies';
 import schema from './builtin-schema.generated.json';
+import { refuse } from './refuse';
 import type { Vault } from './vault';
 
 const ok = <T>(data: T): EngineResult<T> => ({ status: 'ok', data });
@@ -77,6 +78,7 @@ export function demoTransport(v: Vault): EngineTransport {
     const answer = commands[cmd.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())];
     if (!answer) {
       console.warn(`[demo] ${cmd} has no answer`);
+      refuse(cmd, 'in-app');
       throw 'Not available in this demo';
     }
     const result = await answer(...ENGINE_PARAMS[cmd].map((name) => args[name]));

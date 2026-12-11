@@ -71,6 +71,5 @@ body.docs-window-stacked .moss-publish-button {
   background: var(--moss-color-text);
   color: var(--moss-color-bg);
   font: 500 12px/1.4 var(--moss-font-body, system-ui, sans-serif);
-  pointer-events: none;
   white-space: nowrap;
 }
