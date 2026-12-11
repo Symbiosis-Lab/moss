@@ -20,7 +20,7 @@ On a Mac, right-click a folder in Finder and choose **Preview Website**. Or open
 <!-- capture (a): film, Finder, right-click a folder › Preview Website (system UI). -->
 <!-- capture (b): live launcher, Open folder. If (a) can't be filmed well, these two sentences stand alone. -->
 
-[[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
+[[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. Or [[Try moss in your browser|try moss in your browser]] first. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
 ## The preview
 
