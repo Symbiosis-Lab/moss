@@ -526,7 +526,7 @@ pub fn preview_ready_line(url: &str) -> String {
 /// printed once, right after [`preview_ready_line`] reports that owner's
 /// URL, by [`acquire_for_site_dir`]'s standby branch.
 pub fn standing_by_message(owner: &OwnerRecord) -> String {
-    format!("served by {:?} (pid {}, moss {}); standing by", owner.kind, owner.pid, owner.version)
+    format!("served by {:?} (pid {}, moss {}); standing by, and taking over when it stops", owner.kind, owner.pid, owner.version)
 }
 
 /// Block until `folder` has no live owner. Polls [`find_live_owner`] on a

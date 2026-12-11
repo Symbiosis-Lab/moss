@@ -68,7 +68,7 @@ fn spawn_filled(level: &str, ready: &str, fill: impl Fn(&Path)) -> Site {
     command
         .args(["build"])
         .arg(&site)
-        .args(["--serve", "--watch", "--no-plugins"])
+        .args(["--serve", "--no-plugins"])
         .env("MOSS_LOG_LEVEL", level)
         .env("MOSS_TEST_WATCH_BLIND", "1")
         .env("MOSS_TEST_SWEEP_TICK_MS", "600000");

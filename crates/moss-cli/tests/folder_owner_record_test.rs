@@ -25,7 +25,7 @@ async fn a_second_serve_on_the_same_folder_is_refused_and_a_third_recovers_after
     std::env::set_var("MOSS_HOME", moss_home.path());
 
     // --- First process: starts clean, becomes the recorded owner. ---
-    let mut first = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
+    let mut first = spawn_served_build(&site_dir, moss_home.path(), &["--no-watch", "--no-plugins"]);
     let access_line = first.wait_for_access_line(Duration::from_secs(30));
     let first_port = port_from_url_line(&access_line);
 
@@ -39,7 +39,7 @@ async fn a_second_serve_on_the_same_folder_is_refused_and_a_third_recovers_after
     assert!(verified.capabilities.preview && verified.capabilities.authenticated_events);
 
     // --- Second process: same folder, must be refused, not given a second port. ---
-    let mut second = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
+    let mut second = spawn_served_build(&site_dir, moss_home.path(), &["--no-watch", "--no-plugins"]);
     let status = wait_for_exit(&mut second.child, Duration::from_secs(30))
         .unwrap_or_else(|| panic!("the conflicting second serve never exited; stderr:\n{}", joined(&second.stderr)));
     second.join_drain_threads();
@@ -79,7 +79,7 @@ async fn a_second_serve_on_the_same_folder_is_refused_and_a_third_recovers_after
     assert!(saw_dead, "find_live_owner must go None once the recorded owner is killed");
 
     // --- Third process: no live owner, so it must acquire and overwrite the stale record. ---
-    let mut third = spawn_served_build(&site_dir, moss_home.path(), &["--no-plugins"]);
+    let mut third = spawn_served_build(&site_dir, moss_home.path(), &["--no-watch", "--no-plugins"]);
     // The first process is dead and its port is free again, so the third is
     // free to land on the exact same port — nothing here asserts about
     // which port, only about which process now owns the record.
@@ -97,7 +97,7 @@ async fn a_second_serve_on_the_same_folder_is_refused_and_a_third_recovers_after
     // --- A start on another folder removes the killed server's record. ---
     let other_root = tempfile::tempdir().expect("tempdir for a second site copy");
     copy_dir_recursive(&fixture_input_dir(), other_root.path());
-    let mut fourth = spawn_served_build(other_root.path(), moss_home.path(), &["--no-plugins"]);
+    let mut fourth = spawn_served_build(other_root.path(), moss_home.path(), &["--no-watch", "--no-plugins"]);
     let _fourth_access_line = fourth.wait_for_access_line(Duration::from_secs(30));
     let records: Vec<_> = std::fs::read_dir(moss_home.path().join("servers"))
         .expect("the servers directory exists")
@@ -188,7 +188,7 @@ fn uncertain_owner_and_lock_failure_refuse_before_output_mutation() {
     for serve in [true, false] {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_moss-cli"));
         command.arg("build").arg(site.path()).arg("--no-plugins");
-        if serve { command.arg("--serve"); }
+        if serve { command.args(["--serve", "--no-watch"]); }
         let mut child = spawn_piped(command, home.path());
         let status = wait_for_exit(&mut child.child, Duration::from_secs(30)).unwrap();
         child.join_drain_threads();
@@ -198,7 +198,7 @@ fn uncertain_owner_and_lock_failure_refuse_before_output_mutation() {
     drop(foreign);
     std::fs::remove_dir(home.path().join("locks")).unwrap();
     std::fs::write(home.path().join("locks"), "not a directory").unwrap();
-    let mut child = spawn_served_build(site.path(), home.path(), &["--no-plugins"]);
+    let mut child = spawn_served_build(site.path(), home.path(), &["--no-watch", "--no-plugins"]);
     let status = wait_for_exit(&mut child.child, Duration::from_secs(30)).unwrap();
     child.join_drain_threads();
     assert_eq!(status.code(), Some(1), "storage errors are distinct from contention: {}", joined(&child.stderr));

@@ -85,7 +85,7 @@ async function spawnServer(bin: string): Promise<Server> {
   // disk, the watcher rebuilds, and the rebuild's progress becomes SSE frames.
   // Without it the stream is real but permanently silent, and a silent stream
   // is indistinguishable from a broken one.
-  const proc = spawn(bin, ['build', vault, '--serve', '--watch', '--no-plugins'], {
+  const proc = spawn(bin, ['build', vault, '--serve', '--no-plugins'], {
     cwd: vault,
     env: { ...process.env, MOSS_PREVIEW_PORT_BASE: '63700' },
     stdio: ['ignore', 'pipe', 'pipe'],

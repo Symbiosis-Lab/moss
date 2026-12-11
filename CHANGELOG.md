@@ -29,6 +29,7 @@ All notable changes to moss will be documented here.
 - The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 - When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
 - **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.
+- `moss build --serve` rebuilds on every change and refreshes the preview, as `--serve --watch` did; `--watch` stays accepted. `--no-watch` serves the build as it is. A `--serve` run now stands by while another moss process serves the folder, saying so on stderr, and takes over when that process stops; with `--no-watch` it refuses instead, as before.
 
 ### Fixed
 
@@ -64,6 +65,7 @@ All notable changes to moss will be documented here.
 - A domain bought in the app is now attached to the site. The attach could be lost: saving the new domain starts a preview build whose domain check ran at the same moment, and the purchase's own check was turned away and forgotten, so the name kept answering "Domain registered with moss". Your own checks (a purchase, a publish, a settings save) now wait for a running check instead of being refused, and a failed one is logged.
 - A domain moss hosts is marked connected only once the server has it attached to the site, and a publish asks the server whether it is attached instead of trusting that the address answers: a bought name that was never attached answers from the server's holding page, which made every later publish skip the attach. A site marked connected by an earlier version while its name is still unattached is attached on its next publish.
 - The domain panel no longer asks the server for a Domain Connect link for a domain bought through moss, which the server refuses on every check.
+- `moss doctor --surface` and `--simplify` run while a preview is serving the folder, reading the build that preview serves, instead of failing because the folder is already served.
 
 ## [0.15.34] - 2026-12-08
 

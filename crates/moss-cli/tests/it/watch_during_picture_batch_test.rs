@@ -18,7 +18,7 @@ fn the_watcher_starts_while_the_first_builds_pictures_still_encode() {
     }
     std::fs::write(site.join("index.md"), body).unwrap();
 
-    let watched = spawn_served_build(&site, moss_home.path(), &["--watch", "--no-plugins"]);
+    let watched = spawn_served_build(&site, moss_home.path(), &["--no-plugins"]);
     wait_for_line(&watched.stderr, "File watcher active", Duration::from_secs(300))
         .unwrap_or_else(|| panic!("the watcher never started; stderr:\n{}", joined(&watched.stderr)));
     assert!(
