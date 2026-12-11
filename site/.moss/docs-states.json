@@ -113,7 +113,11 @@
       "page": "hosting",
       "name": "GitHub Pages",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/github/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/github/README.zh-hant.md"
+      },
       "logo": "github",
       "dark": true
     },
@@ -123,7 +127,11 @@
       "page": "hosting",
       "name": "IPFS",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/ipfs/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/ipfs/README.zh-hant.md"
+      },
       "logo": "ipfs"
     },
     {
@@ -132,7 +140,11 @@
       "page": "hosting",
       "name": "OnionPress (Tor)",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/onionpress"
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/onionpress",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/onionpress/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/onionpress/README.zh-hant.md"
+      }
     },
     {
       "id": "cloudflare",
@@ -174,7 +186,11 @@
       "page": "newsletter",
       "name": "SendGrid",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/sendgrid/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/sendgrid/README.zh-hant.md"
+      },
       "logo": "sendgrid"
     },
     {
@@ -190,7 +206,11 @@
       "page": "channels",
       "name": "Matters",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/matters",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/matters",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/matters/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/matters/README.zh-hant.md"
+      },
       "logo": "matters"
     },
     {
@@ -199,7 +219,11 @@
       "page": "channels",
       "name": "Mastodon",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/mastodon",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/mastodon",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/mastodon/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/mastodon/README.zh-hant.md"
+      },
       "logo": "mastodon"
     },
     {
@@ -208,7 +232,11 @@
       "page": "channels",
       "name": "Bluesky",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/bluesky",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/bluesky",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/bluesky/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/bluesky/README.zh-hant.md"
+      },
       "logo": "bluesky"
     },
     {
@@ -233,7 +261,11 @@
       "page": "channels",
       "name": "X",
       "state": "preview",
-      "link": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/xcom",
+      "link": {
+        "en": "https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/xcom",
+        "zh-hans": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/xcom/README.zh-hans.md",
+        "zh-hant": "https://github.com/Symbiosis-Lab/moss-registry/blob/main/plugins/xcom/README.zh-hant.md"
+      },
       "logo": "x",
       "dark": true
     },

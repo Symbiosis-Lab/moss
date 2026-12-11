@@ -53,7 +53,7 @@ Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/is
 
 A channel in preview is listed once **Preview features** is on: press the gear, then **App Settings**.
 
-What each network does with a changed or deleted post is on its page.
+What each network does with a changed or deleted post is in its plugin's README, linked above.
 
 ## Choose where a post goes
 
