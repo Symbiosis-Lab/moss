@@ -34,7 +34,13 @@ const FILED: &str = ".moss/data/forms/filed";
 pub(super) fn file_entries(root: &Path) -> Result<(), String> {
     let records = read_lines(&root.join(FORM_ENTRIES.file)).map_err(|e| e.to_string())?;
     let mark = root.join(FILED);
-    let filed: u64 = fs::read_to_string(&mark).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    // A mark still in the cloud is not a missing one: reading it as 0 would
+    // file every entry again, pages a person deleted included.
+    let filed: u64 = match crate::build::cloud_readiness::read_to_string_with_materialize_wait(&mark, crate::build::cloud_readiness::INTERACTIVE_DEADLINE) {
+        Ok(text) => text.trim().parse().unwrap_or(0),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(format!("{}: {e}", mark.display())),
+    };
     let mut done = filed;
     let result = file_past(root, &records, filed, &mut done);
     if done > filed {
