@@ -27,21 +27,22 @@ The inbox is declared per form in `.moss/config.toml`:
 
 ```toml
 [forms.melden]
-inbox = "Eingang"                 # default: the site language's word for Inbox, then the form name
+inbox = "Eingang"                 # written by the first pull, editable
 key = ["organisation", "quelle"]  # optional: refuse a second entry with the same values
+title = "organisation"            # optional: the field a page's file name comes from
 ```
 
-The form itself stays in markdown (`:::form {#melden …}`); config carries only what the scanner must know before it reads any page. The default is `<Inbox>/<form name>/` with `<Inbox>` in the site's language (`Inbox`, `Eingang`, `收件箱`, …), so a site with no `[forms.*]` table still keeps every entry unpublished. The on-hold and rejected folders have localized default names and are overridable (`held = "…"`, `rejected = "…"`); moss creates all three on the first entry, never before.
+The form itself stays in markdown (`:::form {#melden …}`); config carries only what the scanner must know before it reads any page. The scanner reads only what is declared: there is no implicit default, because a default would silently unpublish any existing folder that happens to carry the name, and a change of site language would republish the inbox. Instead, the first pull that receives an entry for a form with no `inbox` writes `[forms.<name>] inbox = "<Inbox in the site's language>"` (`Inbox`, `Eingang`, `收件箱`, …; `-2` if a folder of that name already exists, and the form name appended when the site has several request forms) and creates the folder in the same step, so the declaration and the folder appear together. The on-hold and rejected folders inside it get localized names the same way (`held = "…"`, `rejected = "…"`, written beside `inbox`).
 
-**Not published, by folder.** The scanner already leaves out one kind of folder named in config: a map layer's `source` folder is read but never published (`LeftOut::LayerSource`, `source_edit/policy.rs`). The inbox joins that rule as a second declared source (`LeftOut::FormInbox`), through the same `declared_sources` path the classifier and scanner call; no new exclusion mechanism, no ignore file. The scanner has no other folder-level exclusion: only dot-folders, `node_modules` and per-page `draft: true`, which does not cascade. A per-file `draft: true` is rejected as the gate because the curator would have to delete it after moving the file, and forgetting to is invisible.
+**Not published, by folder.** The scanner already leaves out one kind of folder named in config: a map layer's `source` folder is read but never published (`LeftOut::LayerSource`, `source_edit/policy.rs`). The inbox gets the same treatment (`LeftOut::FormInbox`), but not by joining the layers' `declared_sources`: that list also feeds the published source copy, which adds every file of each declared folder (`emit/archival.rs`), so an inbox there would ship unchecked and rejected entries. A config-owned `unpublished_folders(root) -> Vec<(String, LeftOut)>` returns both kinds and replaces `declared_sources` at its three exclusion callers (the classifier, the scanner, the editor's page-source lookup); the source copy keeps the layers-only list. The first test written is that a source copy leaves out an inbox entry. No ignore file, no new rule kind. The scanner has no other folder-level exclusion: only dot-folders, `node_modules` and per-page `draft: true`, which does not cascade. A per-file `draft: true` is rejected as the gate because the curator would have to delete it after moving the file, and forgetting to is invisible.
 
-A build warns, never fails, when a page outside the inbox links to a page inside it.
+The editor opens inbox pages like any other page, so a curator can correct a typo before publishing. A build warns, never fails, when a page outside the inbox links to a page inside it.
 
 ### 2. The page a form entry becomes
 
 Written once, on the pull that first receives the entry, with `create_new`: a file that exists is never overwritten.
 
-- **Name:** `<received date>-<slug>.md`, the slug from the first text field (or the key's fields when a key is set); `-2`, `-3` on a clash.
+- **Name:** `<received date>-<slug>.md`, the slug from the `title` field, else the key's fields, else `entry-<seq>`; `-2`, `-3` on a clash. Never from an arbitrary first field, which is usually the sender's name and would become a public address once the page is moved.
 - **Frontmatter:** each declared field under its own name, in form order, as quoted YAML strings (a checkbox group as a list); `entry: <seq>`, the entry's number in the log, which ties the file back to its record wherever it moves.
 - **Body:** the form's one long-text field, when it has exactly one; otherwise none.
 - **Left out of the page:** every `email` and `tel` field. Contact details stay in `.moss/data/forms/entries.jsonl`, never in the site's folders, so moving a page can never publish them.
@@ -52,7 +53,7 @@ When a form later names a page template, the fields fill that template through t
 
 ### 3. The key: a second entry with the same values is refused
 
-`key` names the fields that identify what an entry is about (a subject and a source link). On pull, an entry whose normalized key (trimmed, case-folded, a URL without its scheme, `www.` and trailing slash) equals any earlier entry's key of the same form gets no page. The comparison runs against the form's log, not the folder, so it holds wherever the earlier file was moved, renamed or deleted, and against rejected entries too: a rejected report sent again stays rejected until a person looks. The refused entry stays in the log with `same_as: <seq>`, and the Forms tab shows it as "Same as …" with a link to the earlier page.
+`key` names the fields that identify what an entry is about (a subject and a source link). On pull, an entry whose normalized key (trimmed, case-folded, a URL without its scheme, `www.` and trailing slash) equals any earlier entry's key of the same form gets no page. The comparison runs against the form's log, not the folder, so it holds wherever the earlier file was moved, renamed or deleted, and against rejected entries too: a rejected report sent again stays rejected until a person looks. The refused entry stays in the log unchanged (the log holds the service's records and moss never rewrites them); "same as" is derived by the same key rule whenever it is needed, and the Forms tab shows it as "Same as …" with a link to the earlier page.
 
 ### 4. Required fields
 
@@ -61,9 +62,10 @@ Already there: a trailing `*` on a field's label makes it required, and the form
 ### 5. Reasons and the decision log
 
 - **Reason.** A page in the on-hold or rejected folder may carry `reason: "…"` in its frontmatter. The app's Hold and Reject actions ask for it in one line and move the file; a person moving files by hand may leave it out.
-- **Log.** `.moss/data/forms/decisions.jsonl`, append-only, one line per change of place: `{"entry": 12, "form": "melden", "to": "published" | "held" | "rejected" | "inbox" | "gone", "path": "Melder/…md", "at": "<time>", "by": "<who>"}`. Each build and pull finds every page carrying `entry:` and appends a line for each one whose place differs from its last line. `by` is the signed-in moss account's name in the app and the system user's full name on the command line. The time is when moss saw the move, at most one build after it happened; the app watches the folder, so in practice it is seconds.
+- **Log.** `.moss/data/forms/decisions.jsonl`, append-only: `{"entry": 12, "form": "melden", "to": "published" | "held" | "rejected" | "inbox", "path": "Reports/…md", "at": "<time>", "by": "<account>"}`. The app's Publish, Hold and Reject actions append it with `by` the signed-in account, at the moment of the press. A move made by hand in a file manager is appended by the app's folder watcher with `by: null` and `seen_at` instead of `at`; readers deduplicate on `(entry, to, path)`, since two machines on one synced folder may both see it. Builds and pulls write nothing to it: a build would name whoever's machine happened to notice the move, and every machine would append to one synced file.
+- **Where an entry is now** is never read from the log: the Forms tab derives it from the pages that carry `entry:`. The log answers "who published this claim and when" and "did you ever see our report on X"; the folders answer "where is it".
 
-The log is in `.moss/data/` beside the entries, because it names people and is a record, not content. It answers "who published this claim and when" and "did you ever see our report on X" without git, which most site folders do not have.
+The log is in `.moss/data/` beside the entries, because it names people and is a record, not content. It works without git, which most site folders do not have.
 
 ### 6. Visibility defaults
 
@@ -79,7 +81,7 @@ The tab keeps its list of entries. Each entry shows where its page is (In inbox,
 ## What this deletes
 
 - The per-form CSV view (`write_request_views`, `write_view`, `forms_view_path` in `vault/read_back.rs`, their tests, and the "one spreadsheet per form" line in the docs). The pages are the readable form of the entries; the log stays the record. A spreadsheet, when someone wants one, comes from an export in the Forms tab, written on request from the log.
-- The planned "Add as a page" button and its seen/done state file (`<form>.state.json`): designed but never landed; the inbox makes both unnecessary, since the page is written on arrival and its place is its state.
+- The planned "Add as a page" button and its seen/done state file (`<form>.state.json`) exist only in an earlier plan and a prototype that never landed; nothing to remove from the code. The inbox makes both unnecessary, since the page is written on arrival and its place is its state.
 
 ## Not in this proposal
 
