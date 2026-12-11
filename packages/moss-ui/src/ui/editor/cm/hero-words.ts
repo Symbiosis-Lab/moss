@@ -12,8 +12,9 @@ import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
 import {
   HERO_ALIGN, HERO_ALIGNS, HERO_WORDS, isLine,
   type HeroAlignRequest, type HeroWordsAt,
+  type HeroAlign,
 } from '../session/instrument-events';
-import { heroLineWithAlign } from './hero-opener';
+import { fenceLineWith } from '@symbiosis-lab/moss-syntax';
 import { pictureAtCaretField } from './picture-context';
 
 /** `path` is the editor file's project-relative path. */
@@ -64,4 +65,9 @@ export function heroWordsExtension(path: () => string, host: Bus): Extension {
     }
   });
   return plugin;
+}
+
+/** `line` with `align` (absent is the start) as the hero's alignment; unchanged when its attributes run over several lines. */
+export function heroLineWithAlign(line: string, align: HeroAlign): string {
+  return fenceLineWith(line, { remove: ['align'], add: align === 'start' ? undefined : `align=${align}` });
 }

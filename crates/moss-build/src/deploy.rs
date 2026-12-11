@@ -447,6 +447,11 @@ pub fn refuse_publish(folder_path: &str) -> Result<(), String> {
     })
 }
 
+/// A publish needs every data file the build read, or the published pages lack that feature.
+pub fn pack_missing_refusal_text(files: &[String]) -> String {
+    format!("This build is missing data files: {}. Set MOSS_PACK_DIR to a folder that holds them, or reinstall moss, then build again.", files.join(", "))
+}
+
 /// A refused publish: which rule refused it and the text a person reads.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Refusal {
@@ -461,6 +466,8 @@ pub struct Refusal {
 pub enum RefusalKind {
     UnresolvedInputs,
     MissingReferences,
+    /// The build went without data files, so its pages lack a feature.
+    PackMissing,
     DraftsLinked,
     LinksInCloud,
     LinksInFlight,
@@ -558,6 +565,10 @@ pub fn publish_refusal(folder_path: &str) -> Option<Refusal> {
         if !projection.drafts_linked.is_empty() {
             return Some(Refusal::new(RefusalKind::DraftsLinked, drafts_linked_refusal_text(&projection.drafts_linked)));
         }
+    }
+    let missing_packs = records.pack_misses(folder_path);
+    if !missing_packs.is_empty() {
+        return Some(Refusal::new(RefusalKind::PackMissing, pack_missing_refusal_text(&missing_packs)));
     }
     if let Some(promised) = records.promised_dead_links(folder_path) {
         if !promised.in_cloud.is_empty() {

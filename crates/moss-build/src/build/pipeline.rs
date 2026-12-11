@@ -1428,9 +1428,9 @@ fn build_inner(
                         .with_map_assets_hash(map_assets_hash),
                     )
                 }),
-                Err(crate::build::place_map::DecodeError::Pack(error)) => Err(BuildStopped::from(error)),
+                Err(crate::build::place_map::DecodeError::Pack(error)) if !error.is_missing() => Err(BuildStopped::from(error)),
                 Err(error) => {
-                    log::info!("bundled place-map data could not be decoded ({error:?}); omitting maps");
+                    log::info!("place-map data could not be decoded ({error:?}); omitting maps");
                     Ok(None)
                 }
             }

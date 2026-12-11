@@ -509,8 +509,7 @@ mod tests {
         ArticleInfo {
             source_path: String::new(),
             title: String::new(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: String::new(),
             date: None,

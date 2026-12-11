@@ -13,7 +13,7 @@ use super::record::{CopyOutcome, CopyRecord, Handoff, Records, State};
 use super::send::{build_job, Outcome, Sent, INTERRUPTED};
 use super::shape::ShapeOptions;
 use super::signals::{settle_found, DraftCheck, Seen, Standing, StillDraft};
-use crate::build::scan::article_map::ArticleInfo;
+use crate::build::scan::article_bodies::BodiedArticle;
 use crate::plugins::manager::copies::{CopyCall, CopyChannel};
 use crate::plugins::manager::PluginManager;
 use crate::plugins::registry::listed_name;
@@ -30,7 +30,7 @@ pub(super) enum Found {
 }
 
 /// Ask the channel's `find_copy` whether the copy of an uncertain send exists.
-pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, post: &ArticleInfo, shape: &ShapeOptions, site_url: &str) -> Found {
+pub(super) async fn reconcile(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, post: &BodiedArticle<'_>, shape: &ShapeOptions, site_url: &str) -> Found {
     let (job, _) = match build_job(record, channel, post, shape, Op::Find, record.site(site_url), None) {
         Ok(j) => j,
         Err(e) => return Found::Unknown(e),
@@ -251,7 +251,7 @@ pub async fn look<F: Future<Output = Vec<Seen>>>(folder: &Path, manager: &Arc<Pl
 async fn looked_up(manager: &PluginManager, record: &CopyRecord, channel: &CopyChannel, left: &Left, site_url: &str) -> Standing {
     let unknown = Standing::NotSeen { read: 0, named: 0, missing: "answer" };
     let Some(post) = &record.post else { return unknown };
-    match reconcile(manager, record, channel, &post.article, &ShapeOptions::default(), site_url).await {
+    match reconcile(manager, record, channel, &post.bodied(), &ShapeOptions::default(), site_url).await {
         Found::Copy(copy) => copy.url.map_or(unknown, |url| Standing::Published { url }),
         Found::Waiting(draft, said) if draft.id.as_ref() == Some(&left.id) => {
             if draft.scheduled { Standing::Scheduled } else if said.is_some() { Standing::Draft } else { unknown }

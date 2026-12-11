@@ -73,22 +73,26 @@ pub async fn delete_entries(host: &dyn CommandHost, a: PathsArgs) -> Result<(), 
 
 /// The references a delete of `paths` would break, for its confirmation. A
 /// loose document's folder has no links to break. A reference to a file inside
-/// a deleted folder is counted once.
+/// a deleted folder is counted once; a page still in the cloud is listed once.
 pub async fn scan_references_for_delete(
     host: &dyn CommandHost,
     a: PathsArgs,
-) -> Result<Vec<crate::editor::ref_scan::FileReferenceHit>, String> {
-    let Ok(root) = site_root(host) else { return Ok(Vec::new()) };
-    let mut hits = Vec::new();
+) -> Result<crate::editor::ref_scan::ReferenceScan, String> {
+    let mut all = crate::editor::ref_scan::ReferenceScan::default();
+    let Ok(root) = site_root(host) else { return Ok(all) };
     for path in &a.paths {
         let abs = resolve(host, path)?;
         if abs.exists() {
-            hits.extend(crate::editor::ref_scan::scan_project_references_to(&abs, root)?);
+            let scan = crate::editor::ref_scan::scan_project_references_to(&abs, root)?;
+            all.hits.extend(scan.hits);
+            all.in_cloud.extend(scan.in_cloud);
         }
     }
     let mut seen = std::collections::HashSet::new();
-    hits.retain(|h| seen.insert((h.referencing_file.clone(), h.ref_text.clone(), h.line)));
-    Ok(hits)
+    all.hits.retain(|h| seen.insert((h.referencing_file.clone(), h.ref_text.clone(), h.line)));
+    let mut seen = std::collections::HashSet::new();
+    all.in_cloud.retain(|page| seen.insert(page.clone()));
+    Ok(all)
 }
 
 /// Copies a file or folder beside itself under the first free `-2`, `-3`, …

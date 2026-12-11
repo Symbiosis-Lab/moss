@@ -124,8 +124,9 @@ async fn a_sends_lines_are_fixed_words_and_counts() {
     let root = dir.path();
     let mut articles = site(root, &["miravale", "refuses"]);
     for post in articles.articles.values_mut() {
-        (post.title, post.content) = ("planted-7f3 title".into(), "planted-7f3 body\n".into());
+        post.title = "planted-7f3 title".into();
     }
+    crate::build::scan::article_bodies::give_bodies(root, &mut articles, &[("a/", "planted-7f3 body\n", None)]).unwrap();
     let missing: Vec<String> = (0..37).map(|n| format!("https://planted-7f3.example/{n}.png")).collect();
     super::super::test_channel(root, "miravale", &format!("{{ publish_copy: async function () {{ return {{ success: true, copy: {{ handoff: \
         {{ text: 'planted-7f3 draft words', open_url: 'https://social.example.net/planted-7f3/123456789', missing: {} }} }} }}; }} }}", serde_json::json!(missing)));

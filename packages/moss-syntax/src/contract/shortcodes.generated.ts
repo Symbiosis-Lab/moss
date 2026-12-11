@@ -10,6 +10,12 @@ export interface ShortcodeAttrInfo {
   readonly assetKinds?: readonly string[];
   /** True for a bare keyword inserted WITHOUT `=` (e.g. `{scroll}`). Omitted (false) is an ordinary `key=value` attr. */
   readonly flag?: boolean;
+  /** The whole numbers a `key=value` attr takes, `[min, max]`, when an editor can offer them as choices. */
+  readonly range?: readonly [number, number];
+  /** The words a `key=value` attr takes, when they are a closed set. */
+  readonly values?: readonly string[];
+  /** Flags in one group exclude each other; the parser keeps the last written. */
+  readonly group?: string;
 }
 
 export interface ShortcodeInfo {
@@ -22,7 +28,25 @@ export interface ShortcodeInfo {
   readonly canonicalTemplate: string;
   /** False = parses and renders but is never offered to authors (e.g. `apply`). */
   readonly authorable: boolean;
+  /** How the block reads a column count; absent when it takes none. */
+  readonly count?: ShortcodeCountInfo;
 }
+
+export interface ShortcodeCountInfo {
+  /** A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count. */
+  readonly ratio: boolean;
+  /** Words that, written first, give the block its own layout and turn the count off. */
+  readonly layoutWords: readonly string[];
+}
+
+/** Each width word an opening line takes, and the width it sets (`full` is `screen`; `body` is the default). */
+export const WIDTH_TOKENS: readonly (readonly [string, string])[] = [
+  ["body", "body"],
+  ["wide", "wide"],
+  ["page", "page"],
+  ["screen", "screen"],
+  ["full", "screen"],
+];
 
 export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
@@ -43,21 +67,22 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
     name: "gallery",
     attrs: [
-      { name: "per-line" },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "per-line", range: [1, 6] },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
     ],
     canonicalTemplate: "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
     authorable: true,
+    count: { ratio: false, layoutWords: ["rows", "marquee"] },
   },
   {
     name: "hero",
     attrs: [
       { name: "image", assetKinds: ["Image", "Video"] },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
       { name: "alt" },
       { name: "caption" },
       { name: "header" },
@@ -76,15 +101,18 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
     name: "grid",
     attrs: [
-      { name: "per-line" },
-      { name: "wide", flag: true },
-      { name: "page", flag: true },
-      { name: "screen", flag: true },
+      { name: "per-line", range: [1, 6] },
+      { name: "wide", flag: true, group: "width" },
+      { name: "page", flag: true, group: "width" },
+      { name: "screen", flag: true, group: "width" },
       { name: "scroll", flag: true },
+      { name: "collage", flag: true },
+      { name: "rows", values: ["equal"] },
       { name: "label" },
     ],
     canonicalTemplate: "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",
     authorable: true,
+    count: { ratio: true, layoutWords: [] },
   },
   {
     name: "recent",

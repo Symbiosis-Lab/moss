@@ -210,14 +210,11 @@ fn the_article_map_records_the_page_without_the_block() {
     site.build();
 
     assert!(has_block(&site.html("letters/one/index.html")), "the page itself carries the block");
-    let map: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(MossPaths::new(&site.0).article_map()).unwrap()).unwrap();
-    let article = map["articles"]
-        .as_object()
-        .and_then(|articles| articles.values().find(|a| a["source_path"] == "letters/one.md"))
-        .unwrap_or_else(|| panic!("no entry for the letter: {map}"));
-    for field in ["content", "html_content"] {
-        let text = article[field].as_str().unwrap_or_else(|| panic!("no {field}: {article}"));
+    let map = moss_build::build::scan::article_map::ArticleMap::load(&site.0.join(".moss")).unwrap();
+    let article = map.articles.values().find(|a| a.source_path == "letters/one.md").expect("an entry for the letter");
+    let body = map.body_of(article).unwrap();
+    for (field, text) in [("content", Some(body.content.as_str())), ("html_content", body.html_content.as_deref())] {
+        let text = text.unwrap_or_else(|| panic!("no {field}"));
         assert!(text.contains("harbour pavilion"), "{field}: {text}");
         assert!(!text.contains("arrives on Wednesday"), "{field}: {text}");
     }

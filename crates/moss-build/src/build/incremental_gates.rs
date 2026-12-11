@@ -130,6 +130,11 @@ impl LastSeal {
         self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| r.media_settled)
     }
 
+    /// See [`BuildInputs::pack_misses`](crate::build::inputs::BuildInputs::pack_misses).
+    fn went_without_packs(&self) -> bool {
+        self.manifest.as_ref().and_then(|m| m.build_inputs.as_ref()).is_some_and(|r| !r.pack_misses.is_empty())
+    }
+
     /// Whether this build completes what the seal left to later passes, so
     /// nothing it sealed may be carried or kept.
     fn completes_what_the_seal_left(&self) -> bool {
@@ -188,7 +193,8 @@ pub enum ChangeProof {
 
 impl ChangeProof {
     pub fn for_build(trigger: &BuildTrigger, folder: &Path, builder: &str, seal: &LastSeal) -> Self {
-        if kill_switch() {
+        // Pages drawn without a missing pack are carried only until the pack is there.
+        if kill_switch() || seal.went_without_packs() {
             return Self::None;
         }
         match trigger {

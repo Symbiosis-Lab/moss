@@ -23,7 +23,7 @@ fn a_stale_home_map_after_deletion_resolves_the_empty_folder_recipe() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(MossPaths::new(dir.path()).build_dir()).unwrap();
     let map = ArticleMap { pages: [("".into(), "index.md".into())].into(), ..Default::default() };
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     let source = crate::editor::page_source::resolve_page_source("/", dir.path()).unwrap();
     assert_eq!(source.takeover.unwrap().folder_empty, Some(true));
 }

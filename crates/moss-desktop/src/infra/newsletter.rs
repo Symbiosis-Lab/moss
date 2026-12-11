@@ -409,12 +409,13 @@ pub(crate) fn says_draft(page_text: &str) -> bool {
 }
 
 /// The article as the site's last publish built it, or `None` before its first
-/// publish. A newsletter follows its publish, so it mails what the site shows:
+/// publish; an error, naming the publish, when its text cannot be read, so a
+/// draft is never seeded empty. A newsletter follows its publish, so it mails what the site shows:
 /// an edit made while the publish uploaded waits for the next one.
-pub(crate) fn published_for_email(folder_path: &str, source_path: &str) -> Option<ParsedArticle> {
-    let article = moss_build::build::manifest::published_article(std::path::Path::new(folder_path), source_path)?;
+pub(crate) fn published_for_email(folder_path: &str, source_path: &str) -> Result<Option<ParsedArticle>, String> {
+    let Some(article) = moss_build::build::manifest::published_article(std::path::Path::new(folder_path), source_path)? else { return Ok(None) };
     let str_field = |k: &str| article.frontmatter.get(k).and_then(|v| v.as_str()).map(str::to_string);
-    Some(ParsedArticle { title: str_field("title").unwrap_or_default(), description: str_field("description"), body: article.content })
+    Ok(Some(ParsedArticle { title: str_field("title").unwrap_or_default(), description: str_field("description"), body: article.content.clone() }))
 }
 
 /// `[site].math`, read from the same `.moss/config.toml` the web build reads;

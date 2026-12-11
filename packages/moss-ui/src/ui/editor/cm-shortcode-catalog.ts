@@ -30,6 +30,8 @@ export type SlashKey =
   | 'slash.grid.wide_hint'
   | 'slash.grid.scroll_hint'
   | 'slash.grid.label_hint'
+  | 'slash.grid.collage_hint'
+  | 'slash.grid.rows_hint'
   | 'slash.hero.label'
   | 'slash.hero.detail'
   | 'slash.hero.image_hint'
@@ -94,6 +96,8 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.wide_hint': 'width token: body | wide | page | screen',
     'slash.grid.scroll_hint': 'Keep cards on one line; readers scroll sideways',
     'slash.grid.label_hint': 'Name for the scrolling row (screen readers)',
+    'slash.grid.collage_hint': 'The first picture large, the others beside it',
+    'slash.grid.rows_hint': 'equal: every row as tall as the tallest',
     'slash.hero.label': 'Hero',
     'slash.hero.detail': 'Full-width banner with image and text',
     'slash.hero.image_hint': 'path to image file',
@@ -153,6 +157,8 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.wide_hint': 'Breitenwert: body | wide | page | screen',
     'slash.grid.scroll_hint': 'Karten in einer Zeile halten; Lesende scrollen seitlich',
     'slash.grid.label_hint': 'Name der scrollenden Zeile (für Screenreader)',
+    'slash.grid.collage_hint': 'Das erste Bild groß, die anderen daneben',
+    'slash.grid.rows_hint': 'equal: jede Reihe so hoch wie die höchste',
     'slash.hero.label': 'Bildbanner',
     'slash.hero.detail': 'Banner in voller Breite mit Bild und Text',
     'slash.hero.image_hint': 'Pfad zur Bilddatei',
@@ -212,6 +218,8 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.wide_hint': '宽度模式：body | wide | page | screen',
     'slash.grid.scroll_hint': '让卡片排成一行，读者左右滑动查看',
     'slash.grid.label_hint': '这一行的名称（供屏幕阅读器使用）',
+    'slash.grid.collage_hint': '第一张图放大，其余排在旁边',
+    'slash.grid.rows_hint': 'equal：每一排都和最高的一排一样高',
     'slash.hero.label': '首图横幅',
     'slash.hero.detail': '带图片和文字的全宽横幅',
     'slash.hero.image_hint': '图片文件路径',
@@ -271,6 +279,8 @@ export const SLASH_STRINGS: Record<AppLocale, Record<SlashKey, string>> = {
     'slash.grid.wide_hint': '寬度模式：body | wide | page | screen',
     'slash.grid.scroll_hint': '讓卡片排成一行，讀者左右滑動查看',
     'slash.grid.label_hint': '這一行的名稱（供螢幕閱讀器使用）',
+    'slash.grid.collage_hint': '第一張圖放大，其餘排在旁邊',
+    'slash.grid.rows_hint': 'equal：每一排都和最高的一排一樣高',
     'slash.hero.label': '首圖橫幅',
     'slash.hero.detail': '帶圖片和文字的全寬橫幅',
     'slash.hero.image_hint': '圖片檔案路徑',
@@ -571,6 +581,8 @@ const SHORTCODE_PRESENTATION: Record<
       page: 'slash.grid.wide_hint',
       screen: 'slash.grid.wide_hint',
       scroll: 'slash.grid.scroll_hint',
+      collage: 'slash.grid.collage_hint',
+      rows: 'slash.grid.rows_hint',
       label: 'slash.grid.label_hint',
     },
   },

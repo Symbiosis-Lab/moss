@@ -182,7 +182,7 @@ describe('a block whose close the parse has not reached', () => {
   });
 });
 
-describe('a press on a paired fence selects its block', () => {
+describe('a press on a paired fence with no options selects its block', () => {
   const hangOf = (needle: string, nth = 0): HTMLElement => {
     let i = -1;
     for (let k = 0; k <= nth; k++) i = doc().indexOf(needle, i + 1);
@@ -196,41 +196,41 @@ describe('a press on a paired fence selects its block', () => {
     el.dispatchEvent(pointer('pointerup'));
   };
   const picked = (): string => { const r = view.state.selection.main; return doc().slice(r.from, r.to); };
-  const SRC = 'a\n\n:::grid\nx\n:::\n\nb';
+  const SRC = 'a\n\n:::callout\nx\n:::\n\nb';
 
   test('the opening fence selects from its line start to the closing fence end', () => {
     mount(SRC);
-    press(hangOf(':::grid'));
-    expect(picked()).toBe(':::grid\nx\n:::');
+    press(hangOf(':::callout'));
+    expect(picked()).toBe(':::callout\nx\n:::');
   });
   test('the closing fence selects the same range, with the head at the end', () => {
     mount(SRC);
     press(hangOf(':::', 1));
-    expect(picked()).toBe(':::grid\nx\n:::');
+    expect(picked()).toBe(':::callout\nx\n:::');
     expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb'));
   });
   test('nested blocks: each fence selects its own block', () => {
-    mount(':::grid\n::::buttons\nx\n::::\n:::');
+    mount(':::callout\n::::buttons\nx\n::::\n:::');
     press(hangOf('::::buttons'));
     expect(picked()).toBe('::::buttons\nx\n::::');
-    press(hangOf(':::grid'));
-    expect(picked()).toBe(':::grid\n::::buttons\nx\n::::\n:::');
+    press(hangOf(':::callout'));
+    expect(picked()).toBe(':::callout\n::::buttons\nx\n::::\n:::');
   });
   test('a block that ends the document, and one with text right under it', () => {
-    mount('a\n:::grid\nx\n:::');
-    press(hangOf(':::grid'));
-    expect(picked()).toBe(':::grid\nx\n:::');
-    mount(':::grid\nx\n:::\ntail');
-    press(hangOf(':::grid'));
-    expect(picked()).toBe(':::grid\nx\n:::');
+    mount('a\n:::callout\nx\n:::');
+    press(hangOf(':::callout'));
+    expect(picked()).toBe(':::callout\nx\n:::');
+    mount(':::callout\nx\n:::\ntail');
+    press(hangOf(':::callout'));
+    expect(picked()).toBe(':::callout\nx\n:::');
   });
-  test.each(['x\n:::\ny', ':::grid\nx', ':::grid\nx\n::: tail'])('an unpaired fence has no mark to press: %j', (src) => {
+  test.each(['x\n:::\ny', ':::callout\nx', ':::callout\nx\n::: tail'])('an unpaired fence has no mark to press: %j', (src) => {
     mount(src);
     expect(view.dom.querySelector('.cm-hang')).toBeNull();
   });
   test('a press changes no text and adds no undo step; typing then replaces the whole source, one undo restores it', () => {
     mount(SRC);
-    press(hangOf(':::grid'));
+    press(hangOf(':::callout'));
     expect(doc()).toBe(SRC);
     expect(undo(view)).toBe(false);
     view.dispatch(view.state.replaceSelection('Z'));
@@ -241,7 +241,7 @@ describe('a press on a paired fence selects its block', () => {
   test('Backspace and Delete remove the block whole, one undo brings it back', () => {
     for (const k of ['Backspace', 'Delete']) {
       mount(SRC, Infinity, defaultKeymap);
-      press(hangOf(':::grid'));
+      press(hangOf(':::callout'));
       expect(key(k)).toBe(true);
       expect(doc()).toBe('a\n\n\n\nb');
       undo(view);
@@ -250,9 +250,9 @@ describe('a press on a paired fence selects its block', () => {
   });
   test('Shift-arrow extends from the closing end; the opening fence stays the anchor', () => {
     mount(SRC, Infinity, defaultKeymap);
-    press(hangOf(':::grid'));
+    press(hangOf(':::callout'));
     key('ArrowRight', { shiftKey: true });
-    expect(view.state.selection.main.anchor).toBe(doc().indexOf(':::grid'));
+    expect(view.state.selection.main.anchor).toBe(doc().indexOf(':::callout'));
     expect(view.state.selection.main.head).toBe(doc().indexOf('\n\nb') + 1);
   });
   test('copy takes the whole source', () => {
@@ -261,7 +261,7 @@ describe('a press on a paired fence selects its block', () => {
     const event = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), { clipboardData: { clearData() {}, setData(_t: string, text: string) { taken = text; } } });
     let taken = '';
     view.contentDOM.dispatchEvent(event);
-    expect(taken).toBe(':::grid\nx\n:::');
+    expect(taken).toBe(':::callout\nx\n:::');
   });
 });
 

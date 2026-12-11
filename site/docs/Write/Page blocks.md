@@ -32,4 +32,6 @@ The menu has the others too. Type a few letters to narrow it.
 
 A block with sample text can be edited in place. Put the cursor on an empty line inside a grid, press **+**, and choose **Cell** to add another cell.
 
-For gallery columns, callout types or where text sits on a hero, see [[Writing syntax|block options]].
+Press the `:::` beside a grid, gallery or hero to change its options, such as **Per line** and **Width**. Press the `>` beside a callout to change its kind.
+
+For where text sits on a hero and the other options, see [[Writing syntax|block options]].

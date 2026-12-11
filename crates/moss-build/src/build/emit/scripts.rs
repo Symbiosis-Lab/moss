@@ -403,7 +403,12 @@ impl ScriptAssets {
             }
             let bytes = match bytes {
                 Some(bytes) => bytes.as_slice(),
-                None => script.bytes().map_err(|e| e.to_string())?,
+                None => match script.bytes() {
+                    Ok(bytes) => bytes,
+                    // Left out; the build seals the miss.
+                    Err(e) if e.is_missing() => continue,
+                    Err(e) => return Err(e.to_string()),
+                },
             };
             BuildContext::for_render(output_dir, pending)
                 .emit(

@@ -1713,6 +1713,9 @@ fn extract_with_state(
                     classes.insert(0, "moss-accordion".to_string());
                     extra_attrs.push_str(&format!(r#" data-accordion="{name}""#));
                 }
+                if parsed.center {
+                    extra_attrs.push_str(r#" data-text-align="center""#);
+                }
                 let open = render_div_open(&classes, parsed.id.as_deref(), parsed.width, Some(&extra_attrs));
                 push_wrapped_div(&mut output, &mut inserted, &mut seen, &open, body_processed);
                 if let Some(name) = &accordion {

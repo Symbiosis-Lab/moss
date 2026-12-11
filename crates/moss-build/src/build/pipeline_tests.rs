@@ -7220,13 +7220,13 @@ fn a_generation_keeps_its_renders_article_map() {
     let (_, _, _, sealed) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
 
     let paths = crate::moss_paths::MossPaths::new(&dir);
-    let kept = crate::build::manifest::publish_view::read_articles(&paths.generations_dir(), sealed.generation_id())
+    let kept = crate::build::scan::article_map::ArticleMap::from_generation(&paths, sealed.generation_id())
         .expect("the generation's article map is kept beside it");
     assert!(kept.articles.values().any(|a| a.source_path == "note.md" && a.title == "Note"));
 
     fs::write(dir.join("note.md"), "---\ntitle: Renamed\n---\nText\n").unwrap();
     let (_, _, _, next) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
-    let first = crate::build::manifest::publish_view::read_articles(&paths.generations_dir(), sealed.generation_id()).unwrap();
+    let first = crate::build::scan::article_map::ArticleMap::from_generation(&paths, sealed.generation_id()).unwrap();
     assert!(first.articles.values().any(|a| a.source_path == "note.md" && a.title == "Note"), "the next render leaves the first record alone");
     // The record is the render's own file under a second name, not a second write.
     #[cfg(unix)]

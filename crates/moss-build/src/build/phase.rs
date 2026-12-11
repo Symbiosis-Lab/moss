@@ -286,15 +286,31 @@ pub struct BuildTelemetry {
     pub cpu_at_start_ms: Option<u64>,
     /// The problems reported inside this build, apart from any other build's.
     pub(crate) problems: super::cli_output::BuildProblems,
+    /// The data files this build went without, once each, as file names.
+    pub(crate) pack_misses: Vec<String>,
 }
 
 impl Default for BuildTelemetry {
     fn default() -> Self {
         Self {
             started_at: chrono::Utc::now(), nested_started_at: None, passes: 0, phases: Vec::new(), counts: Vec::new(),
-            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms), problems: Default::default(),
+            cpu_at_start_ms: super::record::usage().map(|u| u.cpu_ms), problems: Default::default(), pack_misses: Vec::new(),
         }
     }
+}
+
+/// Notes a data file the build in scope went without; outside a build there is nothing to note.
+pub(crate) fn record_pack_miss(file: String) {
+    if let Some(c) = current_collector() {
+        if let Ok(mut t) = c.lock() {
+            if !t.pack_misses.contains(&file) { t.pack_misses.push(file); }
+        }
+    }
+}
+
+/// The data files the build in scope went without so far.
+pub(crate) fn pack_misses() -> Vec<String> {
+    current_collector().and_then(|c| c.lock().ok().map(|t| t.pack_misses.clone())).unwrap_or_default()
 }
 
 pub fn begin_pass() {

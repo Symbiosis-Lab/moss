@@ -439,8 +439,7 @@ mod tests {
         ArticleInfo {
             source_path: source_path.into(),
             title: String::new(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: url_path.into(),
             date: None,
@@ -582,7 +581,7 @@ mod tests {
         let mut map = ArticleMap::new();
         map.pages
             .insert("research/".to_string(), "Research/Research.md".to_string());
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         let result = resolve_url_for_file_inner(
             "Research/Research.md",
@@ -605,7 +604,7 @@ mod tests {
 
         let mut map = ArticleMap::new();
         map.pages.insert(String::new(), "index.md".to_string());
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         let result =
             resolve_url_for_file_inner("index.md", folder_path, &served(folder_path)).unwrap();
@@ -626,7 +625,7 @@ mod tests {
         let mut map = ArticleMap::new();
         map.pages
             .insert("posts/".to_string(), "posts/index.md".to_string());
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         let result = resolve_url_for_file_inner("posts/index.md", folder_path, &served(folder_path))
             .unwrap();
@@ -643,7 +642,7 @@ mod tests {
         let moss_dir = folder_path.join(".moss");
         fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).unwrap();
 
-        ArticleMap::new().save(&moss_dir).unwrap();
+        ArticleMap::new().save_linked(&moss_dir).unwrap();
 
         let result = resolve_url_for_file_inner("ghost/Ghost.md", folder_path, &served(folder_path))
             .unwrap();
@@ -745,7 +744,7 @@ mod tests {
             "footer/".to_string(),
             make_article("footer.md", "footer/"),
         );
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         assert_eq!(
             resolve_url_for_file_inner("footer.md", folder_path, &served(folder_path)).unwrap(),
@@ -777,7 +776,7 @@ mod tests {
             "footer-blog/".to_string(),
             make_article("footer-blog.md", "footer-blog/"),
         );
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         assert_eq!(
             resolve_url_for_file_inner("docs/footer.md", folder_path, &served(folder_path))
@@ -848,7 +847,7 @@ mod tests {
         let mut map = ArticleMap::new();
         map.dir_overrides
             .insert("图片".to_string(), "image".to_string());
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         assert_eq!(
             resolve_url_for_folder_inner("图片", folder_path).unwrap(),
@@ -932,7 +931,7 @@ mod tests {
         let mut map = ArticleMap::new();
         map.dir_overrides
             .insert("图片".to_string(), "image".to_string());
-        map.save(&moss_dir).unwrap();
+        map.save_linked(&moss_dir).unwrap();
 
         assert_eq!(
             super::resolve_expected_url_for_file("图片/cat.md", folder_path),

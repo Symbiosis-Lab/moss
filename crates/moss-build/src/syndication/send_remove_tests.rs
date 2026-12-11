@@ -15,7 +15,7 @@ fn page(root: &Path, syndicated: &[&str]) -> (Records, ArticleMap) {
     let listed = syndicated.iter().map(|u| format!("\"{u}\"")).collect::<Vec<_>>().join(", ");
     std::fs::write(root.join(SOURCE), format!("---\ntitle: A\nsyndicate: [social]\nsyndicated: [{listed}]\n---\nBody.\n")).unwrap();
     std::fs::create_dir_all(crate::moss_paths::MossPaths::new(root).build_dir()).unwrap();
-    articles.save(&root.join(".moss")).unwrap();
+    articles.save_linked(&root.join(".moss")).unwrap();
     (records, articles)
 }
 

@@ -118,7 +118,7 @@ const STUBS: Record<string, string> = {
         // The delete flow's reference scan resolves into the open modal: no
         // hits, so its Move to Trash button trashes. The command it then runs
         // is the batch one for N = 1 too.
-        if (name === 'scanReferencesForDelete') return ok([]);
+        if (name === 'scanReferencesForDelete') return ok({ hits: [], in_cloud: [] });
         if (name === 'deleteEntries') return ok(null);
         // The template list is per-mount fixture data: a gate that mounts
         // with zero templates and one that mounts with N read the same stub.

@@ -4,7 +4,8 @@
 //! same function's result into the page, so the migrated page is the page the
 //! build already drew. Openers only: nothing here reads a block's body or a file.
 
-use crate::ast::attrs::{gather_multi_line_attrs, match_width_token, parse_attrs_spanned};
+use crate::ast::attrs::{gather_multi_line_attrs, parse_attrs_spanned};
+use crate::media::match_width_token;
 use crate::contract::retired::{self, Retired, RetiredKind};
 use std::ops::Range;
 

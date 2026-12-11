@@ -22,6 +22,8 @@ import { hangsOnLine, indicatorEndingAt, isFence, wholeOnLine, type Hang } from 
 import { blockEmbedOnLine, blockEmbedsIn, embedAsLink } from './cm/embed/embed-lines';
 import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { gripDragExtension } from './cm/grip-drag';
+import { openBlockOptions } from './cm/block-options';
+import { calloutEntries } from './cm-callout';
 import type { SyntaxNode } from './cm-markdown-style';
 import { columnsOf, indentOf, itemOnLine, markerColumn, type Tree } from './cm-lists';
 import { wrapSelection, detectToggle } from './selection-toolbar';
@@ -780,6 +782,7 @@ function openIndicatorMenu(view: EditorView, anchor: HTMLElement, lineFrom: numb
       entry('heading-3', t('indicator.heading', { level: '3' }), { kind: 'heading', level: 3 }),
       entry('paragraph', t('indicator.paragraph'), PARAGRAPH),
       entry('quote', t('indicator.quote'), { kind: 'quote' }),
+      ...(clicked === 'quote' ? calloutEntries(view, lineFrom) : []),
     ],
     position: { kind: 'below', anchor },
     outsideAnchor: anchor,
@@ -833,7 +836,7 @@ function selectRange(view: EditorView, from: number, to: number): void {
   view.focus();
 }
 
-/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence selects its whole block, a tile opens its embed's popover. */
+/** The caret goes to the text start of the pressed indicator's line and a heading's or quote's indicator opens the line-type menu; a fence opens its block's options, or selects the block when it has none; a tile opens its embed's popover. */
 function pressIndicator(view: EditorView, el: HTMLElement): void {
   const pos = view.posAtDOM(el);
   const hangs = hangsOnLine(view.state, pos);
@@ -843,6 +846,7 @@ function pressIndicator(view: EditorView, el: HTMLElement): void {
   if (view.state.readOnly) return;
   if (isFence(h)) {
     const block = blockOfFence(view.state, pos);
+    if (block && openBlockOptions(view, el, block.from)) return;
     if (block) selectRange(view, view.state.doc.lineAt(block.from).from, view.state.doc.lineAt(block.closeFrom).to);
     return;
   }

@@ -1597,7 +1597,14 @@ pub(crate) fn gc(mp: &crate::moss_paths::MossPaths, _token: &crate::build::lifec
             .map_err(|error| format!("original identities unreadable: {error}"))? {
             referenced_oids.extend(receipt.images.into_values().map(|original| original.oid));
         }
+        // The article bodies this generation's map names. They were stored
+        // before the map was sealed, which this sweep cannot overlap: it holds
+        // the cache lease (`_token`), and a build holds it until it is sealed.
+        let articles = crate::build::manifest::publish_view::articles_path(&mp.generations_dir(), &generation);
+        referenced_oids.extend(crate::build::scan::article_bodies::shard_oids_in(&articles)?.unwrap_or_default());
     }
+    // The latest build's map, which no generation holds yet while it is built.
+    referenced_oids.extend(crate::build::scan::article_bodies::shard_oids_in(&mp.article_map())?.unwrap_or_default());
     let page_sources_path = mp.cache_page_sources();
     let page_sources = page_sources::read(&page_sources_path).map_err(|e| unreadable(&page_sources_path, e))?;
     let mut condemned_records: Vec<PathBuf> = Vec::new();

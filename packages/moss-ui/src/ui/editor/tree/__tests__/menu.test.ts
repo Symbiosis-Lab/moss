@@ -30,7 +30,7 @@ const {
   mockRevealEntry: vi.fn(),
   mockDuplicateEntry: vi.fn(),
   mockCreateFile: vi.fn(),
-  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
   mockCleanReferencesAndDelete: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   mockCreateFolder: vi.fn(),
   mockMoveEntries: vi.fn(),
@@ -1180,7 +1180,7 @@ describe('context menu actions on the vault operations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
     mockCleanReferencesAndDelete.mockResolvedValue({ status: 'ok', data: null });
     registry = new EntryRegistry();
     fileTree = new FileTree(registry);
@@ -1245,7 +1245,7 @@ describe('context menu actions on the vault operations', () => {
   test('deleting an empty folder that other pages link to opens the disclosure directly', async () => {
     mockScanReferencesForDelete.mockResolvedValue({
       status: 'ok',
-      data: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3, in_cloud: false }],
+      data: { hits: [{ referencing_file: `${PROJECT_ROOT}/index.md`, ref_text: '[[assets]]', line: 3 }], in_cloud: [] },
     });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
@@ -1370,7 +1370,7 @@ describe('context menu actions on the vault operations', () => {
     expect(document.querySelectorAll('.moss-modal--delete-confirm').length).toBe(1);
 
     answerDelete('cancel');
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
   });
 
   test('reveal menu item calls revealEntry with the path', async () => {

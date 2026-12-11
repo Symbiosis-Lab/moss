@@ -420,6 +420,12 @@ pub fn already_served_message(owner: Option<&OwnerRecord>) -> String {
 /// a caller can tell the two apart without parsing stderr.
 pub const ALREADY_SERVED_EXIT_CODE: i32 = 3;
 
+/// The `moss build` exit code for "the site was written, but without a data
+/// file it needs": a job that uploads the output with another tool reads it
+/// as its check before publishing. Each file is named on stderr as
+/// `moss: pack-missing <file>`.
+pub const PACK_MISSING_EXIT_CODE: i32 = 4;
+
 /// The vault `site_dir` currently resolves to — a folder's identity for
 /// ownership purposes is its vault root, not whichever generation the cell
 /// happens to be pointing a server at right now. [`acquire_for_site_dir`]
