@@ -1351,4 +1351,34 @@ mod tests {
             .unwrap();
         registered.assert_async().await;
     }
+
+    #[tokio::test]
+    async fn a_refused_site_is_retried_without_it_and_the_name_is_bought_parked() {
+        let dir = moss_folder("example.com");
+        let path = dir.path().to_str().unwrap();
+        let mut server = mockito::Server::new_async().await;
+        let refused = server
+            .mock("POST", "/api/domains/register")
+            .match_body(with_site("s1"))
+            .with_status(403)
+            .with_body(r#"{"error":"Not authorized"}"#)
+            .expect(1)
+            .create_async()
+            .await;
+        let retried = register_mock(
+            &mut server,
+            mockito::Matcher::JsonString(
+                serde_json::json!({ "payment_intent_id": "pi_1", "registrant": registrant() }).to_string(),
+            ),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600}"#,
+        )
+        .await;
+        let client = seta_client(&server);
+        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+            .await
+            .unwrap();
+        assert!(result.registered && !result.attached);
+        refused.assert_async().await;
+        retried.assert_async().await;
+    }
 }

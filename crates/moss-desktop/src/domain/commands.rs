@@ -445,10 +445,15 @@ pub(crate) async fn register_and_record(
     let site_id = folder
         .and_then(|f| super::config::get_domain_config(f).ok())
         .and_then(|c| c.site_id);
-    let result = client
-        .register_domain(domain, payment_id, registrant, site_id.as_deref())
-        .await
-        .map_err(|e| format!("Domain registration failed: {}", e))?;
+    let mut registered = client.register_domain(domain, payment_id, registrant, site_id.as_deref()).await;
+    // A 403 with a site id means the folder's site belongs to another account;
+    // the server refused before touching the payment, so the same purchase
+    // goes again without it and the link call follows as for any parked name.
+    if site_id.is_some() && matches!(registered, Err(SetaError::Api { status: 403, .. })) {
+        log::warn!(target: "domain", "The server refused the folder's site for {}; buying without it", domain);
+        registered = client.register_domain(domain, payment_id, registrant, None).await;
+    }
+    let result = registered.map_err(|e| format!("Domain registration failed: {}", e))?;
     if result.registered {
         if let Some(folder) = folder {
             // Order matters: a changed domain clears the observation, so the attach is recorded after it.
