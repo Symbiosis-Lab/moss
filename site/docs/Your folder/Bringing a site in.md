@@ -11,8 +11,6 @@ translationKey: docs-start-from-matters
 
 moss copies a site's pages and pictures into a folder. The old site stays as it is.
 
-![[folder-to-site.html]]
-
 ## From an address
 
 In moss
