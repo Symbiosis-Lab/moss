@@ -52,6 +52,8 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 <video class="app-clip on-dark" src="/assets/app/change-host.en.dark.mp4" poster="/assets/app/change-host.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
 </figure>
 
+For **Your own server**, one you sign in to over SSH, type the sign-in, such as deploy@example.com. Press **Trust** if moss asks about a server it hasn't seen, and **Connect** to add moss's key to the server.
+
 Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss, write to hi@symbiosis-lab.org.
 
 A new host gives your site a new address, unless you use [[Address|your own domain]].
