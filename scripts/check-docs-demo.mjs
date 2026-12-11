@@ -819,7 +819,11 @@ async function openWindow(browser, engine, { locale = 'en', width = WINDOW_WIDTH
   }
   await page.goto(new URL(path, base).href, { waitUntil: 'load' });
   if (!hold) await page.waitForSelector('moss-window-demo');
-  if (settle) await windowDone(page);
+  if (settle) {
+    // The window loads only when it nears the viewport, as a reader scrolling to it would bring it.
+    await page.evaluate(() => document.querySelector('moss-window-demo').scrollIntoView({ block: 'center' }));
+    await windowDone(page);
+  }
   return { page, path, release };
 }
 
