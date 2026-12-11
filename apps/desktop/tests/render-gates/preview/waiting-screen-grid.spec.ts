@@ -447,15 +447,21 @@ test.describe("full-window screen — grid alignment", () => {
   test("a screen that does not own the window leaves the titlebar alone", async ({ page }) => {
     // page-pending is up for a second or two while one page builds; the
     // chrome stays live and the screen keeps to the preview's own slot.
+    let loads = 0;
+    page.on("framenavigated", (frame) => { if (frame === page.mainFrame()) loads++; });
     await open(page);
+    const loadsAfterOpen = loads;
     await render(page, { state: "page-pending", stageText: "", platform: "win" });
     const g = await windowGeometry(page);
     expect(g.overlay.top).toBeGreaterThan(0);
-    // The Edit button transitions `all`, visibility included, from the
-    // window-owning screen the harness opened on.
+    // A reload would bring back the window-owning screen the harness opened
+    // on, which hides the Edit button: count loads so a red names it.
     await expect
-      .poll(() => page.evaluate(() => getComputedStyle(document.getElementById("moss-edit-button")!).visibility))
-      .toBe("visible");
+      .poll(async () => ({
+        visibility: await page.evaluate(() => getComputedStyle(document.getElementById("moss-edit-button")!).visibility),
+        loads,
+      }))
+      .toEqual({ visibility: "visible", loads: loadsAfterOpen });
   });
 
   test("nothing overflows the overlay in any locale, including the narrow case", async ({ page }) => {
