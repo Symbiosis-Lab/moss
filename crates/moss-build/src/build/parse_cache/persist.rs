@@ -601,9 +601,11 @@ struct Written {
 }
 
 fn write_locked(dir: &Path, generation: &str, cache: &ParseCache) -> std::io::Result<Written> {
+    // allow:raw_write the parse-cache memo's own directory, never staging
     std::fs::create_dir_all(dir)?;
     // Append, index and removal under one lock: two writers' appends must not
     // interleave, nor one remove the data file the other's index names.
+    // allow:raw_write an empty lock file, held open for the save
     let lock = std::fs::File::create(dir.join("parse-cache.lock"))?;
     lock.lock()?;
     let current = FILE.read::<Index>(dir).filter(|i| std::fs::metadata(data_path(dir, i.data_id)).is_ok_and(|m| m.len() >= i.data_len));
@@ -623,6 +625,7 @@ fn write_locked(dir: &Path, generation: &str, cache: &ParseCache) -> std::io::Re
     let (data_id, mut data_len, mut file) = match &current {
         Some(i) if !fresh => {
             index_entries.extend(kept.iter().filter_map(|(path, entry)| on_file(entry).map(|k| ((*path).clone(), k.offset, k.len))));
+            // allow:raw_write appended in place; the index names only bytes written before it
             let mut file = std::fs::OpenOptions::new().write(true).open(data_path(dir, i.data_id))?;
             file.set_len(i.data_len)?;
             file.seek(std::io::SeekFrom::End(0))?;
@@ -631,6 +634,7 @@ fn write_locked(dir: &Path, generation: &str, cache: &ParseCache) -> std::io::Re
         _ => {
             to_write.extend(encode(&kept));
             let data_id = uuid::Uuid::new_v4().as_u64_pair().0;
+            // allow:raw_write a data file under a new id; no index names it until written
             (data_id, 0, std::fs::File::create(data_path(dir, data_id))?)
         }
     };
@@ -660,6 +664,7 @@ fn write_locked(dir: &Path, generation: &str, cache: &ParseCache) -> std::io::Re
     for stale in std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()) {
         let name = stale.file_name().and_then(|n| n.to_str()).unwrap_or_default();
         if name.starts_with("parse-cache.") && name.ends_with(".data") && stale != ours {
+            // allow:unlink a parse-cache data file the index no longer names, never staging
             let _ = std::fs::remove_file(&stale);
         }
     }
