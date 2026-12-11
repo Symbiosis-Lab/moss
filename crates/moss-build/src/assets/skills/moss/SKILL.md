@@ -205,7 +205,7 @@ Never hand-apply a rewrite `moss migrate` offers: run it, so it saves a version 
 - A button that sends or waits changes the moment it is pressed and shows moss's loading state until the answer comes; a form the theme writes itself uses moss's button for it. See `moss guide authoring`, "A press answers at once".
 - A refused press says why: each missing field's reason beside it, focus on the first, the status line naming the rest; never a disabled button or the browser's bubble alone. A form a theme or plugin draws adds `data-moss-check`. See `moss guide authoring`, "A refused press says why".
 - Images and media use the standard form: `![](photo.jpg)`, written as a path relative to the page. Wikilinks (`![[photo.jpg]]`) work too and find the file by name. Either way moss resolves the file, so never write a site-absolute or `https://` address for a file in the folder.
-- Links to pages keep the form you wrote: a relative path or a wikilink, which moss resolves to each page's own relative address. Never rewrite them as site-absolute or `https://` addresses, and select a built link by that relative form (`principles/`, `../about/`), not by a leading slash.
+- Links to pages keep the form you wrote: a relative path or a wikilink, which moss resolves to each page's own relative address. Never rewrite them as site-absolute or `https://` addresses, and select a body link by that relative form (`principles/`, `../about/`), not by a leading slash. Links in slot files such as `footer.md` build site-absolute (`/collections/`).
 - A deck (standfirst) is a `> blockquote` as the first thing in the body. moss
   injects the title itself, so the deck sits directly under it — do not write a
   `# Title` above the blockquote to position it.
