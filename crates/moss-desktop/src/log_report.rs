@@ -29,7 +29,7 @@ pub mod stream;
 use std::path::Path;
 
 use crate::diagnostics::RingEntry;
-use crate::log_maintenance::find_most_recent_rotated_log;
+use crate::log_maintenance::{find_most_recent_rotated_log, LOG_FILENAME};
 pub use signing::{pick_recent_identity, resolve_signing_root, send_logs_available, SigningRoot};
 
 /// Upload tail budget: keep the most-recent ~0.75 MB of the composed log.
@@ -101,7 +101,7 @@ pub fn read_log_content(log_dir: &Path) -> Result<String, String> {
         }
     };
 
-    push(&log_dir.join("moss.log"))?;
+    push(&log_dir.join(LOG_FILENAME))?;
     if let Some(rotated) = find_most_recent_rotated_log(log_dir).filter(|path| {
         std::fs::metadata(path)
             .and_then(|m| m.modified())
