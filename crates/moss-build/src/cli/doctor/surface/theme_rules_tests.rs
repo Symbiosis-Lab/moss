@@ -68,6 +68,20 @@ fn a_class_a_script_adds_is_reported_as_possibly_scripted() {
     assert_eq!(found[0].scripted, vec!["is-open".to_string()]);
 }
 
+/// A theme's open-menu rules, keyed on the states moss's own menu script sets,
+/// against moss's nav markup and the site script moss ships.
+#[test]
+fn the_open_menu_states_moss_sets_do_not_hide_a_live_rule() {
+    let nav = "<html><body><nav><button class=\"mobile-menu-button\" onclick=\"toggleMobileMenu()\" aria-label=\"Menu\" aria-expanded=\"false\" aria-controls=\"nav-links\"></button><div class=\"nav-links\" id=\"nav-links\"><a href=\"/\">Home</a></div></nav></body></html>";
+    let dir = site(&[("index.html", nav)], None);
+    std::fs::create_dir_all(dir.path().join("_moss/js")).unwrap();
+    std::fs::write(dir.path().join("_moss/js/theme.js"), include_str!("../../../assets/js/theme.js")).unwrap();
+    let css = ".nav-links.mobile-open { x: 1 }\n.mobile-menu-button[aria-expanded=\"true\"] .bar { x: 1 }\n.mobile-menu-button[aria-expanded='true'] { x: 1 }\n.gone.mobile-open { x: 1 }\n";
+    let ThemeRules::Checked { unmatched, .. } = check(&[("style.css".to_string(), css.to_string())], dir.path()) else { panic!("pages were built") };
+    let selectors: Vec<&str> = unmatched.iter().map(|r| r.selector.as_str()).collect();
+    assert_eq!(selectors, vec![".mobile-menu-button[aria-expanded=\"true\"] .bar", ".gone.mobile-open"]);
+}
+
 #[test]
 fn a_selector_the_matcher_cannot_parse_is_never_reported() {
     assert!(unmatched(".x:unknown-thing(1) { x: 1 }", &[("index.html", PAGE)], None).is_empty());
@@ -89,6 +103,10 @@ fn static_form_strips_what_a_static_page_cannot_show() {
     assert_eq!(form("[title=\"a:hover\"]").as_deref(), Some("[title=\"a:hover\"]"));
     assert_eq!(form("p:first-child").as_deref(), Some("p:first-child"));
     assert_eq!(form(".peer\\:checked").as_deref(), Some(".peer\\:checked"));
+    assert_eq!(form("button[aria-expanded=\"true\"] > span").as_deref(), Some("button > span"));
+    assert_eq!(form("[aria-pressed=true]").as_deref(), Some("*"));
+    assert_eq!(form("a[aria-current=\"page\"]").as_deref(), Some("a[aria-current=\"page\"]"));
+    assert_eq!(form("li:not([aria-selected=\"true\"])"), None);
 }
 
 #[test]

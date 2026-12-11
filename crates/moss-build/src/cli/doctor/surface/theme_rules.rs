@@ -7,7 +7,9 @@
 //! `::before`), then run real selector matching against every built page. A
 //! selector the matcher cannot parse, or one whose stripped form would be
 //! wrong (a state inside `:not(…)`), counts as matching, so an unfamiliar
-//! syntax is never reported as dead.
+//! syntax is never reported as dead. A class moss's own site scripts add
+//! (the open menu's `mobile-open`) and an ARIA state a script flips
+//! (`aria-expanded`) are states too, stripped the same way.
 //!
 //! A script can add the class later (`classList.add("is-open")`). A rule that
 //! matches nothing but names something a built script also mentions is
@@ -86,6 +88,11 @@ const STATE_PSEUDO_CLASSES: &[&str] = &[
     "required", "optional", "target", "target-within", "user-invalid", "user-valid", "valid", "visited",
 ];
 
+/// ARIA attributes a script flips as the reader interacts, so a built page
+/// carries only their resting value. `aria-current` is not one: the build
+/// writes it.
+const STATE_ARIA: &[&str] = &["aria-checked", "aria-expanded", "aria-pressed", "aria-selected"];
+
 /// Pseudo-elements CSS2 wrote with one colon.
 const LEGACY_PSEUDO_ELEMENTS: &[&str] = &["before", "after", "first-line", "first-letter"];
 
@@ -110,6 +117,15 @@ struct Reach {
 
 /// Check every theme stylesheet against the pages built into `site`.
 pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
+    // moss keeps its site scripts under `_moss/`, which the page walk skips.
+    let moss_scripts: Vec<String> = walkdir::WalkDir::new(site.join("_moss"))
+        .follow_links(true)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|e| matches!(e.path().extension().and_then(|x| x.to_str()), Some("js" | "mjs")))
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    let live_classes = classes_added(&moss_scripts);
     let mut pending: Vec<Pending> = Vec::new();
     let mut reach: Vec<Reach> = Vec::new();
     for (path, css) in sheets {
@@ -125,7 +141,7 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
             let mut unknown = false;
             let line = css[..rule.start].matches('\n').count() + 1;
             for one in split_top_level(&selector, ',') {
-                let parse = |s: &str| static_form(s).and_then(|s| Selector::parse(&s).ok());
+                let parse = |s: &str| live_form(s, &live_classes).and_then(|s| Selector::parse(&s).ok());
                 let Some(full) = parse(one) else {
                     unknown = true;
                     continue;
@@ -179,14 +195,7 @@ pub fn check(sheets: &[(String, String)], site: &Path) -> ThemeRules {
     if pages == 0 {
         return ThemeRules::NoBuild;
     }
-    // Site scripts sit under `_moss/` too, which the page walk skips.
-    for entry in walkdir::WalkDir::new(site.join("_moss")).follow_links(true).into_iter().filter_map(Result::ok) {
-        if matches!(entry.path().extension().and_then(|x| x.to_str()), Some("js" | "mjs")) {
-            if let Ok(js) = std::fs::read_to_string(entry.path()) {
-                scripts.insert(js);
-            }
-        }
-    }
+    scripts.extend(moss_scripts);
 
     let scripts = scripts.into_iter().collect::<Vec<_>>().join("\n");
     let unmatched = pending
@@ -242,6 +251,30 @@ pub(super) fn built_page(entry: &walkdir::DirEntry) -> Option<Html> {
     page.select(&REDIRECT).next().is_none().then_some(page)
 }
 
+/// The class names `scripts` pass as string literals to `classList.add` or
+/// `classList.toggle`.
+fn classes_added(scripts: &[String]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for js in scripts {
+        for call in ["classList.add(", "classList.toggle("] {
+            for (at, _) in js.match_indices(call) {
+                let args = js.get(at + call.len()..).unwrap_or_default();
+                let args = args.split(')').next().unwrap_or_default();
+                for arg in args.split(',') {
+                    let arg = arg.trim();
+                    match arg.chars().next() {
+                        Some(q @ ('"' | '\'')) if arg.len() > 1 && arg.ends_with(q) => {
+                            out.insert(arg.get(1..arg.len() - 1).unwrap_or_default().to_string());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Whether a script names `name`, counting `data-foo-bar` as `dataset.fooBar`.
 fn script_mentions(scripts: &str, name: &str) -> bool {
     if mentions(scripts, name) {
@@ -269,10 +302,30 @@ fn script_mentions(scripts: &str, name: &str) -> bool {
 /// empty becomes `*`. `None` when a state sits inside a functional
 /// pseudo-class (`:not(:hover)`), whose stripped form would match differently.
 pub(super) fn static_form(selector: &str) -> Option<String> {
+    live_form(selector, &BTreeSet::new())
+}
+
+/// [`static_form`] that also removes `live_classes`, the classes moss's own
+/// scripts add at runtime (the open phone menu's `mobile-open`).
+fn live_form(selector: &str, live_classes: &BTreeSet<String>) -> Option<String> {
     let chars: Vec<char> = selector.chars().collect();
     let mut cut: Vec<(usize, usize)> = Vec::new();
     let mut nested_state = false;
     syntax_chars(&chars, |i, c, depth| {
+        if c == '.' || c == '[' {
+            let end = ident_end(&chars, i + 1);
+            let name = chars[i + 1..end].iter().collect::<String>();
+            let state = if c == '.' { live_classes.contains(&name) } else { STATE_ARIA.contains(&name.to_ascii_lowercase().as_str()) };
+            if !state {
+                return None;
+            }
+            if depth > 0 {
+                nested_state = true;
+            }
+            let end = if c == '.' { end } else { attribute_end(&chars, end) };
+            cut.push((i, end));
+            return None;
+        }
         if c != ':' {
             return None;
         }
@@ -319,6 +372,23 @@ pub(super) fn static_form(selector: &str) -> Option<String> {
     }
     out.extend(&chars[at..]);
     Some(out.trim().to_string())
+}
+
+/// One past the `]` that closes the attribute selector whose name ends at `from`.
+fn attribute_end(chars: &[char], from: usize) -> usize {
+    let mut quote = None;
+    let mut i = from;
+    while i < chars.len() {
+        match (quote, chars[i]) {
+            (_, '\\') => i += 1,
+            (Some(q), c) if c == q => quote = None,
+            (None, '"' | '\'') => quote = Some(chars[i]),
+            (None, ']') => return i + 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    chars.len()
 }
 
 /// Byte spans of the `:not(...)` groups of `selector`.

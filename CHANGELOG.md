@@ -79,6 +79,7 @@ All notable changes to moss will be documented here.
 - The domain panel no longer asks the server for a Domain Connect link for a domain bought through moss, which the server refuses on every check.
 - `moss doctor --surface` and `--simplify` run while a preview is serving the folder, reading the build that preview serves, instead of failing because the folder is already served.
 - On a phone, a tap on a row of a listing in the footer (`![[folder/|style:list]]` in `footer.md`) opens that row. Each row's link reached 16px past its box into the next row, and Safari gave the tap to the next row's link; the link is now its own 44px-tall box, so rows never overlap, also when a theme sets the card to `display: contents`.
+- `moss doctor --surface` no longer lists a theme's open-menu rule as matching nothing: a class moss's own site script adds (`.nav-links.mobile-open`) and an ARIA state a script flips (`[aria-expanded="true"]`, also `aria-pressed`, `aria-checked`, `aria-selected`) are read as states, like `:hover`. The rest of the selector must still match a built page.
 
 ## [0.15.34] - 2026-12-08
 
