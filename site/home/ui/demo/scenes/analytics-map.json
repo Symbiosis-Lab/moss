@@ -1,0 +1,13 @@
+{
+  "surface": "analytics",
+  "steps": [
+    {
+      "click": "analytics.period",
+      "reveals": 2
+    },
+    {
+      "click": "analytics.country",
+      "reveals": 4
+    }
+  ]
+}

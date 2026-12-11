@@ -1,19 +1,21 @@
 // Builds the app surfaces the docs show live: site/home/ui/app-window.html, the moss window
 // (window.ts) from the shell markup and stylesheets moss ships; site/home/ui/app-settings.html,
 // its Settings for the Plugins page (settings.ts); and site/home/ui/app-composer.html, the email
-// composer (composer.ts) in the editor's stylesheet. `node apps/desktop/scripts/docs-app/build.mjs`
-// writes all three; scripts/check-demo-fresh.mjs imports buildWindow() and buildComposer() and compares.
+// composer (composer.ts) in the editor's stylesheet; and site/home/ui/app-analytics.html, the
+// Analytics tab (analytics.ts). `node apps/desktop/scripts/docs-app/build.mjs` writes all four;
+// scripts/check-demo-fresh.mjs imports buildWindow(), buildComposer() and buildAnalytics() and compares.
 import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { allSheets, dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
+import { allSheets, DESKTOP, dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../../../..');
 export const WINDOW_FILE = 'site/home/ui/app-window.html';
 export const COMPOSER_FILE = 'site/home/ui/app-composer.html';
 export const SETTINGS_FILE = 'site/home/ui/app-settings.html';
+export const ANALYTICS_FILE = 'site/home/ui/app-analytics.html';
 
 // The preview pane as shipped, less the launch screen and the script that titles it.
 let previewHtml = extractBalanced(indexHtml, '<div class="moss-preview-container"');
@@ -99,6 +101,16 @@ const composerHtml = page(
   composerBuild.outputFiles[0].text,
 );
 
+// The Analytics tab: moss's modal, toast and map sheets over the shell's.
+const MOSS_UI = 'node_modules/@symbiosis-lab/moss-ui/src/ui';
+const ANALYTICS_SHEETS = [`${MOSS_UI}/styles/shared/modal.css`, `${MOSS_UI}/styles/shared/toast.css`, 'app/styles/shared/analytics-geo.css'];
+const analyticsBuild = bundle('analytics.ts');
+const analyticsHtml = page(
+  sheetsCss([...shellSheets(), ...ANALYTICS_SHEETS.map((f) => readFileSync(resolve(DESKTOP, f), 'utf8')), local('window.css'), local('analytics.css')]),
+  '',
+  analyticsBuild.outputFiles[0].text,
+);
+
 /** The pages, and every repo file each is built from: the bundle's inputs, the shell markup, the
  *  stylesheets and their fonts, and this script. A workspace package's files are named where they
  *  live in the repo; a published dependency is pinned by the lockfile instead. */
@@ -118,8 +130,15 @@ export function buildComposer() {
   return { html: composerHtml, sources };
 }
 
+/** The Analytics page, and the repo files it is built from, as buildWindow() names them. */
+export function buildAnalytics() {
+  const sheets = ANALYTICS_SHEETS.map((f) => relative(REPO, resolve(DESKTOP, f)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/'));
+  const sources = [...new Set([...inputsOf(analyticsBuild.metafile), ...sheets, ...SHEET_SOURCES.map((p) => relative(REPO, resolve(REPO, 'apps/desktop', p)).replace(/^.*node_modules\/@symbiosis-lab\//, 'packages/')), 'apps/desktop/app/index.html', ...OWN('build.mjs', 'shell-parts.mjs', 'window.css', 'analytics.css')])].sort();
+  return { html: analyticsHtml, sources };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [COMPOSER_FILE, composerHtml]]) {
+  for (const [file, text] of [[WINDOW_FILE, html], [SETTINGS_FILE, settingsHtml], [COMPOSER_FILE, composerHtml], [ANALYTICS_FILE, analyticsHtml]]) {
     writeFileSync(resolve(REPO, file), text);
     console.log(`wrote ${file} (${Math.round(text.length / 1024)} KB)`);
   }

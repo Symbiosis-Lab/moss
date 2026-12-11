@@ -3,6 +3,7 @@
  * on a folder in memory. It opens the project for `?lang=`, in that language.
  */
 import { fillHost, inPageBus } from '../ui/host';
+import { demoComments } from './comments';
 import { demoTransport } from './engine';
 import { openProject } from './fixtures';
 import { refuse } from './refuse';
@@ -28,7 +29,8 @@ HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options
 // What the docs page's preview pane renders from (site/home/ui/demo/surfaces/window.js): the
 // folder's texts, read again after every command the editor sends.
 (window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { rootName: vault.rootName, texts: () => vault.texts() };
-const call = demoTransport(vault);
+const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
+const call = demoTransport(vault, comments);
 
 fillHost({
   engine: {
@@ -42,6 +44,7 @@ fillHost({
     on: async () => () => {},
   },
   bus: inPageBus(),
+  comments: comments.moderation,
   sourceAssetBase: '/__moss/source',
   openExternal: async () => refuse('open_external', 'open-external'),
   pickFiles: async () => {

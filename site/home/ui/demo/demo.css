@@ -5,7 +5,8 @@
    this file never places the frame, only what is inside or beside it. */
 
 moss-editor-demo,
-moss-composer-demo {
+moss-composer-demo,
+moss-analytics-demo {
   display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
   color: var(--moss-color-text);
