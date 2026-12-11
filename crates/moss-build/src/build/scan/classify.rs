@@ -34,7 +34,7 @@ pub struct SiteWalk<'a> {
 
 impl<'a> SiteWalk<'a> {
     pub fn new(root: &'a Path, plain: &'a PlainFolders) -> Self {
-        Self { root, unpublished: crate::config::forms::unpublished_folders(root), plain }
+        Self { root, unpublished: crate::config::unpublished_folders(root), plain }
     }
 
     pub fn left_out(&self, entry: &walkdir::DirEntry) -> Option<LeftOut> {

@@ -154,7 +154,7 @@ fn page_on_disk(
         return Ok(None);
     }
     let served_at = |rel: &str| expected_url(rel, root_name, dir_overrides).map(|at| at.trim_matches('/').to_string());
-    let unpublished = crate::config::forms::unpublished_folders(folder_path);
+    let unpublished = crate::config::unpublished_folders(folder_path);
     // Only a file named on its own matters to a page path, and those roots come from the config alone.
     let passthrough = crate::build::site_config::get_build_passthrough(&folder_path.to_string_lossy()).unwrap_or_default();
     let roots = moss_core::source_edit::policy::compute_passthrough_roots(&[], &passthrough);

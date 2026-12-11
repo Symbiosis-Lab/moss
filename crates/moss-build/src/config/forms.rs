@@ -1,9 +1,9 @@
-//! `[forms.<name>]` tables: a request form's folders. Only `inbox` is read by
-//! the build so far; the other keys parse so a config can declare them.
+//! `[forms.<name>]` tables: a request form's inbox folders and how its entries become pages.
 
 use std::path::Path;
 
-use moss_core::source_edit::policy::LeftOut;
+/// The keys a `[forms.<name>]` table may set.
+pub(super) const KEYS: &[&str] = &["inbox", "held", "rejected", "key", "title"];
 
 /// One `[forms.<name>]` table; every key is optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -14,7 +14,6 @@ pub struct FormDecl {
     pub rejected: Option<String>,
     pub key: Vec<String>,
     pub title: Option<String>,
-    pub publish_to: Option<String>,
 }
 
 pub(super) fn parse_forms(forms: Option<&toml::Value>) -> Vec<FormDecl> {
@@ -32,23 +31,28 @@ pub(super) fn parse_forms(forms: Option<&toml::Value>) -> Vec<FormDecl> {
                 rejected: text("rejected"),
                 key,
                 title: text("title"),
-                publish_to: text("publish_to"),
             })
         })
         .collect()
 }
 
-/// The folders the config keeps out of the published site, as logical paths:
-/// each map layer's `source` and each form's `inbox`. A config that cannot be
-/// read or parsed declares none.
-pub fn unpublished_folders(site_root: &Path) -> Vec<(String, LeftOut)> {
-    let Some(parsed) = super::map_layers::read_config(site_root) else { return Vec::new() };
-    let layers = super::map_layers::sources_in(&parsed).into_iter().map(|path| (path, LeftOut::LayerSource));
-    let inboxes = parsed.forms().into_iter().filter_map(|form| super::map_layers::logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
-    layers.chain(inboxes).collect()
-}
-
 /// The `[forms.<name>]` tables of the site's config; none when it cannot be read.
 pub fn declared(site_root: &Path) -> Vec<FormDecl> {
-    super::map_layers::read_config(site_root).map(|parsed| parsed.forms()).unwrap_or_default()
+    super::read_config(site_root).map(|parsed| parsed.forms()).unwrap_or_default()
+}
+
+/// One note per `[forms.<name>]` key the build does not read, so a mistyped
+/// `inbx` is told rather than silently leaving the inbox published.
+pub(super) fn unknown_keys(forms: Option<&toml::Value>) -> Vec<String> {
+    let Some(table) = forms.and_then(|v| v.as_table()) else { return Vec::new() };
+    table
+        .iter()
+        .filter_map(|(name, value)| Some((name, value.as_table()?)))
+        .flat_map(|(name, t)| {
+            t.keys().filter(|key| !KEYS.contains(&key.as_str())).map(move |key| {
+                let near = crate::config::site_settings::nearest_known_key(key, KEYS).map_or(String::new(), |k| format!("; did you mean \"{k}\"?"));
+                format!("[forms.{name}] has an unknown key \"{key}\" (forms.{name}.{key}) in .moss/config.toml{near}")
+            })
+        })
+        .collect()
 }
