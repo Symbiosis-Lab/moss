@@ -222,6 +222,25 @@ async function changed(el, before, ms) {
   return false;
 }
 
+// Until `el` has not changed for `quiet` ms, or `ms` passes.
+async function stillFor(el, quiet, ms) {
+  var until = Date.now() + ms;
+  while (Date.now() < until && await changed(el, el.innerHTML, quiet)) {}
+}
+
+var empty = function (el) { return !text(el) && !el.querySelector("img,video,iframe"); };
+
+// Empties the editor through its own delete, so its model drops the old
+// article too. False when it keeps any of it.
+async function cleared(el) {
+  if (empty(el)) return true;
+  selectAll(el);
+  await sleep(SELECT_MS);
+  edit(function () { document.execCommand("delete"); });
+  await sleep(SELECT_MS);
+  return empty(el);
+}
+
 // Whether the editor's text and picture count already are the html's.
 function holds(el, html) {
   var want = parse(html);
@@ -362,6 +381,10 @@ async function fill(job) {
     }).join("");
     var shaped = reshape(html, job.rules, topLevel(pasted));
     if (!shaped.text && !/<img/i.test(shaped.html)) return answer;
+    // A saved draft can arrive after its editor; pasting before then, or over a
+    // selection the editor never took, appends to it.
+    await stillFor(body, 1500, wait);
+    if (!holds(body, shaped.html) && !(await cleared(body))) { answer.result = "refused"; answer.why = "not-cleared"; return answer; }
     selectAll(body);
     await sleep(SELECT_MS);
     var before = body.innerHTML;

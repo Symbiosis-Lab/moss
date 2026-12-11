@@ -27,21 +27,27 @@ const MARK = '⟦moss-picture-';
 // sends no selectionchange; ignoring trusted ones stands in for that here.
 // `files: 'preview'`: a pasted file shows as a local preview the editor never uploads, as LinkedIn's does.
 // `replaces`: a pasted selection-wide HTML swaps the whole content, so the same HTML leaves it byte-identical.
-type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean };
+// `late`: the draft arrives this many ms after the empty editor, as LinkedIn's does from its server.
+// `deaf`: the editor never takes the page's selection, so a paste lands at its own caret.
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean };
 
-async function editor(page: Page, { files, refuses = false, draft, replaces = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, draft, replaces, script }) => {
+    ({ files, refuses, draft, replaces, late, deaf, script }) => {
       const ed = document.getElementById('ed')!;
       let own: Range | null = null;
-      if (draft !== undefined) {
-        ed.innerHTML = draft;
+      const load = (html: string) => {
+        ed.innerHTML = html;
         own = document.createRange();
         own.selectNodeContents(ed);
         own.collapse(false);
+      };
+      if (draft !== undefined) {
+        if (late) setTimeout(() => load(draft), late);
+        else load(draft);
         document.addEventListener('selectionchange', (e) => {
-          if (e.isTrusted || document.activeElement !== ed) return;
+          if (deaf || e.isTrusted || document.activeElement !== ed) return;
           own = getSelection()!.getRangeAt(0).cloneRange();
         });
       }
@@ -79,7 +85,7 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, draft, replaces, script: SCRIPT },
+    { files, refuses, draft, replaces, late, deaf, script: SCRIPT },
   );
 }
 
@@ -176,6 +182,36 @@ test('a draft the editor loaded and keeps its own selection over is replaced, no
   expect(html.split('originally a talk').length - 1).toBe(1);
   expect(html.split('alt="a.png"').length - 1).toBe(1);
   expect(html).not.toContain(MARK);
+});
+
+test('sending again into a draft whose editor keeps its own caret at the end holds the article once', async ({ page }) => {
+  await editor(page, { files: true, draft: '<h2>Section</h2><p>First send.</p>', deaf: true });
+  expect(await fill(page, { editor: target, parts: [{ html: '<h2>Section</h2><p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
+  const html = await body(page);
+  expect(html.split('Section').length - 1).toBe(1);
+  expect(html).toContain('Second send');
+  expect(html).not.toContain('First send');
+});
+
+test('a draft that loads after its editor appears is waited for, then replaced', async ({ page }) => {
+  await editor(page, { files: true, draft: '<p>First send.</p>', late: 800 });
+  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
+  await page.waitForTimeout(1000);
+  const html = await body(page);
+  expect(html).toContain('Second send');
+  expect(html).not.toContain('First send');
+});
+
+test('a draft moss cannot empty is refused as not cleared, with nothing pasted on top', async ({ page }) => {
+  const draft = '<p>The old article.</p>';
+  await editor(page, { files: true, draft });
+  // Like an editor that draws itself from its own model, it puts back what a delete took.
+  await page.evaluate((draft) => {
+    const ed = document.getElementById('ed')!;
+    ed.addEventListener('input', () => { if (ed.innerHTML !== draft) ed.innerHTML = draft; });
+  }, draft);
+  expect(await fill(page, { editor: target, parts: article })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await body(page)).toBe(draft);
 });
 
 test('an editor holding only a picture is replaced, not appended to', async ({ page }) => {
