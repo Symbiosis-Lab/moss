@@ -1232,12 +1232,58 @@ const WINDOW_TESTS = {
       }
     });
   },
+
+  // Page blocks tells the reader to choose Grid from the + menu, so the demo's menu must be the app's.
+  async 'editor-insert-menu'(browser, engine) {
+    const catalog = readFileSync(new URL('../packages/moss-ui/src/ui/editor/cm-shortcode-catalog.ts', import.meta.url), 'utf8');
+    const gridLabel = (locale) => catalog.slice(catalog.indexOf(locale === 'en' ? 'en: {' : `'${locale}': {`)).match(/'slash\.grid\.label': '([^']+)'/)[1];
+    const pageOf = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes('insert-block')
+      && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+    for (const locale of ['en', 'zh-hans']) {
+      const path = pageOf(locale);
+      assert(path, `[${engine}] no ${locale} page carries the insert-block demo`);
+      for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
+        const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+        try {
+          await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+          await page.waitForSelector('moss-editor-demo iframe', { state: 'attached' });
+          await page.evaluate(() => document.querySelector('moss-editor-demo').scrollIntoView({ block: 'center' }));
+          await waitEditorReady(page, 30000);
+          const editor = page.frameLocator('moss-editor-demo iframe');
+          await editor.locator('.cm-content').click();
+          await page.keyboard.press('ControlOrMeta+End');
+          await page.keyboard.press('Enter');
+          await page.keyboard.press('Enter');
+          await editor.locator('.cm-plus').first().click();
+          await editor.locator('.cm-slash-menu').waitFor();
+          const seen = await page.evaluate(() => {
+            const frame = document.querySelector('moss-editor-demo iframe');
+            const f = frame.getBoundingClientRect();
+            const m = frame.contentDocument.querySelector('.cm-slash-menu').getBoundingClientRect();
+            return {
+              rows: [...frame.contentDocument.querySelectorAll('.cm-slash-menu-item-label')].map((e) => e.textContent),
+              inside: m.left >= 0 && m.top >= 0 && m.right <= f.width + 0.5 && m.bottom <= f.height + 0.5,
+              frameInView: f.left >= 0 && f.right <= innerWidth + 0.5,
+              overflow: document.documentElement.scrollWidth > innerWidth,
+            };
+          });
+          const where = `[${engine}] ${path} at ${width}px ${colorScheme}`;
+          assert(seen.rows.includes(gridLabel(locale)), `${where}: the + menu has no ${gridLabel(locale)} row: ${JSON.stringify(seen.rows)}`);
+          assert(!seen.rows.some((r) => /Columns|分栏|分欄/.test(r)), `${where}: the + menu still names Columns: ${JSON.stringify(seen.rows)}`);
+          assert(seen.rows.length <= 7, `${where}: the + menu opens on ${seen.rows.length} rows, not at most seven`);
+          assert(seen.inside && seen.frameInView && !seen.overflow, `${where}: the menu or its frame leaves the page: ${JSON.stringify(seen)}`);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  },
 };
 
 // The spec file is the list: a row without a test, or a test without a row, is red.
 const INTERACTIONS_SPEC = new URL('../docs/reference/docs-demo-interactions.md', import.meta.url);
 function checkInteractionSpec() {
-  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `(window-[a-z-]+)` \|/gm)].map(([, id]) => id);
+  const rows = [...readFileSync(INTERACTIONS_SPEC, 'utf8').matchAll(/^\| `((?:window|editor)-[a-z-]+)` \|/gm)].map(([, id]) => id);
   const tests = Object.keys(WINDOW_TESTS);
   const problems = [
     ...rows.filter((id) => !tests.includes(id)).map((id) => `the spec row "${id}" has no test`),

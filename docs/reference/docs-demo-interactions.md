@@ -1,6 +1,6 @@
 # The live window on How moss works: what a reader can do
 
-The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together.
+The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together. A row whose id starts `editor-` is the editor demo on the Write pages, not the window.
 
 The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/demo/moss-window-demo.js`, `demo-frame.js`, `preview-host.js` and `strings.js`.
 
@@ -26,6 +26,7 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-divider-drag` | Drags the divider between the editor and the preview 120 px left, then 200 px right | The editor's width follows each drag, and the release ends it; at 390 px the stacked window shows no divider |
 | `window-refusal` | Presses Publish in the window's corner, waits 3 seconds, then clicks in the editor | Publish asks for the publish the app runs and the window refuses it as a publish: "Publishing needs the moss app" (the `refusedPublish` string) shows beside the button, whole inside the window, and stays until the click in the editor; at 390 px the stacked window shows no app controls |
 | `window-app-controls` | Presses Settings, the website channel, the + below the channels, the pencil and the device toggle in turn | Each asks for what the app does on that press and the window refuses it: the same "Only in the moss app" note shows beside the control just pressed; at 390 px the stacked window shows none of them |
+| `editor-insert-menu` | On Page blocks, in English and 简体, presses **+** on an empty line of the editor demo, at 1280 and 390 px, light and dark | The menu is the app's: at most seven rows, among them Grid (网格 in 简体) and none named Columns, whole inside the demo frame, and the page does not scroll sideways |
 
 Scroll sync, the preview following the editor's scroll, is not in the window yet. In the app the editor sends its top visible line to the preview webview, which scrolls to the element marked with that line; the window's preview is the docs' own renderer, which nothing sends that line to. It waits for the app's own preview to run in a browser, so the window does not grow a second scroll sync of its own.
 
