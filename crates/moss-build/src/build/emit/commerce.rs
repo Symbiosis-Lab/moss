@@ -141,8 +141,8 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
 
 /// The problems only the whole site can see: a name used by two forms or by a
 /// subscribe form's edition (their entries would share one file in the folder),
-/// forms with nowhere to post, and a booking offer or newsletter service that cannot be published.
-fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&str, FormsOff>, booking: Option<&Result<BookingService, String>>, newsletter: Option<&Result<serde_json::Value, String>>) -> Vec<String> {
+/// and a booking offer or newsletter service that cannot be published.
+fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, booking: Option<&Result<BookingService, String>>, newsletter: Option<&Result<serde_json::Value, String>>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut out: Vec<String> = forms
         .iter()
@@ -153,12 +153,6 @@ fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&s
     let mut reported = HashSet::new();
     let shared = forms.iter().filter_map(|f| f.entry_name()).filter(|n| scopes.contains(n) && reported.insert(*n));
     out.extend(shared.map(|n| format!("`:::form {{#{n}}}` has the name of the `{n}` edition's subscribe form, and both keep their entries in .moss/data/forms/{n}.csv; rename the form.")));
-    match endpoint {
-        _ if forms.is_empty() => {}
-        Ok(_) => {}
-        Err(FormsOff::SwitchedOff) => out.push("Request forms are switched off (`[services.forms] enabled = false`): published pages do not show them.".to_string()),
-        Err(FormsOff::NoEndpoint) => out.push("The site has request forms but no `[services.forms] endpoint` in .moss/config.toml, so they cannot send: published pages do not show them, and the preview simulates sending.".to_string()),
-    }
     if let Some(Err(problem)) = booking {
         out.push(format!("{problem}; the offer is left out of {COMMERCE_PATH} until it is fixed."));
     }
@@ -166,6 +160,19 @@ fn problems(forms: &[FormShortcode], scopes: &HashSet<&str>, endpoint: Result<&s
         out.push(format!("{problem}; the newsletter service is left out of {COMMERCE_PATH} until it is fixed."));
     }
     out
+}
+
+/// Why published pages leave out the site's request forms. A note, not a
+/// problem: the folder cannot see where it will be served, and a starter or a
+/// site bound for another host has no endpoint yet.
+fn forms_note(forms: &[FormShortcode], endpoint: Result<&str, FormsOff>) -> Option<&'static str> {
+    if forms.is_empty() {
+        return None;
+    }
+    endpoint.err().map(|off| match off {
+        FormsOff::SwitchedOff => "Request forms are switched off (`[services.forms] enabled = false`): published pages do not show them.",
+        FormsOff::NoEndpoint => "The site has request forms but no `[services.forms] endpoint` in .moss/config.toml, so they cannot send: published pages do not show them, and the preview simulates sending.",
+    })
 }
 
 /// `subscribe.newsletter` as published, or why it is left out.
@@ -192,8 +199,11 @@ pub fn emit(
     let (subscribe_fields, disagreements) = subscribe_fields(&subscribes);
     let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     let scopes: HashSet<&str> = subscribes.iter().map(|(scope, _, _)| scope.as_str()).collect();
-    for problem in problems(&forms, &scopes, endpoint, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
+    for problem in problems(&forms, &scopes, booking, newsletter.as_ref()).into_iter().chain(disagreements) {
         crate::build::cli_output::log_warn_problem!("{problem}");
+    }
+    if let Some(note) = forms_note(&forms, endpoint) {
+        crate::build::cli_output::log_note!("{note}");
     }
     let booking = booking.and_then(|b| b.as_ref().ok());
     if forms.is_empty() && endpoint.is_err() && booking.is_none() && site_id.is_none() {

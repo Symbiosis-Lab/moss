@@ -156,7 +156,7 @@ fields = ["author", "editor"]
 
 ### `[services.forms]`
 
-Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build warns, published pages do not show the forms, and the preview shows them with sending simulated.
+Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build notes it (a note, so `--strict` still passes), published pages do not show the forms, and the preview shows them with sending simulated.
 
 ```toml
 [services.forms]

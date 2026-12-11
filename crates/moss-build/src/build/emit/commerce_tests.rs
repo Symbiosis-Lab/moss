@@ -32,29 +32,34 @@ fn a_site_on_moss_names_its_id_and_asks_for_the_subscribe_bot_check() {
 }
 
 #[test]
-fn a_repeated_form_name_and_a_missing_endpoint_are_problems() {
-    assert!(problems(&[booking()], &HashSet::new(), Ok("https://f.example"), None, None).is_empty());
-    let dup = problems(&[booking(), booking()], &HashSet::new(), Ok("https://f.example"), None, None);
+fn a_repeated_form_name_is_a_problem() {
+    assert!(problems(&[booking()], &HashSet::new(), None, None).is_empty());
+    let dup = problems(&[booking(), booking()], &HashSet::new(), None, None);
     assert_eq!(dup.len(), 1, "{dup:?}");
     assert!(dup[0].contains("more than one") && dup[0].contains("booking"));
-    let none = problems(&[booking()], &HashSet::new(), Err(FormsOff::NoEndpoint), None, None);
-    assert!(none.len() == 1 && none[0].contains("[services.forms] endpoint"), "{none:?}");
-    assert!(problems(&[], &HashSet::new(), Err(FormsOff::NoEndpoint), None, None).is_empty());
+}
+
+#[test]
+fn forms_with_nowhere_to_post_are_a_note() {
+    assert!(forms_note(&[booking()], Err(FormsOff::NoEndpoint)).unwrap().contains("[services.forms] endpoint"));
+    assert!(forms_note(&[booking()], Err(FormsOff::SwitchedOff)).unwrap().contains("switched off"));
+    assert_eq!(forms_note(&[booking()], Ok("https://f.example")), None);
+    assert_eq!(forms_note(&[], Err(FormsOff::NoEndpoint)), None);
 }
 
 #[test]
 fn a_subscribe_with_questions_is_not_a_request_form_without_an_endpoint() {
     let doc = moss_core::ast::parse(":::subscribe\n- Name *\n:::\n");
     let forms = moss_core::ast::forms_recursive(&doc);
-    assert!(problems(&forms, &HashSet::new(), Err(FormsOff::NoEndpoint), None, None).is_empty(), "{forms:?}");
+    assert_eq!(forms_note(&forms, Err(FormsOff::NoEndpoint)), None, "{forms:?}");
 }
 
 #[test]
 fn a_form_named_like_a_subscribe_edition_is_a_problem_once() {
     let scopes = HashSet::from(["booking"]);
-    let shared = problems(&[booking(), booking()], &scopes, Ok("https://f.example"), None, None);
+    let shared = problems(&[booking(), booking()], &scopes, None, None);
     assert_eq!(shared.iter().filter(|p| p.contains("forms/booking.csv")).count(), 1, "{shared:?}");
-    assert!(problems(&[booking()], &HashSet::from(["de"]), Ok("https://f.example"), None, None).is_empty());
+    assert!(problems(&[booking()], &HashSet::from(["de"]), None, None).is_empty());
 }
 
 #[test]
@@ -66,8 +71,8 @@ fn a_booking_offer_sits_beside_the_forms() {
          [services.intro]\nname = \"Intro call\"\nminutes = 30\nprice = 0\n",
     )
     .unwrap();
-    assert!(problems(&[], &HashSet::new(), Err(FormsOff::NoEndpoint), Some(&Ok(offer.clone())), None).is_empty(), "a valid offer is no problem");
-    assert!(problems(&[], &HashSet::new(), Err(FormsOff::NoEndpoint), Some(&Err("[services.booking]: unknown field `pagez`".into())), None)[0].contains("pagez"));
+    assert!(problems(&[], &HashSet::new(), Some(&Ok(offer.clone())), None).is_empty(), "a valid offer is no problem");
+    assert!(problems(&[], &HashSet::new(), Some(&Err("[services.booking]: unknown field `pagez`".into())), None)[0].contains("pagez"));
     let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, Some(&offer), None)).unwrap();
     assert_eq!(v["booking"]["services"]["intro"]["minutes"], 30);
     assert_eq!(v["booking"]["open"]["mon"][0], "09:00-17:00");
@@ -117,6 +122,6 @@ fn a_hosted_site_publishes_its_newsletter_service_and_a_refused_one_is_a_problem
     let v: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), Some(dest), None, Some("notes"))).unwrap();
     assert_eq!(v["subscribe"]["newsletter"], serde_json::json!({"provider": "sendgrid"}));
     assert!(destination(&Ok("sendgrid".into()), false).unwrap_err().contains("no site on moss's service"));
-    let refused = problems(&[], &HashSet::new(), Err(FormsOff::NoEndpoint), None, Some(&Err("[channels.email] provider \"x\" is not known".into())));
+    let refused = problems(&[], &HashSet::new(), None, Some(&Err("[channels.email] provider \"x\" is not known".into())));
     assert!(refused[0].contains("newsletter service is left out"), "{refused:?}");
 }

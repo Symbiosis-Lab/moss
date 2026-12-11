@@ -120,14 +120,12 @@ fn a_site_on_the_moss_host_can_switch_its_forms_off() {
 }
 
 #[test]
-fn no_endpoint_warns_naming_the_setting_fails_strict_and_leaves_a_pending_form_for_the_preview() {
+fn no_endpoint_is_a_note_naming_the_setting_passes_strict_and_leaves_a_pending_form_for_the_preview() {
     let (_t, dir) = site("", BOOKING);
-    let (ok, stderr) = run(&dir, false);
-    assert!(ok, "{stderr}");
-    assert!(stderr.contains("[services.forms] endpoint"), "{stderr}");
+    let (strict_ok, stderr) = run(&dir, true);
+    assert!(strict_ok, "{stderr}");
+    assert!(stderr.lines().any(|l| l.contains("[NOTE]") && l.contains("[services.forms] endpoint")), "{stderr}");
     assert!(built(&dir, "booking/index.html").contains(r#"data-moss-pending="true""#));
-    let (strict_ok, strict_err) = run(&dir, true);
-    assert!(!strict_ok, "{strict_err}");
 }
 
 #[test]
