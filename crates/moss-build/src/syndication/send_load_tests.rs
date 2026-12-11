@@ -95,8 +95,9 @@ impl Site {
         use crate::syndication::{landing, plan};
         let root = self.dir.path();
         let post = self.articles.articles.values_mut().next().unwrap();
-        post.content = body.into();
+        let url = post.url_path.clone();
         post.frontmatter.insert("syndicated".into(), serde_json::json!([listed]));
+        crate::build::scan::article_bodies::give_bodies(root, &mut self.articles, &[(&url, body, None)]).unwrap();
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         let plans = plan::decide(&plan::PlanInputs {
             folder: root, articles: &self.articles, previously_live: None, edited_sources: &HashSet::from(["a.md".to_string()]),

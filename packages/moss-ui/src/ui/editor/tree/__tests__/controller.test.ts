@@ -32,7 +32,7 @@ const { mockListTree, mockGetProjectPath, mockRenameEntry, mockCopyFilesToProjec
   mockDeleteEntries: vi.fn(),
   // Bundle H: scan returns no broken refs by default → delete takes the
   // no-hits path (single confirm or skip), matching the pre-Bundle-H UX.
-  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
   mockCleanReferencesAndDelete: vi.fn().mockResolvedValue({ status: 'ok', data: null }),
   mockListen: vi.fn().mockResolvedValue(vi.fn()),
 }));

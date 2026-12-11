@@ -340,6 +340,13 @@ test('review screenshots', async ({ page }, info) => {
 
 const NAMES: Record<string, string> = { xcom: 'X', substack: 'Substack', linkedin: 'LinkedIn', bluesky: 'Bluesky', mastodon: 'Mastodon', threads: 'Threads', matters: 'Matters' };
 const ACCOUNT_SHOTS = process.env.PLUGIN_ACCOUNT_SHOTS;
+// How many fields each channel asks at sign-in, from the manifests the harness draws.
+type Field = { key: string; at_sign_in?: boolean };
+const accounts = JSON.parse(readFileSync(join(HERE, 'harness/fixtures/plugin-accounts.json'), 'utf8')) as { manifest: { name: string; contributes: { channel: { setup: { settings: Field[] } } } } }[];
+const ASKS = Object.fromEntries(accounts.map(({ manifest }) => [manifest.name, manifest.contributes.channel.setup.settings.filter((f) => f.at_sign_in === true).length]));
+test('some channel asks a field at sign-in, so the asked-field checks below run', () => {
+  expect(Object.keys(NAMES).filter((plugin) => ASKS[plugin] > 0)).not.toEqual([]);
+});
 for (const viewport of [{ width: 1280, height: 800 }, { width: 640, height: 600 }]) {
   for (const theme of ['light', 'dark']) {
     for (const plugin of Object.keys(NAMES)) {
@@ -382,9 +389,12 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 640, height: 600 
         const finish = (name?: string, fail?: boolean) => page.evaluate(([n, f]) =>
           (globalThis as unknown as { __mossFinishLogin: (name?: string, fail?: boolean) => void }).__mossFinishLogin(n as string | undefined, f as boolean), [name, fail]);
         const press = async () => {
-          await button.click();
           const asked = account.getByRole('textbox');
-          if (await asked.count()) {
+          // A field left open by a refusal is sent by the press; a closed one is opened by it.
+          const open = await asked.count();
+          await button.click();
+          if (!open) await expect(asked).toHaveCount(ASKS[plugin]);
+          if (!open && ASKS[plugin]) {
             await asked.fill('social.example');
             await asked.press('Enter');
           }
@@ -402,7 +412,8 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 640, height: 600 
         await expect(account.getByRole('status')).toHaveText(`Couldn't sign in to ${NAMES[plugin]}`);
         // A plugin that asks a field leaves it open, its whole answer selected, so typing replaces it.
         const askedAfterRefusal = account.getByRole('textbox');
-        if (await askedAfterRefusal.count()) {
+        await expect(askedAfterRefusal).toHaveCount(ASKS[plugin]);
+        if (ASKS[plugin]) {
           await expect(askedAfterRefusal).toBeVisible();
           const { start, end, length } = await askedAfterRefusal.evaluate((el: HTMLInputElement) => ({ start: el.selectionStart, end: el.selectionEnd, length: el.value.length }));
           expect({ start, end }).toEqual({ start: 0, end: length });

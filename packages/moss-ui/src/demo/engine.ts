@@ -56,7 +56,7 @@ export function demoCommands(v: Vault, comments?: DemoComments): Partial<EngineC
     undoRename: async (id) => v.undoRename(id),
     duplicateEntry: async (path) => v.duplicateEntry(path),
     deleteEntries: async (paths) => v.deleteEntries(paths),
-    scanReferencesForDelete: async () => ok([]),
+    scanReferencesForDelete: async () => ok({ hits: [], in_cloud: [] }),
     cleanReferencesAndDelete: async (paths) => v.deleteEntries(paths),
 
     listTemplates: async () => v.listTemplates(),

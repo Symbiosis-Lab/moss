@@ -309,7 +309,7 @@ fn describe_lists_every_shortcode_an_author_can_write_with_its_attributes() {
     let attrs = |name: &str| shortcodes.iter().find(|b| b["name"] == name).unwrap()["attrs"].as_array().unwrap().clone();
     let image = attrs("hero").into_iter().find(|a| a["name"] == "image").expect("hero takes an image");
     assert_eq!(image, serde_json::json!({"name": "image", "asset_kinds": ["Image", "Video"], "flag": false}));
-    assert!(attrs("gallery").contains(&serde_json::json!({"name": "wide", "asset_kinds": [], "flag": true})), "a bare keyword says it is one");
+    assert!(attrs("gallery").contains(&serde_json::json!({"name": "wide", "asset_kinds": [], "flag": true, "group": "width"})), "a bare keyword says it is one");
 }
 
 /// These descriptions are a published reference: none may send its reader to

@@ -7,7 +7,7 @@ use std::path::Path;
 use super::plan::{self, ChannelInfo, PlanInputs, Planned};
 use super::record::Records;
 use crate::build::manifest::live_baseline::{self, Baseline};
-use crate::build::manifest::{change_set, publish_view, published_record, SealedManifest};
+use crate::build::manifest::{change_set, published_record, SealedManifest};
 use crate::build::scan::article_map::ArticleMap;
 use crate::moss_paths::MossPaths;
 
@@ -129,7 +129,7 @@ pub fn plan_for_post(folder: &Path, source: &str, site_url: Option<&str>) {
         return;
     };
     let baseline = live_baseline::load(&mp);
-    let live = publish_view::read_articles(&mp.generations_dir(), &generation).or_else(|| {
+    let live = ArticleMap::from_generation(&mp, &generation).or_else(|| {
         let Baseline::Present(published) = &baseline else { return None };
         log::info!(target: "syndication", "{source} planned from the folder's build, kept to what is live: the published build {generation} is not on this computer");
         ArticleMap::load(&folder.join(".moss")).ok().filter(|map| !map.articles.is_empty()).map(|map| crate::deploy::landed::pinned_to(map, published))

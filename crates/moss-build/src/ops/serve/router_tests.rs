@@ -3561,11 +3561,10 @@ async fn mutate_carrier_scan_references_for_delete_finds_hits_and_refuses_outsid
         )
         .expect("control: an in-vault scan must succeed");
     assert_eq!(resp.status(), 200);
-    let hits: Vec<serde_json::Value> = resp.into_json().expect("a hit list");
+    let scan: crate::editor::ref_scan::ReferenceScan = resp.into_json().expect("a reference scan");
     assert!(
-        hits.iter()
-            .any(|h| h["referencing_file"].as_str().is_some_and(|f| f.contains("referrer"))),
-        "must report referrer.md as a referencing file: {hits:?}"
+        scan.hits.iter().any(|h| h.referencing_file.contains("referrer")),
+        "must report referrer.md as a referencing file: {scan:?}"
     );
 
     // The escape: scan a sibling of the vault.

@@ -79,7 +79,9 @@ imagesize = "0.12"
 # Search segments Han text with the dictionary browsers use for
 # `Intl.Segmenter`, so the index splits words as the query does. Held at the
 # minor version of the other ICU crates in the lock (`cargo tree -d` is the check).
-icu_segmenter = { version = "~2.3", default-features = false, features = ["compiled_data", "auto"] }
+# Its data is the icu-segmenter pack, read through the blob provider.
+icu_segmenter = { version = "~2.3", default-features = false, features = ["auto", "serde"] }
+icu_provider_blob = { version = "~2.3", default-features = false }
 include_dir = "0.7"
 k256 = { version = "0.14", features = ["schnorr", "ecdsa"] }
 kamadak-exif = "0.5"

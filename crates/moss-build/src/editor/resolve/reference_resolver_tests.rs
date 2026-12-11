@@ -82,7 +82,7 @@ fn folder_listing_follows_to_its_index_source() {
     map.pages.insert("notes/".into(), "notes/index.md".into());
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
-    map.save(&moss_dir).expect("save article map");
+    map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
@@ -119,7 +119,7 @@ fn folder_embed_follows_a_slug_override_to_its_real_source() {
     map.pages.insert("annals/".into(), "年鑑/年鑑.md".into());
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
-    map.save(&moss_dir).expect("save article map");
+    map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![RefTarget { text: "/annals/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
@@ -173,8 +173,7 @@ fn folder_embed_whose_index_source_is_gone_has_nothing_to_follow() {
         crate::build::scan::article_map::ArticleInfo {
             source_path: "notes/a.md".into(),
             title: "A".into(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: std::collections::HashMap::new(),
             url_path: "notes/a".into(),
             date: None,
@@ -187,7 +186,7 @@ fn folder_embed_whose_index_source_is_gone_has_nothing_to_follow() {
     );
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
-    map.save(&moss_dir).expect("save article map");
+    map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
@@ -373,8 +372,7 @@ fn folder_embed_with_a_synthesized_index_has_nothing_to_follow() {
         crate::build::scan::article_map::ArticleInfo {
             source_path: "notes/a.md".into(),
             title: "A".into(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: std::collections::HashMap::new(),
             url_path: "notes/a".into(),
             date: None,
@@ -387,7 +385,7 @@ fn folder_embed_with_a_synthesized_index_has_nothing_to_follow() {
     );
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
-    map.save(&moss_dir).expect("save article map");
+    map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![RefTarget { text: "/notes/".into(), is_embed: true }];
     let out = resolve_references_batch(&targets, "index.md", root, EditorScope::Site);
@@ -415,7 +413,7 @@ fn a_folder_as_embed_and_as_link_stay_separate() {
     map.pages.insert("notes/".into(), "notes/index.md".into());
     let moss_dir = root.join(".moss");
     std::fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).expect("mkdir .moss/build.nosync");
-    map.save(&moss_dir).expect("save article map");
+    map.save_linked(&moss_dir).expect("save article map");
 
     let targets = vec![
         RefTarget { text: "/notes/".into(), is_embed: true },

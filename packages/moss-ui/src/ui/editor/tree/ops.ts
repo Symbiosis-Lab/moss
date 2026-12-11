@@ -16,8 +16,8 @@ import { runAction } from "../../shared/ui/run-action";
 import { toAbsolute, toRelative, parentDirOf, baseName, childPath, shortenKnownPaths } from '../path-domain';
 import type { EntryRegistry, EntryRecord } from '../entry-registry';
 import type { PendingRenames } from '../session/pending-renames';
-import { DeleteConfirmModal, type DeleteQuestion } from '../delete-confirm-modal';
-import type { FileReferenceHit } from '@symbiosis-lab/moss-ui';
+import { DeleteConfirmModal, isEmptyScan, type DeleteQuestion } from '../delete-confirm-modal';
+import type { ReferenceScan } from '@symbiosis-lab/moss-ui';
 import { reanchorAfterMove, type TreeView } from './model';
 import type { TreeRefresh, CommandResult } from './refresh';
 import type { TreeEditSession } from './edit-session';
@@ -31,7 +31,7 @@ export interface OpsCommands {
   duplicateEntry(abs: string): Promise<CommandResult<string>>;
   deleteEntries(absPaths: string[]): Promise<CommandResult<unknown>>;
   cleanReferencesAndDelete(absPaths: string[]): Promise<CommandResult<unknown>>;
-  scanReferencesForDelete(absPaths: string[]): Promise<CommandResult<FileReferenceHit[]>>;
+  scanReferencesForDelete(absPaths: string[]): Promise<CommandResult<ReferenceScan>>;
   /** The toast's Undo action — reverses the applied edits `undo_id` names. */
   undoRename(undoId: string): Promise<CommandResult<UndoResultShape>>;
 }
@@ -146,15 +146,15 @@ export class TreeOps {
     const { host } = this;
     const scan = this.scanReferences(absPaths);
     // An EMPTY folder has never prompted: trash on a clean scan,
-    // and only hits open the modal — as the disclosure from its first paint,
-    // since the scan it is handed has already resolved.
-    if (paths.length === 1 && this.folderChildCount(paths[0]) === 0 && (await scan).length === 0) {
+    // and only a scan with something to disclose opens the modal — as the
+    // disclosure from its first paint, since the scan has already resolved.
+    if (paths.length === 1 && this.folderChildCount(paths[0]) === 0 && isEmptyScan(await scan)) {
       await this.trash(paths, abs => host.commands.deleteEntries(abs));
       return;
     }
     await new DeleteConfirmModal({
       question: this.deleteQuestion(paths),
-      hits: scan,
+      scan,
       onTrash: () => this.trash(paths, abs => host.commands.deleteEntries(abs)),
       onCleanAndTrash: () => this.trash(paths, abs => host.commands.cleanReferencesAndDelete(abs)),
     }).run();
@@ -180,11 +180,11 @@ export class TreeOps {
 
   /**
    * Every reference in the project that points at `absPaths`. A scan that
-   * errors or throws resolves to "no hits" and warns: a bookkeeping failure
+   * errors or throws resolves to an empty scan and warns: a bookkeeping failure
    * must not block a delete the user asked for. (This is the failure policy
-   * the modal's `hits` contract relies on — it never rejects.)
+   * the modal's `scan` contract relies on — it never rejects.)
    */
-  private async scanReferences(absPaths: string[]): Promise<FileReferenceHit[]> {
+  private async scanReferences(absPaths: string[]): Promise<ReferenceScan> {
     try {
       const result = await this.host.commands.scanReferencesForDelete(absPaths);
       if (result.status === 'ok') return result.data;
@@ -192,7 +192,7 @@ export class TreeOps {
     } catch (err) {
       console.warn('[file-tree] ref scan failed, proceeding with delete:', err);
     }
-    return [];
+    return { hits: [], in_cloud: [] };
   }
 
   /**

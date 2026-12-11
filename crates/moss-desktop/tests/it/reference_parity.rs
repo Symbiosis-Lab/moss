@@ -105,7 +105,7 @@ fn fixture() -> Fixture {
 
     let mut dir_overrides = HashMap::new();
     dir_overrides.insert("選集".to_string(), "collections".to_string());
-    let map = build_article_map(&source_backed, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&source_backed, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
 
     // What `build/render/blocking.rs` actually pushes for an index-less
     // directory: `PageKind::Folder` with NO source path. `build_article_map`
@@ -490,8 +490,7 @@ fn make_article(source_path: &str, url_path: &str) -> ArticleInfo {
     ArticleInfo {
         source_path: source_path.into(),
         title: String::new(),
-        content: String::new(),
-        html_content: None,
+        body: None,
         frontmatter: HashMap::new(),
         url_path: url_path.into(),
         date: None,
@@ -590,7 +589,7 @@ fn term_links_classify_as_the_build_deploys() {
     // What the auto-index loop emits for this vault: the root and the one
     // unclaimed term; the claimed term gets no generated page.
     let generated = vec!["authors/".to_string(), "authors/juniper/".to_string()];
-    let map = build_article_map(&docs, &[], &HashMap::new(), &[], &generated, &terms, &Default::default());
+    let (map, _) = build_article_map(&docs, &[], &HashMap::new(), &[], &generated, &terms, &Default::default());
     let idx = ArticleMapIndex::from_map(&reference_map(&map));
 
     assert_eq!(

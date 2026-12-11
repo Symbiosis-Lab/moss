@@ -11,8 +11,7 @@ fn test_article_map_is_article() {
         ArticleInfo {
             source_path: "posts/test-article.md".to_string(),
             title: "Test Article".to_string(),
-            content: "# Test".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/test-article.html".to_string(),
             date: None,
@@ -47,8 +46,7 @@ fn test_article_map_save_and_load() {
         ArticleInfo {
             source_path: "posts/test.md".to_string(),
             title: "Test".to_string(),
-            content: "Content".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/test.html".to_string(),
             date: None,
@@ -61,7 +59,7 @@ fn test_article_map_save_and_load() {
     );
 
     // Save
-    map.save(moss_dir).unwrap();
+    map.save_linked(moss_dir).unwrap();
     assert!(MossPaths::from_moss_dir(moss_dir.to_path_buf()).article_map().exists());
 
     // Load
@@ -93,7 +91,7 @@ fn test_article_map_save_is_atomic_no_temp_leftover() {
     fs::create_dir_all(MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir()).unwrap();
 
     let map = ArticleMap::new();
-    map.save(moss_dir).unwrap();
+    map.save_linked(moss_dir).unwrap();
 
     let build = MossPaths::from_moss_dir(moss_dir.to_path_buf()).build_dir();
     let leftovers: Vec<_> = fs::read_dir(&build)
@@ -132,7 +130,7 @@ fn a_renders_linked_map_outlives_the_next_save() {
 
     let mut second = ArticleMap::new();
     second.page_site_names.insert("a".into(), "Second".into());
-    second.save(moss_dir).unwrap();
+    second.save_linked(moss_dir).unwrap();
 
     let kept: ArticleMap = serde_json::from_slice(&fs::read(&link).unwrap()).unwrap();
     assert_eq!(kept.page_site_names["a"], "First");
@@ -203,8 +201,7 @@ fn test_is_article_matches_pretty_url_directory_style() {
         ArticleInfo {
             source_path: "news/2023-05.md".to_string(),
             title: "May 2023".to_string(),
-            content: "Content".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "news/2023-05/".to_string(),
             date: None,
@@ -229,8 +226,7 @@ fn test_is_article_matches_pretty_url_file_style() {
         ArticleInfo {
             source_path: "posts/hello.md".to_string(),
             title: "Hello".to_string(),
-            content: "Content".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/hello".to_string(),
             date: None,
@@ -311,7 +307,7 @@ All posts"#,
         make_doc("Posts", "posts/index.html", true), // folder index (is_index=true)
     ];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
 
     // Should include article with PRETTY URL key (not file path!)
     // "posts/my-article/index.html" -> key is "posts/my-article/"
@@ -359,17 +355,16 @@ fn test_build_article_map_includes_html_content() {
         ..Default::default()
     }];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (mut map, shards) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let folder = TempDir::new().unwrap();
+    crate::build::scan::article_bodies::store_bodies(folder.path(), &mut map, &shards).unwrap();
     let article = map.articles.get("posts/hello/").unwrap();
+    let body = map.body_of(article).unwrap();
 
     // html_content should be populated from ParsedDocument.html_content
-    assert!(article.html_content.is_some());
-    assert_eq!(
-        article.html_content.as_ref().unwrap(),
-        "<h1>Hello World</h1>\n<p>Some content.</p>\n"
-    );
+    assert_eq!(body.html_content.as_deref(), Some("<h1>Hello World</h1>\n<p>Some content.</p>\n"));
     // markdown content should also still be present
-    assert!(!article.content.is_empty());
+    assert!(!body.content.is_empty());
 }
 
 #[test]
@@ -384,8 +379,7 @@ fn test_article_map_html_content_roundtrips_through_json() {
         ArticleInfo {
             source_path: "posts/test.md".to_string(),
             title: "Test".to_string(),
-            content: "# Test\n\nBody.".to_string(),
-            html_content: Some("<h1>Test</h1>\n<p>Body.</p>\n".to_string()),
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/test/".to_string(),
             date: None,
@@ -397,15 +391,16 @@ fn test_article_map_html_content_roundtrips_through_json() {
         },
     );
 
+    crate::build::scan::article_bodies::give_bodies(temp_dir.path(), &mut map, &[("posts/test/", "# Test", Some("<h1>Test</h1>\n<p>Body.</p>\n"))]).unwrap();
     // Save and reload
-    map.save(moss_dir).unwrap();
+    map.save_linked(moss_dir).unwrap();
     let loaded = ArticleMap::load(moss_dir).unwrap();
     let article = loaded.articles.get("posts/test/").unwrap();
 
     // html_content should survive serialization roundtrip
     assert_eq!(
-        article.html_content.as_ref().unwrap(),
-        "<h1>Test</h1>\n<p>Body.</p>\n"
+        loaded.body_of(article).unwrap().html_content.as_deref(),
+        Some("<h1>Test</h1>\n<p>Body.</p>\n")
     );
 }
 
@@ -433,9 +428,10 @@ fn test_article_map_loads_without_html_content_field() {
     let loaded = ArticleMap::load(moss_dir).unwrap();
     let article = loaded.articles.get("posts/old/").unwrap();
 
-    // Should load fine with html_content as None
+    // A map written before bodies moved out of it still gives them, through the accessor.
     assert_eq!(article.title, "Old Article");
-    assert!(article.html_content.is_none());
+    let body = loaded.body_of(article).unwrap();
+    assert_eq!((body.content.as_str(), body.html_content), ("# Old", None));
     // uid should also be None (not present in old JSON)
     assert!(article.uid.is_none());
 }
@@ -453,8 +449,7 @@ fn test_article_map_uid_serialization() {
         ArticleInfo {
             source_path: "posts/test.md".to_string(),
             title: "Test".to_string(),
-            content: "# Test".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/test/".to_string(),
             date: None,
@@ -467,7 +462,7 @@ fn test_article_map_uid_serialization() {
     );
 
     // Save and verify JSON contains uid
-    map.save(moss_dir).unwrap();
+    map.save_linked(moss_dir).unwrap();
     let json = fs::read_to_string(MossPaths::from_moss_dir(moss_dir.to_path_buf()).article_map()).unwrap();
     assert!(json.contains("a7b3c9d2"), "JSON should contain uid value");
 
@@ -486,8 +481,7 @@ fn test_article_map_uid_none_omitted_from_json() {
         ArticleInfo {
             source_path: "posts/test.md".to_string(),
             title: "Test".to_string(),
-            content: "# Test".to_string(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "posts/test/".to_string(),
             date: None,
@@ -533,7 +527,7 @@ fn test_build_article_map_propagates_uid_from_parsed_document() {
         ..Default::default()
     }];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("posts/my-article/").unwrap();
 
     // uid should be propagated from ParsedDocument
@@ -550,7 +544,7 @@ fn test_slot_only_doc_excluded_from_article_map() {
     doc.slot_only = true;
     doc.source_path = Some("footer.md".to_string());
 
-    let map = build_article_map(&[doc], &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&[doc], &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
 
     assert!(
         !map.is_article("footer/"),
@@ -570,7 +564,7 @@ fn test_non_slot_doc_still_included_alongside_slot_file() {
     footer.source_path = Some("footer.md".to_string());
     let about = make_doc("About", "about/index.html", false);
 
-    let map = build_article_map(&[footer, about], &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&[footer, about], &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
 
     assert!(map.is_article("about/"), "normal page must survive the gate");
     assert!(!map.is_article("footer/"), "slot file must not");
@@ -597,7 +591,7 @@ fn make_doc(title: &str, url_path: &str, is_index: bool) -> ParsedDocument {
 fn test_root_level_article_included_in_article_map() {
     // 友链.md builds to 友链/index.html with is_index=false (it's an article, not a folder note)
     let documents = vec![make_doc("友链", "友链/index.html", false)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     assert!(
         map.is_article("友链/"),
         "Root-level article should be included in article-map"
@@ -608,7 +602,7 @@ fn test_root_level_article_included_in_article_map() {
 fn test_folder_index_excluded_from_article_map() {
     // 文字/海港诸风物/index.md is a folder note (is_index=true)
     let documents = vec![make_doc("海港诸风物", "文字/海港诸风物/index.html", true)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     assert!(
         !map.is_article("文字/海港诸风物/"),
         "Folder index page should NOT be in article-map"
@@ -619,7 +613,7 @@ fn test_folder_index_excluded_from_article_map() {
 fn test_top_level_folder_index_excluded() {
     // 文字/index.md is a top-level folder index (is_index=true)
     let documents = vec![make_doc("文字", "文字/index.html", true)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     assert!(
         !map.is_article("文字/"),
         "Top-level folder index should NOT be in article-map"
@@ -630,7 +624,7 @@ fn test_top_level_folder_index_excluded() {
 fn test_deep_article_included() {
     // A deep article like 文字/游记/某篇/index.html with is_index=false
     let documents = vec![make_doc("某篇", "文字/游记/某篇/index.html", false)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     assert!(
         map.is_article("文字/游记/某篇/"),
         "Deep article should be included in article-map"
@@ -686,7 +680,9 @@ fn test_build_article_map_special_character_filenames() {
         },
     ];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (mut map, shards) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let folder = TempDir::new().unwrap();
+    crate::build::scan::article_bodies::store_bodies(folder.path(), &mut map, &shards).unwrap();
 
     // Both articles MUST be in the map even though no source .md files
     // exist at the slug-derived paths
@@ -703,7 +699,7 @@ fn test_build_article_map_special_character_filenames() {
         .expect("Article with fullwidth colon in original filename should be in map");
     assert_eq!(article1.title, "白海星：一个童话");
     assert_eq!(
-        article1.html_content.as_deref(),
+        map.body_of(article1).unwrap().html_content.as_deref(),
         Some("<h1>白海星：一个童话</h1><p>故事内容</p>")
     );
     assert_eq!(article1.date, Some("2024-03-01".to_string()));
@@ -890,7 +886,7 @@ fn test_build_article_map_populates_source_path() {
         ..Default::default()
     }];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("posts/test/").unwrap();
     assert_eq!(article.source_path, "posts/test-article.md");
 }
@@ -899,7 +895,7 @@ fn test_build_article_map_populates_source_path() {
 fn test_build_article_map_source_path_defaults_to_empty() {
     // When source_path is None, should default to empty string
     let documents = vec![make_doc("Test", "posts/test/index.html", false)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("posts/test/").unwrap();
     assert_eq!(article.source_path, "");
 }
@@ -943,7 +939,7 @@ fn test_build_article_map_populates_frontmatter_and_tags() {
         ..Default::default()
     }];
 
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("posts/my-post/").unwrap();
 
     // source_path should be populated
@@ -973,7 +969,7 @@ fn test_build_article_map_populates_frontmatter_and_tags() {
 fn test_build_article_map_empty_frontmatter_gives_empty_tags() {
     // When raw_frontmatter is empty, tags should be empty
     let documents = vec![make_doc("Test", "posts/test/index.html", false)];
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("posts/test/").unwrap();
     assert!(article.tags.is_empty());
     assert!(article.frontmatter.is_empty());
@@ -995,7 +991,7 @@ fn test_build_article_map_resolves_cover_paths_through_dir_overrides() {
     dir_overrides.insert("图片/配图".to_string(), "assets".to_string());
 
     let documents = vec![doc];
-    let map = build_article_map(&documents, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("writings/reviews/tools/").unwrap();
 
     assert_eq!(
@@ -1033,7 +1029,7 @@ fn article_map_persists_kinds_and_fields_with_members() {
     documents[1].jury = vec!["Ada Lin".to_string()];
 
     let terms = derive_terms(&mut documents, kinds.clone());
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &terms, &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &terms, &Default::default());
 
     assert_eq!(map.kinds, kinds, "the kinds table must be persisted as-is");
     assert_eq!(
@@ -1063,7 +1059,7 @@ fn article_map_omits_a_term_no_field_claims_a_member_for() {
     documents[0].author_page = Some(moss_core::terms::TermClaim::UseTitle);
 
     let terms = derive_terms(&mut documents, kinds);
-    let map = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &terms, &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &HashMap::new(), &[], &[], &terms, &Default::default());
 
     assert!(
         map.terms.contains_key("people/sam-okafor"),
@@ -1088,7 +1084,7 @@ fn test_build_article_map_leaves_http_covers_unchanged() {
 
     let dir_overrides = HashMap::new();
     let documents = vec![doc];
-    let map = build_article_map(&documents, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
+    let (map, _) = build_article_map(&documents, &[], &dir_overrides, &[], &[], &Default::default(), &Default::default());
     let article = map.articles.get("blog/post/").unwrap();
 
     assert_eq!(

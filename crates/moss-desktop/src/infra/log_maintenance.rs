@@ -10,7 +10,7 @@ use chrono::Local;
 
 // Every build logs under the shipped identifier's folder, in a subfolder named by `log_suffix`.
 use crate::infra::app_config::SHIPPED_IDENTIFIER as BUNDLE_ID;
-const LOG_FILENAME: &str = "moss.log";
+pub(crate) const LOG_FILENAME: &str = "moss.log";
 const LAST_VERSION_FILE: &str = "last-version.txt";
 
 /// Platform-specific BASE log directory for moss (shared across all instances).
@@ -83,7 +83,7 @@ pub fn file_target() -> tauri_plugin_log::TargetKind {
     // Without a home folder there is no log dir; a relative `logs` keeps the
     // app starting rather than writing somewhere Send Logs would miss silently.
     let path = get_log_dir().unwrap_or_else(|| PathBuf::from("logs"));
-    tauri_plugin_log::TargetKind::Folder { path, file_name: None }
+    tauri_plugin_log::TargetKind::Folder { path, file_name: LOG_FILENAME.strip_suffix(".log").map(str::to_owned) }
 }
 
 /// The one INFO line every session opens its log with — carrying enough to
@@ -297,9 +297,14 @@ mod tests {
     }
 
     #[test]
-    fn moss_log_is_written_where_send_logs_reads_it() {
+    fn a_build_with_its_own_product_name_still_writes_the_moss_log_send_logs_reads() {
+        // Left unnamed, the plugin names the file after productName, so a build
+        // with another productName wrote a log Send Logs never read.
         match file_target() {
-            tauri_plugin_log::TargetKind::Folder { path, file_name: None } => assert_eq!(Some(path), get_log_dir()),
+            tauri_plugin_log::TargetKind::Folder { path, file_name } => {
+                assert_eq!(Some(path), get_log_dir());
+                assert_eq!(file_name.map(|stem| format!("{stem}.log")).as_deref(), Some(LOG_FILENAME));
+            }
             _ => panic!("moss.log is not written to get_log_dir()"),
         }
     }

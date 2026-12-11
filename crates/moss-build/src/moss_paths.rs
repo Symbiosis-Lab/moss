@@ -733,7 +733,7 @@ impl MossPaths {
 
     /// `build_dir()/article-map.json` — content index.
     ///
-    /// Maps URL paths to article metadata (title, content, frontmatter, tags).
+    /// Maps URL paths to article metadata (title, frontmatter, tags) and where each body is kept.
     /// Used by syndication plugins, RSS generation, and search.
     pub fn article_map(&self) -> PathBuf {
         self.build_dir().join("article-map.json")

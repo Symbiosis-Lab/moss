@@ -148,6 +148,11 @@ pub(crate) async fn build_for_publish(
     sink.stage(crate::deploy::progress::DeployStage::Preparing, 0, 0, "Building the site...");
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     let sealed = build_and_seal(&root, host, plugins, overrides.accept_removals).await?;
+    let missing_packs = crate::system::build_records::records().pack_misses(&folder.to_string_lossy());
+    if !missing_packs.is_empty() {
+        crate::deploy::profile::refused(crate::deploy::RefusalKind::PackMissing);
+        return Err(crate::deploy::pack_missing_refusal_text(&missing_packs));
+    }
     overrides.accept(folder, sealed.as_ref());
     Ok(sealed)
 }
@@ -529,6 +534,38 @@ mod tests {
         let handed = crate::system::build_records::records().publish_preflight(&folder).expect("the stop installs the kept evidence");
         assert_eq!(handed.missing_references, found.missing_references);
         assert!(matches!(crate::deploy::publish_refusal(&folder).map(|r| r.kind), Some(crate::deploy::RefusalKind::MissingReferences)));
+    }
+
+    /// A one-shot publish builds the folder itself, so it reads its own seal
+    /// and stops on a data file the build went without. Packs are read once
+    /// per process, so this runs in a child with an empty pack folder.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_one_shot_publish_refuses_a_build_that_went_without_a_data_file() {
+        let name = "deploy::one_shot::tests::a_one_shot_publish_refuses_a_build_that_went_without_a_data_file";
+        if std::env::var_os("MOSS_PACK_DIR").is_none() {
+            let packs = tempfile::tempdir().unwrap();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture", "--test-threads=1"])
+                .env("MOSS_PACK_DIR", packs.path())
+                .output()
+                .unwrap();
+            assert!(child.status.success(), "{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+            return;
+        }
+        let dir = two_page_site("---\ntitle: About\n---\n\n```mermaid\nflowchart TD\n  A --> B\n```\n");
+        let folder = dir.path().to_string_lossy().to_string();
+        let _session = crate::system::folder_session::register_session(&folder);
+        let refused = build_for_publish(
+            dir.path(),
+            crate::cli::host::cli_host_ports(&folder),
+            crate::build::PluginMode::Skip,
+            &crate::deploy::push::PublishOverrides::default(),
+            &crate::deploy::progress::silent(),
+        )
+        .await
+        .err()
+        .expect("the build went without the diagram pack");
+        assert!(refused.contains(&crate::infra::packs::Pack::Pele.file_name()) && refused.contains("MOSS_PACK_DIR"), "{refused}");
     }
 
     /// A generation missing a file it names is not handed over: the deploy

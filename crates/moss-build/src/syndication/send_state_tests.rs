@@ -120,7 +120,7 @@ async fn a_refused_copy_is_sent_again_only_by_a_retry_of_its_channel() {
     let root = dir.path();
     let (records, articles) = site(root, State::Due, |r| r.form = None);
     let mut due = records.get(UID, "social").unwrap();
-    due.post = Some(Box::new(crate::syndication::record::PublishedPost::new(&articles.articles["a/"], &articles)));
+    due.post = Some(Box::new(crate::syndication::record::PublishedPost::new(&articles.articles["a/"], &articles).unwrap()));
     records.save(&due).unwrap();
     let denied = "publish_copy: async function () { return { success: false, copy: { refused: { cause: 'auth', message: 'token expired' } } }; }";
     channel(root, denied);

@@ -62,6 +62,9 @@ pub struct AttrBlock {
     /// `accordion` bare flag, read only by a plain fenced div: the folded
     /// callouts directly inside it open one at a time. Inert elsewhere.
     pub accordion: bool,
+    /// `center` bare flag, read only by a plain fenced div: its words are
+    /// centred and its width is left to the width flag. Inert elsewhere.
+    pub center: bool,
 }
 
 impl AttrBlock {
@@ -73,6 +76,7 @@ impl AttrBlock {
             && !self.scroll
             && !self.collage
             && !self.accordion
+            && !self.center
     }
 
     /// Convenience for renderers: get the value for a key.
@@ -257,7 +261,7 @@ pub fn parse_attrs_spanned(input: &str) -> Result<(AttrBlock, Vec<KvSpan>), Attr
                         // in practice but recognized generically here for the
                         // same reason the width tokens are. Any other bare
                         // keyword is still an error.
-                        if let Some(width) = match_width_token(&key) {
+                        if let Some(width) = crate::media::match_width_token(&key) {
                             block.width = Some(width);
                         } else if key == "scroll" {
                             block.scroll = true;
@@ -267,6 +271,8 @@ pub fn parse_attrs_spanned(input: &str) -> Result<(AttrBlock, Vec<KvSpan>), Attr
                             // An old form of `:::grid 1`: `old_forms` rewrites it.
                         } else if key == "accordion" {
                             block.accordion = true;
+                        } else if key == "center" {
+                            block.center = true;
                         } else {
                             return Err(AttrError::InvalidKey { token: key });
                         }
@@ -306,17 +312,6 @@ pub const WIDTH_TOKENS: &[(&str, &str)] = &[
     ("screen", "screen"),
     ("full", "screen"),
 ];
-
-/// Recognize the spec § P9 width tokens (`body | wide | page | screen | full`).
-///
-/// `full` is the author-facing alias for `screen` (the spec keeps both shapes
-/// because `{full}` reads naturally in authoring contexts while the emitted
-/// attribute value is the value-space term `screen`). All five tokens are
-/// ASCII lowercase per the grammar; the parser feeds keys verbatim, so any
-/// case-folding decision lives here.
-pub(super) fn match_width_token(s: &str) -> Option<&'static str> {
-    WIDTH_TOKENS.iter().find(|(word, _)| *word == s).map(|(_, value)| *value)
-}
 
 fn is_key_continue(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '-'

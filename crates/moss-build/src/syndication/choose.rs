@@ -233,13 +233,14 @@ pub fn read_post_with(folder: &Path, source: &str, channels: &BTreeMap<String, C
     };
     let config = crate::build::site_config::read_project_config(&folder.to_string_lossy()).ok()?;
     let kept_back = kept_back(folder, post);
+    let body = map.body_of(post);
     Some(channels.iter().map(|(id, info)| {
         if let Some(reason) = kept_back {
             return view.choice(id, info, Verdict::Unavailable { reason: reason.into() }, None);
         }
         let opts = super::shape::ShapeOptions::new(&config, folder, &map, post, id, None);
         let verdict = plan::verdict(id, Some(info), &view.facts, &view.records, false, None);
-        let (verdict, form) = plan::assess_verdict(verdict, post, info, &view.records, id, config.site_str("url"), &opts);
+        let (verdict, form) = plan::assess_verdict(verdict, body.as_ref().map(|b| b.of(post)).map_err(String::as_str), info, &view.records, id, config.site_str("url"), &opts);
         view.choice(id, info, verdict, form)
     }).collect())
 }

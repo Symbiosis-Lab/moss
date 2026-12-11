@@ -145,7 +145,7 @@ mod url_collision_tests {
                 moved_to: "annals/crafts-2/".to_string(),
             },
         );
-        map.save(&moss).unwrap();
+        map.save_linked(&moss).unwrap();
         dir
     }
 
@@ -175,7 +175,7 @@ mod url_collision_tests {
         let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
         let collision = map.url_collisions.remove("年鑑/散文組/散文組.md").unwrap();
         map.url_collisions.insert("caf\u{e9}/menu.md".to_string(), collision);
-        map.save(&dir.path().join(".moss")).unwrap();
+        map.save_linked(&dir.path().join(".moss")).unwrap();
         let file = dir.path().join("cafe\u{301}/menu.md");
         assert_eq!(super::url_collision_diagnostic(dir.path(), &file).len(), 1);
     }

@@ -22,6 +22,7 @@ pub enum Pack {
     InterRegular,
     InterBold,
     Hls,
+    IcuSegmenter,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
@@ -30,9 +31,10 @@ static PELE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/p
 static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Regular.otf.br"));
 static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
 static HLS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/js/video/hls.js.br"));
+static ICU_SEGMENTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icu/segmenter.postcard.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 5] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls];
+    pub const ALL: [Pack; 6] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -41,6 +43,7 @@ impl Pack {
             Pack::InterRegular => "inter-regular",
             Pack::InterBold => "inter-bold",
             Pack::Hls => "hls",
+            Pack::IcuSegmenter => "icu-segmenter",
         }
     }
 
@@ -51,6 +54,7 @@ impl Pack {
             Pack::Pele => "diagrams",
             Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
             Pack::Hls => "streaming videos",
+            Pack::IcuSegmenter => "word breaks for Chinese and Japanese search",
         }
     }
 
@@ -62,6 +66,7 @@ impl Pack {
             Pack::InterRegular => "f4d323fd4e6969f2949c5a391804af2f850a867b7a1938ec501ade1a242d4c70",
             Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
             Pack::Hls => "9e755dafd66a88393e3fab6dcdb4f929c0a98dff7737bb2ab103c5ead14f30d9",
+            Pack::IcuSegmenter => "62229095ba7af2b8a8cd748f2169d2ab38903e9d1a0efe68eb669cdeedf33fa4",
         }
     }
 
@@ -78,6 +83,7 @@ impl Pack {
             Pack::InterRegular => "src/assets/fonts/Inter-Regular.otf.br",
             Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
             Pack::Hls => "src/assets/js/video/hls.js.br",
+            Pack::IcuSegmenter => "data/icu/segmenter.postcard.br",
         }
     }
 
@@ -88,6 +94,7 @@ impl Pack {
             Pack::InterRegular => INTER_REGULAR,
             Pack::InterBold => INTER_BOLD,
             Pack::Hls => HLS,
+            Pack::IcuSegmenter => ICU_SEGMENTER,
         }
     }
 }
@@ -109,6 +116,13 @@ impl std::fmt::Display for PackError {
             PackError::Mismatch { pack, path } => write!(f, "{} need {}, which is damaged: its sha256 is not {}; delete it so moss reads a good copy", pack.feature(), path.display(), pack.sha256()),
             PackError::Unreadable { pack, path, error } => write!(f, "{} need {}, which could not be read: {error}", pack.feature(), path.display()),
         }
+    }
+}
+
+impl PackError {
+    /// The pack is not there: a build goes on without it, where a damaged one stops it.
+    pub fn is_missing(&self) -> bool {
+        matches!(self, PackError::Missing { .. })
     }
 }
 
@@ -138,11 +152,15 @@ pub fn unpacked(pack: Pack) -> Result<&'static [u8], PackError> {
     Ok(cell.get_or_init(|| out))
 }
 
+fn pack_dir() -> Option<PathBuf> {
+    std::env::var_os("MOSS_PACK_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
+}
+
 /// The files that may hold the pack, in the order they are tried.
 fn candidates(pack: Pack) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("MOSS_PACK_DIR").filter(|d| !d.is_empty()) {
-        dirs.push(PathBuf::from(dir));
+    if let Some(dir) = pack_dir() {
+        dirs.push(dir);
     }
     if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // The CLI's `share/moss/packs`; a macOS app's `Contents/Resources`; beside the executable on Windows.
@@ -157,7 +175,9 @@ fn candidates(pack: Pack) -> Vec<PathBuf> {
     // A development build reads the source tree, so tests need no setup. Never
     // in a release: it would bake the build machine's path into the binary.
     #[cfg(debug_assertions)]
-    files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source()));
+    if !fallback_disabled() {
+        files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source()));
+    }
     files
 }
 
@@ -167,10 +187,17 @@ fn load(pack: Pack, files: &[PathBuf], embedded_fallback: bool) -> Result<Cow<'s
             return Ok(Cow::Owned(bytes));
         }
     }
-    if embedded_fallback {
+    if embedded_fallback && !fallback_disabled() {
         return Ok(Cow::Borrowed(pack.embedded()));
     }
+    crate::build::phase::record_pack_miss(pack.file_name());
     Err(PackError::Missing { pack, searched: files.to_vec() })
+}
+
+/// Under test, `MOSS_PACK_DIR` is the only source, so a miss shows that the
+/// compiled-in copy and the source tree would hide.
+fn fallback_disabled() -> bool {
+    cfg!(any(test, feature = "test-fixtures")) && pack_dir().is_some()
 }
 
 /// `None` when the file is not there; an error when it is there but not this pack.
@@ -185,6 +212,10 @@ fn read_checked(pack: Pack, path: &Path) -> Result<Option<Vec<u8>>, PackError> {
     }
     Ok(Some(bytes))
 }
+
+#[cfg(test)]
+#[path = "packs_miss_tests.rs"]
+mod miss_tests;
 
 #[cfg(test)]
 mod tests {

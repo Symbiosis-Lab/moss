@@ -8,8 +8,7 @@ fn article_info(source_path: &str, url: &str, title: &str) -> ArticleInfo {
     ArticleInfo {
         source_path: source_path.to_string(),
         title: title.to_string(),
-        content: String::new(),
-        html_content: None,
+        body: None,
         frontmatter: HashMap::new(),
         url_path: url.to_string(),
         date: None,

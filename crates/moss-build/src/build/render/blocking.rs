@@ -1631,7 +1631,8 @@ pub fn generate_blocking_content_for_build(
         log_warn_problem!("{}", note);
     }
     if site_config.share_cover.draws_cards() {
-        crate::build::page::og_card::inter_faces()?;
+        // A missing pack draws the cards without Inter; a damaged one stops the build.
+        crate::build::page::og_card::inter_faces().or_else(|e| if e.is_missing() { Ok(Default::default()) } else { Err(e) })?;
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
@@ -2593,7 +2594,7 @@ pub fn generate_blocking_content_for_build(
     // Build and save article map for syndication support
     // This creates a mapping from URL paths to article metadata
     generated_index_urls.sort(); // HashMap iteration order above; the persisted map must be stable
-    let mut article_map = build_article_map(
+    let (mut article_map, article_bodies) = build_article_map(
         &documents,
         &project_structure.dirs,
         &dir_overrides,
@@ -2610,7 +2611,9 @@ pub fn generate_blocking_content_for_build(
         (crate::build::scan::article_map::to_pretty_url(&doc.url_path), render_context.chrome.site_title(Some(doc)))
     }).collect();
     let article_map = std::sync::Arc::new(article_map);
-    let link = article_map.save_linked(&moss_dir)
+    // The shards go to the store before the map that names them exists.
+    let link = article_bodies.write(&crate::build::cache::ObjectStore::new(crate::moss_paths::MossPaths::from_moss_dir(moss_dir.clone()).cache_local_objects()))
+        .and_then(|()| article_map.save_linked(&moss_dir))
         .inspect_err(|e| log::info!("⚠️ Failed to save article map: {}", e)).ok().flatten();
     // The publish of this render's generation reads this map, never the file
     // above, which the next render replaces.

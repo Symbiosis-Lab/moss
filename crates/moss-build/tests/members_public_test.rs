@@ -697,13 +697,21 @@ fn a_copy_of_a_members_page_holds_nothing_from_below_the_line() {
     let map = moss_build::build::scan::article_map::ArticleMap::load(&site.root.join(".moss")).unwrap();
     let [tides, moon] = ["tides.md", "moon.md"].map(|source| map.articles.values().find(|a| a.source_path == source).expect(source));
     assert_eq!(tides.syndicate.as_deref(), Some(&["bluesky".to_string()][..]));
-    assert!(tides.content.contains("Visible preview.") && tides.html_content.as_ref().unwrap().contains("Visible preview."));
+    let tides_body = map.body_of(tides).unwrap();
+    assert!(tides_body.content.contains("Visible preview.") && tides_body.html_content.as_ref().unwrap().contains("Visible preview."));
+    // Not in the map, and not in the shards that hold the bodies either.
+    let store = moss_build::build::cache::ObjectStore::new(moss_build::moss_paths::MossPaths::new(&site.root).cache_local_objects());
+    for oid in &map.body_shards {
+        let shard = std::fs::read_to_string(store.get_path(oid).expect("a shard")).unwrap();
+        assert!(!shard.contains(SECRET), "shard {oid}");
+    }
     for post in [tides, moon] {
-        let written = serde_json::to_string(post).unwrap();
+        let body = map.body_of(post).unwrap();
+        let written = format!("{}{}{:?}", serde_json::to_string(post).unwrap(), body.content, body.html_content);
         assert!(!written.contains(SECRET), "{written}");
         for (form, max) in [("short", 3000), ("thread", 3000), ("long", 3000), ("teaser", 300)] {
             let spec: ChannelSpec = serde_json::from_value(serde_json::json!({ "forms": [form], "max_chars": max, "images": { "max": 4, "alt": true } })).unwrap();
-            let Ok(copy) = shape_with(post, &spec, "https://journal.example", &ShapeOptions::default()) else {
+            let Ok(copy) = shape_with(&body.of(post), &spec, "https://journal.example", &ShapeOptions::default()) else {
                 assert_eq!(form, "thread", "only a thread can be refused for a page of one part");
                 continue;
             };

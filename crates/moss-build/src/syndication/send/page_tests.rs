@@ -29,15 +29,16 @@ fn echoed_job(url: &str) -> String {
 }
 
 /// The post as one build holds it: `words` are its title, text, description and cover.
-fn built(words: &str, dressed: bool) -> ArticleMap {
+fn built(folder: &std::path::Path, words: &str, dressed: bool) -> ArticleMap {
     let front = if dressed { serde_json::json!({ "description": format!("{words} description"), "cover": format!("{words}.png") }) } else { serde_json::json!({}) };
     let post: ArticleInfo = serde_json::from_value(serde_json::json!({
-        "source_path": "a.md", "title": words, "content": format!("{words} text."), "html_content": format!("<p>{words} text.</p>"),
+        "source_path": "a.md", "title": words,
         "url_path": "a/", "date": null, "uid": UID, "syndicate": ["long", "short"], "frontmatter": front
     })).unwrap();
     let mut map = ArticleMap::default();
     map.page_site_names.insert(post.url_path.clone(), format!("{words} site"));
     map.articles.insert(post.url_path.clone(), post);
+    crate::build::scan::article_bodies::give_bodies(folder, &mut map, &[("a/", &format!("{words} text."), Some(&format!("<p>{words} text.</p>")))]).unwrap();
     map
 }
 
@@ -57,15 +58,22 @@ impl Site {
         for name in ["long", "short"] {
             echo_channel(root, name, idempotent);
         }
-        let site = Self { dir, folder: built("Folder", true) };
-        site.publish("g2", Some(&built("Live", true)));
+        let folder = built(root, "Folder", true);
+        let live = built(root, "Live", true);
+        let site = Self { dir, folder };
+        site.publish("g2", Some(&live));
         site
     }
 
     fn root(&self) -> &Path { self.dir.path() }
 
     fn publish(&self, generation: &str, map: Option<&ArticleMap>) {
-        if let Some(map) = map { keep_articles_for_tests(self.root(), generation, map).unwrap(); }
+        if let Some(map) = map {
+            let (mut kept, words) = (map.clone(), map.articles.get("a/").map(|a| a.title.clone()).unwrap_or_default());
+            let texts: &[(&str, &str, Option<&str>)] = &[("a/", &format!("{words} text."), Some(&format!("<p>{words} text.</p>")))];
+            crate::build::scan::article_bodies::give_bodies(self.root(), &mut kept, if map.articles.contains_key("a/") { texts } else { &[] }).unwrap();
+            keep_articles_for_tests(self.root(), generation, &kept).unwrap();
+        }
         let config = DomainDeploymentConfig {
             site_id: Some("example".into()), last_deployment_url: Some("https://example.org".into()),
             last_deployed_generation_id: Some(generation.into()), ..Default::default()
@@ -77,12 +85,12 @@ impl Site {
 
     /// Each channel's record, planned by an earlier publish of the page: "Old", with no description and no cover.
     fn record(&self, state: State, tweak: impl Fn(&mut CopyRecord)) {
-        let old = built("Old", false);
+        let old = built(self.dir.path(), "Old", false);
         for channel in ["long", "short"] {
             let mut r = CopyRecord::due(UID, channel, "a.md", "a/");
             r.state = state;
             r.site_url = Some(SITE.into());
-            r.post = Some(Box::new(PublishedPost::new(&old.articles["a/"], &old)));
+            r.post = Some(Box::new(PublishedPost::new(&old.articles["a/"], &old).unwrap()));
             tweak(&mut r);
             self.records().save(&r).unwrap();
         }
@@ -196,12 +204,12 @@ async fn a_deleted_copy_resent_after_an_unpublished_rebuild_carries_the_live_art
     let rebuilt = build().await;
     assert_ne!(rebuilt.generation_id(), published.generation_id());
     let mp = MossPaths::new(folder);
-    let latest: ArticleMap = serde_json::from_slice(&std::fs::read(mp.article_map()).unwrap()).unwrap();
+    let latest = serde_json::from_slice::<ArticleMap>(&std::fs::read(mp.article_map()).unwrap()).unwrap().read_from_latest(&mp);
     let latest_article = latest.articles.values().find(|a| a.source_path == "a.md").unwrap();
-    assert!(latest_article.content.contains(unpublished_words), "latest build: {latest_article:?}");
+    assert!(latest.body_of(latest_article).unwrap().content.contains(unpublished_words), "latest build: {latest_article:?}");
     let live = crate::build::site_config::get_domain_config(root.as_str()).unwrap();
     assert_eq!(live.last_deployed_generation_id.as_deref(), Some(published.generation_id()));
-    assert!(published_article(folder, "a.md").unwrap().content.contains(published_words));
+    assert!(published_article(folder, "a.md").unwrap().unwrap().content.contains(published_words));
 
     let records = Records::in_vault(&mp);
     let mut prior = records.get(UID, "long").unwrap();
@@ -259,7 +267,7 @@ async fn a_press_on_a_copy_that_already_says_what_the_site_says_waits_for_a_publ
         let (said, _) = site.send("long", true).await;
         assert!(matches!(said, Some(Outcome::Held { why: HeldWhy::NotPublished, .. })), "{said:?}");
         assert_eq!(site.records().get(UID, "long").unwrap(), r, "the copy stands as it was");
-        site.folder = built("Live", true);
+        site.folder = built(site.dir.path(), "Live", true);
         let (said, _) = site.send("long", true).await;
         assert!(matches!(said, Some(Outcome::Updated { .. } | Outcome::Posted { .. })), "with nothing new in the folder the press writes it again: {said:?}");
     }
@@ -321,7 +329,7 @@ fn a_live_page_is_shaped_from_its_own_build() {
     let post = site.folder.articles["a/"].clone();
     let by_uid = HashMap::from([(UID.to_string(), &post)]);
     let pages = Pages::read(site.root(), &site.folder, &by_uid);
-    let page = pages.of(&CopyRecord::due(UID, "long", "a.md", "a/"), SITE, true).unwrap();
+    let page = pages.of(&CopyRecord::due(UID, "long", "a.md", "a/"), SITE, true).unwrap().unwrap();
     let shape = page.shape(&crate::config::ConfigFile::parse("").unwrap(), site.root(), "long");
     assert_eq!(shape.site_name.as_deref(), Some("Live site"));
     assert_eq!(shape.output, Some(crate::moss_paths::MossPaths::new(site.root()).generation_dir("g2")));

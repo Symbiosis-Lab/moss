@@ -30,7 +30,7 @@ const {
   mockCreateFolder: vi.fn(),
   mockMoveEntries: vi.fn(),
   mockDeleteEntries: vi.fn(),
-  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+  mockScanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
 }));
 
 vi.mock('../../../engine', () => ({
@@ -783,7 +783,7 @@ describe('file-tree keyboard integration', () => {
     mockDeleteEntries.mockResolvedValue({ status: 'ok', data: null });
     // Earlier tests' restoreAllMocks() strip the hoisted default; a real clean
     // scan, not the scan-failed fallback, is what these tests drive through.
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);
@@ -808,7 +808,7 @@ describe('file-tree keyboard integration', () => {
     mockDeleteEntries.mockResolvedValue({ status: 'ok', data: 3 });
     // Earlier tests' restoreAllMocks() strip the hoisted default; a real clean
     // scan, not the scan-failed fallback, is what these tests drive through.
-    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: [] });
+    mockScanReferencesForDelete.mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } });
 
     await fileTree.mount(container, PROJECT_ROOT, false);
     fileTree.highlight(`${PROJECT_ROOT}/posts/alpha.md`);

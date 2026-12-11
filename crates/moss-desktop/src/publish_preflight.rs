@@ -119,6 +119,21 @@ mod tests {
         assert!(moss_build::deploy::refuse_publish(&folder).is_err());
     }
 
+    /// A preview seal the publish reuses holds the data files its build went
+    /// without; the gate reads that record, so the publish names them and stops.
+    #[tokio::test]
+    async fn a_reused_seal_that_went_without_a_data_file_is_not_published() {
+        let folder = "/tmp/pack-missing-publish-test-vault".to_string();
+        let records = moss_build::system::build_records::records();
+        let file = moss_build::infra::packs::Pack::Pele.file_name();
+        records.record_pack_misses(&folder, vec![file.clone()]);
+        let refusal = moss_build::deploy::refuse_publish(&folder).expect_err("a seal with a miss is refused");
+        assert!(refusal.contains(&file) && refusal.contains("MOSS_PACK_DIR"), "{refusal}");
+
+        records.record_pack_misses(&folder, Vec::new());
+        assert!(moss_build::deploy::refuse_publish(&folder).is_ok());
+    }
+
     /// The modal showed `feed.xml`; a rebuild added `atom.xml` before the click.
     /// Accepting what was shown leaves the new address pending, and an address
     /// that is not a current removal comes back as ignored.

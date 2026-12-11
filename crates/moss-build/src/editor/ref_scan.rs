@@ -36,9 +36,15 @@ pub struct FileReferenceHit {
     pub ref_text: String,
     /// 1-based line number of the reference in the referencing file.
     pub line: u32,
-    /// The file is still in the cloud, so it was not read: it may hold a
-    /// reference, and `ref_text` is empty and `line` 0.
-    pub in_cloud: bool,
+}
+
+/// What a scan for references to a file found.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct ReferenceScan {
+    /// Each reference found in a page that was read.
+    pub hits: Vec<FileReferenceHit>,
+    /// Absolute paths of pages still in the cloud, so not read: each may hold a reference.
+    pub in_cloud: Vec<String>,
 }
 
 /// Build the three indexes from the project root (canonicalized).
@@ -72,13 +78,14 @@ fn site_pages(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
 }
 
 /// Scan every page ([`site_pages`]) for references that resolve to
-/// `target_abs` (absolute path). Returns one hit per reference found.
+/// `target_abs` (absolute path): one hit per reference found, and each page
+/// still in the cloud, which was not read.
 ///
 /// ALWAYS calls `classify_reference(is_embed:true)` — see module doc.
 pub fn scan_project_references_to(
     target_abs: &Path,
     project_root: &Path,
-) -> Result<Vec<FileReferenceHit>, String> {
+) -> Result<ReferenceScan, String> {
     let canonical_root = std::fs::canonicalize(project_root)
         .map_err(|e| format!("Cannot canonicalize root: {}", e))?;
     let canonical_target = std::fs::canonicalize(target_abs)
@@ -100,19 +107,14 @@ pub fn scan_project_references_to(
         urls: &article_idx,
     };
 
-    let mut hits = Vec::new();
+    let mut scan = ReferenceScan::default();
 
     for entry in site_pages(&canonical_root) {
         let file_path = entry.path();
         let source = match crate::editor::content::read_vault_text_no_wait(file_path) {
             Ok(Some(s)) => s,
             Ok(None) => {
-                hits.push(FileReferenceHit {
-                    referencing_file: file_path.to_string_lossy().into_owned(),
-                    ref_text: String::new(),
-                    line: 0,
-                    in_cloud: true,
-                });
+                scan.in_cloud.push(file_path.to_string_lossy().into_owned());
                 continue;
             }
             Err(_) => continue,
@@ -159,16 +161,15 @@ pub fn scan_project_references_to(
                 .count() as u32
                 + 1;
 
-            hits.push(FileReferenceHit {
+            scan.hits.push(FileReferenceHit {
                 referencing_file: file_path.to_string_lossy().to_string(),
                 ref_text,
                 line,
-                in_cloud: false,
             });
         }
     }
 
-    Ok(hits)
+    Ok(scan)
 }
 
 /// Remove every reference to each of `paths` from every page ([`site_pages`]) in the

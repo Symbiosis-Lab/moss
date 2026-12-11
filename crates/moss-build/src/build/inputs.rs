@@ -80,6 +80,11 @@ pub struct BuildInputs {
     /// that ends at its entry prints again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
+    /// The data files (`<name>-<sha12>.bin`) the build went without, so its
+    /// pages lack their feature. Such a seal is never published, and the next
+    /// build renders again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pack_misses: Vec<String>,
 }
 
 /// [`BuildInputs::evidence`]: the lasting refusals and report lines of a seal

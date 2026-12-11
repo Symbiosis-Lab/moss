@@ -46,6 +46,8 @@ base64 = "0.21"
 flate2 = "1"
 
 [dev-dependencies]
+# `MOSS_PACK_DIR` as the only pack source, which lets a test see a missing data pack that the compiled-in copy would hide.
+moss-build = { path = "../moss-build", features = ["test-fixtures"] }
 tempfile = "3.0"
 tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "signal", "time"] }
 # Drives a served `moss edit` over HTTP in the socket tests; already in the lock

@@ -32,7 +32,9 @@ pub(crate) enum DiagramRefusal {
     TimedOut,
     Unsafe(String),
     Engine(String),
-    /// The pele pack is missing or damaged; [`PageDiagrams`] stops the build on it.
+    /// The pele pack is not there: the source is shown, and the build records the miss.
+    PackMissing,
+    /// The pele pack is damaged; [`PageDiagrams`] stops the build on it.
     Pack(crate::infra::packs::PackError),
 }
 
@@ -66,7 +68,7 @@ impl DiagramRefusal {
             DiagramRefusal::Source { why: Why::Said(said), .. } => said.clone(),
             DiagramRefusal::TimedOut => t("diagram_timed_out"),
             DiagramRefusal::Unsafe(_) => t("diagram_unsafe"),
-            DiagramRefusal::Engine(_) | DiagramRefusal::Pack(_) => t("diagram_failed"),
+            DiagramRefusal::Engine(_) | DiagramRefusal::PackMissing | DiagramRefusal::Pack(_) => t("diagram_failed"),
         }
     }
 
@@ -203,6 +205,7 @@ fn draw(
         engine::EngineError::Refused(r) => DiagramRefusal::Source { line: r.line, why: why(&r.code, &r.message, source) },
         engine::EngineError::TimedOut => DiagramRefusal::TimedOut,
         engine::EngineError::Engine(e) => DiagramRefusal::Engine(e),
+        engine::EngineError::Pack(e) if e.is_missing() => DiagramRefusal::PackMissing,
         engine::EngineError::Pack(e) => DiagramRefusal::Pack(e),
     })?;
     drawn.svg = link_notes(&named(&drawn, lang), notes, unresolved);
@@ -334,7 +337,7 @@ impl<'a> PageDiagrams<'a> {
         PageDiagrams { page, lang, notes, seen: RefCell::default(), pack_error: RefCell::default() }
     }
 
-    /// A broken install, not a broken diagram: the page's parse returns it so the build stops.
+    /// A damaged pack, not a broken diagram: the page's parse returns it so the build stops.
     pub(crate) fn take_pack_error(&self) -> Option<crate::infra::packs::PackError> {
         self.pack_error.take()
     }
