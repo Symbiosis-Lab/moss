@@ -231,7 +231,7 @@ for (const size of [
     await page.goto("/logos/", { waitUntil: "load" });
     await expect(page.locator(".moss-gallery")).toHaveCount(0);
 
-    const row = page.locator('p[data-pictures="sized"]:has(> a)');
+    const row = page.locator('p[data-pictures="sized"]:has(> a + a)');
     await expect(row).toHaveCount(1);
     const logos = row.locator("img");
     await expect(logos).toHaveCount(3);
@@ -248,19 +248,23 @@ for (const size of [
       expect(wrapped!.top - boxes[0].bottom, "gap between wrapped logo lines").toBeLessThanOrEqual(line);
     }
 
-    const lone = page.locator('p[data-pictures="sized"] > img:only-child');
-    await expect(lone).toHaveCount(1);
-    expect((await lone.boundingBox())?.width).toBeCloseTo(120, 0);
-    // A sized picture on its own keeps the gap of any lone picture; only rows tighten.
-    const margins = await lone.evaluate((img) => {
+    // A linked logo on its own keeps the gap of any lone linked picture; only rows tighten.
+    const loneLink = page.locator('p[data-pictures="sized"]:has(> a:only-child) img');
+    await expect(loneLink).toHaveCount(1);
+    const margins = await loneLink.evaluate((img) => {
       const probe = document.createElement("p");
-      probe.append(document.createElement("img"));
+      probe.append(document.createElement("a"));
+      probe.firstElementChild!.append(document.createElement("img"));
       img.closest("article")!.append(probe);
-      const plain = getComputedStyle(probe.firstElementChild!).marginBlockStart;
+      const plain = getComputedStyle(probe.querySelector("img")!).marginBlockStart;
       probe.remove();
       return { sized: getComputedStyle(img).marginBlockStart, plain };
     });
-    expect(margins.sized, "a lone sized picture's margin").toBe(margins.plain);
+    expect(margins.sized, "a lone linked logo's margin").toBe(margins.plain);
+
+    const lone = page.locator('p[data-pictures="sized"] > img:only-child');
+    await expect(lone).toHaveCount(1);
+    expect((await lone.boundingBox())?.width).toBeCloseTo(120, 0);
     await lone.click();
     await expect(page.locator("#lightbox:not([hidden])")).toHaveCount(0);
     await expect(lone).not.toHaveAttribute("data-viewer", "");
