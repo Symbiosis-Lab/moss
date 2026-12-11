@@ -5,18 +5,20 @@
  * runs the project-wide reference scan BEHIND it; the scan resolves into the
  * modal rather than in front of it.
  *
- * Its state is the scan. `hits` is null while the scan runs and the resolved
- * list afterwards, and everything on screen derives from it:
+ * Its state is the scan: null while it runs, then its hits and the pages it
+ * could not read because they are still in the cloud. Everything on screen
+ * derives from it:
  *
  *   null  → the question, a "checking" status line, Cancel / Move to Trash
- *   []    → the question, status "nothing else links here", same buttons
- *   [...] → the disclosure: "Deleting this breaks N links", the capped list,
- *           Cancel / Trash anyway / Remove links and trash
+ *   empty → the question, status "nothing else links here", same buttons
+ *   else  → the disclosure: "Deleting this breaks N links", the capped list
+ *           (breaks first, then the unread pages), Cancel / Trash anyway /
+ *           Remove links and trash
  *
  * Pressing Move to Trash while the scan is still running is `runAction` over
  * the scan promise: the button paints busy in the click's frame, a second
  * press is refused by runAction's guard, and the success handler trashes only
- * when the list it is handed is empty — a non-empty list has become the
+ * when the scan it is handed is empty — a non-empty scan has become the
  * disclosure, and the handler does nothing.
  *
  * Renders with the shared `.moss-modal-title` / `.moss-modal-body` /
@@ -25,13 +27,18 @@
  */
 
 import { OutcomeModal } from "../shared/ui/outcome-modal";
-import type { FileReferenceHit } from '@symbiosis-lab/moss-ui';
+import type { ReferenceScan } from '@symbiosis-lab/moss-ui';
 import { runAction } from "../shared/ui/run-action";
 import { t } from "../i18n/index";
 
 const MAX_LIST_ITEMS = 5;
 
 let titleIdCounter = 0;
+
+/** A scan with nothing to disclose. */
+export function isEmptyScan(scan: ReferenceScan): boolean {
+  return scan.hits.length === 0 && scan.in_cloud.length === 0;
+}
 
 /** The question the modal asks while the scan runs. */
 export interface DeleteQuestion {
@@ -45,12 +52,12 @@ export interface DeleteConfirmOptions {
   question: DeleteQuestion;
   /**
    * The reference scan. MUST NOT reject: the caller owns the failure policy
-   * (TreeOps.scanReferences resolves a failed scan to "no hits" with a
+   * (TreeOps.scanReferences resolves a failed scan to an empty one with a
    * warning), and a second catch here would duplicate it. A caller that
-   * already holds the list passes `Promise.resolve(hits)`; the continuation
+   * already holds the scan passes `Promise.resolve(scan)`; the continuation
    * then runs before the task ends, so the question is never painted.
    */
-  hits: Promise<FileReferenceHit[]>;
+  scan: Promise<ReferenceScan>;
   /**
    * Trash without touching other files. May reject or throw: `run()` then
    * rejects with it, so the caller's `runAction` reports the failure — the
@@ -62,7 +69,7 @@ export interface DeleteConfirmOptions {
 }
 
 export class DeleteConfirmModal extends OutcomeModal {
-  private hits: FileReferenceHit[] | null = null;
+  private scan: ReferenceScan | null = null;
   private root!: HTMLElement;
   private statusText!: HTMLElement;
   /** The trash callback's promise once a trash button has been pressed. */
@@ -90,7 +97,7 @@ export class DeleteConfirmModal extends OutcomeModal {
   run(): Promise<void> {
     this.open();
     if (!this.isOpen()) return Promise.resolve();
-    void this.opts.hits.then(hits => this.settleScan(hits));
+    void this.opts.scan.then(scan => this.settleScan(scan));
     return this.decided.then(() => this.outcome);
   }
 
@@ -102,11 +109,11 @@ export class DeleteConfirmModal extends OutcomeModal {
     return root;
   }
 
-  private settleScan(hits: FileReferenceHit[]): void {
+  private settleScan(scan: ReferenceScan): void {
     if (!this.isOpen()) return;
-    this.hits = hits;
-    if (hits.length > 0) {
-      this.renderDisclosure(this.root, hits);
+    this.scan = scan;
+    if (!isEmptyScan(scan)) {
+      this.renderDisclosure(this.root, scan);
       // The morph replaced the focused button; keep focus inside the trap on
       // the safe default (Cancel is first).
       this.focusFirstElement();
@@ -149,7 +156,7 @@ export class DeleteConfirmModal extends OutcomeModal {
     // primary/default treatment is correct here.
     const trashBtn = this.button('trash', 'moss-btn-primary', t('tree.delete_trash'));
     trashBtn.addEventListener('click', () => {
-      if (this.hits !== null) {
+      if (this.scan !== null) {
         this.act(this.opts.onTrash);
         return;
       }
@@ -157,13 +164,13 @@ export class DeleteConfirmModal extends OutcomeModal {
         name: 'tree.delete-confirm',
         trigger: trashBtn,
         busyLabel: t('tree.delete_checking_links'),
-        run: () => this.opts.hits,
+        run: () => this.opts.scan,
         // Closed (the container left the document) or morphed into the
         // disclosure (the question's DOM was replaced): either way the
         // button is gone, and so is anything to restore.
         stale: () => !trashBtn.isConnected,
-        onOk: hits => {
-          if (hits.length === 0) this.act(this.opts.onTrash);
+        onOk: scan => {
+          if (isEmptyScan(scan)) this.act(this.opts.onTrash);
         },
       });
     });
@@ -171,12 +178,9 @@ export class DeleteConfirmModal extends OutcomeModal {
     root.appendChild(this.actions(this.cancelButton(), trashBtn));
   }
 
-  private renderDisclosure(root: HTMLElement, hits: FileReferenceHit[]): void {
+  private renderDisclosure(root: HTMLElement, scan: ReferenceScan): void {
     root.innerHTML = '';
-    // A page still in the cloud was not read: it is listed after the breaks, never counted as one.
-    const breaks = hits.filter((hit) => !hit.in_cloud);
-    hits = [...breaks, ...hits.filter((hit) => hit.in_cloud)];
-    const n = breaks.length;
+    const n = scan.hits.length;
     root.appendChild(this.title(
       n === 0 ? t('tree.delete_unchecked_title') : n === 1 ? t('tree.delete_breaks_one') : t('tree.delete_breaks_n', { n }),
     ));
@@ -186,28 +190,32 @@ export class DeleteConfirmModal extends OutcomeModal {
     p.textContent = n === 0 ? t('tree.delete_unchecked_note') : t('tree.delete_ref_note');
     root.appendChild(p);
 
-    // Capped index of the inbound links about to break. Each row is two
-    // lines: the referencing FILE (full path on the portal tooltip, per the
-    // data-tooltip convention) over the link TEXT.
+    // Capped index of the inbound links about to break, then the pages not
+    // read. Each row is two lines: the referencing FILE (full path on the
+    // portal tooltip, per the data-tooltip convention) over the link TEXT.
+    const rows = [
+      ...scan.hits.map(hit => ({ path: hit.referencing_file, ref: hit.ref_text })),
+      ...scan.in_cloud.map(path => ({ path, ref: t('tree.delete_ref_in_cloud') })),
+    ];
     const ul = document.createElement('ul');
     ul.className = 'moss-modal-ref-list';
-    for (const hit of hits.slice(0, MAX_LIST_ITEMS)) {
+    for (const { path, ref } of rows.slice(0, MAX_LIST_ITEMS)) {
       const li = document.createElement('li');
       li.className = 'moss-modal-ref-item';
       const file = document.createElement('span');
       file.className = 'moss-modal-ref-file';
-      file.setAttribute('data-tooltip', hit.referencing_file);
-      file.textContent = hit.referencing_file.split('/').pop() || hit.referencing_file;
+      file.setAttribute('data-tooltip', path);
+      file.textContent = path.split('/').pop() || path;
       const text = document.createElement('code');
       text.className = 'moss-modal-ref-text';
-      text.textContent = hit.in_cloud ? t('tree.delete_ref_in_cloud') : hit.ref_text;
+      text.textContent = ref;
       li.append(file, text);
       ul.appendChild(li);
     }
-    if (hits.length > MAX_LIST_ITEMS) {
+    if (rows.length > MAX_LIST_ITEMS) {
       const li = document.createElement('li');
       li.className = 'moss-modal-ref-item moss-modal-ref-more';
-      li.textContent = t('tree.delete_ref_more', { n: hits.length - MAX_LIST_ITEMS });
+      li.textContent = t('tree.delete_ref_more', { n: rows.length - MAX_LIST_ITEMS });
       ul.appendChild(li);
     }
     root.appendChild(ul);
