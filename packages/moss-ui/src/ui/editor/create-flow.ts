@@ -22,6 +22,7 @@ import { t } from "../i18n/index";
 import { showToast } from "../shared/ui/toast/toast-manager";
 import { joinCtxGroups, openCtxMenu, type CtxMenuEntry, type CtxMenuHandle, type CtxMenuNote } from "../shared/ui/ctx-menu";
 import type { EntryId } from './entry-registry';
+import type { RenameResult } from './session/rename-via-tree';
 import { PROJECT_ROOT_REL, parentDirOf, resolveCreateTarget, siblingPath, toAbsolute, toRelative } from './path-domain';
 import {
   ONE_LANGUAGE,
@@ -185,7 +186,7 @@ export interface CreateFlowDeps {
    *  address that was never built. Relative path. */
   showInPreview(relativePath: string): void;
   /** Rename through the tree (renameEntryWithRefs + lifecycle). Absolute paths. */
-  renameEntry(oldAbs: string, newAbs: string): Promise<{ status: 'ok' } | { status: 'error'; error: string }>;
+  renameEntry(oldAbs: string, newAbs: string): Promise<RenameResult>;
   /** Write `title:` frontmatter via the chip-bar store (Title-mode precedent). */
   setTitleField(value: string): void;
   /** Push text into the heading controller's saved state (clears to placeholder). */

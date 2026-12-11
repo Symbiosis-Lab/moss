@@ -8,6 +8,7 @@
 import { installLogBridge } from "../lib/install-log-bridge";
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import { engine } from '../engine';
+import { createRenameViaTree } from './session/rename-via-tree';
 import { mountPageComments, type PageCommentsFoot } from './page-comments';
 installLogBridge('action-panel');
 
@@ -1576,30 +1577,8 @@ async function init(): Promise<void> {
   // record is cleared on loadFile and on compute error; commits dispatched
   // before the initial compute return an error (nothing has told the heading
   // which file it describes, so its source is not yet trustworthy).
-  // Shared by the heading commit below AND the create-flow session commit:
-  // route renames through the SAME FileTree path the inline-tree-rename uses
-  // (renameThroughTree → commitRename → renameEntryWithRefs + lifecycle).
-  const renameViaTree = async (oldAbs: string, newAbs: string) => {
-    if (!fileTree) {
-      // Defensive only — fileTree is constructed unconditionally in
-      // editorBootstrap whenever the nav DOM exists, well before any commit
-      // can fire, so this is not a real document-mode/project-mode branch.
-      // Still routed through the link-updating command (never the plain
-      // rename_entry, which skips project-wide ref rewriting): a heading
-      // rename that quietly breaks incoming links is not an acceptable
-      // fallback just because there is no tree to paint a toast against.
-      const result = await engine.renameEntryWithRefs(oldAbs, newAbs);
-      return result.status === 'ok'
-        ? ({ status: 'ok', data: null } as const)
-        : ({ status: 'error', error: result.error } as const);
-    }
-    try {
-      await fileTree.renameThroughTree(oldAbs, newAbs);
-      return { status: 'ok', data: null } as const;
-    } catch (e) {
-      return { status: 'error', error: e instanceof Error ? e.message : String(e) } as const;
-    }
-  };
+  // Shared by the heading commit below AND the create-flow session commit.
+  const renameViaTree = createRenameViaTree({ tree: () => fileTree, moves: pendingRenames, projectRoot: () => projectRoot });
   // Title-mode commit: write the title: field via the chip bar's store. The
   // frontmatterStore.subscribe handler recomputes the heading from the new
   // value, so the displayed text reconciles automatically. Flash the title

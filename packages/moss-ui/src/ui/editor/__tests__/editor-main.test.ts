@@ -408,6 +408,7 @@ function resetMocks(): void {
       cancelPendingInsert: vi.fn(), getContent: vi.fn(() => text),
       docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn((t: string) => { text = t; }),
+      setHeld: vi.fn(),
       // Default focus() stub — see the hoisted MockCmEditor comment.
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
       toJSON: () => json,

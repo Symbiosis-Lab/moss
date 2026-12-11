@@ -1,4 +1,5 @@
 import { toAbsolute, siblingPath } from './path-domain';
+import type { RenameResult } from './session/rename-via-tree';
 import type { HeadingSource } from '@symbiosis-lab/moss-ui';
 import { t } from "../i18n/index";
 
@@ -48,7 +49,7 @@ export interface RouteHeadingCommitArgs {
    * captured `source` is not yet trustworthy).
    */
   headingStateLoaded: boolean;
-  renameEntry(oldPath: string, newPath: string): Promise<{ status: 'ok'; data: null } | { status: 'error'; error: string }>;
+  renameEntry(oldPath: string, newPath: string): Promise<RenameResult>;
   /**
    * Title-mode commit: write the `title:` frontmatter field. Empty string is
    * written verbatim (`title: ""`), which makes `compute()` return
