@@ -38,7 +38,7 @@ The chips above the page are its [[Page properties|settings]]. Click one to chan
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Press **+** to save one, name it if you like, and press **✓**. Open a version to see what changed and restore it. [▶](#scene=versions)
+Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Press **Save a version**, name it if you like, and press **Save**. Open a version to see what changed and restore it. [▶](#scene=versions)
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 
@@ -51,6 +51,7 @@ On Windows and Linux, press Ctrl for ⌘ and Alt for ⌥.
 | Bold | ⌘B |
 | Italic | ⌘I |
 | Strikethrough | ⌘⇧S |
+| Code | ⌘~ |
 | Link | ⌘K |
 | Heading | ⌘⌥2 |
 | Quote | ⌘⇧9 |
