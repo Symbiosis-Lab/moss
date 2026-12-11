@@ -10,7 +10,7 @@
  * Run via:
  *   npx playwright test -c playwright/places-explorer-embed.config.ts
  */
-import { test, expect, type Frame, type Page, newPage } from "../../support/browser-test";
+import { test, expect, type Frame, type Locator, type Page, newPage } from "../../support/browser-test";
 import { gotoFramed } from "../../support/framed-page";
 
 const POSTER = "[data-moss-place-embed]";
@@ -198,6 +198,30 @@ async function clickAndWaitForFullscreen(
   const wrapper = page.locator(POSTER).locator(".immersive-iframe-wrapper");
   await expect(wrapper).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
   await expect(wrapper.locator(".immersive-fullscreen-btn")).toBeEnabled({ timeout: 2000 });
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+function intersects(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Both boxes once they hold still across two samples. On WebKit the
+ * wrapper's enter class clears while the page is still moving into
+ * fullscreen, so one sample can catch either box mid-move. */
+async function stillBoxes(a: Locator, b: Locator): Promise<[Box, Box]> {
+  let boxes: [Box, Box] | undefined;
+  let previous = "";
+  await expect
+    .poll(async () => {
+      boxes = [(await a.boundingBox())!, (await b.boundingBox())!];
+      const current = JSON.stringify(boxes);
+      const still = current === previous;
+      previous = current;
+      return still;
+    }, { timeout: 5000, intervals: [100] })
+    .toBe(true);
+  return boxes!;
 }
 
 test.describe("style:map embed", () => {
@@ -395,10 +419,6 @@ test.describe("style:map embed", () => {
     await expect(page.locator(IFRAME)).toHaveAttribute("title", /Lisbon/);
   });
 
-  function intersects(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }): boolean {
-    return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-  }
-
   test("a collapsed map keeps its card row on a desktop, leaves it out on a phone, and expanding brings it back", async ({ page, browserName }) => {
     const cards = page.frameLocator(IFRAME).locator(".moss-places-cards");
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -431,26 +451,10 @@ test.describe("style:map embed", () => {
     await clickFullscreenButton(page, browserName);
     await expect(page.locator(".immersive-iframe-wrapper")).not.toHaveClass(/fs-animating-enter/, { timeout: 2000 });
     await expect(page.locator(".immersive-new-window-btn")).toHaveCount(0);
-    // The wrapper class clears before the iframe has finished resizing and
-    // the chip has been laid out inside it, so a single sample can catch
-    // either box mid-move (an intermittent WebKit failure). Wait until both
-    // hold still across two samples, then compare.
     const chip = page.frameLocator(IFRAME).locator(".moss-places-chip");
-    const expand = page.locator(".immersive-fullscreen-btn");
     await expect(chip).toBeVisible();
-    const sample = async () => JSON.stringify([await chip.boundingBox(), await expand.boundingBox()]);
-    let previous = "";
-    await expect
-      .poll(async () => {
-        const current = await sample();
-        const still = current === previous;
-        previous = current;
-        return still;
-      }, { timeout: 5000, intervals: [100] })
-      .toBe(true);
-    const chipBox = (await chip.boundingBox())!;
-    const expandBoxExpanded = (await expand.boundingBox())!;
-    expect(intersects(chipBox, expandBoxExpanded)).toBe(false);
+    const [chipBox, expandBox] = await stillBoxes(chip, page.locator(".immersive-fullscreen-btn"));
+    expect(intersects(chipBox, expandBox)).toBe(false);
   });
 
   // Over white map (ice, a polar band) the exit control must still read: a
@@ -1099,13 +1103,8 @@ test.describe("chip beside the host's exit control (fullscreen locator embed)", 
         return width;
       });
       expect(cap).toBe((await chip.evaluate(() => document.documentElement.clientWidth)) - 84); // 306 on a 390px frame
-      const control = (await page.locator(".immersive-fullscreen-btn").boundingBox())!;
-      await expect
-        .poll(async () => {
-          const box = (await chip.boundingBox())!;
-          return box.x < control.x + control.width && box.x + box.width > control.x && box.y < control.y + control.height && box.y + box.height > control.y;
-        })
-        .toBe(false);
+      const [chipBox, control] = await stillBoxes(chip, page.locator(".immersive-fullscreen-btn"));
+      expect(intersects(chipBox, control)).toBe(false);
     });
   });
 
