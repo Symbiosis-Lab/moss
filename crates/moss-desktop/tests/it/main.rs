@@ -20,7 +20,6 @@ mod deploy_plugin_route_test;
 mod describe_cli_test;
 mod design_system_partials_test;
 mod desktop_handoff_test;
-mod desktop_pubkey_pin_test;
 mod desktop_search_env;
 mod doc_token_names_test;
 mod domain_no_toast_test;

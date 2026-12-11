@@ -70,6 +70,10 @@ permissions:
 
 env:
   APP: crates/moss-desktop
+  # The updater key installed apps trust, which must sign this release
+  # (scripts/sign-update.sh checks). It is the previous release's
+  # plugins.updater.pubkey, not necessarily the one in tauri.conf.json now.
+  UPDATER_KEY_ID: 78A8A7FB6895BF72
 
 jobs:
   # Decides once what this run is, so a bad version or tag fails in seconds
@@ -543,6 +547,17 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
         run: bash scripts/sign-update.sh target/release-optimized/bundle/deb/moss_*_amd64.deb target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
 
+      # tauri.conf.json's pubkey is the key the next releases sign with, and an
+      # app built from this one trusts only it. Proves its secret signs before
+      # any app ships trusting it. Goes when UPDATER_KEY_ID becomes that key.
+      - name: Prove the next updater key signs
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
+          UPDATER_KEY_ID: 5951B58424939C3D
+        run: |
+          printf 'next updater key probe\n' > "$RUNNER_TEMP/next-key-probe"
+          bash scripts/sign-update.sh "$RUNNER_TEMP/next-key-probe"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: moss-linux-desktop-release
@@ -908,10 +923,12 @@ jobs:
       # Trusted Publishing needs Node 22.14+ and npm 11.5.1+.
       - run: npm install -g npm@^11.5.1
       - run: pnpm install --frozen-lockfile
+      # Provenance links each version on npm to the run that built it; npm
+      # refuses it unless package.json's repository.url names this repository.
       - run: pnpm changeset publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_CONFIG_PROVENANCE: "false"
+          NPM_CONFIG_PROVENANCE: "true"
 
   # Starter previews in the registry are built with a pinned moss; this moves
   # the pin to the newest published release.

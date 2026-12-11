@@ -48,7 +48,7 @@
       "endpoints": [
         "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5NTFCNTg0MjQ5MzlDM0QKUldROW5KTWtoTFZSV1R1MS91Q3ZmSzBQd3krWTdKdS9nSVVlVlM4aUJCTDlWVU0vK1FqQVBsRGgK",
       "requireSignedVersion": true,
       "allowDowngrades": false
     }
