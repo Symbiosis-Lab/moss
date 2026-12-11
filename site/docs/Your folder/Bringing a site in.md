@@ -19,7 +19,7 @@ On moss's opening window:
 2. Type the address in **Website address** and press **Continue**.
 3. Press **Bring it in**, then name the new folder.
 
-In a folder that is open in moss and still empty, press **URL** under **Start writing**, type the address and press **Import**.
+Or start from an empty folder: on a Mac, right-click it in Finder and choose **Preview Website** (or, in moss, press **Open folder** and choose it). Under **Start writing**, press **URL**, type the address and press **Import**.
 
 Each page comes with its title, date, cover and pictures, and the preview fills in as pages arrive.
 
