@@ -445,6 +445,10 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 // returns, so the record is final here.
                 let unwritten = exits_after_build && crate::system::build_records::records().last_build_failed(&run.folder_path);
                 let problems = finish_cli_build(&msg, &run.folder_path, run.flags.strict, unwritten);
+                let missing_packs = crate::system::build_records::records().pack_misses(&run.folder_path);
+                for file in &missing_packs {
+                    cli_eprintln!("moss: pack-missing {file}");
+                }
                 if exits_after_build {
                     wait_for_background_tasks(&run.folder_path).await;
                 } else {
@@ -534,7 +538,13 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                     }
                 }
 
-                let code = i32::from(unwritten || (run.flags.strict && problems > 0));
+                let code = if unwritten || (run.flags.strict && problems > 0) {
+                    1
+                } else if !missing_packs.is_empty() {
+                    serve::ownership::PACK_MISSING_EXIT_CODE
+                } else {
+                    0
+                };
                 if exits_after_build { report_output(&run.folder_path, run.flags.json, unwritten, code) } else { code }
             }
             Err(e) => report_failure(&e, run.flags.json),

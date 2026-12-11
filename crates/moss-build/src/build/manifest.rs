@@ -1496,9 +1496,15 @@ impl SealedManifest {
     pub(crate) fn note_problems(&mut self) {
         if let Some(inputs) = self.inner.build_inputs.as_mut() {
             let since = crate::build::cli_output::problems_since(&self.problems_at_entry);
-            inputs.warned = since.is_none();
+            inputs.pack_misses = crate::build::phase::pack_misses();
+            inputs.warned = since.is_none() || !inputs.pack_misses.is_empty();
             inputs.problems = since.unwrap_or_default();
         }
+    }
+
+    /// See [`BuildInputs::pack_misses`](crate::build::inputs::BuildInputs::pack_misses).
+    pub(crate) fn pack_misses(&self) -> Vec<String> {
+        self.inner.build_inputs.as_ref().map(|inputs| inputs.pack_misses.clone()).unwrap_or_default()
     }
 
     /// See [`BuildInputs::evidence`](crate::build::inputs::BuildInputs::evidence).

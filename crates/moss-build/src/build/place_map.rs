@@ -504,15 +504,23 @@ pub fn decode(bytes: &[u8]) -> Result<Pack, DecodeError> {
     })
 }
 
-/// Decode the checked-in pack once per process and clone the cached result
-/// on every call. Decoding walks millions of delta/zig-zag varints, so
+/// Decode the pack once per process and clone the cached result on every
+/// call. A pack error is not cached, so a pack that arrives later is read. Decoding walks millions of delta/zig-zag varints, so
 /// re-running it per page (as every earlier caller did — `PlaceMapContext`
 /// wraps the `Pack` in an `Arc` but re-decoded on every `embedded()` call
 /// feeding it) cost real build time; the clone below is still a deep copy,
 /// but it skips brotli decompression and varint parsing, which dominate it.
 pub fn embedded() -> Result<Pack, DecodeError> {
     static CACHE: std::sync::OnceLock<Result<Pack, DecodeError>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| decode(&raw_pack_bytes()?)).clone()
+    if let Some(cached) = CACHE.get() {
+        return cached.clone();
+    }
+    let decoded = raw_pack_bytes().and_then(|bytes| decode(&bytes));
+    // A pack error is not kept: the pack may arrive before the next build.
+    if matches!(decoded, Err(DecodeError::Pack(_))) {
+        return decoded;
+    }
+    CACHE.get_or_init(|| decoded).clone()
 }
 
 /// The place kind's `landscape` value that draws from the pack in `.moss/maps/`.

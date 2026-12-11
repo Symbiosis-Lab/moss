@@ -119,6 +119,13 @@ impl std::fmt::Display for PackError {
     }
 }
 
+impl PackError {
+    /// The pack is not there: a build goes on without it, where a damaged one stops it.
+    pub fn is_missing(&self) -> bool {
+        matches!(self, PackError::Missing { .. })
+    }
+}
+
 impl std::error::Error for PackError {}
 
 /// The pack's bytes, read once per process. Only a good read is kept, so a
@@ -145,11 +152,15 @@ pub fn unpacked(pack: Pack) -> Result<&'static [u8], PackError> {
     Ok(cell.get_or_init(|| out))
 }
 
+fn pack_dir() -> Option<PathBuf> {
+    std::env::var_os("MOSS_PACK_DIR").filter(|d| !d.is_empty()).map(PathBuf::from)
+}
+
 /// The files that may hold the pack, in the order they are tried.
 fn candidates(pack: Pack) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os("MOSS_PACK_DIR").filter(|d| !d.is_empty()) {
-        dirs.push(PathBuf::from(dir));
+    if let Some(dir) = pack_dir() {
+        dirs.push(dir);
     }
     if let Some(exe_dir) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
         // The CLI's `share/moss/packs`; a macOS app's `Contents/Resources`; beside the executable on Windows.
@@ -164,7 +175,9 @@ fn candidates(pack: Pack) -> Vec<PathBuf> {
     // A development build reads the source tree, so tests need no setup. Never
     // in a release: it would bake the build machine's path into the binary.
     #[cfg(debug_assertions)]
-    files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source()));
+    if !fallback_disabled() {
+        files.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(pack.source()));
+    }
     files
 }
 
@@ -174,10 +187,17 @@ fn load(pack: Pack, files: &[PathBuf], embedded_fallback: bool) -> Result<Cow<'s
             return Ok(Cow::Owned(bytes));
         }
     }
-    if embedded_fallback {
+    if embedded_fallback && !fallback_disabled() {
         return Ok(Cow::Borrowed(pack.embedded()));
     }
+    crate::build::phase::record_pack_miss(pack.file_name());
     Err(PackError::Missing { pack, searched: files.to_vec() })
+}
+
+/// Under test, `MOSS_PACK_DIR` is the only source, so a miss shows that the
+/// compiled-in copy and the source tree would hide.
+fn fallback_disabled() -> bool {
+    cfg!(any(test, feature = "test-fixtures")) && pack_dir().is_some()
 }
 
 /// `None` when the file is not there; an error when it is there but not this pack.
@@ -192,6 +212,10 @@ fn read_checked(pack: Pack, path: &Path) -> Result<Option<Vec<u8>>, PackError> {
     }
     Ok(Some(bytes))
 }
+
+#[cfg(test)]
+#[path = "packs_miss_tests.rs"]
+mod miss_tests;
 
 #[cfg(test)]
 mod tests {
