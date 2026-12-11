@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view';
 import { EditorState, type Extension } from '@codemirror/state';
 import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { embedPopoverExtension, openEmbedPopover } from '../embed-popover';
-import { openPopover, popoverBodies, popoverState, closePopover, SHEET_BREAKPOINT } from '../popover-shell';
+import { openPopover, popoverBodies, popoverState, closePopover, SHEET_BREAKPOINT, narrow as isNarrow } from '../popover-shell';
 
 /** jsdom has no PointerEvent: a MouseEvent carrying the one pointer field read. */
 const pointer = (type: string, init: MouseEventInit = {}) => Object.assign(new MouseEvent(type, { bubbles: true, ...init }), { pointerType: 'mouse' });
@@ -160,6 +160,26 @@ describe('the popover shell', () => {
     openEmbedPopover(view, at('logo.png'), 'pinned');
     view.destroy();
     expect(popovers()).toHaveLength(0);
+  });
+});
+
+describe('what counts as a narrow screen', () => {
+  const media = (narrowWidth: boolean) => (q: string) => ({ matches: narrowWidth && q.includes(`${SHEET_BREAKPOINT}px`) });
+  const inFrame = (frame: boolean, screen: boolean | 'cross-origin') => {
+    const top = screen === 'cross-origin'
+      ? { get matchMedia(): never { throw new DOMException('Blocked', 'SecurityError'); } }
+      : { matchMedia: media(screen) };
+    return { dom: { ownerDocument: { defaultView: { matchMedia: media(frame), top } } } } as unknown as EditorView;
+  };
+
+  test('an editor framed narrow on a wide screen is not narrow: the screen decides, not the frame', () => {
+    expect(isNarrow(inFrame(true, false))).toBe(false);
+    expect(isNarrow(inFrame(true, true))).toBe(true);
+  });
+
+  test('a frame that cannot read its top window falls back to its own width', () => {
+    expect(isNarrow(inFrame(true, 'cross-origin'))).toBe(true);
+    expect(isNarrow(inFrame(false, 'cross-origin'))).toBe(false);
   });
 });
 

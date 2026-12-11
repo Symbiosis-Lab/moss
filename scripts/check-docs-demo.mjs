@@ -1290,11 +1290,15 @@ const WINDOW_TESTS = {
           await page.keyboard.press('Enter');
           await editor.locator('.cm-plus').first().click();
           await editor.locator('.cm-slash-menu').waitFor();
+          // The menu is attached a frame before the editor's measure pass places it.
+          await editor.locator('.cm-slash-menu[data-placement="sheet"], .cm-slash-menu[style*="top"]').waitFor();
           const seen = await page.evaluate(() => {
             const frame = document.querySelector('moss-editor-demo iframe');
             const f = frame.getBoundingClientRect();
-            const m = frame.contentDocument.querySelector('.cm-slash-menu').getBoundingClientRect();
+            const menu = frame.contentDocument.querySelector('.cm-slash-menu');
+            const m = menu.getBoundingClientRect();
             return {
+              sheet: menu.dataset.placement === 'sheet',
               rows: [...frame.contentDocument.querySelectorAll('.cm-slash-menu-item-label')].map((e) => e.textContent),
               inside: m.left >= 0 && m.top >= 0 && m.right <= f.width + 0.5 && m.bottom <= f.height + 0.5,
               frameInView: f.left >= 0 && f.right <= innerWidth + 0.5,
@@ -1306,6 +1310,8 @@ const WINDOW_TESTS = {
           assert(!seen.rows.some((r) => /Columns|分栏|分欄/.test(r)), `${where}: the + menu still names Columns: ${JSON.stringify(seen.rows)}`);
           assert(seen.rows.length <= 7, `${where}: the + menu opens on ${seen.rows.length} rows, not at most seven`);
           assert(seen.inside && seen.frameInView && !seen.overflow, `${where}: the menu or its frame leaves the page: ${JSON.stringify(seen)}`);
+          // The phone sheet is for a phone: at 1280 the frame is narrower than the app's breakpoint, but the screen is not.
+          assert(seen.sheet === (width === 390), `${where}: the + menu opens as ${seen.sheet ? 'the phone sheet' : 'a dropdown'}`);
         } finally {
           await page.close();
         }

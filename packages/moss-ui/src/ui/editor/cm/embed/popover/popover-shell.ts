@@ -88,9 +88,15 @@ export const popoverState = (view: EditorView): Readonly<Shown> | null => view.s
 /** The open popover's element, for the doors that watch the pointer over it. */
 export const popoverDom = (view: EditorView): HTMLElement | null => view.plugin(shellPlugin)?.dom ?? null;
 
+/** The screen decides, not the frame: an editor framed narrow on a wide screen keeps its dropdowns. */
 export const narrow = (view: EditorView): boolean => {
   const win = view.dom.ownerDocument.defaultView;
-  return !!win?.matchMedia?.(`(max-width: ${SHEET_BREAKPOINT}px)`).matches;
+  const query = `(max-width: ${SHEET_BREAKPOINT}px)`;
+  try {
+    return !!win?.top?.matchMedia(query).matches;
+  } catch {
+    return !!win?.matchMedia?.(query).matches;
+  }
 };
 
 const GAP = 8;
