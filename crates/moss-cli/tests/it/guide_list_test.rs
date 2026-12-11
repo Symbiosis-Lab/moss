@@ -153,11 +153,11 @@ fn guide_find_prints_each_matching_heading_with_the_sentence_that_matched() {
 
 #[test]
 fn guide_find_shows_the_sentence_for_a_listing_row_with_no_page() {
-    let out = guide(&["authoring", "--find", "no page either"]);
+    let out = guide(&["authoring", "--find", "listing that has no page"]);
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
     let (heading, rest) = text
-        .split_once("    A row in a folder listing needs no page either.")
+        .split_once("    A partial can also be a row in a folder listing that has no page.")
         .unwrap_or_else(|| panic!("sentence missing:\n{text}"));
     assert!(heading.lines().last().unwrap().starts_with("- authoring: "), "{text}");
     assert!(rest.starts_with('\n'));

@@ -22,6 +22,7 @@ const OWN_PROCESS: &[&str] = &[
     "image_alt_warning_test",
     "image_display_words_test",
     "image_inline_width_note_test",
+    "import_failures_test",
     "incremental_site_oracle",
     "incremental_surface_equivalence",
     "link_preview_setting_test",
