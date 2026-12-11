@@ -1235,4 +1235,120 @@ mod tests {
         crate::domain::config::record_attached(dir.path().to_str().unwrap()).unwrap();
         assert!(marked_configured(&dir));
     }
+
+    // ── A purchase that names the folder's site gets the attach in the same
+    // server step; one that does not, or an older server, keeps the link call.
+
+    fn registrant() -> crate::domain::types::RegistrantContact {
+        crate::domain::types::RegistrantContact {
+            name: "A B".into(),
+            phone: "+1.5555550100".into(),
+            address1: "1 Main St".into(),
+            country: "US".into(),
+            city: None,
+        }
+    }
+
+    async fn register_mock(server: &mut mockito::ServerGuard, body: mockito::Matcher, answer: &str) -> mockito::Mock {
+        server
+            .mock("POST", "/api/domains/register")
+            .match_body(body)
+            .with_status(200)
+            .with_header("content-type", "application/json")
+            .with_body(answer)
+            .expect(1)
+            .create_async()
+            .await
+    }
+
+    fn with_site(site: &'static str) -> mockito::Matcher {
+        mockito::Matcher::PartialJsonString(format!(r#"{{"site_id":"{site}"}}"#))
+    }
+
+    #[tokio::test]
+    async fn an_attached_purchase_records_the_attach_and_the_next_check_skips_the_link() {
+        let dir = moss_folder("example.com");
+        let path = dir.path().to_str().unwrap();
+        let mut server = mockito::Server::new_async().await;
+        let registered = register_mock(
+            &mut server,
+            with_site("s1"),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600,"attached":true}"#,
+        )
+        .await;
+        seta_status(&mut server, "1700000000.0").await;
+        let link = server.mock("POST", mockito::Matcher::Regex("^/api/sites/".into())).expect(0).create_async().await;
+        let client = seta_client(&server);
+
+        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+            .await
+            .unwrap();
+        assert!(result.attached);
+        assert!(marked_configured(&dir), "the attach is recorded");
+        assert_eq!(deploy_decision(&client, &dir).await, FastPathOutcome::ReadyConfirmed);
+        registered.assert_async().await;
+        link.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn an_answer_without_attached_leaves_the_link_call_to_the_orchestrator() {
+        let dir = moss_folder("example.com");
+        let path = dir.path().to_str().unwrap();
+        let mut server = mockito::Server::new_async().await;
+        // An older server: no `attached` in the answer.
+        let registered = register_mock(
+            &mut server,
+            with_site("s1"),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600}"#,
+        )
+        .await;
+        seta_status(&mut server, "null").await;
+        let client = seta_client(&server);
+
+        let result = crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+            .await
+            .unwrap();
+        assert!(!result.attached);
+        assert!(!marked_configured(&dir), "nothing is recorded as attached");
+        assert_eq!(deploy_decision(&client, &dir).await, FastPathOutcome::RunFullOrchestration);
+        registered.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn a_failed_attach_is_not_recorded() {
+        let dir = moss_folder("example.com");
+        let path = dir.path().to_str().unwrap();
+        let mut server = mockito::Server::new_async().await;
+        register_mock(
+            &mut server,
+            with_site("s1"),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600,"attached":false,"attach_error":"site_domain_cap"}"#,
+        )
+        .await;
+        let client = seta_client(&server);
+        crate::domain::commands::register_and_record(&client, Some(path), "example.com", "pi_1", &registrant())
+            .await
+            .unwrap();
+        assert!(!marked_configured(&dir));
+    }
+
+    #[tokio::test]
+    async fn a_folder_without_a_site_sends_no_site_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server = mockito::Server::new_async().await;
+        // The body is exactly what shipped apps send.
+        let registered = register_mock(
+            &mut server,
+            mockito::Matcher::JsonString(
+                serde_json::json!({ "payment_intent_id": "pi_1", "registrant": registrant() }).to_string(),
+            ),
+            r#"{"domain":"example.com","registered":true,"expires_at":1735689600}"#,
+        )
+        .await;
+        let client = seta_client(&server);
+        crate::domain::commands::register_and_record(&client, dir.path().to_str(), "example.com", "pi_1", &registrant())
+            .await
+            .unwrap();
+        registered.assert_async().await;
+    }
 }

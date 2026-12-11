@@ -15,6 +15,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- Buying a domain in the app attaches it to the site in the same step when the server supports it, so a failure between the purchase and the link no longer leaves the name parked. An older server, or a folder that has not published yet, keeps the separate link that followed the purchase.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 - **BREAKING (`moss-build` API):** `ActionPanelOpened` carries `cover: Option<u32>`. When it is set, a new panel webview waits until the host answers `action_panel_loading_painted` with that number (or 400 ms pass), so a host answers once its loading view is on screen.
 - Pages without an `order:`, or with the same one, that tie now list dated first, newest first, instead of by filename; pages that still tie list by filename.
