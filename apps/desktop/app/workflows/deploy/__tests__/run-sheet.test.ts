@@ -225,6 +225,22 @@ describe("the run sheet follows the run", () => {
     expect(PublishReceiptModal.getOpen()).not.toBeNull();
   });
 
+  it("a channel-only run with a refused copy names the refusal, never every step done", () => {
+    showPublishReceipt(receipt(), undefined, { newsletter: null, copies: null });
+    const toast = vi.spyOn(toastManager, "showToast").mockImplementation(() => ({}) as never);
+    noteCopies({ kind: "new", copies: [
+      { channel: "bluesky", name: "Bluesky", state: "posted", url: "https://bsky.app/p/1" },
+      { channel: "linkedin", name: "LinkedIn", state: "failed", cause: "network", message: "LinkedIn turned this post away" },
+    ] });
+    returnRunSheet(true);
+    expect(PublishReceiptModal.getOpen()).toBeNull();
+    expect(toast).toHaveBeenCalledTimes(1);
+    const [said, opts] = toast.mock.calls[0] as unknown as [{ what: string }, { actions?: Array<{ label: string; onClick(): void }> }];
+    expect(said.what).toBe("LinkedIn turned this post away");
+    opts.actions![0].onClick();
+    expect(PublishReceiptModal.getOpen()).not.toBeNull();
+  });
+
   it("an open sheet is left as it is", () => {
     openSheetWithEmail();
     noteCopies({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "posted" }] });
