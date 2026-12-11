@@ -1927,6 +1927,16 @@ fn grid_cols_alias_still_sets_columns_and_warns() {
 }
 
 #[test]
+fn the_note_on_an_old_grid_spelling_names_moss_migrate() {
+    let result = extract_shortcodes(":::grid {.summary}\n[A](a/)\n+++\n[B](b/)\n:::\n");
+    assert!(
+        result.advisories.iter().any(|w| w.contains(".summary") && w.contains("moss migrate")),
+        "expected the note to name moss migrate, got {:?}",
+        result.advisories
+    );
+}
+
+#[test]
 fn grid_per_line_wins_over_cols_but_cols_still_warns() {
     let md = ":::grid {cols=2 per-line=4}\ncell A\n+++\ncell B\n:::\n";
     let result = extract_shortcodes(md);

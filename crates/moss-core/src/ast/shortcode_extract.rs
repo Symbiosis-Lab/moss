@@ -170,7 +170,7 @@ fn parse_shortcode_block(
             _ => format!("{word}="),
         };
         diagnostics.advisories.push(format!(
-            "shortcode `:::{name}` uses `{}`, retired {}. The current spelling is `{}`: {}.",
+            "shortcode `:::{name}` uses `{}`, retired {}. The current spelling is `{}`: {}. `moss migrate --apply` rewrites it.",
             shown(row.name),
             row.when(),
             shown(row.renamed_to()),
