@@ -15,6 +15,8 @@ use super::agents::skill_package::{self, guide_sections, GuideSection};
 use crate::config::site_settings::nearest_known_key;
 
 const TOPIC_WORD_LIMIT: usize = 1_500;
+const FIND_SENTENCES: usize = 3;
+const FIND_SENTENCE_CHARS: usize = 300;
 type Answer = Result<(String, Option<String>), String>;
 
 /// Returns an exit code.
@@ -41,7 +43,7 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
-    if args.len() > 2 {
+    if args.len() > 2 && !matches!(args, [_, "--find", _]) {
         return Err("moss guide takes at most two arguments".into());
     }
     if let Some(flag) = args
@@ -73,7 +75,13 @@ fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
         }
         ["--find", query] if value(query) => {
             let docs = section_topics(topics);
-            Ok((heading_list(find_sections(&docs, query)), None))
+            Ok((found_list(find_sections(&docs, query), query), None))
+        }
+        [name, "--find", query] if value(name) && value(query) => {
+            let (name, _) = topic(name).ok_or_else(|| format!("unknown guide topic: {name}"))?;
+            let mut docs = section_topics(topics);
+            docs.retain(|(topic, _)| topic == name);
+            Ok((found_list(find_sections(&docs, query), query), None))
         }
         [name, "--full"] | ["--full", name] if value(name) => topic(name)
             .map(|(_, text)| (format!("{text}\n"), None))
@@ -121,6 +129,67 @@ fn heading_list<'a>(sections: impl IntoIterator<Item = (&'a str, &'a GuideSectio
         let _ = writeln!(out, "{} ({words} words)", section.name);
     }
     out
+}
+
+/// Each matched heading, followed by the sentences that hold every query word.
+fn found_list(sections: Vec<(&str, &GuideSection<'_>)>, query: &str) -> String {
+    let query = query.to_lowercase();
+    let terms: Vec<_> = words(&query).collect();
+    let mut out = String::new();
+    for (topic, section) in sections {
+        out.push_str(&heading_list([(topic, section)]));
+        let sentences = matching_sentences(section.text, &terms);
+        for sentence in sentences.iter().take(FIND_SENTENCES) {
+            let _ = writeln!(out, "    {}", clip(sentence));
+        }
+        if sentences.len() > FIND_SENTENCES {
+            let _ = writeln!(out, "    ({} more)", sentences.len() - FIND_SENTENCES);
+        }
+    }
+    out
+}
+
+/// Prose sentences containing every term. A paragraph runs from one blank line
+/// (or heading, fence or list marker) to the next, so a hard-wrapped line break
+/// does not end a sentence.
+fn matching_sentences(text: &str, terms: &[&str]) -> Vec<String> {
+    let mut paragraphs = vec![String::new()];
+    let mut fenced = false;
+    for line in text.lines().map(str::trim) {
+        let fence = line.starts_with("```") || line.starts_with("~~~");
+        if fence {
+            fenced = !fenced;
+        }
+        if fence || fenced || line.is_empty() || line.starts_with('#') {
+            paragraphs.push(String::new());
+            continue;
+        }
+        if line.starts_with("- ") || line.starts_with("* ") {
+            paragraphs.push(String::new());
+        }
+        let paragraph = paragraphs.last_mut().expect("never empty");
+        if !paragraph.is_empty() {
+            paragraph.push(' ');
+        }
+        paragraph.push_str(line);
+    }
+    let all_terms = |sentence: &str| {
+        let lower = sentence.to_lowercase();
+        !terms.is_empty() && terms.iter().all(|t| words(&lower).any(|w| w == *t))
+    };
+    paragraphs
+        .iter()
+        .flat_map(|paragraph| paragraph.split_inclusive(". "))
+        .map(str::trim)
+        .filter(|sentence| all_terms(sentence))
+        .map(str::to_string)
+        .collect()
+}
+
+fn clip(sentence: &str) -> String {
+    let mut chars = sentence.chars();
+    let head: String = chars.by_ref().take(FIND_SENTENCE_CHARS).collect();
+    if chars.next().is_some() { format!("{head}...") } else { head }
 }
 
 fn find_sections<'a>(
@@ -213,7 +282,7 @@ fn heading_output(
             }
             Err(with_headings(
                 format!("no guide heading matches {query:?}"),
-                heading_list(suggestions),
+                found_list(suggestions, query),
             ))
         }
         _ => Err(with_headings(
