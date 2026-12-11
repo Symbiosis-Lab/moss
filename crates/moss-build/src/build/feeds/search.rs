@@ -73,9 +73,11 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
-use icu_segmenter::{options::WordBreakInvariantOptions, WordSegmenter, WordSegmenterBorrowed};
+use crate::infra::packs::{self, Pack};
+use icu_provider_blob::BlobDataProvider;
+use icu_segmenter::{options::WordBreakOptions, WordSegmenter, WordSegmenterBorrowed};
 use lol_html::html_content::ContentType;
 use lol_html::{element, text, HtmlRewriter, Settings};
 use rayon::prelude::*;
@@ -255,11 +257,20 @@ pub(crate) fn lock_index_counter() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// ICU's word segmenter: its Chinese/Japanese dictionary, and small models
-/// rather than the large dictionaries for Southeast Asian scripts. Only
-/// [`segment_han_runs`] touches it, after finding Han text.
-static WORDS: LazyLock<WordSegmenterBorrowed<'static>> =
-    LazyLock::new(|| WordSegmenter::new_auto(WordBreakInvariantOptions::default()));
+/// ICU's word segmenter, built once from the icu-segmenter pack: the word-break
+/// rules and the Chinese/Japanese dictionary. The pack holds no models for
+/// Southeast Asian scripts, since only Han runs are ever segmented.
+fn words() -> Result<WordSegmenterBorrowed<'static>, String> {
+    static WORDS: OnceLock<WordSegmenter> = OnceLock::new();
+    if let Some(words) = WORDS.get() {
+        return Ok(words.as_borrowed());
+    }
+    let blob = packs::unpacked(Pack::IcuSegmenter).map_err(|e| e.to_string())?;
+    let damaged = |e| format!("{} need the pack {}, which does not load: {e}", Pack::IcuSegmenter.feature(), Pack::IcuSegmenter.file_name());
+    let provider = BlobDataProvider::try_new_from_static_blob(blob).map_err(damaged)?;
+    let words = WordSegmenter::try_new_auto_with_buffer_provider(&provider, WordBreakOptions::default()).map_err(damaged)?;
+    Ok(WORDS.get_or_init(|| words).as_borrowed())
+}
 
 /// The segmented HTML of every page the most recent index build read, keyed
 /// by the xxh3-128 of the page bytes it was made from.
@@ -305,7 +316,7 @@ fn is_han(c: char) -> bool {
 // Every slice below is bounded by an index from `str::find`/`str::len`, which
 // only ever land on a char boundary — none of these can panic.
 #[allow(clippy::string_slice)]
-fn segment_han_runs(text: &str) -> Option<String> {
+fn segment_han_runs(words: WordSegmenterBorrowed<'static>, text: &str) -> Option<String> {
     if !text.chars().any(is_han) {
         return None;
     }
@@ -321,7 +332,7 @@ fn segment_han_runs(text: &str) -> Option<String> {
             out.push(' ');
         }
         let run = &tail[..end];
-        let breaks: Vec<usize> = WORDS.segment_str(run).collect();
+        let breaks: Vec<usize> = words.segment_str(run).collect();
         let words: Vec<&str> = breaks.windows(2).filter_map(|w| run.get(w[0]..w[1])).collect();
         out.push_str(&words.join(" "));
 
@@ -346,7 +357,7 @@ fn segment_han_runs(text: &str) -> Option<String> {
 /// boundary. Replacement uses `ContentType::Html` because `as_str()` hands
 /// back the raw source text — entities such as `&amp;` must go back out as
 /// they came in, not re-escaped.
-fn segment_html(html: &str) -> Result<String, String> {
+fn segment_html(words: WordSegmenterBorrowed<'static>, html: &str) -> Result<String, String> {
     if !html.contains(is_han) {
         return Ok(html.to_string());
     }
@@ -382,7 +393,7 @@ fn segment_html(html: &str) -> Result<String, String> {
                         buf.push_str(chunk.as_str());
                         if chunk.last_in_text_node() {
                             let replacement =
-                                segment_han_runs(&buf).unwrap_or_else(|| buf.clone());
+                                segment_han_runs(words, &buf).unwrap_or_else(|| buf.clone());
                             chunk.replace(&replacement, ContentType::Html);
                             buf.clear();
                         } else {
@@ -537,7 +548,11 @@ pub(crate) fn corpus_key(pages: &[PageSource]) -> String {
 /// Pagefind is handed the pages, so the two never contend for the pool. Keep
 /// them sequential phases — see `scan/scan.rs` and `media/image.rs`, which
 /// both carry scars from nesting.
-fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> (Vec<SegmentedPage>, usize, usize) {
+///
+/// A missing or damaged segmenter pack fails the index rather than dropping
+/// every Han page from it.
+fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> Result<(Vec<SegmentedPage>, usize, usize), String> {
+    let words = if pages.iter().any(|page| page.source.contains(is_han)) { Some(words()?) } else { None };
     // Taken, not locked for the pass: a concurrent index build finds the map
     // empty and misses, which costs time and never correctness.
     let mut prior = std::mem::take(&mut *SEGMENTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
@@ -558,7 +573,7 @@ fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> (Vec<SegmentedPage>, u
         .into_par_iter()
         .map(|slot| match slot {
             Ok(page) => Some(page),
-            Err(PageSource { rel_path, key, source }) => match segment_html(&source) {
+            Err(PageSource { rel_path, key, source }) => match words.map_or_else(|| Ok(source.to_string()), |words| segment_html(words, &source)) {
                 Ok(html) => Some(SegmentedPage { rel_path, key, html: html.into() }),
                 Err(e) => {
                     log::info!(target: "search", "skipping {:?} for search index: {}", rel_path, e);
@@ -573,7 +588,7 @@ fn segment_pages(pages: Vec<PageSource>, scope: Scope) -> (Vec<SegmentedPage>, u
     log::debug!(target: "search", "segmentation cache: {} pages, {} KiB", pages.len(), held / 1024);
     prior.extend(pages.iter().map(|p| (p.key, Arc::clone(&p.html))));
     *SEGMENTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = prior;
-    (pages, failed, resegmented)
+    Ok((pages, failed, resegmented))
 }
 
 /// Forget every cached segmentation, so the next index build is a cold one.
@@ -626,7 +641,7 @@ pub(crate) fn index_pages(
 ) -> Result<SearchIndex, String> {
     INDEX_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 
-    let (pages, failed, resegmented) = segment_pages(pages, scope);
+    let (pages, failed, resegmented) = segment_pages(pages, scope)?;
     let skipped = unreadable + failed;
     let readable = pages.len();
     crate::build::phase::record_count("search_pages", readable);

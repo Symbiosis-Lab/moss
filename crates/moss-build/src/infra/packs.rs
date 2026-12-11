@@ -22,6 +22,7 @@ pub enum Pack {
     InterRegular,
     InterBold,
     Hls,
+    IcuSegmenter,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
@@ -30,9 +31,10 @@ static PELE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/p
 static INTER_REGULAR: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Regular.otf.br"));
 static INTER_BOLD: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br"));
 static HLS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/js/video/hls.js.br"));
+static ICU_SEGMENTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/icu/segmenter.postcard.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 5] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls];
+    pub const ALL: [Pack; 6] = [Pack::PlaceMap, Pack::Pele, Pack::InterRegular, Pack::InterBold, Pack::Hls, Pack::IcuSegmenter];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -41,6 +43,7 @@ impl Pack {
             Pack::InterRegular => "inter-regular",
             Pack::InterBold => "inter-bold",
             Pack::Hls => "hls",
+            Pack::IcuSegmenter => "icu-segmenter",
         }
     }
 
@@ -51,6 +54,7 @@ impl Pack {
             Pack::Pele => "diagrams",
             Pack::InterRegular | Pack::InterBold => "share cards and diagram images",
             Pack::Hls => "streaming videos",
+            Pack::IcuSegmenter => "word breaks for Chinese and Japanese search",
         }
     }
 
@@ -62,6 +66,7 @@ impl Pack {
             Pack::InterRegular => "f4d323fd4e6969f2949c5a391804af2f850a867b7a1938ec501ade1a242d4c70",
             Pack::InterBold => "82a619b443ccb2f7766b16555c755c7bed3361a71aebc84ccb533d659f1d3cd9",
             Pack::Hls => "9e755dafd66a88393e3fab6dcdb4f929c0a98dff7737bb2ab103c5ead14f30d9",
+            Pack::IcuSegmenter => "62229095ba7af2b8a8cd748f2169d2ab38903e9d1a0efe68eb669cdeedf33fa4",
         }
     }
 
@@ -78,6 +83,7 @@ impl Pack {
             Pack::InterRegular => "src/assets/fonts/Inter-Regular.otf.br",
             Pack::InterBold => "src/assets/fonts/Inter-Bold.otf.br",
             Pack::Hls => "src/assets/js/video/hls.js.br",
+            Pack::IcuSegmenter => "data/icu/segmenter.postcard.br",
         }
     }
 
@@ -88,6 +94,7 @@ impl Pack {
             Pack::InterRegular => INTER_REGULAR,
             Pack::InterBold => INTER_BOLD,
             Pack::Hls => HLS,
+            Pack::IcuSegmenter => ICU_SEGMENTER,
         }
     }
 }
