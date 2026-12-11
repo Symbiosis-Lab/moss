@@ -125,6 +125,25 @@ async fn pending_work_on_another_accounts_copy_waits() {
     assert_eq!(records.get(UID, "acct").unwrap().account.as_deref(), Some("did:b"));
 }
 
+/// Pressing Try again on a draft another account made waits for that
+/// account without looking the draft up: the other account cannot see it,
+/// so the answer would be "gone" and a second draft would follow.
+#[tokio::test]
+async fn a_press_on_another_accounts_draft_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::HandedOff, Some("did:a"));
+    let before = records.get(UID, "acct").unwrap();
+    channel(root, Some("did:b"), REFUSE_ALL);
+    let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
+    let emit = |_: &Sent| {};
+    let retry = ["acct".to_string()];
+    let opts = SendOptions { retry: &retry, only_source: Some(SOURCE), ..SendOptions::test("https://example.org", &emit) };
+    let outcomes: Vec<_> = send_due(root, &manager, &articles, &opts).await.into_iter().map(|s| s.outcome).filter(|o| *o != Outcome::Sending).collect();
+    assert_eq!(outcomes, [other_account()]);
+    assert_eq!(CopyRecord { held_for_account: false, ..records.get(UID, "acct").unwrap() }, before);
+}
+
 /// A channel that answers with no account, as when the author posts by hand,
 /// ties no copy to one.
 #[tokio::test]
