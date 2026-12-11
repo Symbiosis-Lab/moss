@@ -142,6 +142,8 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
     let value = |f: &str| picks(answer(&record["answers"], f)).join("; ");
     let areas: Vec<&FormField> = form.fields.iter().filter(|f| f.kind == FieldKind::Textarea).collect();
     let body_field = if let [only] = areas[..] { Some(only.name.as_str()) } else { None };
+    // Contact details never name or title the page: a published page's address and heading would carry them.
+    let nameable = |name: &&str| form.fields.iter().any(|f| f.name == *name && !matches!(f.kind, FieldKind::Email | FieldKind::Tel));
     let mut page = String::from("---\n");
     for field in &form.fields {
         // These keys are the page's own.
@@ -157,6 +159,11 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
         };
         page.push_str(&format!("{}: {shown}\n", field.name));
     }
+    // The field that names the file titles the page too, unless the form has its own `title`.
+    let titled = decl.title.as_deref().filter(|f| nameable(f) && !form.fields.iter().any(|x| x.name == "title"));
+    if let Some(text) = titled.map(value).filter(|v| !v.trim().is_empty()) {
+        page.push_str(&format!("title: {}\n", serde_json::to_string(&text_safe(&text)).unwrap_or_default()));
+    }
     page.push_str(&format!("entry: {seq}\n"));
     if held {
         page.push_str(&format!("reason: \"{HELD_REASON}\"\n"));
@@ -167,8 +174,6 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
         page.push_str(&body_text(&value(body)));
         page.push('\n');
     }
-    // Contact details never name the file: a published page's address would carry them.
-    let nameable = |name: &&str| form.fields.iter().any(|f| f.name == *name && !matches!(f.kind, FieldKind::Email | FieldKind::Tel));
     let wanted: Vec<&str> = match &decl.title {
         Some(title) => vec![title.as_str()],
         None => decl.key.iter().map(String::as_str).collect(),

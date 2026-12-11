@@ -42,7 +42,7 @@ The editor opens inbox pages like any other page, so a curator can correct a typ
 
 Written once, on the pull that first receives the entry, with `create_new`: a file that exists is never overwritten.
 
-- **Name:** `<received date>-<slug>.md`, the slug from the `title` field, else the key's fields, else `entry-<seq>`; `-2`, `-3` on a clash. Never from an arbitrary first field, which is usually the sender's name and would become a public address once the page is moved.
+- **Name:** `<received date>-<slug>.md`, the slug from the `title` field, else the key's fields, else `entry-<seq>`; `-2`, `-3` on a clash. The `title` field's answer is also the page's `title:`, unless the form has a field named `title` of its own; an email or phone field names and titles nothing. Never from an arbitrary first field, which is usually the sender's name and would become a public address once the page is moved.
 - **Frontmatter:** each declared field under its own name, in form order, as quoted YAML strings (a checkbox group as a list); `entry: <seq>`, the entry's number in the log, which ties the file back to its record wherever it moves.
 - **Body:** the form's one long-text field, when it has exactly one; otherwise none.
 - **Left out of the page:** every `email` and `tel` field. Contact details stay in `.moss/data/forms/entries.jsonl`, never in the site's folders, so moving a page can never publish them.

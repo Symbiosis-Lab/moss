@@ -452,7 +452,7 @@ async fn a_pulled_entry_arrives_as_a_page_in_the_inbox_without_its_email() {
     let inbox = dir.path().join("Inbox");
     assert_eq!(md_files(&inbox), ["2023-11-14-jugendhaus-nord.md"]);
     let page = fs::read_to_string(inbox.join("2023-11-14-jugendhaus-nord.md")).unwrap();
-    assert_eq!(page, "---\norganisation: \"Jugendhaus Nord\"\nquelle: \"https://www.example.org/a/\"\nentry: 7\n---\n\nBeratung\nfuer alle\n");
+    assert_eq!(page, "---\norganisation: \"Jugendhaus Nord\"\nquelle: \"https://www.example.org/a/\"\ntitle: \"Jugendhaus Nord\"\nentry: 7\n---\n\nBeratung\nfuer alle\n");
     assert!(!page.contains("kontakt@example.org"));
     assert!(fs::read_to_string(dir.path().join(FORM_ENTRIES.file)).unwrap().contains("kontakt@example.org"));
 }
