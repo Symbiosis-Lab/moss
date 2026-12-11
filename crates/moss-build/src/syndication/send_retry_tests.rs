@@ -161,6 +161,23 @@ async fn a_draft_deleted_on_the_network_is_made_again() {
     assert_eq!((r.state, r.handoff.unwrap().id.as_deref().map(str::to_string)), (State::HandedOff, Some("d-2".into())));
 }
 
+/// A channel that cannot read its drafts learns the draft is gone only from the update itself.
+#[tokio::test]
+async fn an_update_that_finds_its_draft_gone_waits_for_the_press() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (records, articles) = site(root, State::HandedOff, drafted);
+    channel(root, &format!("update_copy: async function () {{ return {{ success: true, copy: {{ absent: true }} }}; }}, publish_copy: async function () {{ return {DRAFT}; }}"));
+    let draft = || records.get(UID, "social").unwrap().handoff.unwrap().id;
+    let first = draft();
+    let out = run(root, &articles, false, Some(SOURCE)).await;
+    assert!(matches!(&out[..], [Outcome::LeftAsItWas { .. }]), "{out:?}");
+    assert_eq!(draft(), first);
+    let out = run(root, &articles, true, Some(SOURCE)).await;
+    assert!(matches!(&out[..], [Outcome::HandedOff { .. }]), "{out:?}");
+    assert_eq!(draft().as_deref(), Some("d-2"));
+}
+
 /// The link and the channel go as in `found::forget`, whose tests cover what follows.
 #[tokio::test]
 async fn a_copy_whose_update_finds_it_deleted_is_forgotten() {
