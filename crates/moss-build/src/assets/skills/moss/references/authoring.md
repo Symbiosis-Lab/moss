@@ -532,12 +532,13 @@ A row of logos is one paragraph of sized pictures, each on its own line and insi
 [![North Press|120](north-press.svg)](https://example.net)
 ```
 
-When every picture in a paragraph carries a size, in pixels or as a percentage, the paragraph stays one row at those sizes instead of becoming a gallery, its pictures do not open the viewer, and it renders as `<p data-pictures="sized">`. A percentage sizes a picture only there, on a page or in a grid cell: beside words or an unsized picture it is ignored, where a pixel size still applies. Two theme rules give the logos one height and centre the row:
+When every picture in a paragraph carries a size, in pixels or as a percentage, the paragraph stays one row at those sizes instead of becoming a gallery, its pictures do not open the viewer, and it renders as `<p data-pictures="sized">`. A percentage sizes a picture only there, on a page or in a grid cell: beside words or an unsized picture it is ignored, where a pixel size still applies. The row starts where the text does. A theme centres it with one rule:
 
 ```css
 p[data-pictures="sized"] { text-align: center; }
-p[data-pictures="sized"] img { block-size: 4rem; inline-size: auto; }
 ```
+
+To give every logo one height in place of their own sizes, add `p[data-pictures="sized"] img { block-size: 4rem; inline-size: auto; }`.
 
 A picture inside a link is a figure when an italic line follows it, the same rule as for an unlinked picture: `[![Newton](newton.jpg)](/works/newton/)` then `*Newton, c. 1800*` on the next line links the picture and keeps the line as its caption, on any page. Without the line a linked picture (a logo, a badge) stays as it was, and in a grid cell it is a link card. A link that holds a picture and words (`[![Alt](a.png) Words](/page/)`) is a plain `<a>` around the picture and the words, with no card or caption added, so a theme styles it with an ordinary selector such as `p > a`.
 

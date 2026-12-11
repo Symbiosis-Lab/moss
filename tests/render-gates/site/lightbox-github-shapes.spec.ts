@@ -231,7 +231,7 @@ for (const size of [
     await page.goto("/logos/", { waitUntil: "load" });
     await expect(page.locator(".moss-gallery")).toHaveCount(0);
 
-    const row = page.locator('p[data-pictures="sized"]:has(> a)');
+    const row = page.locator('p[data-pictures="sized"]:has(> a + a)');
     await expect(row).toHaveCount(1);
     const logos = row.locator("img");
     await expect(logos).toHaveCount(3);
@@ -239,7 +239,28 @@ for (const size of [
     for (const box of boxes) expect(Math.abs(box.width - 120), `rendered width ${box.width}`).toBeLessThanOrEqual(0.5);
     if (size.width === 1280) {
       for (const box of boxes) expect(Math.abs(box.top - boxes[0].top), "one row").toBeLessThanOrEqual(1);
+    } else {
+      // Three 120px logos wrap at a phone's width; the wrapped line sits no
+      // further from the first than one line of text.
+      const wrapped = boxes.find((box) => box.top > boxes[0].bottom);
+      expect(wrapped, "the row wraps at 390px").toBeTruthy();
+      const line = await row.evaluate((p) => parseFloat(getComputedStyle(p).lineHeight));
+      expect(wrapped!.top - boxes[0].bottom, "gap between wrapped logo lines").toBeLessThanOrEqual(line);
     }
+
+    // A linked logo on its own keeps the gap of any lone linked picture; only rows tighten.
+    const loneLink = page.locator('p[data-pictures="sized"]:has(> a:only-child) img');
+    await expect(loneLink).toHaveCount(1);
+    const margins = await loneLink.evaluate((img) => {
+      const probe = document.createElement("p");
+      probe.append(document.createElement("a"));
+      probe.firstElementChild!.append(document.createElement("img"));
+      img.closest("article")!.append(probe);
+      const plain = getComputedStyle(probe.querySelector("img")!).marginBlockStart;
+      probe.remove();
+      return { sized: getComputedStyle(img).marginBlockStart, plain };
+    });
+    expect(margins.sized, "a lone linked logo's margin").toBe(margins.plain);
 
     const lone = page.locator('p[data-pictures="sized"] > img:only-child');
     await expect(lone).toHaveCount(1);
