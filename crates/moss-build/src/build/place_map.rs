@@ -76,27 +76,20 @@ const MAX_FEATURES_PER_TIER: u32 = 200_000;
 // hostile length field from being handed further into `labels::decode`.
 const MAX_LABELS_BYTES: usize = 4_000_000;
 
-// The checked-in artifact is the pack brotli-compressed (generate.mjs writes
-// it that way): the ~5.3MB raw MOSSPLM1 bytes would otherwise sit in the
-// moss binary uncompressed, which is exactly the budget this pack is
-// measured against (scripts/place-map/README.md). `raw_pack_bytes` is the
-// only thing that decompresses it, once, behind `embedded`'s cache below.
-// `static`, not `const`: a constant is copied into every codegen unit that reads it.
-static PACK_BROTLI: &[u8] = include_bytes!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/data/place-map/place-map-v1.bin.br"
-));
-
-fn raw_pack_bytes() -> Vec<u8> {
+// The pack is stored brotli-compressed (generate.mjs writes it that way):
+// the ~5.3MB raw MOSSPLM1 bytes are what this pack is measured against
+// (scripts/place-map/README.md). `raw_pack_bytes` is the only thing that
+// decompresses it, once, behind `embedded`'s cache below.
+fn raw_pack_bytes() -> Result<Vec<u8>, DecodeError> {
+    let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).map_err(DecodeError::Pack)?;
     let mut out = Vec::new();
-    let mut input = std::io::Cursor::new(PACK_BROTLI);
-    brotli::BrotliDecompress(&mut input, &mut out)
-        .expect("embedded place-map pack must be valid brotli");
-    out
+    brotli::BrotliDecompress(&mut std::io::Cursor::new(stored), &mut out).map_err(|_| DecodeError::InvalidHeader("brotli"))?;
+    Ok(out)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DecodeError {
+    Pack(crate::infra::packs::PackError),
     Truncated(&'static str),
     InvalidMagic,
     UnknownSchema(u16),
@@ -519,7 +512,7 @@ pub fn decode(bytes: &[u8]) -> Result<Pack, DecodeError> {
 /// but it skips brotli decompression and varint parsing, which dominate it.
 pub fn embedded() -> Result<Pack, DecodeError> {
     static CACHE: std::sync::OnceLock<Result<Pack, DecodeError>> = std::sync::OnceLock::new();
-    CACHE.get_or_init(|| decode(&raw_pack_bytes())).clone()
+    CACHE.get_or_init(|| decode(&raw_pack_bytes()?)).clone()
 }
 
 /// The place kind's `landscape` value that draws from the pack in `.moss/maps/`.
@@ -631,11 +624,6 @@ fn check_pack(maps_dir: &std::path::Path, name: &str, stub: bool) -> Landscape {
     }
 }
 
-/// moss's own pack as stored, the bytes `install_landscape` copies.
-pub fn embedded_stored() -> &'static [u8] {
-    PACK_BROTLI
-}
-
 /// Install `stored` as the folder's pack, unless a valid one is there (or one
 /// still in the cloud, which may be valid), so two machines on different
 /// moss versions never take turns replacing each other's. A pack that is not valid
@@ -680,8 +668,8 @@ mod tests {
     use super::*;
 
     fn pack_named_by_its_digest(dir: &std::path::Path) -> std::path::PathBuf {
-        let path = dir.join(landscape_file_name(PACK_BROTLI));
-        std::fs::write(&path, PACK_BROTLI).unwrap();
+        let path = dir.join(landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()));
+        std::fs::write(&path, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap();
         path
     }
 
@@ -721,18 +709,18 @@ mod tests {
         };
 
         assert!(matches!(find_landscape(&maps, Some(DETAIL_LANDSCAPE)), Landscape::Missing(text) if text.contains(&damaged)));
-        assert!(install_landscape(&paths, PACK_BROTLI).unwrap());
-        let all = [stray.to_string(), damaged.clone(), landscape_file_name(PACK_BROTLI)];
+        assert!(install_landscape(&paths, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap());
+        let all = [stray.to_string(), damaged.clone(), landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap())];
         assert_eq!(listing(&maps), all);
         match find_landscape(&maps, Some(DETAIL_LANDSCAPE)) {
             Landscape::Installed { path, passed_over, .. } => {
-                assert_eq!(path, maps.join(landscape_file_name(PACK_BROTLI)));
+                assert_eq!(path, maps.join(landscape_file_name(crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap())));
                 assert_eq!(passed_over, [damaged]);
             }
             other => panic!("{other:?}"),
         }
         assert_eq!(listing(paths.root()), ["maps"], "no temp file is left behind");
-        assert!(!install_landscape(&paths, PACK_BROTLI).unwrap(), "a second run writes nothing");
+        assert!(!install_landscape(&paths, crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap()).unwrap(), "a second run writes nothing");
         assert!(!install_landscape(&paths, b"other bytes").unwrap(), "a valid pack is never replaced");
         assert_eq!(listing(&maps), all);
     }
@@ -800,7 +788,7 @@ mod tests {
     /// other: the first world-tier layer, relabelled as lakes, is refused.
     #[test]
     fn the_world_tier_holds_land_alone() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[HEADER_LEN + 10] = 3;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownLayer(3));
     }
@@ -808,7 +796,7 @@ mod tests {
     #[test]
     fn fingerprint_is_the_digest_of_the_packs_own_bytes() {
         use sha2::{Digest, Sha256};
-        let bytes = raw_pack_bytes();
+        let bytes = raw_pack_bytes().unwrap();
         let expected: [u8; 32] = Sha256::digest(&bytes).into();
         assert_eq!(decode(&bytes).unwrap().fingerprint, expected);
     }
@@ -827,7 +815,7 @@ mod tests {
 
     #[test]
     fn feature_bands_and_source_masks_are_opaque_to_the_decoder() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[72..74].copy_from_slice(&0xdead_u16.to_le_bytes());
         let pack = decode(&bytes).expect("source masks are not a threshold ladder");
         assert_eq!(pack.header.source_masks[0], 0xdead);
@@ -874,28 +862,28 @@ mod tests {
     #[test]
     fn truncated_header_is_rejected() {
         assert_eq!(
-            decode(&raw_pack_bytes()[..8]).unwrap_err(),
+            decode(&raw_pack_bytes().unwrap()[..8]).unwrap_err(),
             DecodeError::Truncated("schema")
         );
     }
 
     #[test]
     fn unknown_schema_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[8] = 9;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownSchema(9));
     }
 
     #[test]
     fn unknown_layer_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[HEADER_LEN + 10] = 99;
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::UnknownLayer(99));
     }
 
     #[test]
     fn invalid_length_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         // The first tier starts immediately after the 92-byte header. Its
         // payload length is the u32 after the id, reserved byte, and count.
         let tier_length = HEADER_LEN + 1 + 1 + 4;
@@ -909,7 +897,7 @@ mod tests {
 
     #[test]
     fn out_of_range_coordinate_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         let offset = HEADER_LEN + 10 + 10 + 4;
         bytes[offset..offset + 4].copy_from_slice(&i32::MAX.to_le_bytes());
         assert_eq!(decode(&bytes).unwrap_err(), DecodeError::InvalidCoordinate);
@@ -938,7 +926,7 @@ mod tests {
 
     #[test]
     fn quantisation_extent_multiplication_is_checked() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         bytes[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(
             decode(&bytes).unwrap_err(),
@@ -948,7 +936,7 @@ mod tests {
 
     #[test]
     fn out_of_range_tile_reference_is_rejected() {
-        let mut bytes = raw_pack_bytes();
+        let mut bytes = raw_pack_bytes().unwrap();
         let first_tier_length =
             u32::from_le_bytes(bytes[HEADER_LEN + 6..HEADER_LEN + 10].try_into().unwrap())
                 as usize;

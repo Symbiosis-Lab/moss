@@ -16,7 +16,7 @@
  * makes, via the shared `assertEditorBootsAndSaves` — see that file for why
  * only this layer can see the event join end to end.
  */
-import { test } from '@playwright/test';
+import { test } from '../../support/browser-test';
 import { join } from 'node:path';
 import * as fs from 'node:fs';
 import {

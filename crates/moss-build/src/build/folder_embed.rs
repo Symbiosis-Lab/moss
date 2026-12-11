@@ -319,7 +319,7 @@ pub(crate) fn generate_children(
     now: chrono::NaiveDateTime,
 ) -> String {
     use moss_core::render::cards::listing;
-    let cards = components::child_list::BuildCards::new(dir_overrides, typesetting, now);
+    let cards = components::child_list::BuildCards::new(dir_overrides, typesetting, rows.date_style, now);
     let items: Vec<ChildItemProps> = folder_docs
         .iter()
         .map(|doc| {
@@ -397,6 +397,8 @@ pub(crate) struct ListingRowOptions<'a> {
     pub marquee: bool,
     /// The cards show no date (`dates:none`).
     pub no_dates: bool,
+    /// `[site] date_style`.
+    pub date_style: moss_core::i18n::dates::DateStyle,
     /// The address of the page the listing is drawn on; `style:stream` rebases
     /// each page's body to its directory.
     pub host_url_path: &'a str,
@@ -415,6 +417,8 @@ pub(crate) const OWN_LISTING_PLACEHOLDER: &str = "<!--MOSS_OWN_LISTING-->";
 struct EmbedRun<'t> {
     /// The build's terms, for the order of a kind's bars.
     terms: Option<&'t moss_core::terms::index::TermIndex>,
+    /// `[site] date_style`, for the cards.
+    date_style: moss_core::i18n::dates::DateStyle,
     /// Numbers each embed, so SVG identities stay unique across the page.
     ordinal: std::cell::Cell<usize>,
     /// The page's own listing has been given its spot.
@@ -472,7 +476,7 @@ pub(crate) fn expand_markers_in_documents(
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
 ) {
-    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, &Default::default(), None, None, None, crate::build::inputs::now())
+    expand_markers_in_documents_with_place_maps(documents, project, dir_overrides, media_lookup, site_typesetting, Default::default(), &Default::default(), None, None, None, crate::build::inputs::now())
 }
 
 /// Whether a folder-embed marker on the page asks for `motion:marquee`.
@@ -489,6 +493,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     dir_overrides: &std::collections::HashMap<String, String>,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     terms: Option<&moss_core::terms::index::TermIndex>,
@@ -503,7 +508,7 @@ pub fn expand_markers_in_documents_with_place_maps(
     }
     for i in 0..documents.len() {
         if has_marker(&documents[i]) {
-            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, terms, calendar, now);
+            expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, date_style, counts, place_maps, terms, calendar, now);
         }
         // The whole body of a members page takes the page's place for its
         // own expansion, so it lists what the page itself would.
@@ -511,7 +516,7 @@ pub fn expand_markers_in_documents_with_place_maps(
             if has_marker(&full) {
                 let public = std::mem::take(&mut documents[i]);
                 documents[i] = public.with_body_of(&full);
-                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, counts, place_maps, terms, calendar, now);
+                expand_document(documents, i, project, dir_overrides, media_lookup, site_typesetting, date_style, counts, place_maps, terms, calendar, now);
                 let expanded = std::mem::replace(&mut documents[i], public);
                 documents[i].members_full = Some(Box::new(expanded));
             } else {
@@ -530,6 +535,7 @@ fn expand_document(
     dir_overrides: &std::collections::HashMap<String, String>,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     site_typesetting: Option<&str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     counts: &ListingCounts,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     terms: Option<&moss_core::terms::index::TermIndex>,
@@ -550,7 +556,7 @@ fn expand_document(
     let mut plan = documents[i].body_plan.take();
     // Every marker here came from an authored `![[folder/|…]]`, never from
     // `synthesize_children_marker`. One SVG identity sequence per page.
-    let run = EmbedRun { terms, ..Default::default() };
+    let run = EmbedRun { terms, date_style, ..Default::default() };
     let shown = ListingHost::of(&documents[i], counts);
     // The markers still carry the authored options, so the page's script
     // gate is read from them before they are replaced by the listing.
@@ -624,7 +630,7 @@ pub(crate) fn resolve_markers(
     let host = all_docs.iter().find(|d| d.source_path.as_deref() == Some(from_md_path)).map_or_else(|| ListingHost::of(&stand_in(), &Default::default()), |d| ListingHost::of(d, &Default::default()));
     resolve_markers_with_place_maps(
         html, from_md_path, all_docs, project, dir_overrides, site_lang,
-        typesetting, media_lookup, None, &host, crate::build::inputs::now(),
+        typesetting, media_lookup, None, &host, Default::default(), crate::build::inputs::now(),
     )
 }
 
@@ -640,6 +646,7 @@ pub(crate) fn resolve_markers_with_place_maps(
     media_lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
     host: &ListingHost,
+    date_style: moss_core::i18n::dates::DateStyle,
     now: chrono::NaiveDateTime,
 ) -> String {
     resolve_markers_impl(
@@ -653,7 +660,7 @@ pub(crate) fn resolve_markers_with_place_maps(
         media_lookup,
         false,
         place_maps,
-        &EmbedRun::default(),
+        &EmbedRun { date_style, ..Default::default() },
         host,
         now,
     )
@@ -1155,6 +1162,7 @@ fn render_one(
         pictures: parsed.pictures,
         marquee: parsed.marquee,
         no_dates: parsed.no_dates,
+        date_style: run.date_style,
         host_url_path: &host.url_path,
         folder: Some(crate::build::served_path::served_address(&folder_home)),
         id_scopes: Some(&host.id_scopes),

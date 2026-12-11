@@ -250,7 +250,8 @@ pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, na
         let source = page.source_path()
             .map(|path| format!(r#" data-source-file="{}" data-source-fm="nav""#, html_escape(path)))
             .unwrap_or_default();
-        NavItem::page(page, format!(r#"<a href="{href}"{attrs}{source}>{}</a>"#, html_escape(page.nav_text())))
+        let cta = if page.nav_cta() { " data-nav-cta" } else { "" };
+        NavItem::page(page, format!(r#"<a href="{href}"{attrs}{cta}{source}>{}</a>"#, html_escape(page.nav_text())))
     }).collect();
     nest(items, pages, &parents, lang)
 }

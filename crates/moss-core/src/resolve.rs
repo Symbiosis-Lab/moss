@@ -19,8 +19,8 @@ pub use editor::resolve_references;
 
 pub mod asset_class;
 pub mod asset_registry;
-pub mod block_refs;
 pub mod embed_renderer;
+pub mod block_ids;
 pub mod embeds;
 pub mod ext_kind;
 pub mod folder_class;
@@ -94,8 +94,6 @@ pub struct ResolveResult {
     pub outgoing_links: Vec<OutgoingLink>,
     /// Warnings and errors encountered during resolution.
     pub diagnostics: Vec<Diagnostic>,
-    /// Block IDs extracted from this document.
-    pub block_ids: Vec<String>,
     /// (target_path, source_path) pairs for embed dependency tracking.
     pub embed_deps: Vec<(String, String)>,
     /// The first ready derived embed's facts (`title`, `description`), for
@@ -112,10 +110,9 @@ pub struct ResolveResult {
 /// 2. Resolve wikilinks (first pass) -- standard `[[…]]` and `![[…]]` to markdown links / embed markers
 /// 3. Resolve embed placeholders -- inline `<!-- moss-embed:… -->` markers with file content
 /// 4. Resolve wikilinks (second pass) -- catch wikilinks introduced by embedded content
-/// 5. Transform block references -- `^id` markers to HTML anchors
-/// 6. Rejoin frontmatter + resolved body
+/// 5. Rejoin frontmatter + resolved body
 ///
-/// Callout transformation, bare-filename image resolution and standard
+/// Block ids (`^id`), callout transformation, bare-filename image resolution and standard
 /// markdown link resolution (`[text](target.md)`) are not done here; they
 /// belong to the typed AST (`crates/moss-core/src/ast/`). For standard
 /// markdown links, the AST visitor (`ast/resolve_urls::resolve_link_urls`)
@@ -248,8 +245,8 @@ pub fn resolve_content_mapped(
     diagnostics.extend(deferred_result.diagnostics);
 
     // Step 3.6: splice derived text. After the passes above so the text is
-    // never scanned for embed markers; it still flows through block refs and
-    // the one markdown pipeline like a transcluded note.
+    // never scanned for embed markers; it still flows through the one
+    // markdown pipeline like a transcluded note.
     let (deferred_content, derived_facts, body_lines) = match derivations {
         Some(d) => {
             let spliced = embeds::derived::splice_markers(&deferred_result.content, source_path, d, deferred_result.line_map.as_ref());
@@ -267,22 +264,14 @@ pub fn resolve_content_mapped(
     // visitor's OutgoingLink Vec is consumed downstream in
     // `process_markdown_file`.
 
-    // Step 5: Transform block references.
-    //
-    // Obsidian-callout syntax is not transformed here: the typed AST
-    // parser (`crates/moss-core/src/ast/parser.rs`'s `Tag::BlockQuote`
-    // arm) handles it, including foldable +/- suffixes and Obsidian
-    // aliases, and the AST renderer emits the callout HTML.
-    let (block_result, block_ids) = block_refs::transform_block_refs(&deferred_content);
-
-    // Step 6: Resolve frontmatter wikilinks + rejoin with resolved body.
+    // Step 5: Resolve frontmatter wikilinks + rejoin with resolved body.
     let content_markdown = match frontmatter {
         Some(fm) => {
             let resolved_fm = resolve_frontmatter_wikilinks(fm, graph, source_path);
             diagnostics.extend(resolved_fm.diagnostics);
-            format!("{}{}", resolved_fm.content, block_result)
+            format!("{}{}", resolved_fm.content, deferred_content)
         }
-        None => block_result,
+        None => deferred_content,
     };
     // The frontmatter keeps its lines, so the page's own lines lead the map.
     let line_map = body_lines.map(|body| {
@@ -296,7 +285,6 @@ pub fn resolve_content_mapped(
         content_markdown,
         outgoing_links,
         diagnostics,
-        block_ids,
         embed_deps,
         derived_facts,
         line_map,
@@ -1161,11 +1149,8 @@ mod tests {
         // The `[[guide#Setup]]` wikilink passes through unchanged here.
         assert!(result.content_markdown.contains("[[guide#Setup]]"));
 
-        // Block ref transformed
-        assert!(result
-            .content_markdown
-            .contains("<span id=\"my-block\"></span>"));
-        assert_eq!(result.block_ids, vec!["my-block"]);
+        // Block ids pass through to the parser.
+        assert!(result.content_markdown.contains(" ^my-block"));
 
         // Callout transformation lives in the typed AST parser
         // (`ast/parser.rs`'s Tag::BlockQuote arm) and renderer.
@@ -1203,7 +1188,6 @@ mod tests {
         assert_eq!(result.content_markdown, input);
         assert!(result.outgoing_links.is_empty());
         assert!(result.diagnostics.is_empty());
-        assert!(result.block_ids.is_empty());
         assert!(result.embed_deps.is_empty());
     }
 
@@ -1269,8 +1253,7 @@ mod tests {
 
         // Body wikilink outgoing-links are populated by
         // `ast::dispatch_wikilink_embeds` (not by `resolve_content`).
-        // What this layer still populates: block_refs results. The
-        // wikilink body links `[[guide]]` and `![[disclaimer]]` pass
+        // The wikilink body links `[[guide]]` and `![[disclaimer]]` pass
         // through to the wikilink dispatcher; standard markdown links pass through to
         // the AST visitor (`ast/resolve_urls`).
         let input = "[[guide]]\n\n![[disclaimer]]";

@@ -14,7 +14,7 @@ use super::node::Block;
 /// `source_line` and `source_end_line` are set by the parser when
 /// [`crate::ast::ParseConfig::emit_source_lines`] is true. Other per-block
 /// annotations land here too when needed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct BlockMeta {
     /// 1-based source line where this block begins, or `None` when source
     /// tracking is off (or the block was synthesized — e.g. shortcode
@@ -42,6 +42,10 @@ pub struct BlockMeta {
     /// that brought it in.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub source_host: u32,
+    /// The Obsidian block id (`^id`) that names this block; the renderer
+    /// writes it as the `id` of the block's first element.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
 }
 
 fn is_zero(n: &u32) -> bool {

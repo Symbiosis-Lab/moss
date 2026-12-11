@@ -20,7 +20,7 @@
 // `repeat()` needs the value, the cascade needs a hook, and CSS cannot branch
 // on "is this custom property set?".
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { assetAliases } from '../../../../../scripts/asset-aliases.mjs';

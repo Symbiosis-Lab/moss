@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { ARTICLE_URL } from '../mock-site';
 
 // The inline picture lists the rungs the build holds as a srcset and says the

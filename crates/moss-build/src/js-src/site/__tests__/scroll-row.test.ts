@@ -121,7 +121,10 @@ describe("scroll dots", () => {
     vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
     const title = document.createElement("span");
     title.className = "moss-card-title";
-    title.textContent = "Pier Ten";
+    const kicker = document.createElement("span");
+    kicker.className = "moss-card-kicker";
+    kicker.textContent = "Essay";
+    title.append(kicker, "Pier Ten");
     g.children[9].append(title, " a long description the reader does not need to hear");
     initScrollDots();
     intersectionCallback?.([5, 6, 7, 8].map((i) => ({ target: g.children[i], isIntersecting: true }) as IntersectionObserverEntry), {} as IntersectionObserver);

@@ -1,10 +1,12 @@
 //! `moss doctor` — read-only audits of a vault, reported never enforced.
 //!
-//! Three checks, all run by bare `moss doctor`: `--math` (below), `--surface`,
+//! Four checks, all run by bare `moss doctor`: `--math` (below), `--surface`,
 //! which lists markdown constructs a cleaner form could replace and theme rules
-//! that style nothing (see `surface.rs`), and `--simplify`, which lists settings
+//! that style nothing (see `surface.rs`), `--simplify`, which lists settings
 //! that change nothing, repeat one value or restate a default (see
-//! `simplify.rs`). The last two read the build, so doctor builds the site first.
+//! `simplify.rs`), and `--templates`, which names folders of dated pages with
+//! no template (see `templates.rs`). Surface and simplify read the build, so
+//! doctor builds the site first.
 //! `moss migrate` (`migrate.rs`) is the command that rewrites what `--surface`
 //! finds; it lives here beside it.
 //!
@@ -42,7 +44,8 @@
 //! renderer uses) and reads pulldown's own `InlineMath`/`DisplayMath` events.
 //! When pulldown's rules change, this report changes with them for free.
 //!
-//! Math spans are information, never a problem: they leave the exit code at 0.
+//! Math spans and template notes are information, never a problem: they leave
+//! the exit code at 0.
 //! `--surface` and `--simplify` findings exit 1, so a hook can hold a site to
 //! plain pages; a usage error exits 2.
 
@@ -52,6 +55,7 @@ use std::path::{Path, PathBuf};
 pub mod migrate;
 pub mod simplify;
 mod surface;
+mod templates;
 pub(crate) use surface::page_css_regions;
 
 /// One `$`-span that the real parser would turn into math.
@@ -146,15 +150,16 @@ fn condense(source: &str) -> String {
 pub fn run(args: &[String]) -> i32 {
     // `--all` once listed every classed div; surface reports them all now, and
     // the flag stays accepted so scripts that pass it keep running.
-    const FLAGS: [&str; 5] = ["--math", "--surface", "--simplify", "--json", "--all"];
+    const FLAGS: [&str; 6] = ["--math", "--surface", "--simplify", "--templates", "--json", "--all"];
     if let Some(unknown) = args.iter().find(|a| a.starts_with('-') && !FLAGS.contains(&a.as_str())) {
         eprintln!("Error: unknown option {unknown}");
         print_usage();
         return 2;
     }
     let has = |flag: &str| args.iter().any(|a| a == flag);
-    let all = !(has("--math") || has("--surface") || has("--simplify"));
+    let all = !(has("--math") || has("--surface") || has("--simplify") || has("--templates"));
     let (math, surface, simplify, json) = (all || has("--math"), all || has("--surface"), all || has("--simplify"), has("--json"));
+    let templates = all || has("--templates");
 
     let folder = args
         .iter()
@@ -169,28 +174,54 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
-    // One build for every check that reads one.
-    let built = if surface || simplify {
-        migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
-    } else {
+    // One build for every check that reads one. A preview already serving
+    // this folder owns its build, so doctor reads that build instead of
+    // being refused by it.
+    let built = if !(surface || simplify) {
         Ok(())
+    } else if let Some(url) = live_preview(&folder) {
+        read_served_build(&folder, &url)
+    } else {
+        migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
     };
     if let Err(e) = &built {
         eprintln!("Error: the build failed, so surface and simplify were not checked: {e}");
     }
-    let (text, problem) = report(&folder, Checks { math, surface: surface && built.is_ok(), simplify: simplify && built.is_ok() }, json);
+    let (text, problem) = report(&folder, Checks { math, surface: surface && built.is_ok(), simplify: simplify && built.is_ok(), templates }, json);
     print!("{text}");
     i32::from(problem || built.is_err())
+}
+
+/// Accept the preview's last sealed build for the checks. Its output is
+/// readable only once a generation is sealed, so a preview that has not
+/// finished its first build is reported rather than read half-written.
+fn read_served_build(folder: &Path, url: &str) -> Result<(), String> {
+    if !crate::moss_paths::MossPaths::new(folder).has_servable_generation() {
+        return Err(format!("the preview at {url} has not finished its first build; run doctor again once it shows the site"));
+    }
+    eprintln!("Reading the last finished build of the preview at {url}. It may be older than the files if that preview does not watch; stop it to check a fresh build.");
+    Ok(())
+}
+
+/// The URL of the preview another moss process is serving this folder at.
+fn live_preview(folder: &Path) -> Option<String> {
+    let root = crate::vault_root::VaultRoot::resolve(folder);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    runtime
+        .block_on(crate::ops::serve::ownership::find_live_owner(Path::new(root.as_str())))
+        .map(|owner| owner.url)
 }
 
 pub struct Checks {
     pub math: bool,
     pub surface: bool,
     pub simplify: bool,
+    pub templates: bool,
 }
 
 /// The report of the chosen checks over the site's last build, and whether any
-/// of them found a problem. Math spans are information, never a problem.
+/// of them found a problem. Math spans and template notes are information,
+/// never a problem.
 pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
     let mut problem = false;
     let mut sections: Vec<(&str, serde_json::Value, String)> = Vec::new();
@@ -208,6 +239,10 @@ pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
         problem |= !findings.is_empty();
         sections.push(("simplify", simplify::to_json(&findings), simplify::render_text(&findings)));
     }
+    if checks.templates {
+        let notes = templates::audit(folder);
+        sections.push(("templates", templates::to_json(&notes), templates::render_text(&notes)));
+    }
     if !json {
         let text: Vec<String> = sections.into_iter().map(|(_, _, text)| text).collect();
         return (text.join("\n"), problem);
@@ -223,6 +258,13 @@ pub fn report(folder: &Path, checks: Checks, json: bool) -> (String, bool) {
         }
     }
     (format!("{}\n", serde_json::Value::Object(out)), problem)
+}
+
+/// The `moss guide` command that prints the section a finding enforces, so
+/// the report teaches the rule it holds a site to.
+fn guide_ref(args: &[&str]) -> String {
+    let args: Vec<String> = args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { (*a).to_string() }).collect();
+    format!("moss guide {}", args.join(" "))
 }
 
 /// Every `$`-span in the site's pages, with the page it is in.
@@ -296,11 +338,12 @@ pub(crate) fn markdown_files(folder: &Path) -> Vec<PathBuf> {
 }
 
 fn print_usage() {
-    eprintln!("Usage: moss doctor [<folder>] [--math] [--surface] [--simplify] [--json]");
+    eprintln!("Usage: moss doctor [<folder>] [--math] [--surface] [--simplify] [--templates] [--json]");
     eprintln!();
-    eprintln!("With no check named, all three run. --surface and --simplify read a build,");
-    eprintln!("so doctor builds the site first. It exits 1 when --surface or --simplify");
-    eprintln!("finds anything, and 0 otherwise: --math only reports.");
+    eprintln!("With no check named, all four run. --surface and --simplify read a build,");
+    eprintln!("so doctor builds the site first, or reads the last finished build of a");
+    eprintln!("preview already serving the folder. It exits 1 when --surface or --simplify");
+    eprintln!("finds anything, and 0 otherwise: --math and --templates only report.");
     eprintln!();
     eprintln!("--surface reports every classed div in a page (a fact a frontmatter field");
     eprintln!("could hold), theme rules that match nothing in the build, theme");
@@ -314,6 +357,9 @@ fn print_usage() {
     eprintln!("written on every page of a folder or in several places that one setting");
     eprintln!("could hold, and settings equal to their default.");
     eprintln!();
+    eprintln!("--templates names a folder of dated pages that no template starts the");
+    eprintln!("next page in, and a template that names no folder and may be the one.");
+    eprintln!();
     eprintln!("--math reports every `$`-span in the vault that moss would parse as math.");
     eprintln!("Run it before publishing an imported corpus: pulldown's delimiter rule");
     eprintln!("closes a span at any non-whitespace byte, so `一个$5，两个$10` and");
@@ -323,8 +369,8 @@ fn print_usage() {
     eprintln!("leaves your prose unchanged), by adding a space after the `$`, or with");
     eprintln!("`math = false`.");
     eprintln!();
-    eprintln!("--json prints one JSON object: the surface report's keys, `math` and");
-    eprintln!("`simplify`. <folder> defaults to the current directory. --all is accepted");
+    eprintln!("--json prints one JSON object: the surface report's keys, `math`,");
+    eprintln!("`simplify` and `templates`. <folder> defaults to the current directory. --all is accepted");
     eprintln!("and ignored.");
 }
 
@@ -434,7 +480,7 @@ mod tests {
     }
 
     fn all() -> Checks {
-        Checks { math: true, surface: true, simplify: true }
+        Checks { math: true, surface: true, simplify: true, templates: true }
     }
 
     fn site(page: &str) -> tempfile::TempDir {
@@ -452,10 +498,31 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_without_a_template_is_noted_but_not_a_problem() {
+        let dir = site("Plain.\n");
+        for i in 1..=3 {
+            std::fs::create_dir_all(dir.path().join("posts")).unwrap();
+            std::fs::write(dir.path().join(format!("posts/p{i}.md")), format!("---\ndate: 2026-01-0{i}\n---\n\nText.\n")).unwrap();
+        }
+        let only = Checks { math: false, surface: false, simplify: false, templates: true };
+        let (text, problem) = report(dir.path(), only, false);
+        assert!(text.contains("posts/"), "{text}");
+        assert!(!problem);
+    }
+
+    #[test]
+    fn every_guide_section_a_finding_names_is_in_the_guide() {
+        for args in surface::GUIDE_SECTIONS.iter().chain([&templates::GUIDE]) {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert_eq!(crate::cli::guide::run(&args), 0, "moss guide {args:?} prints no one section");
+        }
+    }
+
+    #[test]
     fn one_json_object_holds_the_surface_keys_math_and_simplify() {
         let (text, _) = report(site("Plain.\n").path(), all(), true);
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        for key in ["classed_divs", "theme_rules", "math", "simplify"] {
+        for key in ["classed_divs", "theme_rules", "math", "simplify", "templates"] {
             assert!(json.get(key).is_some(), "{key} in {text}");
         }
     }

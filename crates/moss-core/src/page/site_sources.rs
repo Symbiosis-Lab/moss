@@ -125,9 +125,10 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let raw_kinds = config.terms_kinds();
     // The resolver reports the same refused fields, and more.
     let (declared_name_lists, _) = crate::terms::config::declared_name_list_fields(&raw_kinds);
-    // The build reports these with the rest of `[fields]`.
-    let (field_labels, _) = config.field_labels(&raw_kinds);
-    let declared_fields = config.declared_definitions(&raw_kinds);
+    let (field_labels, label_problems) = config.field_labels(&raw_kinds);
+    let (declared_fields, field_problems) = config.field_decls(&raw_kinds, &field_labels);
+    warnings.extend(label_problems);
+    warnings.extend(field_problems);
     let (mut terms, problems) = crate::terms::kinds::resolve_kinds(&raw_kinds, &site_lang.code, &field_labels);
     warnings.extend(problems);
     if let Some(text) = sources.places_toml.as_deref() {
@@ -191,7 +192,7 @@ pub fn site_bundle(mut sources: SiteSources) -> (SiteBundle, Vec<String>) {
     let schemas: Vec<_> = bundle.plugins.iter().map(|p| crate::schema::PluginSchema {
         name: &p.name, fields: Some(&p.fields),
     }).collect();
-    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &bundle.declared_fields, &schemas, &bundle.listing_styles);
+    let (_, mut conflicts) = crate::schema::compose_schema(&bundle.declared_name_lists, &bundle.field_definitions(), &schemas, &bundle.listing_styles);
     conflicts.sort();
     warnings.extend(conflicts);
     (bundle, warnings)

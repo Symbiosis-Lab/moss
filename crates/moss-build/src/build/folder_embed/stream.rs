@@ -94,7 +94,7 @@ fn thread_parts<'d>(doc: &ParsedDocument, all_docs: &'d [ParsedDocument], draw: 
 fn outside_reply(doc: &ParsedDocument, lang: Language) -> String {
     let Some(TypedValue::Page(link)) = doc.declared.get(IN_REPLY_TO) else { return String::new() };
     let LinkTarget::Outside(url) = &link.target else { return String::new() };
-    let name = crate::build::components::field_places::link_name(link);
+    let name = moss_core::fields::text::link_name(link);
     format!(
         "<p class=\"moss-in-reply-to\">{} <a class=\"u-in-reply-to\" href=\"{}\">{}</a></p>",
         html_escape(&crate::i18n::t(lang, "in_reply_to")),
@@ -109,13 +109,14 @@ pub(crate) fn page_thread(
     all_docs: &[ParsedDocument],
     dir_overrides: &HashMap<String, String>,
     typesetting: Option<&str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     now: chrono::NaiveDateTime,
 ) -> ThreadHtml {
     if doc.thread.is_empty() && !doc.declared.contains_key(IN_REPLY_TO) {
         return ThreadHtml::default();
     }
     let draw = |pages: &[&ParsedDocument]| {
-        let cards = crate::build::components::child_list::BuildCards::new(dir_overrides, typesetting, now);
+        let cards = crate::build::components::child_list::BuildCards::new(dir_overrides, typesetting, date_style, now);
         let props: Vec<ChildItemProps> = pages.iter().map(|p| moss_core::page::card::props_for(*p, all_docs, &cards, None)).collect();
         let sorted: Vec<&ChildItemProps> = props.iter().collect();
         let ask = stream::StreamAsk {

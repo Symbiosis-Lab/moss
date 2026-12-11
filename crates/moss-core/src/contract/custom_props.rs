@@ -317,6 +317,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Face of the section headings in a page's text (`#`, `##`, `###` in the body). They use the body face; `--moss-font-heading` sets the page's title, a folder's title and a card's title. Set this to give the section headings a face of their own, for example `var(--moss-font-heading)` for serif sections.",
     },
     CustomProp {
+        name: "--moss-font-reading",
+        owner: "article",
+        default: "unset (the article inherits the page's face)",
+        description: "Face of a page's running text: its paragraphs, lists, quotes, tables and captions. Unset, the article inherits the page's face; set this for a reading face apart from the interface, for example `var(--moss-font-heading)` for a serif text under a sans interface. The date line, byline, cards, forms and section headings keep their own faces.",
+    },
+    CustomProp {
         name: "--moss-collage-gap",
         owner: "moss-grid",
         default: "6px",
@@ -633,6 +639,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         owner: ".nav-links",
         default: "var(--_nav-link-gap)",
         description: "Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced.",
+    },
+    CustomProp {
+        name: "--moss-nav-menu",
+        owner: ":root",
+        default: "sheet below 20rem, unset above",
+        description: "`sheet` folds the header's links into a sheet behind a menu button. moss sets it below 20rem; a theme turns the sheet on at its own breakpoint with one line in its own media query, `@media (max-width: 48rem) { :root { --moss-nav-menu: sheet; } }`, or off with any other value, and writes no sheet rules. A browser without style queries keeps the links in the header row.",
     },
     CustomProp {
         name: "--moss-nav-phone",

@@ -235,3 +235,45 @@ export function startRenameByKey(row: HTMLElement): void {
   row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
 }
+
+import { vi, expect } from 'vitest';
+import { engine } from '../../../engine';
+import { FileTree } from '../controller';
+import { EntryRegistry } from '../../entry-registry';
+import { PendingRenames } from '../../session/pending-renames';
+import { createRenameViaTree } from '../../session/rename-via-tree';
+
+/**
+ * The editor's real rename wiring over a real FileTree and PendingRenames.
+ * The test file must mock `engine` with `getProjectPath`, `listTree` and
+ * `renameEntryWithRefs`; the rename command stays pending until `settle`, so a
+ * test can look at the move while it is in flight.
+ */
+export async function mountRenameWiring(root: string, tree: TreeNode) {
+  const engineMock = engine as unknown as Record<'getProjectPath' | 'listTree' | 'renameEntryWithRefs', ReturnType<typeof vi.fn>>;
+  engineMock.getProjectPath.mockResolvedValue({ status: 'ok', data: root });
+  engineMock.listTree.mockResolvedValue({ status: 'ok', data: tree });
+  const moves = new PendingRenames();
+  const fileTree = new FileTree(new EntryRegistry(), undefined, {
+    flushPendingSave: async () => {}, moves, reloadActiveFileFromDisk: async () => {},
+  });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  await fileTree.mount(container, root, false);
+  enterDirMode(fileTree);
+
+  let settle!: (to: string) => void;
+  engineMock.renameEntryWithRefs.mockReturnValue(new Promise((resolve) => {
+    settle = (to) => resolve({ status: 'ok', data: {
+      moved: [{ old_path: '', new_path: to, is_dir: false }],
+      edited_link_count: 0, edited_pages: [], skipped_pages: [], in_cloud_pages: [], undo_id: 'undo',
+    } });
+  }));
+  return {
+    moves,
+    renameViaTree: createRenameViaTree({ tree: () => fileTree, moves, projectRoot: () => root }),
+    /** Resolves once the rename command has been issued. */
+    commandIssued: () => vi.waitFor(() => expect(engineMock.renameEntryWithRefs).toHaveBeenCalled()),
+    settle,
+  };
+}

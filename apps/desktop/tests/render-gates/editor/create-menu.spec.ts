@@ -19,7 +19,7 @@
  *
  *   npx playwright test -c playwright/create-menu.config.ts
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { mountCreateMenu } from './harness/mount-create-menu';
 import { confirmTrash } from './harness/mount-file-tree';
 

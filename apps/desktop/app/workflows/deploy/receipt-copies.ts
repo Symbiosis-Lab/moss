@@ -86,13 +86,9 @@ const HANDOVER: ReadonlySet<CopyState> = new Set(['handoff', 'in-editor', 'draft
 const ATTENTION: ReadonlySet<CopyState> = new Set(['failed', 'uncertain', 'held', 'left-as-it-was']);
 const WAITING: ReadonlySet<CopyState> = new Set(['waiting', 'after-email', 'busy']);
 
-export function copiesNeedAttention(c: ReceiptCopies | null | undefined): boolean {
-  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state)));
-}
-
 /** Whether the copies' rows start open: something went wrong, or a copy waits in the author's hands. */
 export function copiesRowsOpen(c: ReceiptCopies | null | undefined): boolean {
-  return copiesNeedAttention(c) || Boolean(c?.copies.some((x) => HANDOVER.has(x.state)));
+  return Boolean(c?.copies.some((x) => ATTENTION.has(x.state) || HANDOVER.has(x.state)));
 }
 
 /** A copy that needs the sheet: not one waiting in the author's hands, and a refusal only when `refused` says the sheet is the run's one place. */
@@ -417,15 +413,15 @@ export function withoutSkipped<T extends CopiesAnswer>(sent: T, skipped: Readonl
 
 /**
  * One place's row from what its send did for this post. The last answer
- * wins; `null` is a send that failed as a whole, `busy` one that found
- * another send in the folder and left every copy due. `noRecord` is what a
- * channel with no answer reads as: `waiting` while the send still runs,
- * `needs-site` when the website was left out
- * of the publish and its copy is still due (nothing sends until the site is
- * published), `posted` when the copy already stands, otherwise `skipped`.
+ * wins; `null` is a send that failed as a whole, which may have posted, and
+ * `busy` one that found another send in the folder and left every copy due.
+ * `noRecord` is what a channel with no answer reads as: `waiting` while the
+ * send still runs, `needs-site` when the website was left out of the publish
+ * and its copy is still due (nothing sends until the site is published),
+ * `posted` when the copy already stands, otherwise `skipped`.
  */
 export function copyFromSent(channel: string, name: string, sent: readonly CopySent[] | 'busy' | null, sourcePath: string, noRecord: NoAnswer = 'skipped'): ReceiptCopy {
-  if (sent === null) return { channel, name, state: 'failed', cause: 'network' };
+  if (sent === null) return { channel, name, state: 'uncertain' };
   if (sent === 'busy') return { channel, name, state: 'busy' };
   const mine = sent.filter((s) => s.channel === channel && s.source_path === sourcePath);
   const s = mine[mine.length - 1];
@@ -538,10 +534,12 @@ export function fixCopy(channel: string, action: CopyAction, ctx: CopyFixContext
       ctx.stepAside();
       eventBus.emit<OpenSettingsModalEvent>(Events.OPEN_SETTINGS_MODAL, { section: channel });
       return;
-    case 'retry':
     case 'check':
       resend(channel, [], ctx);
       return;
+    // Naming the channel presses it: a refused copy is sent again and a draft moss
+    // cannot find is filled anew, so only rows known not to stand offer these.
+    case 'retry':
     case 'post-anyway':
       resend(channel, [channel], ctx);
       return;

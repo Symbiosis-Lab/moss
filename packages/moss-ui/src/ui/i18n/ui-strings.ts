@@ -54,6 +54,7 @@ const EN = {
   'chip.order.label': 'Order',
   'chip.nav.label': 'Show in Nav',
   'chip.nav_label.label': 'Nav label',
+  'chip.nav_cta.label': 'Nav button',
   'chip.sort.label': 'Sort',
   'chip.in_reply_to.label': 'In reply to',
   'chip.series.label': 'Series',
@@ -222,6 +223,7 @@ const EN = {
   'fm_hint.search_engines': 'false asks search engines not to index this page and leaves it off listings and feeds.',
   'fm_hint.nav_label': "A shorter name for this page in the nav bar and footer links, when its title is too long. The page's own heading and listings keep the title.",
   'fm_hint.footer': 'Show this page as a link in the site footer.',
+  'fm_hint.nav_cta': "Draw this page's link in the nav bar as a button, for a call to action such as Donate.",
 
   // Chip bar widget UI
   'chip.ui.select_placeholder': '-- Select --',
@@ -2226,6 +2228,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'chip.order.label': 'Reihenfolge',
     'chip.nav.label': 'In der Navigation zeigen',
     'chip.nav_label.label': 'Navigationsbeschriftung',
+    'chip.nav_cta.label': 'Navigationsschaltfläche',
     'chip.sort.label': 'Sortierung',
     'chip.in_reply_to.label': 'Antwort auf',
     'chip.series.label': 'Reihe',
@@ -2380,6 +2383,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.search_engines': 'false bittet Suchmaschinen, diese Seite nicht zu indexieren, und lässt sie aus Listen und Feeds heraus.',
     'fm_hint.nav_label': 'Kürzerer Name für diese Seite in der Navigationsleiste und den Fußzeilen-Links, wenn der Titel zu lang ist. Die Überschrift der Seite und die Listen behalten den Titel.',
     'fm_hint.footer': 'Diese Seite als Link in der Fußzeile der Website anzeigen.',
+    'fm_hint.nav_cta': 'Den Link zu dieser Seite in der Navigationsleiste als Schaltfläche zeigen, für einen Aufruf wie „Spenden“.',
     'chip.ui.select_placeholder': '-- Auswählen --',
     'chip.ui.remove_field': 'Einstellung entfernen',
     'chip.ui.auto_label': 'automatisch: {value}',
@@ -4121,6 +4125,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'chip.order.label': '次序',
     'chip.nav.label': '显示于导航',
     'chip.nav_label.label': '导航名称',
+    'chip.nav_cta.label': '导航按钮',
     'chip.sort.label': '排序',
     'chip.in_reply_to.label': '回复',
     'chip.series.label': '系列',
@@ -4276,6 +4281,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.search_engines': 'false 表示请搜索引擎不要收录此页面，并且不在列表和订阅源中显示。',
     'fm_hint.nav_label': '此页面在导航栏和页脚链接中的较短名称，用于标题过长时。页面自身的标题和列表仍使用原标题。',
     'fm_hint.footer': '在站点页脚显示此页面的链接。',
+    'fm_hint.nav_cta': '在导航栏中将此页面的链接显示为按钮，用于“捐赠”等行动号召。',
 
     'chip.ui.select_placeholder': '-- 选择 --',
     'chip.ui.remove_field': '删除设置',
@@ -6085,6 +6091,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'chip.order.label': '次序',
     'chip.nav.label': '顯示於導覽',
     'chip.nav_label.label': '導覽名稱',
+    'chip.nav_cta.label': '導覽按鈕',
     'chip.sort.label': '排序',
     'chip.in_reply_to.label': '回覆',
     'chip.series.label': '系列',
@@ -6240,6 +6247,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.search_engines': 'false 表示請搜尋引擎不要收錄此頁面，並且不在列表和訂閱源中顯示。',
     'fm_hint.nav_label': '此頁面在導覽列和頁尾連結中的較短名稱，用於標題過長時。頁面自身的標題和列表仍使用原標題。',
     'fm_hint.footer': '在網站頁尾顯示此頁面的連結。',
+    'fm_hint.nav_cta': '在導覽列中將此頁面的連結顯示為按鈕，用於「捐款」等行動呼籲。',
 
     'chip.ui.select_placeholder': '-- 選擇 --',
     'chip.ui.remove_field': '刪除設定',

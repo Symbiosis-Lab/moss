@@ -228,7 +228,9 @@ pub(super) fn split_lines(doc: &mut Document, captioned: &dyn Fn(&[Inline]) -> O
                 Some(next) => meta.source_line.map(|line| line + next - 1),
                 None => meta.source_end_line,
             };
-            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset), source_end_line, ..meta });
+            // The block id ended the paragraph, so it names the last piece.
+            let id = if i + 1 == starts.len() { meta.id.clone() } else { None };
+            block_meta.push(BlockMeta { source_line: meta.source_line.map(|line| line + offset), source_end_line, id, ..meta.clone() });
         }
     }
     doc.blocks = blocks;

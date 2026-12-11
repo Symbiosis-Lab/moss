@@ -6585,7 +6585,7 @@ mod article_cover_tests {
     fn process_markdown_file(
         file_path: &str,
         content: &str,
-    ) -> Result<crate::build::types::ParsedDocument, String> {
+    ) -> Result<crate::build::types::ParsedDocument, crate::infra::packs::PackError> {
         crate::build::markdown::process_markdown_file(
             file_path,
             content,
@@ -6722,7 +6722,7 @@ mod home_file_demotion_tests {
         root_folder_name: &str,
         page_map: &std::collections::HashMap<String, String>,
         emit_source_lines: bool,
-    ) -> Result<crate::build::types::ParsedDocument, String> {
+    ) -> Result<crate::build::types::ParsedDocument, crate::infra::packs::PackError> {
         _process_markdown_file(
             file_path,
             content,

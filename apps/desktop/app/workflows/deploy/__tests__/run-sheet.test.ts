@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 
-import { copiesHeadline, copiesNeedAttention, copyFromSent, plannedCopies, postInFolder } from "../receipt-copies";
+import { copiesHeadline, copiesRowsOpen, copyFromSent, plannedCopies, postInFolder } from "../receipt-copies";
 import { showPublishReceipt, PublishReceiptModal, registerReceiptEmailHooks, noteEmail, noteCopies, updateRunReceipt, returnRunSheet, type PublishReceipt } from "../publish-receipt";
 import * as toastManager from "@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager";
 import { openExternal } from "@symbiosis-lab/moss-ui/ui/utils/open-external";
@@ -114,13 +114,13 @@ describe("copyFromSent: one place's row from what its send did", () => {
   it("a draft the author scheduled there is done, and can still be opened or said to be out", () => {
     const row = copyFromSent("matters", "Matters", [sent("matters", { outcome: "handed_off", text: "", open_url: "https://matters.icu/d/1", scheduled: true })], POST);
     expect(row).toEqual({ channel: "matters", name: "Matters", state: "scheduled", url: "https://matters.icu/d/1" });
-    expect(copiesNeedAttention({ kind: "new", copies: [row] })).toBe(false);
+    expect(copiesRowsOpen({ kind: "new", copies: [row] })).toBe(false);
     expect(copiesHeadline({ kind: "new", copies: [row] })).toBe("Scheduled in Matters");
     expect(copiesHeadline({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "posted" }, row] })).toMatch(/ · Scheduled in Matters$/);
   });
 
-  it("a send that failed outright fails every row", () => {
-    expect(copyFromSent("bluesky", "Bluesky", null, POST)).toMatchObject({ state: "failed", cause: "network" });
+  it("a send that failed outright leaves every row uncertain, so it is looked up before anything posts again", () => {
+    expect(copyFromSent("bluesky", "Bluesky", null, POST)).toMatchObject({ state: "uncertain" });
   });
 
   it("a network that cannot edit keeps the first version, with its link", () => {
@@ -411,7 +411,7 @@ describe("a Copies row's fix", () => {
     openSheet([{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "network" }]);
     answers([sent("bluesky", { outcome: "sending" })], [sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" })]);
     click("copy-bluesky", "retry");
-    expect(sendCopies).toHaveBeenCalledWith("/site", "https://tides.mosspub.com", true, { only_source: POST, only_channel: "bluesky", retry: [] }, expect.any(Function));
+    expect(sendCopies).toHaveBeenCalledWith("/site", "https://tides.mosspub.com", true, { only_source: POST, only_channel: "bluesky", retry: ["bluesky"] }, expect.any(Function));
     await vi.waitFor(() => { expect(rowText("copy-bluesky")).toContain("bsky.app"); });
   });
 

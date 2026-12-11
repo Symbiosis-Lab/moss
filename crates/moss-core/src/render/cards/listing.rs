@@ -152,7 +152,7 @@ pub fn rows_html(items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn Car
 /// [`rows_html`] over cards already [`arrange`]d; `items` are all of them.
 fn arranged_html(arranged: &Arranged<'_>, items: &[ChildItemProps], ask: &RowsAsk<'_>, pictures: &dyn CardPictures, lang: Language, typesetting: Option<&str>) -> String {
     let axis = ask.axis();
-    if matches!(ask.style, "grid" | "poster") {
+    if super::ListVariant::of_grid_style(ask.style).is_some() {
         return super::grid::render_list_with_typesetting(&arranged.flat(), pictures, lang, typesetting, ask);
     }
     // `lead` is `summary` markup plus a hook on the container.

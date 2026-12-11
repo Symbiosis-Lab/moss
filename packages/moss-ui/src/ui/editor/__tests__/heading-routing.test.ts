@@ -1,14 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('../../engine', () => ({
+  engine: {
+    listTree: vi.fn(), getProjectPath: vi.fn(), renameEntryWithRefs: vi.fn(),
+    resolveUrlForFile: vi.fn().mockResolvedValue({ status: 'ok', data: '/' }),
+  },
+}));
+vi.mock('../../shared/ui/toast/toast-manager', () => ({ showAck: vi.fn(), showToast: vi.fn() }));
+
 import { routeHeadingCommit } from '../heading-routing';
+import { mountRenameWiring, installPointerEventPolyfill, dir, file } from '../tree/__tests__/test-helpers';
+
+installPointerEventPolyfill();
 
 describe('routeHeadingCommit', () => {
   const renameEntry = vi.fn().mockResolvedValue({ status: 'ok', data: null });
-  const registerPendingRename = vi.fn();
   const setTitleField = vi.fn();
 
   beforeEach(() => {
     renameEntry.mockClear();
-    registerPendingRename.mockClear();
     setTitleField.mockClear();
     renameEntry.mockResolvedValue({ status: 'ok', data: null });
   });
@@ -20,7 +30,6 @@ describe('routeHeadingCommit', () => {
     source: 'Filename' as 'Filename' | 'Title',
     headingStateLoaded: true as boolean,
     renameEntry,
-    registerPendingRename,
     setTitleField,
     ...overrides,
   });
@@ -49,8 +58,6 @@ describe('routeHeadingCommit', () => {
     const result = await routeHeadingCommit(baseArgs({ newText: 'New Name' }));
     expect(result).toEqual({ ok: true, renamedTo: 'posts/New Name.md' });
     expect(renameEntry).toHaveBeenCalledWith('/proj/posts/foo.md', '/proj/posts/New Name.md');
-    // Both sides, relative — the domain the watcher echo carries.
-    expect(registerPendingRename).toHaveBeenCalledWith('posts/foo.md', 'posts/New Name.md', expect.any(Promise));
     expect(setTitleField).not.toHaveBeenCalled();
   });
 
@@ -79,7 +86,6 @@ describe('routeHeadingCommit', () => {
     expect(result).toEqual({ ok: true });
     expect(setTitleField).toHaveBeenCalledWith('Custom Heading');
     expect(renameEntry).not.toHaveBeenCalled();
-    expect(registerPendingRename).not.toHaveBeenCalled();
   });
 
   it('Title source: empty text writes title: "" (suppresses heading), not a rename', async () => {
@@ -93,5 +99,26 @@ describe('routeHeadingCommit', () => {
     const result = await routeHeadingCommit(baseArgs({ source: 'Title', headingStateLoaded: false }));
     expect(result.ok).toBe(false);
     expect(setTitleField).not.toHaveBeenCalled();
+  });
+});
+
+describe('the heading rename registers its move through the tree', () => {
+  it('holds the move and the commit span while the rename command is pending', async () => {
+    const root = '/proj';
+    const wiring = await mountRenameWiring(root, dir(root, [dir(`${root}/posts`, [file(`${root}/posts/foo.md`)])], { name: 'proj' }));
+
+    const done = routeHeadingCommit({
+      newText: 'New Name', currentFilePath: 'posts/foo.md', projectRoot: root, source: 'Filename',
+      headingStateLoaded: true, renameEntry: wiring.renameViaTree, setTitleField: vi.fn(),
+    });
+    await wiring.commandIssued();
+
+    expect(wiring.moves.isInFlight('posts/foo.md')).toBe(true);
+    expect(wiring.moves.isInFlight('posts/New Name.md')).toBe(true);
+    expect(wiring.moves.isOpen).toBe(true);
+
+    wiring.settle('posts/New Name.md');
+    expect(await done).toEqual({ ok: true, renamedTo: 'posts/New Name.md' });
+    expect(wiring.moves.isOpen).toBe(false);
   });
 });

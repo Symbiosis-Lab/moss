@@ -364,7 +364,9 @@ pub fn order<'a, P: SitePage>(pages: &[&'a P], target: Option<&P>, ask: &OrderAs
     } else {
         member_sort(ask.folder, target, pages, ask.flatten)
     };
-    let (style, group) = listing_config(pages, ask.style, ask.group, is_rich);
+    // Like the sort, an embed that names no style takes the one the folder's home declares.
+    let declared = target.and_then(|t| t.children_style()).filter(|s| s.is_explicit());
+    let (style, group) = listing_config(pages, ask.style.or(declared), ask.group, is_rich);
     // A standalone upcoming filter is already an authored date order,
     // including for presentation. It must not carry the inferred sequence.
     let soonest_first = group.value != "upcoming"

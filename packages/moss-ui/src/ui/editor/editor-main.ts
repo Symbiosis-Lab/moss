@@ -8,6 +8,7 @@
 import { installLogBridge } from "../lib/install-log-bridge";
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
 import { engine } from '../engine';
+import { createRenameViaTree } from './session/rename-via-tree';
 import { mountPageComments, type PageCommentsFoot } from './page-comments';
 installLogBridge('action-panel');
 
@@ -599,9 +600,11 @@ function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
 
 // ── Heading element + rename round-trip coordination ──────────────────
 
-/** Renames moss issued that the watcher has not yet echoed back. Retired by
+/** Moves moss issued, running or awaiting the watcher's echo. Retired by
  *  the matching echo; see pending-renames.ts for why that is not a clock. */
 const pendingRenames = new PendingRenames();
+// 'commit' has this one writer: the buffer is held while any move span is open.
+pendingRenames.subscribe(() => setHold('commit', pendingRenames.isOpen));
 
 /**
  * Flash the breadcrumb segment for `path` with the shared just-committed
@@ -926,7 +929,7 @@ async function init(): Promise<void> {
         getFrontmatterStore?: () => unknown;
         saveActiveDocument?: (reason?: 'autosave' | 'forced') => Promise<void>;
         flushPendingSave?: () => Promise<boolean>;
-        setEditorCommitLock?: (locked: boolean) => void;
+        holdCommit?: (pairs?: { from: string; to: string }[]) => () => Promise<void>;
         getHeadingState?: () => { text: string | null; source: string | null; visible: boolean };
         getDiagnostics?: () => EditorDiagnostic[];
         getProblems?: () => ReturnType<typeof readProblems>;
@@ -939,7 +942,7 @@ async function init(): Promise<void> {
     // fileEvents is always non-null post-init; ?? undefined satisfies the optional-param type (module field is EditorFileEvents | null).
     fileTree = new FileTree(registry, fileEvents ?? undefined, {
       flushPendingSave: () => flushPendingSave(),
-      setEditorCommitLock: (locked) => setHold('commit', locked),
+      moves: pendingRenames,
       reloadActiveFileFromDisk: reloadExternalDocument,
     });
     fileTree.onNextProblem = () => { const view = cmEditor?.getView(); if (view) goToNextProblem(view); };
@@ -971,10 +974,14 @@ async function init(): Promise<void> {
     // graph's pending save machinery (debounce timer + in-flight chain) inside
     // its own window, so a surviving autosave can't fire into a later test.
     w.__moss_debug.flushPendingSave = flushPendingSave;
-    // Same testability rationale: lets a test drive the rename/move/undo
-    // read-only lock directly, without booting the tree, to exercise
-    // saveActiveDocument's guard against autosave while a commit holds the lock.
-    w.__moss_debug.setEditorCommitLock = (locked) => setHold('commit', locked);
+    // Opens a move span (over `pairs`), so a test can exercise the hold and
+    // the echo guard without a tree; call the result to close it.
+    w.__moss_debug.holdCommit = (pairs = []) => {
+      let end = () => {};
+      const open = new Promise<void>((resolve) => { end = resolve; });
+      const span = pendingRenames.during(pairs, () => open).then(() => {});
+      return () => { end(); return span; };
+    };
     // Pure DOM reader of the rendered heading ({text, source, visible}) for the
     // agent-driven e2e harness. Reads #editor-heading's
     // textContent / data-heading-source / data-empty — see moss-debug.ts.
@@ -1166,16 +1173,11 @@ async function init(): Promise<void> {
         void versionsMode.open(e.detail.scope, e.detail.path, e.detail.isRoot);
       }) as unknown as EventListener, { signal: scaleAbort.signal });
 
-      // Tree rename — fires from the file-tree's startRename flow when the
-      // currently-viewed file is the one being renamed. We pre-register the
-      // round-trip (so the watcher's file-changed echo is silenced) and,
-      // after the rename completes, slot the new path into currentFilePath
-      // without reloading or navigating the preview. The latter chain is
-      // what jumps the editor to home: resolveUrlForFile returns null
-      // pre-rebuild, navigate-preview falls back to '/', and the preview→
-      // editor sync re-loads the home file.
-      document.addEventListener('editor:file-renaming', ((e: CustomEvent<{ oldPath: string; newPath: string; settled: Promise<unknown> }>) =>
-        pendingRenames.register(e.detail.oldPath, e.detail.newPath, e.detail.settled)) as unknown as EventListener);
+      // Tree rename of the currently-viewed file: after it completes, slot the
+      // new path into currentFilePath without reloading or navigating the
+      // preview. The latter chain is what jumps the editor to home:
+      // resolveUrlForFile returns null pre-rebuild, navigate-preview falls
+      // back to '/', and the preview→editor sync re-loads the home file.
       document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ oldPath: string; newPath: string }>) => {
         // Ordering invariant:
         // this handler runs SYNCHRONOUSLY from FileTree.commitRename BEFORE
@@ -1575,30 +1577,8 @@ async function init(): Promise<void> {
   // record is cleared on loadFile and on compute error; commits dispatched
   // before the initial compute return an error (nothing has told the heading
   // which file it describes, so its source is not yet trustworthy).
-  // Shared by the heading commit below AND the create-flow session commit:
-  // route renames through the SAME FileTree path the inline-tree-rename uses
-  // (renameThroughTree → commitRename → renameEntryWithRefs + lifecycle).
-  const renameViaTree = async (oldAbs: string, newAbs: string) => {
-    if (!fileTree) {
-      // Defensive only — fileTree is constructed unconditionally in
-      // editorBootstrap whenever the nav DOM exists, well before any commit
-      // can fire, so this is not a real document-mode/project-mode branch.
-      // Still routed through the link-updating command (never the plain
-      // rename_entry, which skips project-wide ref rewriting): a heading
-      // rename that quietly breaks incoming links is not an acceptable
-      // fallback just because there is no tree to paint a toast against.
-      const result = await engine.renameEntryWithRefs(oldAbs, newAbs);
-      return result.status === 'ok'
-        ? ({ status: 'ok', data: null } as const)
-        : ({ status: 'error', error: result.error } as const);
-    }
-    try {
-      await fileTree.renameThroughTree(oldAbs, newAbs);
-      return { status: 'ok', data: null } as const;
-    } catch (e) {
-      return { status: 'error', error: e instanceof Error ? e.message : String(e) } as const;
-    }
-  };
+  // Shared by the heading commit below AND the create-flow session commit.
+  const renameViaTree = createRenameViaTree({ tree: () => fileTree, moves: pendingRenames, projectRoot: () => projectRoot });
   // Title-mode commit: write the title: field via the chip bar's store. The
   // frontmatterStore.subscribe handler recomputes the heading from the new
   // value, so the displayed text reconciles automatically. Flash the title
@@ -1647,7 +1627,6 @@ async function init(): Promise<void> {
         // heading rename rewrites links project-wide, keeps the entry's
         // identity and fires the rename lifecycle like any other rename.
         renameEntry: renameViaTree,
-        registerPendingRename: (from, to, settled) => pendingRenames.register(from, to, settled),
         setTitleField,
       });
       // The tree's rename updates the editor in place; a file-selected here
@@ -1675,7 +1654,6 @@ async function init(): Promise<void> {
     currentFilePath: () => currentFilePath(),
     upsert: (rel) => registry?.upsert(rel, false) ?? null,
     pathOf: (id) => registry?.pathOf(id) ?? null,
-    registerPendingRename: (from, to, settled) => pendingRenames.register(from, to, settled),
     renameEntry: renameViaTree,
     showInPreview: (rel) => void previewFollower?.navigate(rel, engine.resolveExpectedUrlForFile),
     setTitleField,

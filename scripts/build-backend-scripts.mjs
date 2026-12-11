@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 import { build } from "esbuild";
 
 /**
@@ -57,7 +58,7 @@ export const BUNDLES = [
   // ladder; the player half is the second `esm` output, carrying hls.js, and
   // is fetched only where MSE exists and native HLS does not.
   { entry: "crates/moss-build/src/js-src/site/video/hls-boot.ts", out: "crates/moss-build/src/assets/js/video/hls-boot.js" },
-  { entry: "crates/moss-build/src/js-src/site/video/hls-player.ts", out: "crates/moss-build/src/assets/js/video/hls.js", format: "esm" },
+  { entry: "crates/moss-build/src/js-src/site/video/hls-player.ts", out: "crates/moss-build/src/assets/js/video/hls.js", format: "esm", pack: true },
   { entry: "crates/moss-build/src/js-src/site/sidenotes.ts", out: "crates/moss-build/src/assets/js/sidenotes.js" },
   { entry: "crates/moss-build/src/js-src/site/copy/math-copy.ts", out: "crates/moss-build/src/assets/js/copy/math-copy.js" },
   { entry: "crates/moss-build/src/js-src/site/copy/code-copy.ts", out: "crates/moss-build/src/assets/js/copy/code-copy.js" },
@@ -96,17 +97,33 @@ function copySubscribeCss() {
   writeFileSync(SUBSCRIBE_CSS.out, `/* Generated from ${SUBSCRIBE_CSS.from} by scripts/build-backend-scripts.mjs; edit it there. */\n${body}\n`);
 }
 
+// A `pack: true` output ships as the brotli data pack `<out>.br`, which the
+// binary reads at build time instead of embedding the script. The pack is
+// rewritten only when its unpacked bytes differ, so a different brotli in
+// another node version leaves a current pack alone; its digest is pinned in
+// crates/moss-build/src/infra/packs.rs.
+function writePack(out) {
+  const fresh = readFileSync(out);
+  const pack = `${out}.br`;
+  if (!existsSync(pack) || !brotliDecompressSync(readFileSync(pack)).equals(fresh)) {
+    const params = { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: fresh.length };
+    writeFileSync(pack, brotliCompressSync(fresh, { params }));
+  }
+  unlinkSync(out);
+}
+
 export async function buildBackendScripts() {
   copySubscribeCss();
   await Promise.all(
-    BUNDLES.map(({ entry, out, format = "iife", globalName }) =>
-      build({ entryPoints: [entry], bundle: true, minify: true, format, globalName, outfile: out }),
-    ),
+    BUNDLES.map(async ({ entry, out, format = "iife", globalName, pack }) => {
+      await build({ entryPoints: [entry], bundle: true, minify: true, format, globalName, outfile: out });
+      if (pack) writePack(out);
+    }),
   );
 }
 
 /** Every file the table writes: what a freshness check compares after a build. */
-export const OUTPUTS = [...BUNDLES.map((b) => b.out), SUBSCRIBE_CSS.out];
+export const OUTPUTS = [...BUNDLES.map((b) => (b.pack ? `${b.out}.br` : b.out)), SUBSCRIBE_CSS.out];
 
 // `--check` builds, then fails if any output differs from the committed copy.
 if (import.meta.url === new URL(`file://${process.argv[1]}`).href) {

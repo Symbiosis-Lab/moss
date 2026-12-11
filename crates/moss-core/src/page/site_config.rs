@@ -16,7 +16,40 @@ pub enum ConfigValue {
     /// them), so that no typed read mistakes one for text or a table.
     Datetime,
     Array(Vec<ConfigValue>),
-    Table(BTreeMap<String, ConfigValue>),
+    Table(ConfigTable),
+}
+
+/// A table's entries in the order the file writes them. Config tables are small, so `get` is a scan.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ConfigTable(Vec<(String, ConfigValue)>);
+
+impl ConfigTable {
+    pub fn get(&self, key: &str) -> Option<&ConfigValue> {
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+    }
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.get(key).is_some()
+    }
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &ConfigValue)> {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
+    pub fn keys(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().map(|(k, _)| k)
+    }
+}
+
+impl FromIterator<(String, ConfigValue)> for ConfigTable {
+    fn from_iter<I: IntoIterator<Item = (String, ConfigValue)>>(entries: I) -> Self {
+        Self(entries.into_iter().collect())
+    }
+}
+
+impl<'a> IntoIterator for &'a ConfigTable {
+    type Item = (&'a String, &'a ConfigValue);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (String, ConfigValue)>, fn(&'a (String, ConfigValue)) -> (&'a String, &'a ConfigValue)>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|(k, v)| (k, v))
+    }
 }
 
 impl<'de> Deserialize<'de> for ConfigValue {
@@ -51,9 +84,9 @@ impl<'de> Deserialize<'de> for ConfigValue {
                 Ok(ConfigValue::Array(values))
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut values = BTreeMap::new();
-                while let Some((key, value)) = map.next_entry()? { values.insert(key, value); }
-                Ok(ConfigValue::Table(values))
+                let mut values = Vec::new();
+                while let Some(entry) = map.next_entry()? { values.push(entry); }
+                Ok(ConfigValue::Table(ConfigTable(values)))
             }
         }
         deserializer.deserialize_any(Visitor)
@@ -70,7 +103,7 @@ impl ConfigValue {
     pub(crate) fn integer(&self) -> Option<i64> {
         match self { Self::Integer(value) => Some(*value), _ => None }
     }
-    pub(crate) fn table(&self) -> Option<&BTreeMap<String, Self>> {
+    pub fn table(&self) -> Option<&ConfigTable> {
         match self { Self::Table(value) => Some(value), _ => None }
     }
     pub(crate) fn array(&self) -> Option<&Vec<Self>> {
@@ -81,8 +114,41 @@ impl ConfigValue {
     pub fn labels(&self) -> Option<Vec<(String, String)>> {
         match self {
             Self::Text(text) => Some(vec![("en".into(), text.clone())]),
-            Self::Table(table) => table.iter().map(|(tag, label)| Some((tag.clone(), label.text()?.clone()))).collect(),
+            Self::Table(table) => {
+                let mut pairs: Vec<_> = table.iter().map(|(tag, label)| Some((tag.clone(), label.text()?.clone()))).collect::<Option<_>>()?;
+                pairs.sort();
+                Some(pairs)
+            }
             _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ConfigValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(v) => write!(f, "{v}"),
+            Self::Text(v) => write!(f, "\"{v}\""),
+            Self::Integer(v) => write!(f, "{v}"),
+            Self::Float(v) => write!(f, "{v}"),
+            Self::Datetime => f.write_str("a date"),
+            Self::Array(items) => {
+                f.write_str("[")?;
+                for (at, item) in items.iter().enumerate() {
+                    if at > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{item}")?;
+                }
+                f.write_str("]")
+            }
+            Self::Table(table) => {
+                f.write_str("{")?;
+                for (at, (key, value)) in table.iter().enumerate() {
+                    write!(f, "{}{key} = {value}", if at > 0 { ", " } else { " " })?;
+                }
+                f.write_str(" }")
+            }
         }
     }
 }
@@ -106,7 +172,7 @@ pub(crate) fn read_count(value: Option<&ConfigValue>, key: &str, warnings: &mut 
     }, key, "text, a table of text per language, or false", warnings).unwrap_or_default()
 }
 
-fn plain_folders(build: Option<&BTreeMap<String, ConfigValue>>) -> Result<PlainFolders, String> {
+fn plain_folders(build: Option<&ConfigTable>) -> Result<PlainFolders, String> {
     let names = |key: &str| -> Result<Vec<String>, String> {
         let Some(value) = build.and_then(|b| b.get(key)) else { return Ok(Vec::new()) };
         value.array().and_then(|names| names.iter().map(|n| n.text().cloned()).collect())
@@ -133,7 +199,9 @@ pub struct CoreConfig {
     plain: PlainFolders,
     plain_problem: Option<String>,
     /// The `[fields.<name>]` tables, read for their `label` and what the editor's schema takes.
-    fields: BTreeMap<String, ConfigValue>,
+    fields: ConfigTable,
+    /// Set when `[fields]` is not a table, which no declaration can be read from.
+    fields_problem: Option<String>,
 }
 
 impl CoreConfig {
@@ -160,6 +228,8 @@ impl CoreConfig {
             Err(problem) => { warnings.push(problem.clone()); config.plain_problem = Some(problem); }
         }
         config.fields = table.get("fields").and_then(ConfigValue::table).cloned().unwrap_or_default();
+        config.fields_problem = table.get("fields").filter(|v| v.table().is_none())
+            .map(|_| "[fields] must be a table of [fields.NAME] tables; ignoring it".to_string());
         let terms = read(table.get("terms"), ConfigValue::table, "[terms]", "a table", &mut warnings);
         for (key, value) in terms.into_iter().flatten() {
             match value {
@@ -179,6 +249,8 @@ impl CoreConfig {
                 _ => {}
             }
         }
+        // Kinds resolve in key order, whichever order the file writes them in; nav keeps the file's.
+        config.kinds.sort_by(|a, b| a.key.cmp(&b.key));
         (config, warnings)
     }
 
@@ -251,36 +323,17 @@ impl CoreConfig {
         (labels, problems)
     }
 
-    /// Each typed `[fields.<name>]` table as the editor's schema takes it: its
-    /// kind, its choices with their labels, its label and its folders. The build
-    /// reads the rest of the table and reports what is wrong with it. This parser
-    /// keeps no key order, so a choice written as a table of labels lists its
-    /// values by name.
-    pub fn declared_definitions(&self, raw_kinds: &[RawKind]) -> Vec<(String, crate::schema::FieldDefinition)> {
-        use crate::fields::{Choice, FieldDecl, FieldKind};
-        let (labels, _) = self.field_labels(raw_kinds);
-        self.fields.iter().filter_map(|(name, value)| {
-            let sub = value.table().filter(|_| crate::schema_fields::builtin_field(name).is_none())?;
-            let kind = FieldKind::from_name(sub.get("type")?.text()?)?;
-            let choices = match (kind, sub.get("of")) {
-                (FieldKind::Choice, Some(ConfigValue::Array(items))) => items.iter().filter_map(ConfigValue::text)
-                    .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v.clone())] }).collect(),
-                (FieldKind::Choice, Some(ConfigValue::Table(items))) => items.iter()
-                    .filter_map(|(v, label)| Some(Choice { value: v.clone(), labels: label.labels()? })).collect(),
-                (FieldKind::Choice, _) => return None,
-                _ => Vec::new(),
-            };
-            let scope = match sub.get("in") {
-                Some(ConfigValue::Array(items)) => items.iter().filter_map(ConfigValue::text).cloned().collect(),
-                _ => Vec::new(),
-            };
-            let decl = FieldDecl { name: name.clone(), kind, choices, scope, label: labels.get(name).cloned().unwrap_or_default(), ..Default::default() };
-            Some((decl.name.clone(), decl.definition()?))
-        }).collect()
+    /// The `[fields.<name>]` declarations, in the order the file writes them, and one problem for each
+    /// table or key that cannot be used. `labels` are [`Self::field_labels`] of the same `raw_kinds`.
+    pub fn field_decls(&self, raw_kinds: &[RawKind], labels: &crate::fields::FieldLabels) -> (Vec<crate::fields::FieldDecl>, Vec<String>) {
+        if let Some(problem) = &self.fields_problem {
+            return (Vec::new(), vec![problem.clone()]);
+        }
+        let (name_lists, _) = crate::terms::config::declared_name_list_fields(raw_kinds);
+        crate::fields::config::read(&self.fields, labels, &name_lists)
     }
 
-    /// The kinds with `nav = true` and their `order`, by key; hosts apply
-    /// their recorded written order.
+    /// The kinds with `nav = true` and their `order`, by key, in the order the file writes them.
     pub fn terms_nav(&self) -> Vec<(String, Option<i32>)> {
         self.nav.clone()
     }

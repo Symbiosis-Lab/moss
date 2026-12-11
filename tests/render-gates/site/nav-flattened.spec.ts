@@ -17,7 +17,7 @@
  *   npx playwright test -c playwright/nav-flattened.config.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 import { gatePort } from "../../../playwright/gate-ports";
 
 const SITES = {

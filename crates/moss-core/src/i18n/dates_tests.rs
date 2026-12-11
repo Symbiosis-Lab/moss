@@ -238,3 +238,11 @@ fn a_clock_time_is_read_only_when_written_without_a_zone() {
     assert_eq!(with_clock("November 6, 2026", "14:32", Language::En), "November 6, 2026, 14:32");
 }
 
+
+#[test]
+fn every_date_style_value_parses_and_the_first_is_the_default() {
+    for value in DateStyle::VALUES {
+        assert!(DateStyle::parse(value).is_some(), "{value} does not parse");
+    }
+    assert_eq!(DateStyle::parse(DateStyle::VALUES[0]), Some(DateStyle::default()));
+}

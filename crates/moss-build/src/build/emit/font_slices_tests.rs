@@ -5,7 +5,10 @@ const HAN_NO_SUBSET: &[u8] = include_bytes!("../../../tests/fixtures/fonts/han-b
 const HAN_WGHT: &[u8] = include_bytes!("../../../tests/fixtures/fonts/han-boxes-wght.ttf");
 const HAN_WGHT_COMPOSITE: &[u8] = include_bytes!("../../../tests/fixtures/fonts/han-boxes-wght-composite.ttf");
 const HAN_BAD_GSUB: &[u8] = include_bytes!("../../../tests/fixtures/fonts/han-boxes-bad-gsub.ttf");
-const LATIN: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.otf");
+
+fn latin() -> &'static [u8] {
+    crate::build::page::og_card::inter_faces().unwrap()[0]
+}
 
 #[test]
 fn every_table_decodes_to_disjoint_subsets() {
@@ -88,7 +91,7 @@ fn a_feature_a_stylesheet_turns_on_is_kept_and_one_it_does_not_is_dropped() {
 
 #[test]
 fn a_latin_font_a_restricted_font_and_a_non_font_are_published_whole() {
-    assert_eq!(sliceable_codepoints(LATIN), Err(Whole::NotHan));
+    assert_eq!(sliceable_codepoints(latin()), Err(Whole::NotHan));
     assert_eq!(sliceable_codepoints(HAN_NO_SUBSET), Err(Whole::LicenceForbids));
     assert_eq!(sliceable_codepoints(b"not a font"), Err(Whole::Unreadable));
 }
@@ -203,7 +206,7 @@ fn read_fixture(rel: &str) -> Option<Vec<u8>> {
     match rel {
         "fonts/Han.ttf" => Some(HAN.to_vec()),
         "fonts/Locked.ttf" => Some(HAN_NO_SUBSET.to_vec()),
-        "fonts/Inter.otf" => Some(LATIN.to_vec()),
+        "fonts/Inter.otf" => Some(latin().to_vec()),
         "fonts/Var.ttf" => Some(HAN_WGHT.to_vec()),
         "fonts/VarComposite.ttf" => Some(HAN_WGHT_COMPOSITE.to_vec()),
         "fonts/BadGsub.ttf" => Some(HAN_BAD_GSUB.to_vec()),

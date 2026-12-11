@@ -246,3 +246,17 @@ fn each_language_edition_orders_its_bar_by_its_own_home() {
     assert_eq!(labels("index.html"), ["zulu", "alpha"]);
     assert_eq!(labels("de/index.html"), ["zebra", "apfel"]);
 }
+
+/// `nav_cta: true` marks the entry's link, so a theme styles it without its address.
+#[test]
+fn a_nav_cta_page_marks_only_its_own_link() {
+    let site = pages(&[
+        ("index.md", "# Home\n"),
+        ("About.md", "---\nnav: true\nweight: 1\n---\nBody\n"),
+        ("Get involved.md", "---\nnav: true\nnav_cta: true\nweight: 2\n---\nBody\n"),
+    ]);
+    let bar = nav_bar_pages(&site, Language::En, "", true);
+    let html: Vec<String> = nav_items(&bar, None, false, Language::En).into_iter().map(|i| i.html).collect();
+    assert_eq!(html.iter().filter(|h| h.contains("data-nav-cta")).count(), 1, "{html:?}");
+    assert!(html.iter().any(|h| h.contains("/get-involved/") && h.contains("data-nav-cta")), "{html:?}");
+}

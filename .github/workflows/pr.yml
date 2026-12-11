@@ -469,6 +469,11 @@ jobs:
           node --test scripts/__tests__/check-public-comments.test.mjs
           node scripts/check-public-comments.mjs
 
+      - name: Render-gate specs open contexts through the shared fixture
+        run: |
+          node --test scripts/__tests__/check-fixture-browser-use.test.mjs
+          node scripts/check-fixture-browser-use.mjs
+
       - name: Architecture diagrams name only what the code has
         run: node scripts/gen-architecture-diagrams.mjs --check
 

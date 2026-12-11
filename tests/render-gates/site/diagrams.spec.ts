@@ -151,10 +151,10 @@ for (const path of PAGES) {
     }
   }
 
-  test(`${path} reads the same with JavaScript off`, async ({ browser, page }) => {
+  test(`${path} reads the same with JavaScript off`, async ({ holder, page }) => {
     await page.goto(base + path);
     const on = await inspect(page);
-    const ctx = await browser.newContext({ javaScriptEnabled: false });
+    const ctx = await holder.newContext({ javaScriptEnabled: false });
     const off = await newPage(ctx);
     await off.goto(base + path);
     const offFigures = await off.locator('figure.moss-diagram').count();

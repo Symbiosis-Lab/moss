@@ -179,6 +179,14 @@ impl From<&str> for BuildStopped {
     }
 }
 
+/// A missing or damaged data pack is a broken install, not a broken page, and
+/// building without the feature would publish the pages changed. Fatal.
+impl From<crate::infra::packs::PackError> for BuildStopped {
+    fn from(e: crate::infra::packs::PackError) -> Self {
+        Self::from(e.to_string())
+    }
+}
+
 /// A bare `io::Error` carries no context about *what* was being read, so it
 /// cannot be classified against a path. Fatal. Reach for [`io_stop`] instead.
 impl From<std::io::Error> for BuildStopped {

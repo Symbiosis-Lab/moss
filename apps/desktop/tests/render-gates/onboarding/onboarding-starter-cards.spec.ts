@@ -9,7 +9,7 @@
  * through the onboarding harness: four starters with the same words, each in a
  * different state, must lay out at the same height.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 
 type Harness = { ready?: boolean; reset(): void; mountEmpty(): void; setLocale(locale: string): void; starterRows: unknown[]; starterDemo: boolean; starterListEmpty: boolean };
 

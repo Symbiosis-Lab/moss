@@ -323,6 +323,7 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
                 source_end_line,
                 source_file: origin.map_or(0, |o| o.file),
                 source_host: origin.map_or(0, |o| o.host),
+                id: None,
             });
         }
         i += advance.max(1);
@@ -332,14 +333,13 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
     // sentinels their `Inline::Image`. Both BEFORE `assign_heading_id_suffixes`.
     substitute_shortcode_placeholders(&mut blocks, &mut block_meta, &extraction.nonce, &extraction.extracted);
     super::linked_embed::restore(&mut blocks, &linked_embeds, config);
+    crate::resolve::block_ids::apply(&mut blocks, &mut block_meta);
     // After the restore, so `[![[x.jpg]]](url)` and `[![x](x.jpg)](url)` reach
     // it as the same `Link(Image)` shape.
     promote_linked_figures(&mut blocks, &line_ctx);
     // Grid cells run the same rule from `parse_cell_to_blocks`; link cards and
     // hero overlays do not (a gallery link inside a card link nests anchors).
-    if heading_ids == HeadingIds::Number {
-        super::picture_row::promote(&mut blocks);
-    }
+    if heading_ids == HeadingIds::Number { super::picture_row::promote(&mut blocks) }
 
     // Implicit-figure gating: the per-paragraph `try_promote_to_figure`
     // inside `parse_block_with_tag` always runs (so the figure promotion
@@ -385,6 +385,7 @@ fn parse_document(markdown: &str, config: &ParseConfig, heading_ids: HeadingIds)
     }
     doc.advisories = extraction.advisories;
     if heading_ids == HeadingIds::Number {
+        crate::resolve::block_ids::settle_heading_collisions(&mut doc);
         if let Some(offset) = capped_at {
             let line = config.warning_line_offset + source.get(..offset).unwrap_or_default().matches('\n').count() + 1;
             doc.warnings.push(format!(
@@ -813,6 +814,9 @@ fn parse_block_with_tag(
             if children.is_empty() {
                 return (None, end - start + 1);
             }
+            // A heading is linked by its name: its block id goes before the slug.
+            let mut children = children;
+            crate::resolve::block_ids::take_trailing(&mut children);
             let level_num = match level {
                 HeadingLevel::H1 => 1,
                 HeadingLevel::H2 => 2,
@@ -829,7 +833,6 @@ fn parse_block_with_tag(
             let named = attrs.as_ref().and_then(|a| a.id);
             let contents_end = attrs.as_ref().is_some_and(|a| a.contents_end);
             let contents_label = attrs.as_ref().and_then(|a| a.contents_label).map(str::to_string);
-            let mut children = children;
             if attrs.is_some() {
                 strip_trailing_marker(&mut children);
             }
@@ -2251,6 +2254,11 @@ pub(crate) fn demote_level_one_headings(doc: &mut Document) {
 
 /// Every heading's id slot, in the order the headings appear on the rendered
 /// page: the body first, then each hoisted endnote in endnote order.
+/// Every heading id on the page, the fragments' included.
+pub(crate) fn heading_ids(blocks: &mut [Block]) -> HashSet<String> {
+    heading_id_slots(blocks).into_iter().filter_map(|slot| slot.id.clone()).collect()
+}
+
 fn heading_id_slots(blocks: &mut [Block]) -> Vec<HeadingSlot<'_>> {
     // Built BEFORE the mutable walk, which it cannot borrow alongside: a
     // note's number is the order `render_section` emits the `<li id="fn-N">`s.
@@ -2434,7 +2442,7 @@ fn collect_heading_id_slots<'a>(
             | Block::CodeBlock { .. }
             | Block::Table { .. }
             | Block::ThematicBreak
-            | Block::SourceMark { .. }
+            | Block::SourceMark { .. } | Block::BlockId(_)
             | Block::Figure { .. }
             | Block::Other(_) => {}
         }

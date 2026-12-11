@@ -48,6 +48,7 @@ function makeTreeRefresh(listTree: RefreshHost['commands']['listTree']) {
     leaveInternal: vi.fn(),
     flushPendingWork: vi.fn(),
     refreshDerivations: async () => {},
+    movingFrom: () => null,
   };
   return { tree: new TreeRefresh(host), dirIndex, render };
 }

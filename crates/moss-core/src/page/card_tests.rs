@@ -110,3 +110,36 @@ fn card_text_is_the_description_then_the_byline_then_the_opening() {
     assert_eq!(card_text(None, None, opening).as_deref(), Some("The first paragraph."));
     assert_eq!(card_text(None, None, || None), None);
 }
+
+/// A host on a site with `date_style = "written-day"`.
+struct WrittenDay;
+
+impl CardHost<PageFacts> for WrittenDay {
+    fn resolve_url(&self, path: &str) -> String { Host.resolve_url(path) }
+    fn typesetting(&self) -> Option<&str> { None }
+    fn date_style(&self) -> dates::DateStyle { dates::DateStyle::WrittenDay }
+    fn now(&self) -> &str { Host.now() }
+    fn term_card(&self, _: &PageFacts) -> Option<TermCardFacts> { None }
+    fn place_names(&self, _: &PageFacts) -> Option<String> { None }
+    fn credits(&self, _: &PageFacts) -> Option<String> { None }
+    fn section(&self, _: &PageFacts) -> Option<SectionAccent> { None }
+}
+
+fn card_date(date: &str, host: &impl CardHost<PageFacts>) -> Option<String> {
+    let mut p = page("notes/a.html", false);
+    p.date = Some(date.into());
+    props_for(&p, std::slice::from_ref(&p), host, None).date_display
+}
+
+#[test]
+fn under_written_day_a_card_keeps_a_full_dates_day() {
+    assert_eq!(card_date("2026-12-03", &WrittenDay).as_deref(), Some(r#"<time datetime="2026-12-03">Dec 3, 2026</time>"#));
+    assert_eq!(card_date("2026-12-03", &Host).as_deref(), Some(r#"<time datetime="2026-12-03">Dec 2026</time>"#));
+}
+
+#[test]
+fn under_written_day_a_month_or_year_date_keeps_its_own_precision() {
+    assert_eq!(card_date("2026-12", &WrittenDay), card_date("2026-12", &Host));
+    assert_eq!(card_date("2026-12", &WrittenDay).as_deref(), Some(r#"<time datetime="2026-12">Dec 2026</time>"#));
+    assert_eq!(card_date("2026", &WrittenDay).as_deref(), Some(r#"<time datetime="2026">2026</time>"#));
+}

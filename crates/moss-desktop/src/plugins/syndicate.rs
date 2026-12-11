@@ -38,7 +38,8 @@ pub struct SendRequest {
     /// post on screen: other posts' due copies wait for their own publish.
     pub only_source: String,
     pub only_channel: Option<String>,
-    /// Channels whose unconfirmed copy the author said to post anyway.
+    /// Channels the author pressed Try again or Post anyway for: each is sent
+    /// even where it may already stand.
     #[serde(default)]
     pub retry: Vec<String>,
     #[serde(default)]
@@ -169,7 +170,8 @@ pub async fn stop_copies(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(manager) = open_manager(&app) {
         manager.stop_send();
     }
-    super::runtime::browser::close_browser_panel(&app, None).await.map(|_| ())
+    super::runtime::browser::close_browser_panel(&app, None);
+    Ok(())
 }
 
 /// Send the copies a publish or a row's fix asks for, telling `on_copy` about
@@ -205,14 +207,14 @@ pub async fn send_copies(
     answer
 }
 
-/// The channel buttons' reads and writes: these only cross the IPC seam, off the
-/// main thread because a read scans the site's plugins and its records.
 /// The log's lines for the copies that did not go: what the desktop says, never a command to run.
 fn stuck_log(copies: &[Sent]) -> Option<String> {
     let stuck: Vec<Sent> = copies.iter().filter(|s| matches!(s.outcome, send::Outcome::Held { .. } | send::Outcome::Refused { .. } | send::Outcome::Unconfirmed { .. })).cloned().collect();
     (!stuck.is_empty()).then(|| send::render_for_app(&stuck))
 }
 
+/// The channel buttons' reads and writes: these only cross the IPC seam, off the
+/// main thread because a read scans the site's plugins and its records.
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())
 }

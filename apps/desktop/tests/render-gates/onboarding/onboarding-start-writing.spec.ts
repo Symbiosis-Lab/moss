@@ -30,7 +30,7 @@
  *
  * Test artifacts: nothing on disk; the harness fs is in-memory.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { recordTimingSample } from "../../e2e/helpers/timing-report";
 
 test.describe("Onboarding: Start writing card", () => {

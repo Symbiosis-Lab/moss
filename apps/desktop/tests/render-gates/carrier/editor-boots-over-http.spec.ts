@@ -21,7 +21,7 @@
  * `window.__MOSS_HTTP_TOKEN__` (same channel a coding agent uses). It is never
  * put in a URL, a log line, or an assertion message.
  */
-import { test } from '@playwright/test';
+import { test } from '../../support/browser-test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import * as fs from 'node:fs';
@@ -85,7 +85,7 @@ async function spawnServer(bin: string): Promise<Server> {
   // disk, the watcher rebuilds, and the rebuild's progress becomes SSE frames.
   // Without it the stream is real but permanently silent, and a silent stream
   // is indistinguishable from a broken one.
-  const proc = spawn(bin, ['build', vault, '--serve', '--watch', '--no-plugins'], {
+  const proc = spawn(bin, ['build', vault, '--serve', '--no-plugins'], {
     cwd: vault,
     env: { ...process.env, MOSS_PREVIEW_PORT_BASE: '63700' },
     stdio: ['ignore', 'pipe', 'pipe'],

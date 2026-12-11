@@ -381,8 +381,8 @@ describe('editor:flush-save handshake returns real {ok} (MF-2)', () => {
  * the lock engaged (or fires later, still within the lock's span) can
  * never land pre-commit content over the commit's own rewrite — only the
  * commit's own explicit `flushPendingSave` (reason: 'forced') may write.
- * `setEditorCommitLock`/`flushPendingSave` are the same functions every
- * commit call site (edit-session.ts, ops.ts, rename-toast.ts) uses; this
+ * `holdCommit` opens the same move span every commit call site
+ * (edit-session.ts, ops.ts, rename-toast.ts) runs inside, and `flushPendingSave` is the same function they use; this
  * exercises them directly via `__moss_debug` rather than booting a real
  * FileTree/rename round trip — that ordering is covered separately in
  * editor-commit-hooks.test.ts.
@@ -402,7 +402,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
   test('a debounce armed while locked never reaches saveEditorContent; the forced flush still writes', async () => {
     const { onChange } = await boot();
     const debug = (window as unknown as {
-      __moss_debug: { setEditorCommitLock: (locked: boolean) => void; flushPendingSave: () => Promise<boolean> };
+      __moss_debug: { holdCommit: () => () => Promise<void>; flushPendingSave: () => Promise<boolean> };
     }).__moss_debug;
 
     onChange(); // dirty, as if a rename/move/undo commit's own flush is about to run
@@ -411,7 +411,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
       new Promise((resolve) => { settleFlush = resolve; }),
     );
 
-    debug.setEditorCommitLock(true); // every call site locks BEFORE flushing
+    const release = debug.holdCommit(); // every call site opens its span BEFORE flushing
     const flushDone = debug.flushPendingSave();
     await Promise.resolve(); // let flushPendingSave reach its saveEditorContent await
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1); // the forced flush only
@@ -435,7 +435,7 @@ describe('saveActiveDocument refuses an autosave while the commit lock is held (
     settleFlush(await savedWithHash('', {}, ''));
     expect(await flushDone).toBe(true);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledTimes(1);
-    debug.setEditorCommitLock(false);
+    await release();
   });
 });
 

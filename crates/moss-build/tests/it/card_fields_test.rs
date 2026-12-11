@@ -146,7 +146,7 @@ fn without_card_no_field_is_drawn_on_cards() {
 }
 
 #[test]
-fn card_takes_a_boolean() {
+fn card_takes_a_boolean_or_kicker() {
     let (decls, problems) = moss_build::config::ConfigFile::parse(
         &CONFIG.replace("card = true\nof", "card = \"yes\"\nof"),
     )
@@ -155,10 +155,10 @@ fn card_takes_a_boolean() {
     assert!(
         problems
             .iter()
-            .any(|p| p.contains("[fields.stage]") && p.contains("`card` must be true or false")),
+            .any(|p| p.contains("[fields.stage]") && p.contains("`card` must be true, false or \"kicker\"")),
         "{problems:?}"
     );
-    assert!(!decls.iter().find(|d| d.name == "stage").unwrap().card);
+    assert_eq!(decls.iter().find(|d| d.name == "stage").unwrap().card, None);
 }
 
 fn span(field: &str, value: &str) -> String {
@@ -265,7 +265,7 @@ fn card_on_a_group_warns_and_draws_nothing() {
             .any(|p| p.contains("[fields.line]") && p.contains("group")),
         "{problems:?}"
     );
-    assert!(!decls.iter().find(|d| d.name == "line").unwrap().card);
+    assert_eq!(decls.iter().find(|d| d.name == "line").unwrap().card, None);
     let (_guard, out) = build_site(
         "group",
         &[
@@ -470,4 +470,119 @@ fn until_on_a_field_that_is_not_a_card_action_or_naming_no_date_warns() {
     assert_eq!(until("錯"), None);
     assert!(problems.iter().any(|p| p.contains("[fields.其他] has `until`")), "{problems:?}");
     assert!(problems.iter().any(|p| p.contains("[fields.錯] `until` names \"網站\"")), "{problems:?}");
+}
+
+const KICKER_CONFIG: &str = r#"schema_version = 6
+
+[site]
+lang = "en"
+
+[fields.kind]
+type = "choice"
+card = "kicker"
+of = { Essay = "Essay", Review = "Review" }
+
+[fields.holder]
+type = "text"
+card = true
+"#;
+
+const KIND_ESSAY: &str = r#"<span class="moss-card-kicker"><span class="moss-card-field" data-field="kind" data-value="essay">Essay</span></span>"#;
+
+fn kicker_site(style: &str) -> String {
+    let (_guard, out) = build_site(
+        "kicker",
+        &[
+            (".moss/config.toml", KICKER_CONFIG),
+            ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("notes/index.md", &format!("---\ntitle: Notes\nchildren_style: {style}\nchildren_group: none\n---\n\nNotes.\n")),
+            ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\nholder: Example Archive\n---\n\nA.\n"),
+            ("notes/b.md", "---\ntitle: Record B\ndate: 2026-10-02\nholder: Other Archive\n---\n\nB.\n"),
+        ],
+    );
+    fs::read_to_string(out.join("notes/index.html")).unwrap()
+}
+
+/// A `card = "kicker"` field is the first child of the card's title, not part of its meta, on a grid and a summary card; a page without a value draws none.
+#[test]
+fn a_kicker_field_is_the_first_child_of_the_card_title() {
+    for (style, open) in [("grid", r#"<span class="moss-card-title">"#), ("summary", r#"<h3 class="moss-card-title">"#)] {
+        let page = kicker_site(style);
+        assert!(page.contains(&format!("{open}{KIND_ESSAY}Record A")), "{style}: the kicker leads the title:\n{page}");
+        assert_eq!(page.matches(r#"data-field="kind""#).count(), 1, "{style}: drawn once, not also in the meta:\n{page}");
+        assert_eq!(page.matches("moss-card-kicker").count(), 1, "{style}: a page without a value draws no kicker:\n{page}");
+        assert!(page.contains(&span("holder", "Example Archive")), "{style}: card = true stays in the meta:\n{page}");
+    }
+}
+
+/// A card with its own action links draws the kicker before the title link, never inside it.
+#[test]
+fn the_kicker_sits_before_the_title_link_on_a_card_with_actions() {
+    let config = format!("{KICKER_CONFIG}\n[fields.signup]\ntype = \"url\"\ncard = true\ntext = \"Sign up\"\n");
+    for style in ["grid", "summary"] {
+        let (_guard, out) = build_site("kicker_links", &[
+            (".moss/config.toml", &config),
+            ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+            ("notes/index.md", &format!("---\ntitle: Notes\nchildren_style: {style}\nchildren_group: none\n---\n\nNotes.\n")),
+            ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\nsignup: https://example.org/signup\n---\n\nA.\n"),
+        ]);
+        let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+        assert!(page.contains(&format!(r#"{KIND_ESSAY}<a class="moss-card-link" href="/notes/a/">Record A</a>"#)), "{style}:\n{page}");
+        assert_eq!(anchor_depth(&page), 1, "{style}: the kicker is not inside the link:\n{page}");
+    }
+}
+
+#[test]
+fn a_kicker_on_a_url_field_with_text_is_refused() {
+    let config = format!("{KICKER_CONFIG}\n[fields.signup]\ntype = \"url\"\ncard = \"kicker\"\ntext = \"Sign up\"\n");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&config).unwrap().field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.signup]") && p.contains("kicker") && p.contains("card action")), "{problems:?}");
+    assert_eq!(decls.iter().find(|d| d.name == "signup").unwrap().card, None);
+    assert_eq!(decls.iter().find(|d| d.name == "kind").unwrap().card, Some(moss_core::fields::CardSlot::Kicker));
+}
+
+/// A page's `publisher:` keeps its own kicker above the meta; the declared field's kicker leads the title. Both draw.
+#[test]
+fn a_publisher_kicker_and_a_field_kicker_each_draw_in_their_own_slot() {
+    let (_guard, out) = build_site("kicker_both", &[
+        (".moss/config.toml", KICKER_CONFIG),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\npublisher: Example Press\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(page.contains(&format!(r#"<span class="moss-card-title">{KIND_ESSAY}Record A"#)), "{page}");
+    assert!(page.contains(r#"<span class="moss-card-kicker">Example Press</span>"#), "{page}");
+    assert_eq!(page.matches("moss-card-kicker").count(), 2, "{page}");
+}
+
+/// With two kicker fields, the first one the page has a value for is drawn.
+#[test]
+fn of_two_kicker_fields_the_one_with_a_value_draws() {
+    let config = format!("{KICKER_CONFIG}\n[fields.section]\ntype = \"text\"\ncard = \"kicker\"\n");
+    let (_guard, out) = build_site("kicker_two", &[
+        (".moss/config.toml", &config),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nsection: Reports\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(page.contains(r#"<span class="moss-card-kicker"><span class="moss-card-field" data-field="section" data-value="Reports">Reports</span></span>Record A"#), "{page}");
+    assert_eq!(page.matches("moss-card-kicker").count(), 1, "{page}");
+}
+
+#[test]
+fn an_unknown_card_value_is_a_problem_and_draws_nothing() {
+    let config = KICKER_CONFIG.replace("card = \"kicker\"", "card = \"meta\"");
+    let (decls, problems) = moss_build::config::ConfigFile::parse(&config).unwrap().field_decls();
+    assert!(problems.iter().any(|p| p.contains("[fields.kind]") && p.contains("`card` must be true, false or \"kicker\"")), "{problems:?}");
+    assert_eq!(decls.iter().find(|d| d.name == "kind").unwrap().card, None);
+    let (_guard, out) = build_site("kicker_meta", &[
+        (".moss/config.toml", &config),
+        ("index.md", "---\ntitle: Home\n---\n\nHi.\n"),
+        ("notes/index.md", "---\ntitle: Notes\nchildren_style: grid\nchildren_group: none\n---\n\nNotes.\n"),
+        ("notes/a.md", "---\ntitle: Record A\ndate: 2026-10-01\nkind: Essay\n---\n\nA.\n"),
+    ]);
+    let page = fs::read_to_string(out.join("notes/index.html")).unwrap();
+    assert!(!page.contains(r#"data-field="kind""#), "{page}");
 }

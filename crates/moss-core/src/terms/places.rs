@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::kinds::{slugged_key, TermKind};
 use super::term_slug;
-use crate::page::site_config::ConfigValue;
+use crate::page::site_config::{ConfigTable, ConfigValue};
 
 /// How precisely a place may be shown: a privacy control. A missing or
 /// unrecognized value coarsens to `Country`, never `Exact`, so a typo is a
@@ -99,7 +99,7 @@ pub fn parse_gazetteer_text(text: &str) -> (Gazetteer, Vec<PlaceMessage>) {
 }
 
 /// The gazetteer from an already-parsed table.
-pub fn parse_gazetteer(table: &BTreeMap<String, ConfigValue>) -> (Gazetteer, Vec<PlaceMessage>) {
+pub fn parse_gazetteer(table: &ConfigTable) -> (Gazetteer, Vec<PlaceMessage>) {
     let mut said = Vec::new();
     let mut out = BTreeMap::new();
     for (name, value) in table {

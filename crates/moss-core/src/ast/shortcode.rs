@@ -354,6 +354,12 @@ impl GridShortcode {
         )
     }
 
+    /// One cell per row at every width, which sets each cell's picture beside
+    /// its words: `data-beside` on the grid.
+    pub fn is_one_per_row(&self) -> bool {
+        self.columns == 1 && self.mid_columns.is_none() && !self.is_scroll_row() && !self.is_collage() && !self.has_equal_rows()
+    }
+
     /// True when the cards' parts line up across a row: `rows=equal` on a grid
     /// that is neither a collage nor a scroll row, which place their cells
     /// their own way.

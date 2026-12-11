@@ -153,16 +153,39 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::{cell::Cell, sync::MutexGuard};
 
 /// One page's replayable parse plus everything needed to prove it still applies.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct ParseCacheEntry {
     /// SHA-256 of the exact final source bytes recorded with this snapshot.
     content_hash: String,
     /// What the parse read beyond its own bytes, each with what it got. The
     /// entry replays only while every one of them still gives that answer.
     reads: Vec<Read>,
-    doc: ParsedDocument,
+    /// Shared with the entry a replay carried it from, so a replayed page is
+    /// not copied again.
+    doc: Arc<ParsedDocument>,
     /// The problems the parse reported, which a replay reports again.
     problems: Vec<crate::build::cli_output::Problem>,
+    /// Where the kept file already holds this entry, so a save appends only
+    /// the entries it does not.
+    kept: Mutex<Option<persist::Kept>>,
+}
+
+impl ParseCacheEntry {
+    fn kept(&self) -> Option<persist::Kept> {
+        *self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The reads that outlive this process: a graph identity is stable only within it.
+fn lasting(reads: &[Read]) -> impl Iterator<Item = &Read> {
+    reads.iter().filter(|read| !matches!(read, Read::GraphIdentity(_)))
+}
+
+/// Whether `was` and `now` hold the same lasting reads, in any order: a
+/// replay re-derives its embed closure, which can grow through another page.
+fn same_reads(was: &[Read], now: &[Read]) -> bool {
+    let (was, now): (Vec<&Read>, Vec<&Read>) = (lasting(was).collect(), lasting(now).collect());
+    was.len() == now.len() && was.iter().all(|read| now.contains(read))
 }
 
 /// One thing a parse read beyond its own bytes, with what it read then.
@@ -235,7 +258,7 @@ impl Answers<'_> {
 #[derive(Debug, Clone, Default)]
 struct ParseCache {
     inputs_fingerprint: String,
-    entries: HashMap<String, ParseCacheEntry>,
+    entries: HashMap<String, Arc<ParseCacheEntry>>,
 }
 
 /// What the process knows about the one root it is building. Switching folders
@@ -275,6 +298,7 @@ pub(crate) fn note_proven_seal(root: &Path, generation: String) {
 
 /// The cache kept in a file for the seal generation a proof showed holds.
 fn kept_for(root: &Path, generation: String) -> Option<Arc<ParseCache>> {
+    let _trace = crate::build::phase::PhaseTrace::start("parse_cache_load");
     let started = std::time::Instant::now();
     let kept = persist::read(&crate::moss_paths::MossPaths::new(root).memo_dir(), &generation)?;
     log::info!(target: "incremental", "parse cache: {} pages loaded from the kept cache in {:?}", kept.entries.len(), started.elapsed());
@@ -352,7 +376,7 @@ pub fn reset_for_tests() {
 #[cfg(test)]
 pub(crate) fn cached_documents() -> Vec<ParsedDocument> {
     let slot = ROOT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| entry.doc.clone())).collect()
+    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| (*entry.doc).clone())).collect()
 }
 
 /// Opt a test into owning the process-global parse cache.
@@ -625,7 +649,7 @@ impl ParseSession {
         // the identity is this build's: every graph read was just shown to hold.
         let carried = entry.reads.iter().filter(|read| !matches!(read, Read::Bytes { .. } | Read::GraphIdentity(_))).cloned();
         self.note_reads(relative_path, carried.chain([Read::GraphIdentity(identity)]));
-        Some((entry.doc.clone(), entry.problems.clone()))
+        Some(((*entry.doc).clone(), entry.problems.clone()))
     }
 
     /// Run `parse` for `relative_path`, recording what it asked of the rest of
@@ -764,7 +788,9 @@ impl ParseSession {
         let withheld = self.withheld.lock().map(|w| w.clone()).unwrap_or_default();
         let mut recorded = std::mem::take(&mut *self.reads.lock().unwrap_or_else(|e| e.into_inner()));
         let mut problems = std::mem::take(&mut *self.problems.lock().unwrap_or_else(|e| e.into_inner()));
-        let mut entries: HashMap<String, ParseCacheEntry> = HashMap::new();
+        let decisions = self.decisions.into_inner().unwrap_or_else(|e| e.into_inner());
+        let previous = self.previous.as_deref().filter(|_| !self.shadow);
+        let mut entries: HashMap<String, Arc<ParseCacheEntry>> = HashMap::new();
         for doc in documents {
             let Some(path) = doc.source_path.as_ref().filter(|p| !withheld.contains(*p)) else {
                 continue;
@@ -791,21 +817,16 @@ impl ParseSession {
                 continue;
             }
             reads.extend(recorded.remove(path).unwrap_or_default());
-            entries.insert(
-                path.clone(),
-                ParseCacheEntry {
-                    content_hash,
-                    reads,
-                    doc: doc.clone(),
-                    problems: problems.remove(path).unwrap_or_default(),
-                },
-            );
+            // A replay hands Loop A the cached document untouched, so the entry
+            // shares it; the kept file still holds it while what it read is the same.
+            let replayed = decisions.get(path).copied().unwrap_or(false).then(|| previous.and_then(|p| p.entries.get(path))).flatten();
+            let (doc, kept) = match replayed {
+                Some(was) => (was.doc.clone(), was.kept().filter(|_| same_reads(&was.reads, &reads))),
+                None => (Arc::new(doc.clone()), None),
+            };
+            let problems = problems.remove(path).unwrap_or_default();
+            entries.insert(path.clone(), Arc::new(ParseCacheEntry { content_hash, reads, doc, problems, kept: Mutex::new(kept) }));
         }
-
-        let decisions = self
-            .decisions
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner());
         let mut stats = self.stats.into_inner().unwrap_or_else(|e| e.into_inner());
         stats.total = decisions.len().max(documents.iter().filter(|d| d.source_path.is_some()).count());
         stats.hits = decisions.values().filter(|hit| **hit).count();

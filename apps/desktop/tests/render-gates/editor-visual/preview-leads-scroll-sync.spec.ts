@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { PICTURES, PICTURES_URL } from '../mock-site';
 
 // ── The preview leads; the editor follows until the user works in it ─────────

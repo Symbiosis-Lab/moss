@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { watchLayout, expectStill, itemAt, type Stability } from './harness/stability';
 
 /**

@@ -29,7 +29,7 @@
  *
  *   npx playwright test -c playwright/file-tree-gestures.config.ts
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { mountFileTree } from './harness/mount-file-tree';
 
 // A FOLDER row for the reconciliation question, deliberately: a plain click

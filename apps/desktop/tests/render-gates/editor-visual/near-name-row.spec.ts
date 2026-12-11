@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import type { EditorView } from '@codemirror/view';
 import { ARTICLE, ARTICLE_URL, inSite } from '../mock-site';
 

@@ -23,7 +23,7 @@
 //     embed/listing page with nothing above it) -> no margin, since parent
 //     `.container` has no padding-top and the margin would otherwise
 //     collapse straight through into the page chrome above <article>
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { assetAliases } from '../../../../../scripts/asset-aliases.mjs';

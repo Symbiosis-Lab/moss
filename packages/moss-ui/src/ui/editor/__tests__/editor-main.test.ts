@@ -408,6 +408,7 @@ function resetMocks(): void {
       cancelPendingInsert: vi.fn(), getContent: vi.fn(() => text),
       docRange: (r: { from: number; to: number }) => r,
       setContent: vi.fn((t: string) => { text = t; }),
+      setHeld: vi.fn(),
       // Default focus() stub — see the hoisted MockCmEditor comment.
       getView: vi.fn().mockReturnValue({ scrollDOM: { addEventListener: vi.fn(), prepend: vi.fn() }, focus: vi.fn() }),
       toJSON: () => json,
@@ -2830,8 +2831,8 @@ describe('editor-main FileChangeEvent registry routing', () => {
 // ---------------------------------------------------------------------------
 // Tree rename → editor coordination
 //
-// The file-tree dispatches editor:file-renaming BEFORE renameEntry (so the
-// watcher's file-changed echo is silenced) and editor:file-renamed AFTER it
+// The file-tree opens a move span BEFORE renameEntry (so the
+// watcher's file-changed echo is silenced) and dispatches editor:file-renamed AFTER it
 // succeeds (so currentFilePath updates without triggering a preview-driven
 // reload that lands the editor on the home file).
 // ---------------------------------------------------------------------------
@@ -2942,16 +2943,15 @@ describe('editor-main tree rename listeners', () => {
     expect(mockCommands.parseFrontmatter).toHaveBeenCalledWith(NEW_ABS);
   });
 
-  test('editor:file-renaming silences the watcher rename echo via source_renames probe', async () => {
+  test('a running move silences the watcher rename echo via source_renames probe', async () => {
     // pendingRenameSet stores project-root-relative SOURCE paths like
-    // "content/posts/old.md" (set by editor:file-renaming via
-    // registerPendingRename, which uses entry.path from the registry).
+    // "content/posts/old.md" (recorded by the move span, from the registry's entry.path).
     //
     // The production watcher emits file-changed with BOTH source_renames
     // (source-domain, consumed by EntryRegistry) and moved_output_paths
     // (output-domain, used by the preview to follow renamed URLs). The
     // pending-rename guard must probe source_renames — NOT moved_output_paths —
-    // to match the source-domain keys stored by registerPendingRename.
+    // to match the source-domain keys the move records.
     //
     // NOTE: moved_output_paths also fail the affectsCurrentFile check (output
     // paths are not in the source-domain registry), so the echo would not
@@ -2970,10 +2970,8 @@ describe('editor-main tree rename listeners', () => {
     const loadSourceCb = listenCallbacks.get('editor:load-source')!;
     await loadSourceCb({ sourcePath: OLD_ABS, isDir: false });
 
-    // Dispatch editor:file-renaming (what file-tree fires BEFORE renameEntry).
-    document.dispatchEvent(new CustomEvent('editor:file-renaming', {
-      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
-    }));
+    // A move of OLD → NEW is running (what the tree opens BEFORE renameEntry).
+    (window as any).__moss_debug.holdCommit([{ from: OLD, to: NEW }]);
 
     mockCommands.parseFrontmatter.mockClear();
     const cb = listenCallbacks.get('moss-event')!;
@@ -3056,11 +3054,8 @@ describe('editor-main pendingRenameSet cleared on folder switch', () => {
     const loadSourceCb = listenCallbacks.get('editor:load-source')!;
     await loadSourceCb({ sourcePath: OLD_ABS, isDir: false });
 
-    // Register both OLD and NEW in pendingRenameSet via editor:file-renaming
-    // (simulates the rename flow in project A).
-    document.dispatchEvent(new CustomEvent('editor:file-renaming', {
-      detail: { oldPath: OLD, newPath: NEW, settled: new Promise(() => {}) },
-    }));
+    // A move of OLD → NEW is running in project A.
+    (window as any).__moss_debug.holdCommit([{ from: OLD, to: NEW }]);
 
     // Confirm the pendingRenameSet is active — file-changed for OLD is
     // suppressed even though it IS the current file.
@@ -4049,9 +4044,9 @@ describe('editor-main file-tree lock via editor:seal', () => {
     // A rename's short hold closes it too.
     pills.closeAnyOverlay.mockClear();
     const debug = (window as any).__moss_debug;
-    debug.setEditorCommitLock(true);
+    const release = debug.holdCommit();
     expect(pills.closeAnyOverlay).toHaveBeenCalledTimes(1);
-    debug.setEditorCommitLock(false);
+    await release();
   });
 });
 

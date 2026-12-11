@@ -5,7 +5,7 @@
 // email" with the address, or the error line, or the host's bot check; a
 // signed-in reader sees "Subscribed" alone. What each edition's form posts is
 // what the build's _moss/commerce.json tells the service to expect.
-import { test, expect, type BrowserContext, type Page, type Route } from '@playwright/test';
+import { test, expect, type BrowserContext, type Page, type Route } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildScratchSite } from '../../e2e/helpers/scratch-site';

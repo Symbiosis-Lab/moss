@@ -26,7 +26,7 @@ If the problem disappears, a plugin is the cause. There is no CLI switch for one
 moss build <folder> --serve
 ```
 
-Builds the site and serves it on port 8080, or the next free port if 8080 is taken — read the port from the build output rather than assuming it, or you may be inspecting a different moss instance's site. The search starts at the port in the `MOSS_PREVIEW_PORT_BASE` environment variable when it is set (a value that is not a valid port number prints a warning and falls back to 8080), then tries each higher port in turn, up to 100 ports, until one is free on both IPv4 and IPv6 loopback; `--serve` has no `--port` flag, so set that variable to move the start. Inspect the built HTML in the folder `moss build <folder> --json` names as `output`. Useful for headless or automated checks without opening the GUI preview. The `.css` files under its `_moss/` are minified build output — don't read or edit them; use `moss describe --css <selector>` instead.
+Builds the site, serves it and rebuilds on every change, on port 8080, or the next free port if 8080 is taken — read the port from the build output rather than assuming it, or you may be inspecting a different moss instance's site. The search starts at the port in the `MOSS_PREVIEW_PORT_BASE` environment variable when it is set (a value that is not a valid port number prints a warning and falls back to 8080), then tries each higher port in turn, up to 100 ports, until one is free on both IPv4 and IPv6 loopback; `--serve` has no `--port` flag, so set that variable to move the start. Inspect the built HTML in the folder `moss build <folder> --json` names as `output`. Useful for headless or automated checks without opening the GUI preview. The `.css` files under its `_moss/` are minified build output — don't read or edit them; use `moss describe --css <selector>` instead.
 
 ## Diffing a build before and after a change
 
@@ -34,7 +34,7 @@ Every sealed build lands in its own generation directory, and by default the new
 
 ## Verify a preview before handing it off
 
-For an editing session, start with `moss build <folder> --serve --watch` and use the URL printed by that process. Verify the exact URL the reader will open. A successful build or HTTP 200 for the page does not prove its styles loaded: check the linked CSS and JavaScript responses, their content types, and the rendered page. An HTML fallback can return 200 at a stylesheet URL while leaving the page unstyled.
+For an editing session, start with `moss build <folder> --serve` (it rebuilds on every change; `--no-watch` serves the build as it is) and use the URL printed by that process. Verify the exact URL the reader will open. A successful build or HTTP 200 for the page does not prove its styles loaded: check the linked CSS and JavaScript responses, their content types, and the rendered page. An HTML fallback can return 200 at a stylesheet URL while leaving the page unstyled.
 
 Test watching with a reversible edit to the actual source, observe the changed page or asset through the running server, then restore it and verify restoration. Checking only the initial build cannot reveal a watcher that ignores source events. Edit source files, not the generated output (the `output` path `moss build --json` prints).
 
@@ -42,11 +42,11 @@ If you separately serve an exported build, set the server root explicitly to tha
 
 ## Starting moss from another program
 
-An editor plugin or any program that keeps a preview for a folder starts `moss build <folder> --serve --watch` and reads its output. Three rules make it a good neighbour to every other moss on the machine.
+An editor plugin or any program that keeps a preview for a folder starts `moss build <folder> --serve` and reads its output. Three rules make it a good neighbour to every other moss on the machine.
 
 After each successful HTTP carrier token publication, stderr emits one complete `HTTP carrier token file: <JSON-encoded absolute path>` line, including in quiet mode; the file lives in this computer's folder record, outside the vault and served output. JSON-decode the path, read and trim the file, and send its value as `X-Moss-Token`; token bytes are never printed.
 
-One folder has one server. If something already serves the folder, a `--serve --watch` process does not fail: it prints the same line as a server of its own, `Preview server ready! Access at <address>`, with the other server's address, then waits and serves the folder itself once the other leaves. The line is printed again each time the address changes, so show the address from the newest line, not the first. Without `--watch` the command exits with code 3 and one line saying the folder is already served, and by whom when moss can confirm it.
+One folder has one server. If something already serves the folder, a `--serve` process does not fail: it prints the same line as a server of its own, `Preview server ready! Access at <address>`, with the other server's address, then waits and serves the folder itself once the other leaves. The line is printed again each time the address changes, so show the address from the newest line, not the first. With `--no-watch` the command exits with code 3 and one line saying the folder is already served, and by whom when moss can confirm it.
 
 Stop what you start. Start the process with a pipe as its standard input and `MOSS_STOP_ON_STDIN_CLOSE=1` in its environment. moss then stops when that pipe closes, which the operating system does when your program ends, whether it quit, was closed or crashed. Stop it yourself as well when your own preview closes. The variable is needed because a shell job or a script starts moss with its input already closed, and moss must keep running there. An older moss ignores the variable. Leave the variable out on Windows until moss states it is supported there.
 

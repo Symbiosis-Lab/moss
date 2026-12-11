@@ -55,6 +55,8 @@ pub trait SitePage: SortableDoc + SortableLabel {
     fn slot(&self) -> Option<&str>;
     /// The author's `nav_label:`, trimmed and non-empty.
     fn nav_label(&self) -> Option<&str>;
+    /// `nav_cta: true`: the nav bar draws the page's link as a button.
+    fn nav_cta(&self) -> bool;
     /// The page's `external_url:` when it is a valid nav target.
     fn nav_link(&self) -> Option<&str>;
     fn breadcrumb(&self) -> Option<BreadcrumbSetting>;
@@ -185,6 +187,7 @@ pub struct PageFacts {
     pub footer: Option<bool>,
     pub slot: Option<String>,
     pub nav_label: Option<String>,
+    pub nav_cta: bool,
     pub nav_link: Option<String>,
     pub breadcrumb: Option<BreadcrumbSetting>,
     pub translates_home: bool,
@@ -241,6 +244,7 @@ impl PageFacts {
             footer: page.footer(),
             slot: page.slot().map(str::to_string),
             nav_label: page.nav_label().map(str::to_string),
+            nav_cta: page.nav_cta(),
             nav_link: page.nav_link().map(str::to_string),
             breadcrumb: page.breadcrumb(),
             translates_home: page.translates_home(),
@@ -301,6 +305,7 @@ impl SitePage for PageFacts {
     fn footer(&self) -> Option<bool> { self.footer }
     fn slot(&self) -> Option<&str> { self.slot.as_deref() }
     fn nav_label(&self) -> Option<&str> { self.nav_label.as_deref() }
+    fn nav_cta(&self) -> bool { self.nav_cta }
     fn nav_link(&self) -> Option<&str> { self.nav_link.as_deref() }
     fn breadcrumb(&self) -> Option<BreadcrumbSetting> { self.breadcrumb }
     fn translates_home(&self) -> bool { self.translates_home }
@@ -438,7 +443,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let has_language_trees = content_files().any(|f| crate::home::lang_tree_prefix(f).is_some());
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
-    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
+    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, cascades, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
 }
 
 /// Each page's section accent from the `color:` each page declares.
@@ -554,6 +559,8 @@ fn term_facts(fm: &FrontMatter, text: &str, kinds: &[crate::terms::kinds::TermKi
 pub struct SitePages {
     pub paths: Vec<String>,
     pub pages: Vec<PageFacts>,
+    /// Each page's own `cascade:` at the same index, which a preview applies to declared fields.
+    pub cascades: Vec<Option<HashMap<String, serde_yaml::Value>>>,
     pub site_lang: Language,
     pub has_content_folders: bool,
     pub has_language_trees: bool,
@@ -800,7 +807,8 @@ fn one_page(
 
     let ListingFacts { date: when, label, filename_title, untitled, .. } = listing_facts(&mut fm, path, stem, body, root_name, is_home_override, bundle.math.unwrap_or(true));
     let order_match_name = crate::sort::order_match_name(is_folder_index, Some(path), &url_path, &clean_stem).to_string();
-    let nav_label = fm.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+    let nav_label = fm.nav_label_text();
+    let nav_cta = fm.draws_nav_cta();
     let nav_link = super::nav::nav_link(fm.external_url.as_deref()).map(str::to_string);
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
@@ -844,6 +852,7 @@ fn one_page(
         footer: fm.footer,
         slot: fm.slot,
         nav_label,
+        nav_cta,
         nav_link,
         breadcrumb: fm.breadcrumb,
         translates_home: false,

@@ -378,10 +378,8 @@ describe('file-tree context menu — N-aware', () => {
 
   test('"Move to…" of the ACTIVE file fires the rename lifecycle drag-drop fires', async () => {
     // Move to… and a drag-drop are the same move (tree/ops.ts moveEntriesTo).
-    // Until they shared an owner the menu path skipped editor:file-renaming —
-    // so editor-main never registered the pending pair, the watcher echo was
-    // not silenced, and the editor jumped to home — and never broadcast
-    // editor:rename-complete. Same assertions as file-tree.test.ts's
+    // Until they shared an owner the menu path skipped the rename events —
+    // so the editor jumped to home and never saw editor:rename-complete. Same assertions as file-tree.test.ts's
     // drag-drop regression, reached through the menu.
     const targetDir = `${PROJECT_ROOT}/archive`;
     mockPickFolder.mockResolvedValue(targetDir);
@@ -403,10 +401,8 @@ describe('file-tree context menu — N-aware', () => {
       const { oldPath, newPath } = (e as CustomEvent).detail;
       registry.rename(oldPath, newPath);
     });
-    const renaming = vi.fn();
     const renamed = vi.fn();
     const renameComplete = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
     container.addEventListener('editor:rename-complete', renameComplete);
 
@@ -415,12 +411,9 @@ describe('file-tree context menu — N-aware', () => {
     await vi.waitFor(() => expect(renameComplete).toHaveBeenCalledTimes(1));
 
     const detail = { oldPath: 'posts/alpha.md', newPath: 'archive/alpha.md' };
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ ...detail, settled: expect.any(Promise) });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
     expect((renameComplete.mock.calls[0][0] as CustomEvent).detail).toEqual(detail);
-    // renaming BEFORE the move (so the pending pair is registered first),
-    // renamed after it.
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(mockMoveEntries.mock.invocationCallOrder[0]);
+    // renamed fires after the move.
     expect(mockMoveEntries.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
   });
 

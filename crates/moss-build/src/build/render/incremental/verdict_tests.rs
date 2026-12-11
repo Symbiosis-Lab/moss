@@ -881,6 +881,20 @@ fn a_nav_items_weight_edit_widens_to_its_language_not_the_site() {
     assert!(verdict.may_skip("zh-hans/other/index.md"), "a different language must not be swept in");
 }
 
+/// `nav_cta` draws the link as a button on every page of its language, so
+/// marking a nav item moves that language's nav digest.
+#[test]
+fn a_nav_items_cta_mark_moves_its_languages_nav_digest() {
+    let mut docs = vault();
+    let mut about = doc("about/index.html", PageKind::Article, "About body", Some("About"));
+    about.nav = Some(true);
+    docs.push(about);
+    let before = crate::build::render::incremental::dependents::nav_globals(&docs, true);
+
+    docs.last_mut().unwrap().nav_cta = true;
+    assert_ne!(crate::build::render::incremental::dependents::nav_globals(&docs, true), before);
+}
+
 /// The homepage-title channel: editing a language's home page's `title`
 /// widens to every page of THAT language, proven by a second language
 /// staying untouched.

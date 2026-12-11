@@ -13,7 +13,7 @@
 use super::document::{BlockMeta, Document};
 use super::footnotes::{self, FootnoteCtx};
 use super::hooks::{escape_attr, escape_text, HeadingMarks, ImageAttrs, RenderHooks};
-use super::node::{Block, ColumnAlignment, Fold, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Fold, Inline};
 use super::url::Url;
 use crate::i18n::passage::{render_text, Passage, PassageMarks};
 
@@ -143,7 +143,7 @@ pub fn render_document<H: RenderHooks>(doc: &Document, hooks: &H) -> String {
     );
     let mut fnotes = FootnoteCtx::for_document(&doc.blocks);
     for (i, block) in doc.blocks.iter().enumerate() {
-        let meta = doc.block_meta.get(i).copied().unwrap_or_default();
+        let meta = doc.block_meta.get(i).cloned().unwrap_or_default();
         render_located_block(hooks, &mut out, block, &meta, &doc.source_files, &mut fnotes);
     }
     footnotes::render_section(hooks, &mut out, &doc.blocks, &mut fnotes);
@@ -234,7 +234,7 @@ pub fn render_blocks_with_meta<H: RenderHooks + ?Sized>(
     let _scope = hooks.passages().map(|marks| marks.inside());
     let mut fnotes = FootnoteCtx::default();
     for (i, block) in blocks.iter().enumerate() {
-        let meta = metas.get(i).copied().unwrap_or_default();
+        let meta = metas.get(i).cloned().unwrap_or_default();
         render_located_block(hooks, out, block, &meta, &[], &mut fnotes);
     }
 }
@@ -250,10 +250,12 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
 ) {
     let _scope = hooks.passages().map(|marks| marks.inside());
     let mut mark: Option<&Block> = None;
+    let mut id: Option<&str> = None;
     for block in blocks {
-        if matches!(block, Block::SourceMark { .. }) {
-            mark = Some(block);
-            continue;
+        match block {
+            Block::SourceMark { .. } => { mark = Some(block); continue }
+            Block::BlockId(named) => { id = id.or(Some(named)); continue }
+            _ => {}
         }
         let start = out.len();
         // Nested blocks render without source-line annotations (the
@@ -270,6 +272,9 @@ pub(super) fn render_blocks_with<H: RenderHooks + ?Sized>(
             }
             attrs.push_str(&file_attrs(file, *host));
             insert_on_first_tag(out, start, &attrs);
+        }
+        if let Some(id) = id.take() {
+            push_id_attr(out, start, id);
         }
     }
 }
@@ -296,6 +301,14 @@ fn render_located_block<H: RenderHooks + ?Sized>(
     render_block(hooks, out, block, meta, fnotes);
     push_source_end_attr(out, start, meta);
     push_source_file_attr(out, start, meta, files);
+    if let Some(id) = &meta.id {
+        push_id_attr(out, start, id);
+    }
+}
+
+/// Name the first element the block emitted with its block id.
+fn push_id_attr(out: &mut String, start: usize, id: &str) {
+    insert_on_first_tag(out, start, &format!(r#" id="{}""#, escape_attr(id)));
 }
 
 /// Name the file a block was written in, and the page line of the embed that
@@ -429,19 +442,23 @@ fn render_block<H: RenderHooks + ?Sized>(
             out.push_str(">\n");
             // Title slot: prefer the parser-extracted title; fall back
             // to the kind's capitalized default.
-            let display_title = title
-                .as_deref()
-                .map(|t| t.trim())
-                .filter(|t| !t.is_empty())
-                .map(|t| escape_text(t))
-                .unwrap_or_else(|| kind.default_title().to_string());
-            out.push_str(r#"  <"#);
-            out.push_str(title_tag);
-            out.push_str(r#" class="callout-title">"#);
-            if let Some(h) = heading { hooks.render_heading(out, h.level, HeadingMarks { id: h.id.as_deref(), legacy_id: h.legacy_id.as_deref(), contents_end: false, contents_label: None, named: false }, None, &display_title) } else { out.push_str(&display_title) }
-            out.push_str("</");
-            out.push_str(title_tag);
-            out.push_str(">\n");
+            let authored = title.as_deref().map(str::trim).filter(|t| !t.is_empty());
+            // A title-less, unfolded abstract is a lede: "Abstract" over it
+            // says nothing. Every other kind's label carries its meaning,
+            // and a folded callout needs its <summary>.
+            let lede = authored.is_none() && heading.is_none() && fold.is_none() && *kind == CalloutKind::Abstract;
+            if !lede {
+                let display_title = authored
+                    .map(escape_text)
+                    .unwrap_or_else(|| kind.default_title().to_string());
+                out.push_str(r#"  <"#);
+                out.push_str(title_tag);
+                out.push_str(r#" class="callout-title">"#);
+                if let Some(h) = heading { hooks.render_heading(out, h.level, HeadingMarks { id: h.id.as_deref(), legacy_id: h.legacy_id.as_deref(), contents_end: false, contents_label: None, named: false }, None, &display_title) } else { out.push_str(&display_title) }
+                out.push_str("</");
+                out.push_str(title_tag);
+                out.push_str(">\n");
+            }
             // The box itself always survives: its title is text the AUTHOR
             // typed, and hoisting a footnote definition moves the note — it
             // must not delete the prose around it. What goes is the empty
@@ -484,6 +501,10 @@ fn render_block<H: RenderHooks + ?Sized>(
             let mut body = String::new();
             let mut kept = 0usize;
             for (idx, item_blocks) in items.iter().enumerate() {
+                let (li_id, item_blocks) = match item_blocks.split_first() {
+                    Some((Block::BlockId(id), rest)) => (Some(id), rest),
+                    _ => (None, item_blocks.as_slice()),
+                };
                 let mut item = String::new();
                 // Single-paragraph items render their inline content inline
                 // (no extra <p>). Mirrors pulldown-cmark's "tight list" output.
@@ -513,6 +534,9 @@ fn render_block<H: RenderHooks + ?Sized>(
                 // emitted `data-source-line` on `<li>` for proportional
                 // scroll-sync interpolation between editor and preview.
                 body.push_str("<li");
+                if let Some(id) = li_id {
+                    body.push_str(&format!(r#" id="{}""#, escape_attr(id)));
+                }
                 body.push_str(&passage.attrs);
                 let item_line = item_source_lines.get(idx).copied().flatten();
                 push_source_line_attr(&mut body, item_line);
@@ -676,7 +700,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             hooks.render_shortcode(out, sc, meta.source_line);
             out.push('\n');
         }
-        Block::SourceMark { .. } => {}
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::ThematicBreak => {
             out.push_str("<hr");
             push_source_line_attr(out, meta.source_line);

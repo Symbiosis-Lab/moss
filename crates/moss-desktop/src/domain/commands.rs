@@ -428,6 +428,48 @@ pub async fn initiate_domain_purchase(
     })
 }
 
+/// Buy the domain and write what the purchase settled into the folder's config.
+///
+/// The folder's site id, when it has one, rides along so the server attaches
+/// the name in the same step. An answer with `attached: true` is recorded the
+/// way the orchestrator records its own link; an answer without it (an older
+/// server, a failed attach, a folder with no site yet) records only the
+/// domain, and the orchestrator's link call follows as it always has.
+pub(crate) async fn register_and_record(
+    client: &MossSetaClient,
+    folder: Option<&str>,
+    domain: &str,
+    payment_id: &str,
+    registrant: &RegistrantContact,
+) -> Result<crate::domain::seta::domains::DomainRegistrationResponse, String> {
+    let site_id = folder
+        .and_then(|f| super::config::get_domain_config(f).ok())
+        .and_then(|c| c.site_id);
+    let mut registered = client.register_domain(domain, payment_id, registrant, site_id.as_deref()).await;
+    // A 403 with a site id means the folder's site belongs to another account;
+    // the server refused before touching the payment, so the same purchase
+    // goes again without it and the link call follows as for any parked name.
+    if site_id.is_some() && matches!(registered, Err(SetaError::Api { status: 403, .. })) {
+        log::warn!(target: "domain", "The server refused the folder's site for {}; buying without it", domain);
+        registered = client.register_domain(domain, payment_id, registrant, None).await;
+    }
+    let result = registered.map_err(|e| format!("Domain registration failed: {}", e))?;
+    if result.registered {
+        if let Some(folder) = folder {
+            // Order matters: a changed domain clears the observation, so the attach is recorded after it.
+            super::config::set_domain_in_config(folder, &result.domain)?;
+            if result.attached {
+                if let Err(e) = super::config::record_attached(folder) {
+                    log::warn!(target: "domain", "Failed to save domain observation: {}", e);
+                }
+            } else if let Some(why) = &result.attach_error {
+                log::info!(target: "domain", "The server did not attach {}: {}", result.domain, why);
+            }
+        }
+    }
+    Ok(result)
+}
+
 /// Complete domain purchase after payment confirmation
 ///
 /// Called after successful payment to register domain via the backend.
@@ -454,12 +496,12 @@ pub async fn complete_domain_purchase(
     log::debug!(target: "domain", "Registering domain via the moss server...");
 
     // Register domain via the backend (handles payment verification internally)
-    let result = client
-        .register_domain(&domain, &payment_id, &registrant)
+    let folder = state.project_path().map(|p| p.to_string_lossy().to_string());
+    let result = register_and_record(&client, folder.as_deref(), &domain, &payment_id, &registrant)
         .await
         .map_err(|e| {
-            log::error!(target: "domain", "❌ Domain registration failed: {}", e);
-            format!("Domain registration failed: {}", e)
+            log::error!(target: "domain", "❌ {}", e);
+            e
         })?;
 
     if !result.registered {
@@ -474,18 +516,16 @@ pub async fn complete_domain_purchase(
 
     log::info!(target: "domain", "✅ Domain registered successfully: {}", result.domain);
 
-    // Save domain config to project (preserves existing deployment data)
-    if let Some(project_path) = state.project_path() {
-        let folder = project_path.to_string_lossy().to_string();
-        super::config::set_domain_in_config(&folder, &result.domain)?;
-
+    if let Some(folder) = folder {
         // Auto-trigger DNS orchestrator (idempotent, self-healing). Deploy
         // trigger: the user just registered/connected a domain — a Deploy-class
         // intent that wants the full orchestration.
         let app_bg = app.clone();
         let folder_orch = folder.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = crate::domain::orchestrator::ensure_domain_fully_ready(&app_bg, &folder_orch, crate::domain::orchestrator::DomainCheckTrigger::Deploy).await;
+            if let Err(e) = crate::domain::orchestrator::ensure_domain_fully_ready(&app_bg, &folder_orch, crate::domain::orchestrator::DomainCheckTrigger::Deploy).await {
+                log::warn!(target: "dns", "Domain check after purchase failed: {}", e);
+            }
         });
 
         // Spawn the deployment-setup runtime so the panel can track progress.

@@ -225,22 +225,28 @@ impl MossSetaClient {
     /// * `domain` - The domain to register
     /// * `payment_intent_id` - Stripe payment intent ID to verify
     /// * `registrant` - ICANN-required contact information
+    /// * `site_id` - the site to attach the domain to in the same step; a
+    ///   server that predates it ignores it and the answer lacks `attached`
     pub async fn register_domain(
         &self,
         domain: &str,
         payment_intent_id: &str,
         registrant: &RegistrantContact,
+        site_id: Option<&str>,
     ) -> Result<DomainRegistrationResponse, SetaError> {
         // The server derives city and state from the payment's postal code
         // and uses the account's verified email, so only what the user typed
         // is sent. It reads the domain from the payment, so `domain` is only
         // logged.
         log::debug!(target: "seta", "POST /api/domains/register domain={}", domain);
-        self.post_json("/api/domains/register", &serde_json::json!({
+        let mut body = serde_json::json!({
             "payment_intent_id": payment_intent_id,
             "registrant": registrant,
-        }))
-        .await
+        });
+        if let Some(site_id) = site_id {
+            body["site_id"] = site_id.into();
+        }
+        self.post_json("/api/domains/register", &body).await
     }
 
     /// Get all domains owned by the authenticated user.

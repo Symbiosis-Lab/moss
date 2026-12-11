@@ -132,7 +132,9 @@ async fn import_with(
         config.recursive = options.recursive;
         config.client = client.clone();
         let scrape = super::scrape::run::scrape_into(config, session.pages(folder), on_progress).await?.result;
-        return Ok(ImportResult { report: if scrape.restricted_pages > 0 { vec![format!("{} posts are for subscribers only; add a Ghost export to bring their text.", scrape.restricted_pages)] } else { Vec::new() }, subscribers: None, scrape });
+        let report = if scrape.restricted_pages > 0 { vec![format!("{} posts are for subscribers only; add a Ghost export to bring their text.", scrape.restricted_pages)] } else { Vec::new() };
+        super::items::write_report(folder, &[report.clone(), vec![super::items::pages_line(&scrape)]].concat(), &scrape)?;
+        return Ok(ImportResult { report, subscribers: None, scrape });
     }
     let path = local_path(source)?;
     if let Some(delimiter) = table {

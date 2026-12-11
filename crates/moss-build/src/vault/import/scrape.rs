@@ -19,6 +19,7 @@
 // pipeline's own business.
 pub mod converter;
 pub mod design;
+pub mod failures;
 pub mod run;
 pub mod service;
 

@@ -2145,7 +2145,7 @@ async fn advertise_sealed(
     let guarded_ship = _stage_write_guard.is_some() && verdict == crate::build::ship::ShipVerdict::Ship;
     let serving = guards.sweep.serving_permit(render.as_ref().filter(|_| guarded_ship), std::path::Path::new(folder_path), guards.cache_lease.is_some());
     if let Some(permit) = guards.sweep.final_permit().or(serving.as_ref()) {
-        crate::phase!("seal_reclaim", { crate::build::pipeline::reclaim_staging(stage_dir, &sealed, previous_hashes.as_ref(), std::path::Path::new(folder_path), permit) });
+        crate::phase!("seal_reclaim", { crate::build::pipeline::reclaim_staging(stage_dir, &sealed, previous_hashes.as_ref(), std::path::Path::new(folder_path), crate::build::lifecycle::entered_swept(mp, locked_at_nanos), permit) });
         crate::build::lifecycle::note_tail_swept(mp, locked_at_nanos);
     }
     drop(serving);

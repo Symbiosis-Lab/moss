@@ -38,7 +38,7 @@
  * payload via `page.evaluate()`, which exercises the same DOM handler code.
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { ARTICLE_URL, inSite, pageName, PICTURES } from '../mock-site';
 
 test.describe('tree→editor drop (e2e)', () => {

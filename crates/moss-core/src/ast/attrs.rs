@@ -59,9 +59,6 @@ pub struct AttrBlock {
     /// packed set of smaller tiles); inert on every other shortcode, like
     /// `scroll`.
     pub collage: bool,
-    /// `summary` bare flag, read only by `:::grid`: its page cells draw as a
-    /// listing's summary rows, as the `.summary` class does. Inert elsewhere.
-    pub summary: bool,
     /// `accordion` bare flag, read only by a plain fenced div: the folded
     /// callouts directly inside it open one at a time. Inert elsewhere.
     pub accordion: bool,
@@ -75,7 +72,6 @@ impl AttrBlock {
             && self.width.is_none()
             && !self.scroll
             && !self.collage
-            && !self.summary
             && !self.accordion
     }
 
@@ -90,15 +86,6 @@ impl AttrBlock {
     /// Space-joined class list, ready for `class="..."`.
     pub fn class_string(&self) -> String {
         self.classes.join(" ")
-    }
-
-    /// A `:::grid`'s classes: the `summary` flag reads as the `.summary` class.
-    pub fn grid_class_string(&self) -> String {
-        let flag = self.summary && !self.classes.iter().any(|c| c == "summary");
-        if !flag {
-            return self.class_string();
-        }
-        self.classes.iter().map(String::as_str).chain(["summary"]).collect::<Vec<_>>().join(" ")
     }
 
     /// Set a key/value pair, replacing any existing entry for `key`
@@ -277,7 +264,7 @@ pub fn parse_attrs_spanned(input: &str) -> Result<(AttrBlock, Vec<KvSpan>), Attr
                         } else if key == "collage" {
                             block.collage = true;
                         } else if key == "summary" {
-                            block.summary = true;
+                            // An old form of `:::grid 1`: `old_forms` rewrites it.
                         } else if key == "accordion" {
                             block.accordion = true;
                         } else {
@@ -327,7 +314,7 @@ pub const WIDTH_TOKENS: &[(&str, &str)] = &[
 /// attribute value is the value-space term `screen`). All five tokens are
 /// ASCII lowercase per the grammar; the parser feeds keys verbatim, so any
 /// case-folding decision lives here.
-fn match_width_token(s: &str) -> Option<&'static str> {
+pub(super) fn match_width_token(s: &str) -> Option<&'static str> {
     WIDTH_TOKENS.iter().find(|(word, _)| *word == s).map(|(_, value)| *value)
 }
 

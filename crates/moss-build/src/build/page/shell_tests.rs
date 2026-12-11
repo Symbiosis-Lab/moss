@@ -831,8 +831,10 @@ fn get_css_rule_in_media(css: &str, media_query: &str, selector: &str) -> Option
 
 #[test]
 fn test_css_mobile_nav_links_are_a_single_column() {
-    // Narrow breakpoint (<20rem) uses hamburger with a sheet over the page.
-    let rule = get_css_rule_in_media(DEFAULT_CSS, "@media (max-width: 20rem)", ".nav-links")
+    // The phone menu is a sheet over the page, behind the `sheet` state of the
+    // nav-menu property (moss sets it below 20rem; a theme sets it at its own width).
+    const SHEET: &str = "@container style(--moss-nav-menu: sheet)";
+    let rule = get_css_rule_in_media(DEFAULT_CSS, SHEET, ".nav-links")
         .expect(".nav-links mobile CSS rule should exist");
     assert!(
         rule.contains("position: fixed"),
@@ -868,12 +870,8 @@ fn test_css_mobile_nav_links_are_a_single_column() {
 
     // The open sheet fills the viewport below the header and scrolls inside
     // itself — no height number decides how many nav items an author may have.
-    let open = get_css_rule_in_media(
-        DEFAULT_CSS,
-        "@media (max-width: 20rem)",
-        ".nav-links.mobile-open",
-    )
-    .expect(".nav-links.mobile-open rule should exist");
+    let open = get_css_rule_in_media(DEFAULT_CSS, SHEET, ".nav-links.mobile-open")
+        .expect(".nav-links.mobile-open rule should exist");
     assert!(
         open.contains("max-height: none"),
         "open .nav-links should lift the closed panel's zero height, got: {}",

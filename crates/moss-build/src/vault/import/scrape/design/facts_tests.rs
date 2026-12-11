@@ -82,6 +82,39 @@ fn the_logo_is_the_header_image_that_links_home_or_says_logo() {
 }
 
 #[test]
+fn a_nav_logo_drawn_as_an_inline_background_image_is_the_logo() {
+    let data = "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E";
+    let in_nav = format!(
+        r#"<nav class="navbar"><a aria-current="page" class="navbar__logo" href="/" style="background-image:url(&quot;{data}&quot;)"></a>
+        <a href="/about">About</a></nav>"#
+    );
+    assert_eq!(read_page(&in_nav).logo.as_deref(), Some(data));
+
+    let nav_img = r#"<nav><a href="/"><img src="/mark.png"></a></nav>"#;
+    assert_eq!(read_page(nav_img).logo.as_deref(), Some("https://studio.example/mark.png"));
+
+    let not_a_logo = r#"<nav><a href="/about" style="background-image:url(/team.jpg)">About</a></nav>"#;
+    assert_eq!(read_page(not_a_logo).logo, None);
+}
+
+#[test]
+fn an_inline_svg_logo_wins_over_an_earlier_raster_one() {
+    let data = "data:image/svg+xml,%3Csvg%3E%3C/svg%3E";
+    let html = format!(
+        r#"<header><a href="/"><img src="/mark.png"></a>
+        <a class="logo" href="/" style="background-image:url('{data}')"></a></header>"#
+    );
+    assert_eq!(read_page(&html).logo.as_deref(), Some(data));
+}
+
+#[test]
+fn a_flag_linking_home_in_a_nav_outside_the_header_is_not_the_logo() {
+    let html = r#"<nav class="languages"><a href="/"><img src="/flags/en.png"></a></nav>
+        <header><a href="/"><img src="/mark.png"></a></header>"#;
+    assert_eq!(read_page(html).logo.as_deref(), Some("https://studio.example/mark.png"));
+}
+
+#[test]
 fn an_svg_logo_wins_over_an_earlier_raster_one() {
     let html = r#"<header><a href="/"><img src="/mark.png"></a>
         <a href="/"><img src="/mark.svg"></a></header>"#;

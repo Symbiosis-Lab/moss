@@ -769,12 +769,12 @@ fn destroy_left(app: &tauri::AppHandle, reason: BrowserCloseReason, leaving: Lea
 /// Programmatic close: destroy, then re-assert the preview's bounds. Returns
 /// whether a panel was closed. The warm editor panel is untouched, so nothing
 /// re-warms.
-pub(crate) async fn close_browser_panel(app: &tauri::AppHandle, closer: Option<&str>) -> Result<bool, String> {
+pub(crate) fn close_browser_panel(app: &tauri::AppHandle, closer: Option<&str>) -> bool {
     if !destroy_browser_panel(app, BrowserCloseReason::Programmatic, closer) {
-        return Ok(false);
+        return false;
     }
     super::window::restore_preview_full_width(app);
-    Ok(true)
+    true
 }
 
 /// Close `opener`'s page as its own change; another's page stays.

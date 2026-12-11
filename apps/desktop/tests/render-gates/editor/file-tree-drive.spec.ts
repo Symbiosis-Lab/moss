@@ -15,7 +15,7 @@
  *
  *   npx playwright test -c playwright/file-tree-gestures.config.ts
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { mountFileTree, confirmTrash, TREE_ROOT, DEEP_FILE } from './harness/mount-file-tree';
 import { importBundled } from '../../../scripts/node-bundle.mjs';
 const { navH } = await importBundled<typeof import('@symbiosis-lab/moss-ui/ui/editor/tree/spine-projection')>(

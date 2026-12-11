@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { appendFileSync } from 'node:fs';
 import { bodyOf, mountCaretMotion } from './harness/mount-caret-motion';
 import { CARET_MOTION_FIXTURE } from './harness/caret-motion-fixture';

@@ -153,24 +153,23 @@ const STYLE_SCRIPT_EXTENSIONS: &[&str] = &["css", "js", "mjs"];
 /// so never produced a Content-Type or a body to sniff. A successful fetch
 /// of a `/report.pdf` link is skipped by `looks_like_html_page` once its
 /// response comes back; this answers the same question from the URL alone,
-/// so a FAILED fetch of the same link is never written as a `scrape_error`
-/// stub page just because it didn't get far enough to prove what
-/// `looks_like_html_page` would have found anyway.
+/// so a FAILED fetch of the same link is never reported as a lost page just
+/// because it didn't get far enough to prove what `looks_like_html_page`
+/// would have found anyway.
 ///
 /// Checked on the extension only, never the query string or fragment — a
 /// tracking/cache-busting suffix after `.pdf` is still a PDF. A URL with no
 /// extension, or one not in any list here (including an ordinary
 /// `.html`/`.htm`, `.php`, `.asp`, or `.aspx` — the extensions a page is
 /// actually served at on the CMSes this importer meets), answers `false`:
-/// it is still a page candidate, and a failed fetch of it keeps getting its
-/// stub.
+/// it is still a page candidate, and a failed fetch of it is still reported.
 ///
 /// `FEED_DATA_EXTENSIONS` is the one family that can be wrong: a `.json` or
 /// `.xml` URL is almost always a feed or a data endpoint, but a headless
 /// CMS can expose real content at one. Misclassifying such a URL costs
 /// nothing on a successful fetch — `looks_like_html_page` would make the
-/// real call from the response — and on a failed one it trades a garbled
-/// `scrape_error` stub for a silent `unreachable_files` count plus the
+/// real call from the response — and on a failed one it trades a listed
+/// failure for a silent `unreachable_files` count plus the
 /// `log::warn!` below, the same trade-off `VariantFetchFailed` already
 /// makes for a query-string variant.
 pub fn is_non_page_file_url(url_str: &str) -> bool {

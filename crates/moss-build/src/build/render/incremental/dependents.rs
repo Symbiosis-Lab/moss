@@ -54,6 +54,8 @@ struct NavEntry<'a> {
     label: &'a str,
     /// Read by the bar's own `nav_text`.
     nav_label: Option<&'a str>,
+    /// Marks the entry's link as the bar's button.
+    nav_cta: bool,
     /// A leaf turned folder gains or loses a submenu in every header.
     kind: moss_core::PageKind,
     href: Option<&'a str>,
@@ -86,6 +88,7 @@ pub fn nav_globals(documents: &[ParsedDocument], has_content_folders: bool) -> B
             order: doc.order,
             label: &doc.label,
             nav_label: doc.nav_label.as_deref(),
+            nav_cta: doc.nav_cta,
             kind: doc.kind,
             href: crate::build::scan::page_map::nav_external_href(&doc.raw_frontmatter),
             date: moss_core::sort::SortableDoc::date(doc),
