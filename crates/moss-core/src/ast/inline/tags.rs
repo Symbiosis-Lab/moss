@@ -162,7 +162,7 @@ fn in_block(block: &Block, out: &mut Vec<String>) {
             | Shortcode::Recent(_) | Shortcode::Form(_),
         )
         | Block::ThematicBreak
-        | Block::SourceMark { .. }
+        | Block::SourceMark { .. } | Block::BlockId(_)
         | Block::Other(_) => {}
     }
 }

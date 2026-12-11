@@ -1496,7 +1496,7 @@ signed_call! {
     get_domains_is_signed: "GET" "/api/domains" => |c| c.get_domains();
     register_domain_is_signed: "POST" "/api/domains/register" => |c| c.register_domain("example.com", "pi_1", &crate::seta::domains::RegistrantContact {
         name: "A B".into(), phone: "+1.5555550100".into(), address1: "1 Main St".into(), country: "US".into(), city: None,
-    });
+    }, Some("s1"));
     get_assignable_domains_is_signed: "GET" "/api/domains/owned" => |c| c.get_assignable_domains();
     assign_domain_is_signed: "PUT" "/api/domains/example.com/assign" => |c| c.assign_domain("example.com", "s1");
     get_domain_status_is_signed: "GET" "/api/domains/example.com/status" => |c| c.get_domain_status_for_host("example.com");

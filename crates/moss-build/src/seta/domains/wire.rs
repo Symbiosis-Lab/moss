@@ -60,6 +60,15 @@ pub struct DomainRegistrationResponse {
     pub domain: String,
     pub registered: bool,
     pub expires_at: i64,
+    /// True when the server also attached the domain to the site named in the
+    /// request. Absent from an older server and from any answer to a request
+    /// without a site, and either way read as false: the app's own link call
+    /// then follows.
+    #[serde(default)]
+    pub attached: bool,
+    /// Why `attached` is false, when the server says.
+    #[serde(default)]
+    pub attach_error: Option<String>,
 }
 
 /// User domains response from seta.

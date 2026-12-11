@@ -1,4 +1,4 @@
-import { test, expect, type Browser } from "@playwright/test";
+import { test, expect, type BrowserHolder } from "../../support/browser-test";
 import { ARTICLE_URL } from "../mock-site";
 
 /**
@@ -6,8 +6,8 @@ import { ARTICLE_URL } from "../mock-site";
  * theme. Each token is resolved through a probe in the same cascade, so the
  * gate holds when the palette is retuned.
  */
-async function paint(browser: Browser, colorScheme: "light" | "dark") {
-  const context = await browser.newContext({ colorScheme });
+async function paint(holder: BrowserHolder, colorScheme: "light" | "dark") {
+  const context = await holder.newContext({ colorScheme });
   const page = await context.newPage();
   await page.goto(ARTICLE_URL);
   await page.waitForSelector(".cm-editor", { timeout: 5000 });
@@ -34,9 +34,9 @@ const luminance = (rgb: string) =>
   rgb.match(/\d+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b, 0);
 
 test.describe("Editor dark mode", () => {
-  test("CM6 editor paints the theme's background and prose tokens in both schemes", async ({ browser }) => {
-    const light = await paint(browser, "light");
-    const dark = await paint(browser, "dark");
+  test("CM6 editor paints the theme's background and prose tokens in both schemes", async ({ holder }) => {
+    const light = await paint(holder, "light");
+    const dark = await paint(holder, "dark");
     for (const p of [light, dark]) {
       expect(p.bg).toBe(p.tokenBg);
       expect(p.text).toBe(p.tokenText);

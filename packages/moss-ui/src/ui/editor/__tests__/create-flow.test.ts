@@ -12,6 +12,13 @@ const { mockShowToast, mockMossConfirm } = vi.hoisted(() => ({ mockShowToast: vi
 vi.mock("../../shared/ui/toast/toast-manager", () => ({ showToast: mockShowToast, showAck: vi.fn() }));
 vi.mock("../../shared/ui/moss-alert", () => ({ mossConfirm: mockMossConfirm, mossAlert: vi.fn() }));
 
+vi.mock('../../engine', () => ({
+  engine: {
+    listTree: vi.fn(), getProjectPath: vi.fn(), renameEntryWithRefs: vi.fn(),
+    resolveUrlForFile: vi.fn().mockResolvedValue({ status: 'ok', data: '/' }),
+  },
+}));
+
 const mockListDirectory = vi.fn();
 const mockCreateFile = vi.fn();
 const mockInstantiateTemplate = vi.fn();
@@ -36,6 +43,9 @@ import {
   type CreateFlowTree,
 } from '../create-flow';
 import type { EntryId } from '../entry-registry';
+import { mountRenameWiring, installPointerEventPolyfill, dir, file } from '../tree/__tests__/test-helpers';
+
+installPointerEventPolyfill();
 
 // ── Pure naming helpers ────────────────────────────────────────────────────
 
@@ -160,7 +170,7 @@ function makeHarness(anchor: { path: string; isDir: boolean } = { path: 'posts',
       byId.set(id, newRel);
     }
     if (currentPath === oldRel) currentPath = newRel;
-    return { status: 'ok' as const };
+    return { status: 'ok' as const, data: null };
   });
   const selectedEvents: Harness['selectedEvents'] = [];
   const deps = {
@@ -170,7 +180,6 @@ function makeHarness(anchor: { path: string; isDir: boolean } = { path: 'posts',
     currentFilePath: () => currentPath,
     upsert,
     pathOf: (id: EntryId) => byId.get(id as unknown as number) ?? null,
-    registerPendingRename: vi.fn(),
     showInPreview: vi.fn(),
     renameEntry,
     setTitleField: vi.fn(),
@@ -345,7 +354,6 @@ describe('rename-follows-title', () => {
 
     const result = await h.flow.commitTitle('Winter light');
     expect(result.ok).toBe(true);
-    expect(h.deps.registerPendingRename).toHaveBeenCalledWith('posts/untitled.md', 'posts/Winter light.md', expect.any(Promise));
     expect(h.deps.renameEntry).toHaveBeenCalledWith(
       `${ROOT}/posts/untitled.md`,
       `${ROOT}/posts/Winter light.md`,
@@ -427,6 +435,26 @@ describe('rename-follows-title', () => {
     h.flow.onBodyEdited();
     h.setCurrentPath('posts/untitled.md');
     expect(h.flow.isActiveForCurrent()).toBe(true);
+  });
+});
+
+describe('the session title rename registers its move through the tree', () => {
+  test('holds the move and the commit span while the rename command is pending', async () => {
+    const h = makeHarness();
+    await createAndOpen(h);
+    const wiring = await mountRenameWiring(ROOT, dir(ROOT, [dir(`${ROOT}/posts`, [file(`${ROOT}/posts/untitled.md`)])], { name: 'vault' }));
+    h.deps.renameEntry.mockImplementation(wiring.renameViaTree);
+
+    const done = h.flow.commitTitle('Winter light');
+    await wiring.commandIssued();
+
+    expect(wiring.moves.isInFlight('posts/untitled.md')).toBe(true);
+    expect(wiring.moves.isInFlight('posts/Winter light.md')).toBe(true);
+    expect(wiring.moves.isOpen).toBe(true);
+
+    wiring.settle('posts/Winter light.md');
+    expect(await done).toEqual({ ok: true });
+    expect(wiring.moves.isOpen).toBe(false);
   });
 });
 

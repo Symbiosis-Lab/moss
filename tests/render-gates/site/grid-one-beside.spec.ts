@@ -1,6 +1,7 @@
 /**
  * The number after `:::grid` decides a picture's place at every width: one
- * per row is a list, picture beside the words; two or more are cards, picture
+ * per row is a list, picture beside the words, for a page's card and for the
+ * author's own cell alike; two or more are cards, picture
  * above, also once a phone stacks them.
  *
  * Fixture: playwright/grid-one-beside.config.ts → tests/e2e/helpers/grid-one-beside-site.ts
@@ -78,4 +79,57 @@ for (const width of [390, 1280]) {
     expect(c.bioInset).toBeCloseTo(128 + 24, 0);
     expect(c.bioUnder, 'the bio starts beside the picture, not under it').toBeLessThan(0);
   });
+}
+
+/** A page card's picture and words, in the page's inline axis. */
+const cards = (page: Page) =>
+  page.locator('main .moss-grid > .moss-card').evaluateAll((els) =>
+    els.map((el) => {
+      const rtl = getComputedStyle(el).direction === 'rtl';
+      const card = el.getBoundingClientRect();
+      const cover = el.querySelector('.moss-card-cover')!.getBoundingClientRect();
+      const words = el.querySelector('.moss-card-content')!.getBoundingClientRect();
+      return {
+        name: el.querySelector('.moss-card-title')!.textContent!.trim(),
+        card: card.width,
+        cover: cover.width,
+        filled: card.height - cover.height,
+        inset: rtl ? card.right - cover.right : cover.left - card.left,
+        gap: rtl ? cover.left - words.right : words.left - cover.right,
+        under: words.top - cover.bottom,
+        wordsWidth: words.width,
+        described: !!el.querySelector('.moss-card-description')?.getClientRects().length,
+        spill: el.scrollWidth - el.clientWidth,
+      };
+    }),
+  );
+
+for (const dir of ['ltr', 'rtl']) {
+  for (const width of [320, 390, 768, 1280]) {
+    test(`${dir} at ${width}px: a page card's picture sits where the grid number puts it`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/cards/');
+      await page.evaluate((d) => { document.documentElement.dir = d; }, dir);
+      const all = new Map((await cards(page)).map((c) => [c.name, c]));
+      expect([...all.keys()]).toEqual(['Ice', 'Ice again', 'Silt', 'Bare', 'Ice tile', 'Silt tile']);
+      for (const name of ['Ice', 'Ice again', 'Silt']) {
+        const c = all.get(name)!;
+        expect.soft(c.cover, `${name} picture width`).toBeCloseTo(c.card <= 34 * 16 ? 88 : 144, 0);
+        expect.soft(Math.abs(c.inset), `${name} starts at the card's edge`).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(c.gap), `${name} words meet the picture`).toBeLessThanOrEqual(1);
+        expect.soft(Math.abs(c.filled), `${name} picture is as tall as its card`).toBeLessThanOrEqual(1);
+        expect.soft(c.described, `${name} keeps its description`).toBe(true);
+        expect.soft(c.spill, `${name} holds its words`).toBeLessThanOrEqual(0);
+      }
+      const bare = all.get('Bare')!;
+      expect.soft(bare.cover, 'a page without a cover leaves no box').toBe(0);
+      expect.soft(bare.wordsWidth, 'its words take the card').toBeCloseTo(bare.card, 0);
+      expect.soft(bare.described, 'and keep the description').toBe(true);
+      for (const name of ['Ice tile', 'Silt tile']) {
+        const c = all.get(name)!;
+        expect.soft(c.cover, `${name} picture fills its card`).toBeCloseTo(c.card, 0);
+        expect.soft(c.under, `${name} words under the picture`).toBeGreaterThanOrEqual(-1);
+      }
+    });
+  }
 }

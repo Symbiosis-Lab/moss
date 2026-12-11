@@ -119,7 +119,6 @@ fn entry(kind: ShortcodeKind) -> ShortcodeCatalogEntry {
                 ShortcodeAttrSpec { name: "page", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "screen", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "scroll", asset_kinds: &[], flag: true },
-                ShortcodeAttrSpec { name: "summary", asset_kinds: &[], flag: true },
                 ShortcodeAttrSpec { name: "label", asset_kinds: &[], flag: false },
             ],
             None,

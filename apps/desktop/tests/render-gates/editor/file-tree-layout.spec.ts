@@ -24,7 +24,7 @@
  * Run via: pnpm run test:file-tree-layout
  * Config:  playwright/file-tree.config.ts  (Chromium + WebKit, 360x560)
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { importBundled } from '../../../scripts/node-bundle.mjs';
 const { segIconFloor } = await importBundled<typeof import('@symbiosis-lab/moss-ui/ui/editor/tree/spine')>(
   "export { segIconFloor } from '@symbiosis-lab/moss-ui/ui/editor/tree/spine';",

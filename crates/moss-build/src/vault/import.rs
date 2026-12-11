@@ -17,6 +17,7 @@ pub(crate) mod douban;
 pub mod emit;
 pub mod engine;
 pub mod geometry;
+pub(crate) mod earlier_stub;
 pub(crate) mod ghost;
 pub(crate) mod items;
 pub mod source;

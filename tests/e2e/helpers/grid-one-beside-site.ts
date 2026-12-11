@@ -75,12 +75,47 @@ const OWN_RULE = `.moss-grid-card:has(> p:first-child > picture):has(> :nth-chil
 }
 `;
 
+const page = (uid: string, title: string, cover = true) =>
+  `---\ntitle: ${title}\nuid: "${uid}"\ndescription: ${BIO}\n${cover ? "cover: wide.png\n" : ""}---\n\nText.\n`;
+
+// Page cards: alone, in a list with a coverless page and the author's own cell, and two per row.
+const CARDS = `---
+title: Reports
+uid: "gob00004"
+---
+
+:::grid 1
+[[ice]]
+:::
+
+:::grid 1 {.picks}
+[[ice|Ice again]]
++++
+[[silt]]
++++
+[[bare]]
++++
+${cell("Own words")}
+:::
+
+:::grid 2
+[[ice|Ice tile]]
++++
+[[silt|Silt tile]]
+:::
+`;
+
 export const GRID_ONE_BESIDE_GATE: ScratchSiteSpec = {
   name: "grid-one-beside-gate",
   files: {
     "index.md": `---\ntitle: Field team\nuid: "gob00001"\n---\n\n${CELLS}`,
     "themed.md": `---\ntitle: Field team, own rule\nuid: "gob00003"\n---\n\n:::grid 1\n${cell("Themed")}\n:::\n`,
     "themed.css": OWN_RULE,
+    "cards.md": CARDS,
+    "ice.md": page("gob00005", "Ice"),
+    "silt.md": page("gob00006", "Silt"),
+    "bare.md": page("gob00007", "Bare", false),
+    "wide.png": syntheticBusyImage(1200, 800),
     "portrait.png": syntheticBusyImage(600, 600),
     ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "en"\n`,
   },

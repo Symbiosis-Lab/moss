@@ -62,6 +62,35 @@ pub fn format_vertical_cjk_date_compact(date_str: &str) -> Option<String> {
 /// and re-exported here for the callers that reach it through this module.
 pub use crate::i18n::use_cjk_numerals;
 
+/// How a site writes the dates on its cards: `[site] date_style`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DateStyle {
+    /// A card shows a full date to the month ("Dec 2026").
+    #[default]
+    Written,
+    /// A card shows a full date with its day, as the article's date line does.
+    WrittenDay,
+}
+
+impl DateStyle {
+    /// The values `date_style` takes; the first is the default.
+    pub const VALUES: &'static [&'static str] = &["written", "written-day"];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "written" => Some(Self::Written),
+            "written-day" => Some(Self::WrittenDay),
+            _ => None,
+        }
+    }
+
+    /// Whether a card writes a full date without its day. The one owner of
+    /// that rule: a later style answers here, not in the card formatter.
+    pub fn drops_day(self) -> bool {
+        self == Self::Written
+    }
+}
+
 /// [`format_vertical_cjk_date`] under [`use_cjk_numerals`], else [`format_article_date`].
 pub fn format_display_date(date_str: &str, lang: Language, typesetting: Option<&str>) -> String {
     if use_cjk_numerals(typesetting, lang) {

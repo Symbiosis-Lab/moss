@@ -146,7 +146,7 @@ pub fn render_item_with_typesetting(
         Some(links) => (
             format!(r#"<div class="moss-card" data-shape="grid"{}{}>"#, props.root_attrs(), cover_color_attrs),
             "</div>".to_string(),
-            format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), links.title, super::lang_mark(props.lang.as_ref())),
+            format!(r#"<span class="moss-card-title"{}>{}{}{}</span>"#, super::lang_attr(props.lang.as_ref()), props.title_kicker_html(), links.title, super::lang_mark(props.lang.as_ref())),
             links.actions.as_str(),
         ),
         None => {
@@ -166,7 +166,7 @@ pub fn render_item_with_typesetting(
             (
                 open,
                 close,
-                format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), html_escape(&props.title), super::lang_mark(props.lang.as_ref())),
+                format!(r#"<span class="moss-card-title"{}>{}{}{}</span>"#, super::lang_attr(props.lang.as_ref()), props.title_kicker_html(), html_escape(&props.title), super::lang_mark(props.lang.as_ref())),
                 "",
             )
         }
@@ -235,7 +235,8 @@ impl CoverLoading {
 /// CJK numeral formatting is applied when `typesetting == Some("vertical")`
 /// and `lang.is_cjk()`.
 ///
-/// `style:poster` draws the same cards, flagged `data-poster`.
+/// `style:poster` and `style:masonry` draw the same cards, flagged
+/// `data-poster` or `data-masonry`.
 pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     cards: &[C],
     pictures: &dyn CardPictures,
@@ -267,7 +268,7 @@ pub fn render_list_with_typesetting<C: std::borrow::Borrow<ChildItemProps>>(
     // cannot sit on the grid itself. The CSS picks `--moss-card-min` from the
     // axis and `data-list-has-covers`.
     let facts = super::ListFacts { axis: ask.axis(), holds: super::ListHolds::of(cards.iter().map(|c| c.borrow().is_collection())), folder: ask.folder, has_covers };
-    let variant = if ask.style == "poster" { super::ListVariant::Poster } else { super::ListVariant::Plain };
+    let variant = super::ListVariant::of_grid_style(ask.style).unwrap_or_default();
     super::cards_container("grid", variant, ask.is_embed, ask.placement, facts, &items)
 }
 

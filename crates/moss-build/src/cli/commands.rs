@@ -28,8 +28,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
     vec![
         CliCommandInfo {
             name: "build",
-            args: "[<folder>] [--serve [--watch]] [--no-plugins] [--allow-plugins] [--wait-plugins] [--strict] [--json] [--site-url=<url>]",
-            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and --watch, which only works with --serve, rebuilds on every file change and refreshes the preview. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
+            args: "[<folder>] [--serve [--no-watch]] [--no-plugins] [--allow-plugins] [--wait-plugins] [--strict] [--json] [--site-url=<url>]",
+            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and rebuilds on every file change and refreshes the preview, unless --no-watch serves the build as it is. While another moss process serves the folder, --serve stands by and takes over when that process stops; --no-watch refuses instead. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
         },
         CliCommandInfo {
             name: "publish",
@@ -113,8 +113,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         },
         CliCommandInfo {
             name: "guide",
-            args: "[<topic> [<heading>|--full] | <heading> | all | --list | --find <word>]",
-            description: "Read moss's guide offline. No argument prints the entry point. `--list` names the topics. A long topic prints its opening paragraph and headings with word counts. Add `--full` to read it all, or give a heading to read just that section. Quote headings that contain spaces. `--find <word>` lists matching headings without their text. `all` prints the whole guide.",
+            args: "[<topic> [<heading>|--full] | <heading> | all | --list | [<topic>] --find <word>]",
+            description: "Read moss's guide offline. No argument prints the entry point. `--list` names the topics. A long topic prints its opening paragraph and headings with word counts. Add `--full` to read it all, or give a heading to read just that section. Quote headings that contain spaces. `--find <word>` lists matching headings, each with the sentences that hold the word; with a topic first, it searches only that topic. `all` prints the whole guide.",
         },
         CliCommandInfo {
             name: "rename",
@@ -143,8 +143,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
         },
         CliCommandInfo {
             name: "doctor",
-            args: "[<folder>] [--math] [--surface] [--simplify] [--json]",
-            description: "Audit a folder. With no check named, all three run in one report; --json prints it as one object. The folder is built first when --surface or --simplify runs, since both read the build. Exits 1 when --surface or --simplify finds anything, and 0 otherwise. --math reports every $-span moss reads as an equation, so an imported corpus can be checked before publishing. Escape false positives as \\$. --surface lists markdown constructs a cleaner form could replace: every classed div, even on one page (a layout choice the page cannot show, or a fact a frontmatter field could hold), theme rules that match no element on any page of the build, theme rules that style a block by its place among the page's blocks (`:first-of-type`, `h2 + p`), so moving content changes its look, theme selectors keyed on a page address or a folder name (they break when the page or folder is renamed), and the class names the theme invents that moss does not write, each marked as used in pages or nowhere (`theme_own_classes` in --json). --simplify lists a setting a page or the config sets that changed nothing in the build, a key every page of a folder sets to one value (write it once under cascade: in the folder home), one count wording written in several places (write it once as children_count under [site]), and settings equal to their default (`simplify` in --json). --all is accepted and ignored.",
+            args: "[<folder>] [--math] [--surface] [--simplify] [--templates] [--json]",
+            description: "Audit a folder. With no check named, all four run in one report; --json prints it as one object. The folder is built first when --surface or --simplify runs, since both read the build. Exits 1 when --surface or --simplify finds anything, and 0 otherwise. --math reports every $-span moss reads as an equation, so an imported corpus can be checked before publishing. Escape false positives as \\$. --surface lists markdown constructs a cleaner form could replace: every classed div, even on one page (a layout choice the page cannot show, or a fact a frontmatter field could hold), theme rules that match no element on any page of the build, theme rules that style a block by its place among the page's blocks (`:first-of-type`, `h2 + p`), so moving content changes its look, theme selectors keyed on a page address or a folder name (they break when the page or folder is renamed), and the class names the theme invents that moss does not write, each marked as used in pages or nowhere (`theme_own_classes` in --json). --simplify lists a setting a page or the config sets that changed nothing in the build, a key every page of a folder sets to one value (write it once under cascade: in the folder home), one count wording written in several places (write it once as children_count under [site]), and settings equal to their default (`simplify` in --json). --templates names a folder of dated pages that no template starts the next page in, and a template that names no folder and may be the one; like --math it never changes the exit code (`templates` in --json). --all is accepted and ignored.",
         },
         CliCommandInfo {
             name: "migrate",
@@ -641,13 +641,12 @@ mod tests {
         assert!(text.contains("--strict"), "flags missing from usage: {text}");
     }
 
-    /// `--watch` is refused without `--serve` (the refresh it drives goes out
-    /// through the preview server), so the usage must not offer it alone.
+    /// `--no-watch` only means something with `--serve`, so the usage nests it there.
     #[test]
-    fn build_help_nests_watch_under_serve() {
+    fn build_help_nests_no_watch_under_serve() {
         let text = help_for("build").expect("build is not self-handled");
-        assert!(text.contains("[--serve [--watch]]"), "usage offers --watch on its own: {text}");
-        assert!(text.contains("--watch, which only works with --serve"), "help does not say --watch needs --serve: {text}");
+        assert!(text.contains("[--serve [--no-watch]]"), "usage offers --no-watch on its own: {text}");
+        assert!(text.contains("unless --no-watch serves the build as it is"), "help does not explain --no-watch: {text}");
     }
 
     /// `--serve` has no port flag; the help must say how to move the start.

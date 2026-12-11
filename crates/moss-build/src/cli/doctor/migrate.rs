@@ -23,7 +23,8 @@
 //! The run without `--lift` also undoes what a release changed on purpose,
 //! so the site keeps the look it had: `series: true` where a folder's order
 //! alone drew previous and next links (`series.rs`), and bare `:::` lines that
-//! close nothing deleted (`stray_fences.rs`). It also writes the older
+//! close nothing deleted (`stray_fences.rs`). It writes a block opener in the
+//! form that replaced it (`old_forms.rs`), which builds the same, and the older
 //! spellings of the ordering field (`weight:`, `sort: weight`) as `order`
 //! (`order.rs`), which builds the same, and gives a country map without
 //! `shapes:` the borders moss drew while it carried its own (`borders.rs`).
@@ -37,6 +38,7 @@ mod import_sources;
 mod landscape;
 mod lift;
 mod list;
+mod old_forms;
 mod order;
 mod series;
 mod stray_fences;
@@ -282,7 +284,8 @@ fn migrate_with(folder: &Path, args: &Args, fetch: borders::Fetch) -> Result<Rep
     borders::install(folder, &report.borders).map_err(|e| format!("the borders could not be written into .moss/maps/: {e} — no page was changed"))?;
     write_all(folder, &mut report.changes, &mut report.skipped);
     if report.pack {
-        match crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), crate::build::place_map::embedded_stored()) {
+        let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).map_err(|e| e.to_string());
+        match stored.and_then(|stored| crate::build::place_map::install_landscape(&crate::moss_paths::MossPaths::new(folder), stored).map_err(|e| e.to_string())) {
             Ok(wrote) => report.pack = wrote,
             Err(e) => {
                 report.pack = false;
@@ -326,7 +329,7 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             let lang = crate::i18n::Language::from_code(lang.as_deref().unwrap_or("en")).unwrap_or(crate::i18n::Language::En);
             let format = moss_core::fields::PageFormat {
                 lang: lang.as_bcp47_attr(),
-                decimal: crate::build::components::field_text::decimal_mark(lang),
+                decimal: moss_core::fields::text::decimal_mark(lang),
             };
             let request = lift::LiftRequest { class, field, place };
             let plan = lift::plan(&request, &pages, &config_text, &decls, format)?;
@@ -376,6 +379,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             skipped.extend(series_skipped);
             let fences = stray_fences::plan(&texts_after(&pages, &changes));
             fold(&mut changes, fences);
+            let openers = old_forms::plan(&texts_after(&pages, &changes));
+            fold(&mut changes, openers);
             let (order, order_skipped) = order::plan(&texts_after(&pages, &changes));
             fold(&mut changes, order);
             skipped.extend(order_skipped);

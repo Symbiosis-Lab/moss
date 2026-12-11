@@ -1927,6 +1927,16 @@ fn grid_cols_alias_still_sets_columns_and_warns() {
 }
 
 #[test]
+fn the_note_on_an_old_grid_spelling_names_moss_migrate() {
+    let result = extract_shortcodes(":::grid {.summary}\n[A](a/)\n+++\n[B](b/)\n:::\n");
+    assert!(
+        result.advisories.iter().any(|w| w.contains(".summary") && w.contains("moss migrate")),
+        "expected the note to name moss migrate, got {:?}",
+        result.advisories
+    );
+}
+
+#[test]
 fn grid_per_line_wins_over_cols_but_cols_still_warns() {
     let md = ":::grid {cols=2 per-line=4}\ncell A\n+++\ncell B\n:::\n";
     let result = extract_shortcodes(md);
@@ -2545,22 +2555,6 @@ fn grid_label_without_scroll_still_parses() {
         Shortcode::Grid(g) => {
             assert!(!g.scroll);
             assert_eq!(g.label.as_deref(), Some("Ignored"));
-        }
-        other => panic!("expected Grid, got {other:?}"),
-    }
-}
-
-#[test]
-fn grid_with_summary_class_and_scroll_flag_parses_both() {
-    // Parsing keeps both facts; it is the BUILD-side `.summary` container
-    // swap (`apply_summary_grids`) that discards `scroll` by replacing the
-    // whole container. See `scroll_does_not_survive_the_summary_variant`
-    // in moss-build's grid_cells_tests.rs.
-    let md = ":::grid 3 {.summary scroll}\ncell\n:::\n";
-    match first_extracted(md) {
-        Shortcode::Grid(g) => {
-            assert!(g.scroll);
-            assert_eq!(g.classes, "summary");
         }
         other => panic!("expected Grid, got {other:?}"),
     }

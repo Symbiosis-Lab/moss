@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { ARTICLE_URL } from '../mock-site';
 
 // Regression gate for the "huge blank gap above the editor content" bug.

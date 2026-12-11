@@ -237,7 +237,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-list-axis",
                 values: &["date", "weight", "title"],
                 default: "title",
-                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
+                description: "Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis.",
             },
             DataAttr {
                 name: "data-list-holds",
@@ -269,6 +269,12 @@ const CORE: &[ComponentEntry] = &[
                 default: "",
                 description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it.",
             },
+            DataAttr {
+                name: "data-masonry",
+                values: &[],
+                default: "",
+                description: "Boolean presence flag: emitted on a `data-layout=\"grid\"` listing drawn with `children_style: masonry` or `style:masonry`. Where the browser supports `display: grid-lanes`, the cards pack into columns at their own heights, each cover at its picture's own shape, placed in reading order under the shortest column; elsewhere it is the plain grid, in the same order. Use `[data-masonry]` in CSS to restyle it.",
+            },
         ],
         example_html: r#"<div class="moss-cards-container">
   <div class="moss-cards" data-layout="grid" data-list-axis="date" data-list-holds="entries" data-list-folder="/reading/" data-list-has-covers>
@@ -279,7 +285,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
+        description: "A listing of child pages — auto-generated from a folder's children, or embedded with `![[folder/]]`. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.",
     },
     ComponentEntry {
         class: "moss-cards-container",
@@ -357,7 +363,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-shape",
                 values: &["grid", "list", "minimal"],
                 default: "",
-                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
+                description: "The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it.",
             },
             DataAttr {
                 name: "data-linkblog",
@@ -680,7 +686,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
+        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. With `card = \"kicker\"` it is drawn instead as the first child of the card's title, inside `.moss-card-kicker`, on a grid or summary card (a row has no slot for it), and no longer in the meta. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
     },
     ComponentEntry {
         class: "moss-credit-role",
@@ -702,7 +708,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Eyebrow / overline above the title inside `.moss-card`.",
+        description: "Eyebrow / overline above the title inside `.moss-card`. A declared field with `card = \"kicker\"` draws its `.moss-card-field` here as the first child of `.moss-card-title`, a block by default; `.moss-card-title > .moss-card-kicker { display: inline; }` runs it into the title's first line. On a card with action links it comes before the title link, never inside it.",
     },
     ComponentEntry {
         class: "moss-card-kicker-favicon",
@@ -1756,6 +1762,12 @@ const CORE: &[ComponentEntry] = &[
                 description: "Emitted from `rows=equal` (`:::grid 3 {rows=equal}`): the parts of the cards in a row (picture, title, text, whatever each holds) line up across it, each card spanning `--moss-grid-parts` tracks of the grid. Not honoured for a collage or a scroll row.",
             },
             DataAttr {
+                name: "data-beside",
+                values: &[],
+                default: "",
+                description: "Present when one cell takes the whole row at every width (`:::grid 1`, or a bare `:::grid`): a page's card, and a cell that opens with an uncaptioned picture, set the picture beside the words, `--moss-grid-beside` wide. Absent with `mid=`, `rows=equal`, a collage or a scroll row.",
+            },
+            DataAttr {
                 name: "data-columns-mid",
                 values: &["1", "2", "3", "4", "5", "6"],
                 default: "",
@@ -1774,7 +1786,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: ":::grid 2\nLeft cell\n+++\nRight cell\n:::\n",
         status: Status::Confirmed,
         since: "0",
-        description: "The container of a `:::grid`. Two words on the fence change what moss draws. `no-cards` sets `data-kind` on its cells. `summary` draws a listing instead, `.moss-cards-container > .moss-cards[data-layout=\"list\"]`, so no `.moss-grid` reaches the page and a column count or `scroll` on the same fence is ignored. `data-width` is the grid's width; `data-scroll` marks a scrolling row.",
+        description: "The container of a `:::grid`. `no-cards` on the fence sets `data-kind` on its cells. With one cell to a row, `data-beside` sets each card's picture beside its words, so hand-picked page links read like a summary listing. `data-width` is the grid's width; `data-scroll` marks a scrolling row.",
     },
     ComponentEntry {
         class: "moss-grid-card",

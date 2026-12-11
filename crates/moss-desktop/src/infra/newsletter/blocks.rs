@@ -124,7 +124,7 @@ fn resolve_urls_in_block(block: &mut Block, base: &UrlBase) {
                 resolve_urls_in_inlines(cap, base);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) | Block::Shortcode(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) | Block::Shortcode(_) => {}
     }
 }
 
@@ -455,7 +455,7 @@ fn render_email_block(block: &Block, state: &mut EmailHtmlState, out: &mut Strin
             // `expand_recent_then_strip` — never reached.
         }
         // Where a block was written; an email has no source to point back to.
-        Block::SourceMark { .. } => {}
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::ThematicBreak => {
             out.push_str(r#"<hr style="border: none; border-top: 1px solid #eee; margin: 24px 0;">"#);
             out.push('\n');
@@ -489,7 +489,7 @@ fn render_email_block(block: &Block, state: &mut EmailHtmlState, out: &mut Strin
             }
         }
         // Draws nothing, and an email is parsed without source lines, so none is here.
-        Block::SourceMark { .. } => {}
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::Other(_) => {
             // Raw HTML passthrough — dropped for email-client safety.
         }

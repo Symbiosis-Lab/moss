@@ -68,6 +68,39 @@ fn lift_apply_saves_a_version_holding_the_old_pages_then_writes() {
 }
 
 #[test]
+fn an_old_grid_spelling_is_listed_by_a_dry_run_and_apply_saves_a_version_first() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\n");
+    let before = "---\ntitle: Home\nuid: \"a1b2c3d7\"\n---\n\n:::grid {.summary}\n[Pier 1](piers/p1/)\n+++\n[Pier 2](piers/p2/)\n:::\n";
+    write(&root, "index.md", before);
+    write(&root, "piers/p1.md", "---\ntitle: Pier 1\nuid: \"a1b2c3d8\"\n---\nText.\n");
+    write(&root, "piers/p2.md", "---\ntitle: Pier 2\nuid: \"a1b2c3d9\"\n---\nText.\n");
+
+    let o = migrate(&root, &home, &["--json"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let report: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("stdout is one JSON value");
+    assert!(report["changes"].to_string().contains("index.md"), "{report}");
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before, "a dry run writes nothing");
+
+    let o = migrate(&root, &home, &["--apply", "--json"]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let report: serde_json::Value = serde_json::from_str(&stdout(&o)).expect("stdout is one JSON value");
+    let id = report["saved_version"].as_str().expect("a saved version").to_string();
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before.replace("{.summary}", "1"));
+
+    let restored = Command::new(MOSS)
+        .current_dir(&root)
+        .args(["history", "index.md", "--restore", "--at", &id])
+        .env("MOSS_HOME", &home)
+        .output()
+        .unwrap();
+    assert!(restored.status.success(), "{}", String::from_utf8_lossy(&restored.stderr));
+    assert_eq!(std::fs::read_to_string(root.join("index.md")).unwrap(), before);
+}
+
+#[test]
 fn a_usage_error_under_json_is_json() {
     let tmp = tempfile::tempdir().unwrap();
     let o = migrate(tmp.path(), tmp.path(), &["--lift", "x", "--json"]);

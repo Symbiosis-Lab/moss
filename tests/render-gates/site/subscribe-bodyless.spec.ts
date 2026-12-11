@@ -78,9 +78,9 @@ async function submit(page: Page, url = '/'): Promise<void> {
 // With scripts off, the form posts natively. The host answers in JSON, so
 // the reader lands on that body as a page: subscribed when no check is asked,
 // and a bare `need_captcha` refusal when one is.
-test('with scripts off the form posts the address itself, and the host answers in JSON', async ({ browser }) => {
+test('with scripts off the form posts the address itself, and the host answers in JSON', async ({ holder }) => {
   for (const [answer, says] of [[OK, 'confirmationSent'], [CHECK, 'need_captcha']] as const) {
-    const context = await browser.newContext({ javaScriptEnabled: false });
+    const context = await holder.newContext({ javaScriptEnabled: false });
     const page = await newPage(context);
     const posts = await serve(context, always(answer));
     await submit(page);

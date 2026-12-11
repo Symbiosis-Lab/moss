@@ -96,8 +96,8 @@ const BLOCKS: Array<[string, string, string?]> = [
 for (const [name, body, contentWidth] of BLOCKS) {
   for (const [vw, vh] of VIEWPORTS) {
     for (const scale of [1, 2]) {
-      test(`a picture in ${name} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width`, async ({ browser }) => {
-        const ctx = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
+      test(`a picture in ${name} at ${vw}x${vh}@${scale}x fetches a rung covering its drawn width`, async ({ holder }) => {
+        const ctx = await holder.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: scale });
         const { picked, need } = await fetchVsBox(await newPage(ctx), body, contentWidth);
         await ctx.close();
         expect(picked).toBeGreaterThanOrEqual(need - STEP);
@@ -121,16 +121,16 @@ const SHORT: Array<[string, string, number, string?]> = [
   ['the default column on a full page', picture('pic', column), 1920, 'full'],
 ];
 for (const [name, body, vw, contentWidth] of SHORT) {
-  test(`${name} falls short at ${vw}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: vw, height: 1080 } });
+  test(`${name} falls short at ${vw}`, async ({ holder }) => {
+    const ctx = await holder.newContext({ viewport: { width: vw, height: 1080 } });
     const { picked, need } = await fetchVsBox(await newPage(ctx), body, contentWidth);
     await ctx.close();
     expect(picked).toBeLessThan(need - STEP);
   });
 }
 
-test('a small collage tile does not fetch a file as wide as the band', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+test('a small collage tile does not fetch a file as wide as the band', async ({ holder }) => {
+  const ctx = await holder.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
   const { picked, need } = await fetchVsBox(await newPage(ctx), collage(GOLDEN.grid2, 1));
   await ctx.close();
   expect(picked).toBeGreaterThanOrEqual(need - STEP);
@@ -151,16 +151,16 @@ async function edges(p: Page, theme: string) {
 }
 
 for (const vw of [1280, 390]) {
-  test(`the nav's edges are the band's at ${vw}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: vw, height: 800 } });
+  test(`the nav's edges are the band's at ${vw}`, async ({ holder }) => {
+    const ctx = await holder.newContext({ viewport: { width: vw, height: 800 } });
     const { nav, band } = await edges(await newPage(ctx), '');
     await ctx.close();
     expect(nav).toEqual(band);
   });
 }
 
-test('--moss-nav-width alone sets the nav\'s width', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+test('--moss-nav-width alone sets the nav\'s width', async ({ holder }) => {
+  const ctx = await holder.newContext({ viewport: { width: 1280, height: 800 } });
   const { navBox } = await edges(await newPage(ctx), ':root { --moss-nav-width: 60rem; }');
   await ctx.close();
   expect(navBox.right - navBox.left).toBe(960);

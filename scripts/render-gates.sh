@@ -73,6 +73,7 @@ GATES_BUILD=(
   link-card-cover-slot
   grid-tile-scope
   nav-mobile
+  nav-menu-sheet
   nav-submenu
   grid-mobile-collapse
   collage
@@ -80,6 +81,7 @@ GATES_BUILD=(
   card-cover-auto
   lead-listing
   poster-listing
+  masonry-listing
   listing-picture-strip
   listing-rows
   stream-listing

@@ -25,6 +25,7 @@ fn casper() -> StyleFacts {
         body_family: family("-apple-system", "sans-serif"),
         heading_family: family("-apple-system", "sans-serif"),
         mono_family: family("monospace", "monospace"),
+        reading_family: None,
         light: Colours { text: c("#15171a"), background: c("#ffffff"), link: c("#15171a"), accent: c("#ff1a75"), muted: c("#979797") },
         dark: None,
         base_size_px: Some(16.0),
@@ -76,6 +77,26 @@ fn a_dark_scheme_writes_a_dark_value_for_every_light_colour_written() {
     );
     assert!(out.css().contains(":root[data-theme=\"dark\"] {\n  --moss-color-text: rgba(255, 255, 255, 0.75);"), "{}", out.css());
     assert!(lint_theme_css(&out.css(), ColorScheme::Auto).is_empty(), "{:?}", lint_theme_css(&out.css(), ColorScheme::Auto));
+}
+
+#[test]
+fn a_reading_face_is_written_only_when_the_source_has_one() {
+    let facts = StyleFacts { body_family: family("Poppins", "sans-serif"), reading_family: family("Lab Mono", "monospace"), ..Default::default() };
+    let out = map(&facts, &registry());
+    let reading = out.light.iter().find(|(t, _)| t == "--moss-font-reading").map(|(_, v)| v.as_str());
+    assert!(reading.is_some_and(|v| v.starts_with("'Lab Mono', ui-monospace,")), "{out:?}");
+    assert!(out.han.iter().any(|(t, v)| t == "--moss-font-reading" && v.starts_with("'Lab Mono', ")), "{out:?}");
+    assert!(out.families.contains(&"Lab Mono".to_string()), "its font file is copied: {out:?}");
+
+    let sans_body = map(&casper(), &registry());
+    assert!(!sans_body.light.iter().chain(&sans_body.han).any(|(t, _)| t == "--moss-font-reading"), "Casper's sans-body setting: {sans_body:?}");
+    let serif_text = map(&StyleFacts { reading_family: family("Georgia", "serif"), ..casper() }, &registry());
+    let heading_stack = moss_core::contract::tokens::find_token(&registry(), "moss-font-heading").unwrap().0.to_string();
+    assert_eq!(
+        serif_text.light.iter().find(|(t, _)| t == "--moss-font-reading").map(|(_, v)| v.clone()),
+        Some(format!("'Georgia', {heading_stack}")),
+        "Casper's default serif text, in front of moss's serif stack",
+    );
 }
 
 #[test]

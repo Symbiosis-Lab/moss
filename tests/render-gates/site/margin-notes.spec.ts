@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 
 // Where a float lands is a live-layout question, and the margin notes are made
 // by the site script, so this builds a real site and measures it.

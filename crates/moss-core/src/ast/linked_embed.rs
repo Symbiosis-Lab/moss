@@ -399,7 +399,7 @@ impl Restore<'_> {
             }
             // A shortcode's cells were parsed by their own `parse_document`
             // call and restored there.
-            Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } => {}
+            Block::Shortcode(_) | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) => {}
         }
     }
 

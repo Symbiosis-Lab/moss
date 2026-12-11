@@ -22,10 +22,9 @@ use std::time::{Duration, Instant};
 
 use rquickjs::{Context, Function, Runtime};
 
-/// The pele release embedded in this binary and the SHA-256 of its bundle,
-/// written by `scripts/pele/update.mjs`.
+/// The pele release this binary reads and the SHA-256 of its bundle,
+/// written by `scripts/pele/update.mjs`. The bundle itself is the `pele` data pack.
 const PIN: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/pin.txt"));
-const BUNDLE_BROTLI: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/pele.global.js.br"));
 /// pele's licence, loaded with the bundle so every copy of it carries it.
 const NOTICE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/NOTICE"));
 
@@ -124,9 +123,10 @@ pub(super) fn pinned_sha256() -> &'static str {
     PIN.split_whitespace().nth(1).unwrap_or("")
 }
 
-pub(super) fn bundle_source() -> std::io::Result<Vec<u8>> {
+pub(super) fn bundle_source() -> Result<Vec<u8>, EngineError> {
     let mut out = Vec::new();
-    brotli::BrotliDecompress(&mut std::io::Cursor::new(BUNDLE_BROTLI), &mut out)?;
+    let stored = crate::infra::packs::get(crate::infra::packs::Pack::Pele).map_err(EngineError::Pack)?;
+    brotli::BrotliDecompress(&mut std::io::Cursor::new(stored), &mut out).map_err(|e| EngineError::Engine(format!("unpack pele: {e}")))?;
     Ok(out)
 }
 
@@ -166,6 +166,8 @@ pub(crate) enum EngineError {
     TimedOut,
     /// The engine could not be reached or failed outside the renderer.
     Engine(String),
+    /// The pele pack is missing or damaged: a broken install, which stops the build.
+    Pack(crate::infra::packs::PackError),
 }
 
 enum Job {
@@ -240,7 +242,9 @@ impl Engine {
         let watch = deadline.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || watch.get().is_some_and(|t| Instant::now() > t))));
         let context = Context::full(&runtime).map_err(|e| fail("create a context", e))?;
-        let bundle = bundle_source().map_err(|e| EngineError::Engine(format!("unpack pele: {e}")))?;
+        let bundle = bundle_source()?;
+        // Diagram pictures and PNGs are set in Inter; a broken pack stops the build here, not later.
+        crate::build::page::og_card::inter_faces().map_err(EngineError::Pack)?;
         let mut source = format!("/*\n{NOTICE}*/\n").into_bytes();
         source.extend(bundle);
         let glue = GLUE.replace("__OPTIONS__", &options());

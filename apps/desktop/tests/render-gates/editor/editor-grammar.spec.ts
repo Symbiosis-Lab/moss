@@ -8,7 +8,7 @@
  *   npx playwright test -c playwright/create-menu.config.ts editor-grammar
  *   GRAMMAR_WRITE=1 npx playwright test -c playwright/create-menu.config.ts editor-grammar --project=chromium
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, newPage, type Page } from '../../support/browser-test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,9 +65,9 @@ async function readAll(page: Page, site: boolean) {
   return out;
 }
 
-test('the grammar file is what the menus offer, in a site and in a plain folder', async ({ page, browser }) => {
+test('the grammar file is what the menus offer, in a site and in a plain folder', async ({ page, holder }) => {
   const inSite = await readAll(page, true);
-  const other = await browser.newPage();
+  const other = await newPage(await holder.newContext());
   const inFolder = await readAll(other, false);
   await other.close();
   const grammar = {

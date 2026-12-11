@@ -160,10 +160,12 @@ impl BuildArgs {
     pub fn parse_in(args: &[String], cwd: &std::path::Path) -> Result<BuildArgs, String> {
         let mut folder: Option<&str> = None;
         let mut flags = BuildFlags::default();
+        let mut no_watch = false;
         for arg in args {
             match arg.as_str() {
                 "--serve" => flags.serve = true,
                 "--watch" => flags.watch = true,
+                "--no-watch" => no_watch = true,
                 "--strict" => flags.strict = true,
                 "--json" => flags.json = true,
                 "--wait-plugins" => flags.wait_plugins = true,
@@ -195,6 +197,11 @@ impl BuildArgs {
                 usage()
             ));
         }
+        if flags.watch && no_watch {
+            return Err(format!("error: --watch and --no-watch contradict each other\n{}", usage()));
+        }
+        // A preview that never shows an edit is wrong by default.
+        flags.watch |= flags.serve && !no_watch;
         if flags.json && flags.serve {
             return Err(format!("error: --json reports a build that ends; drop --serve\n{}", usage()));
         }
@@ -361,8 +368,8 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
             // a variant that is still encoding.
             let assets = host.services.assets.clone();
             // Standing by for an existing owner only makes sense for a
-            // long-lived watcher: a one-shot build would just exit right
-            // after anyway, so `--serve` alone refuses.
+            // long-lived watcher; `--no-watch` serves one fixed build, which
+            // refuses instead.
             let on_conflict = if run.flags.watch { serve::ownership::OnConflict::StandBy } else { serve::ownership::OnConflict::Refuse };
             let yield_notify = yield_requested.clone();
             let host_serve = std::mem::take(&mut run.serve);
@@ -576,9 +583,18 @@ mod build_args_tests {
     }
 
     #[test]
-    fn serve_without_watch_parses() {
+    fn serve_alone_watches() {
         let parsed = BuildArgs::parse(&args(&["site", "--serve"])).unwrap();
+        assert!(parsed.flags.watch);
+        assert!(parsed.flags.serve);
+    }
+
+    #[test]
+    fn no_watch_serves_a_fixed_build() {
+        let parsed = BuildArgs::parse(&args(&["site", "--serve", "--no-watch"])).unwrap();
         assert!(!parsed.flags.watch);
         assert!(parsed.flags.serve);
+        let err = BuildArgs::parse(&args(&["site", "--serve", "--watch", "--no-watch"])).unwrap_err();
+        assert!(err.contains("contradict"), "{err}");
     }
 }

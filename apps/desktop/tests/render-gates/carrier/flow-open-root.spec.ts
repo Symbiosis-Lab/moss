@@ -1,5 +1,5 @@
 /** FALSIFIER — opening the editor at the site root shows the real home page's source, over the browser carrier. */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { startFlowServer, stopFlowServer, md, type Server } from './flow-harness';
 
 let server: Server;

@@ -143,6 +143,8 @@ pub struct GridEmission {
     pub classes: String,
     /// `:::grid {collage}` with a count the collage takes.
     pub collage: bool,
+    /// [`GridShortcode::is_one_per_row`].
+    pub one_per_row: bool,
     /// `{rows=equal}`, which [`GridParts::assemble`] counts the cards' parts for.
     pub equal_rows: bool,
     /// The `sizes=` a card's cover takes in one of this grid's cells.
@@ -204,18 +206,6 @@ impl GridEmission {
     /// `grid_opener.contains("no-cards")` substring test could not tell apart.
     pub fn no_cards(&self) -> bool {
         self.classes.split_whitespace().any(|c| c == "no-cards")
-    }
-
-    /// True when the author asked for SUMMARY cards with `{summary}` (the
-    /// extractor files the flag as this class, so `{.summary}` reads the same).
-    ///
-    /// Read the same way `no_cards` is — token-exact, off the typed class
-    /// list — because fence classes are one vocabulary, not a grab bag of
-    /// ad-hoc string tests. The variant replaces the grid's whole container
-    /// (see `render::grid_cells::apply_summary_grids`), so nothing downstream
-    /// reads this off the emitted opener.
-    pub fn summary(&self) -> bool {
-        self.classes.split_whitespace().any(|c| c == "summary")
     }
 }
 
@@ -683,7 +673,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             flush(&mut buf, &mut segments);
             let mut render = |at: usize| {
                 let mut html = String::new();
-                let meta = doc.block_meta.get(at).copied().unwrap_or_default();
+                let meta = doc.block_meta.get(at).cloned().unwrap_or_default();
                 moss_core::ast::render_block_with_meta(hooks, &mut html, &doc.blocks[at], &meta, &doc.source_files, &mut fnotes);
                 html
             };
@@ -691,7 +681,7 @@ pub fn render_segmented<H: SegmentHooks + ?Sized>(doc: &Document, hooks: &H) -> 
             section_until = end;
             continue;
         }
-        let meta = doc.block_meta.get(i).copied().unwrap_or_default();
+        let meta = doc.block_meta.get(i).cloned().unwrap_or_default();
         match block {
             Block::Shortcode(Shortcode::Grid(args)) => {
                 flush(&mut buf, &mut segments);
@@ -789,6 +779,7 @@ fn emission(args: &GridShortcode, parts: GridParts) -> GridEmission {
         open_tag: parts.open_tag,
         classes: args.classes.clone(),
         collage: args.is_collage(),
+        one_per_row: args.is_one_per_row(),
         equal_rows: parts.equal_rows,
         cell_sizes: args.cell_sizes(),
         cells: args

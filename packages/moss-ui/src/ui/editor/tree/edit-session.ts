@@ -22,6 +22,7 @@ import {
   siblingPath, childPath, parentDirOf, baseName, fileDisplayParts,
 } from '../path-domain';
 import type { EntryRegistry, EntryId, EntryRecord } from '../entry-registry';
+import type { PendingRenames } from '../session/pending-renames';
 import { remapActivePathForRename, reanchorAfterMove, withAnchor, type TreeView } from './model';
 import type { EditGate, EditSession, CreateSession } from './edit-gate';
 import { createOneFile, type NewFileInput, type TreeRefresh, type CommandResult, type ListedNode } from './refresh';
@@ -66,8 +67,8 @@ export interface EditSessionHost {
   carriesSelfNamedHome(path: string): boolean;
   /** The open documents: the pending save a rename flushes first, the rename itself, and the open file following its path. */
   readonly documents: Documents;
-  /** Freeze/unfreeze the open buffer for a commit's duration — see `EditorCommitHooks` (controller.ts). */
-  setEditorCommitLock(locked: boolean): void;
+  /** The moves in flight: a commit runs inside `during` — see `EditorCommitHooks` (controller.ts). */
+  moves(): PendingRenames;
   /** Re-parse the active file from disk once a commit (or its undo) completes — see `EditorCommitHooks` (controller.ts). */
   reloadActiveFileFromDisk(): Promise<void>;
 }
@@ -197,7 +198,7 @@ export class TreeEditSession {
     // EVERY rename or it is worse than no rule: a cross-parent move still
     // dispatches first, so an in-place rename must too, or the next author
     // gets opposite answers from the same handler.
-    if (isActive) this.host.documents.retarget(oldPath, newPath, 'done');
+    if (isActive) this.host.documents.retarget(oldPath, newPath);
     this.host.registry().rename(oldPath, newPath);
     this.host.update(v => withAnchor(v, remapActivePathForRename(v.anchor, oldPath, newPath)));
     this.host.render();
@@ -280,8 +281,8 @@ export class TreeEditSession {
    * `renameThroughTree` (the CM6 heading rename, the tests). Both paths are
    * project-root-relative here. The order is load-bearing:
    *
-   *   1. `dispatchRenameStarting` (active file only) — editor-main registers
-   *      the pending pair so the watcher's file-changed echo is silenced.
+   *   1. The whole flow runs inside `moves.during`, which records the pair so
+   *      the watcher's file-changed echo is silenced and holds the buffer.
    *   2. Predict: an in-place rename is applied and painted before the IPC.
    *   3. `renameEntryWithRefs`, serialized through the gate; a failure rolls
    *      the prediction back against what disk really holds.
@@ -301,19 +302,11 @@ export class TreeEditSession {
    */
   private async commitRename(oldPath: string, newPath: string, via?: RenameVia): Promise<void> {
     const { host } = this;
-    // Locked BEFORE the flush below, not after — a keystroke landing while
-    // flushPendingSave's own IPC is still in flight would otherwise arm a
-    // fresh autosave debounce that nothing then cancels, and it can fire
-    // mid-rewrite (or after the reload, over the reloaded content) and
-    // clobber this rename's own rewrite with whatever the buffer held before
-    // the flush. The lock therefore wraps the
-    // WHOLE commit rather than just the backend round trip, so every throw
-    // path below — a name collision, a failed flush, a rejected IPC call —
-    // still reaches the `finally` and unlocks; see EditorCommitHooks
-    // (controller.ts).
-    host.setEditorCommitLock(true);
-    let result: CommandResult<RenameToastSummary>;
-    try {
+    // The span opens BEFORE the flush: a keystroke landing while the flush's
+    // own IPC is in flight would arm an autosave nothing then cancels, and it
+    // could clobber this rename's rewrite. Every throw below, a name
+    // collision, a failed flush or a rejected command, still closes it.
+    const result = await host.moves().during([{ from: oldPath, to: newPath }], async () => {
       // The planner reads the CURRENT bytes on disk (plan_moves/
       // apply_planned_moves); an unflushed edit in the open buffer is
       // invisible to it, and a debounced autosave landing after the rename
@@ -361,8 +354,6 @@ export class TreeEditSession {
         }
       }
 
-      const settle = isActive ? host.documents.retarget(oldPath, newPath, 'starting') : () => {};
-
       // PREDICT. `rename_entry_with_refs` renames the file in its first line and
       // then spends the rest of its time walking every .md in the vault
       // rewriting links to it. None of that is information this UI needs, so an
@@ -383,24 +374,18 @@ export class TreeEditSession {
         toAbsolute(oldPath, host.projectRoot()),
         toAbsolute(newPath, host.projectRoot()),
       ));
+      let result: CommandResult<RenameToastSummary>;
       try {
         if (predict) this.applyRenameLocally(oldPath, newPath, isActive);
-        // Unpredicted, a tree refresh can list the destination mid-command,
-        // so the move is applied before its record closes.
-        result = await (predict ? commit() : registry.duringMove([{ from: oldPath, to: newPath }], async () => {
-          const r = await commit();
-          if (r.status === 'ok') {
-            if (isActive) host.documents.retarget(oldPath, newPath, 'done');
-            registry.rename(oldPath, newPath);
-          }
-          return r;
-        }));
+        result = await commit();
+        if (!predict && result.status === 'ok') {
+          if (isActive) host.documents.retarget(oldPath, newPath);
+          registry.rename(oldPath, newPath);
+        }
       } catch (err) {
         // ROLL BACK. A prediction with no rollback is a lie the user cannot see.
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
         throw err;
-      } finally {
-        settle();
       }
       if (result.status !== 'ok') {
         if (predict) await this.rollbackRename(oldPath, newPath, isActive);
@@ -423,9 +408,8 @@ export class TreeEditSession {
       await host.reloadActiveFileFromDisk();
 
       if (isActive) this.broadcastRenameComplete(oldPath, newPath);
-    } finally {
-      host.setEditorCommitLock(false);
-    }
+      return result;
+    }, (r) => r.status === 'ok');
 
     const summary = result.data;
     if (via) return via.onDone(summary);
@@ -452,7 +436,7 @@ export class TreeEditSession {
       broadcastRenameComplete: (a, b) => this.broadcastRenameComplete(a, b),
       refresh: { refreshTree: () => host.refresh.refreshTree() },
       reanchor: (moved) => host.update(v => reanchorAfterMove(v, moved)),
-      setEditorCommitLock: (locked) => host.setEditorCommitLock(locked),
+      moves: () => host.moves(),
       reloadActiveFileFromDisk: () => host.reloadActiveFileFromDisk(),
       undoRename: (undoId) => host.commands.undoRename(undoId),
     };

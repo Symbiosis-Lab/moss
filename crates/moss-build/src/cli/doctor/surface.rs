@@ -315,12 +315,20 @@ pub(super) fn to_json(report: &SurfaceReport) -> serde_json::Value {
     })
 }
 
+/// The guide sections the findings enforce, as `moss guide` arguments.
+const PAGES_STAY_PLAIN: &[&str] = &["Pages stay plain"];
+const STYLE_BY_CONTENT: &[&str] = &["authoring", "Style by what the content is, before adding a class"];
+const READABLE_STYLESHEET: &[&str] = &["authoring", "Keep the theme stylesheet readable"];
+const BUILDING_BLOCK: &[&str] = &["authoring", "Style a building block once"];
+#[cfg(test)]
+pub(super) const GUIDE_SECTIONS: [&[&str]; 4] = [PAGES_STAY_PLAIN, STYLE_BY_CONTENT, READABLE_STYLESHEET, BUILDING_BLOCK];
+
 pub(super) fn render_text(report: &SurfaceReport) -> String {
     let mut out = String::new();
     if report.classed_divs.is_empty() {
         out.push_str("No page has a classed div.\n");
     } else {
-        out.push_str("Every classed div, by the pages it is on:\n");
+        out.push_str(&format!("Every classed div, by the pages it is on ({}):\n", super::guide_ref(PAGES_STAY_PLAIN)));
         let class_width = report
             .classed_divs
             .iter()
@@ -359,7 +367,7 @@ pub(super) fn render_text(report: &SurfaceReport) -> String {
     if report.address_selectors.is_empty() {
         out.push_str("No theme selector is keyed on a page address.\n");
     } else {
-        out.push_str("Theme selectors keyed on a page address — they break when the page or folder is renamed:\n");
+        out.push_str(&format!("Theme selectors keyed on a page address — they break when the page or folder is renamed ({}):\n", super::guide_ref(PAGES_STAY_PLAIN)));
         let loc_of = |s: &AddressSelector| format!("{}:{}", s.path, s.line);
         let loc_width = report.address_selectors.iter().map(|s| loc_of(s).chars().count()).max().unwrap_or(0);
         for s in &report.address_selectors {
@@ -395,15 +403,14 @@ fn render_page_markup(found: &[PageMarkup], out: &mut String) {
         return;
     }
     for (kind, heading) in [
-        (MarkupKind::ClassSpan, "`{.class}` in pages — moss prints it as text; a frontmatter field or moss's own markup can carry it:"),
-        (MarkupKind::RawHtml, "Raw HTML blocks in pages — the theme and the editor cannot reach them; Markdown or a typed block can:"),
+        (MarkupKind::ClassSpan, "`{.class}` in pages — moss prints it as text; a frontmatter field or moss's own markup can carry it"),
+        (MarkupKind::RawHtml, "Raw HTML blocks in pages — the theme and the editor cannot reach them; Markdown or a typed block can"),
     ] {
         let of_kind: Vec<&PageMarkup> = found.iter().filter(|m| m.kind == kind).collect();
         if of_kind.is_empty() {
             continue;
         }
-        out.push_str(heading);
-        out.push('\n');
+        out.push_str(&format!("{heading} ({}):\n", super::guide_ref(PAGES_STAY_PLAIN)));
         let loc = |m: &PageMarkup| format!("{}:{}", m.path, m.line);
         let width = of_kind.iter().map(|m| loc(m).chars().count()).max().unwrap_or(0);
         for m in of_kind {
@@ -419,8 +426,9 @@ fn render_own_classes(classes: &[OwnClass], out: &mut String) {
         return;
     }
     out.push_str(&format!(
-        "Classes the theme names that moss does not write ({}) — a theme can style by structure and by moss's own classes instead:\n",
-        classes.len()
+        "Classes the theme names that moss does not write ({}) — a theme can style by structure and by moss's own classes instead ({}):\n",
+        classes.len(),
+        super::guide_ref(STYLE_BY_CONTENT)
     ));
     let loc_of = |c: &OwnClass| format!("{}:{}", c.defined.0, c.defined.1);
     let name_width = classes.iter().map(|c| c.class.chars().count() + 1).max().unwrap_or(0);
@@ -442,14 +450,14 @@ fn render_order_rules(found: &OrderRules, out: &mut String) {
     if findings.is_empty() {
         out.push_str("No theme rule styles a block by its place on the page.\n");
     } else {
-        out.push_str("Theme rules that style a block by its place among the page's blocks — moving content changes how it looks; key them on what the block is, or put the blocks in a :::grid:\n");
+        out.push_str(&format!("Theme rules that style a block by its place among the page's blocks — moving content changes how it looks; key them on what the block is, or put the blocks in a :::grid ({}):\n", super::guide_ref(STYLE_BY_CONTENT)));
         for r in findings {
             let pages = r.pages.filter(|n| *n > 0).map_or_else(String::new, |n| format!("  ({})", pages_text(n)));
             out.push_str(&format!("  {:<width$}  {}{pages}\n", loc(r), r.selector));
         }
     }
     if !unmatched.is_empty() {
-        out.push_str("Theme rules that read a position and could not be matched against the pages:\n");
+        out.push_str(&format!("Theme rules that read a position and could not be matched against the pages ({}):\n", super::guide_ref(STYLE_BY_CONTENT)));
         for r in unmatched {
             out.push_str(&format!("  {:<width$}  {}\n", loc(r), r.selector));
         }
@@ -476,25 +484,25 @@ fn render_theme_rules(rules: &ThemeRules, out: &mut String) {
     if dead.is_empty() {
         out.push_str(&format!("Every theme rule matches an element in the last build ({}).\n", pages_text(*pages)));
     } else {
-        out.push_str(&format!("Theme rules that match nothing in the last build ({}) — they style no element on any page:\n", pages_text(*pages)));
+        out.push_str(&format!("Theme rules that match nothing in the last build ({}) — they style no element on any page ({}):\n", pages_text(*pages), super::guide_ref(READABLE_STYLESHEET)));
         for r in &dead {
             out.push_str(&format!("  {:<width$}  {}\n", loc(r), r.selector));
         }
     }
     if !scripted.is_empty() {
-        out.push_str("Theme rules that match nothing in the built HTML but name something a script mentions — they may apply once it runs:\n");
+        out.push_str(&format!("Theme rules that match nothing in the built HTML but name something a script mentions — they may apply once it runs ({}):\n", super::guide_ref(READABLE_STYLESHEET)));
         for r in &scripted {
             out.push_str(&format!("  {:<width$}  {}  (script mentions {})\n", loc(r), r.selector, r.scripted.join(", ")));
         }
     }
     if !listing.is_empty() {
-        out.push_str("Theme rules that match nothing in the built HTML but name a folder listing's class, which a date or a draft can empty on the day of the build:\n");
+        out.push_str(&format!("Theme rules that match nothing in the built HTML but name a folder listing's class, which a date or a draft can empty on the day of the build ({}):\n", super::guide_ref(READABLE_STYLESHEET)));
         for r in &listing {
             out.push_str(&format!("  {:<width$}  {}  (listing class {})\n", loc(r), r.selector, r.listing.join(", ")));
         }
     }
     if !partial.is_empty() {
-        out.push_str("Card rules that miss some cards; select the card by its own attributes, as .moss-card[data-shape=list]:\n");
+        out.push_str(&format!("Card rules that miss some cards; select the card by its own attributes, as .moss-card[data-shape=list] ({}):\n", super::guide_ref(BUILDING_BLOCK)));
         let width = partial.iter().map(|r| format!("{}:{}", r.path, r.line).chars().count()).max().unwrap_or(0);
         for r in partial {
             out.push_str(&format!("  {:<width$}  {}  (reaches {} of {}; first missed on {})\n", format!("{}:{}", r.path, r.line), r.selector, r.reached, r.carried, r.first_missed));
@@ -556,6 +564,14 @@ mod tests {
         assert!(text.starts_with("Every classed div"));
         assert!(text.contains(" 1 page  "), "{text}");
         assert_eq!(to_json(&report)["min_pages"], 1);
+    }
+
+    #[test]
+    fn each_finding_names_the_guide_section_it_enforces() {
+        let text = render_text(&audit(fixture().path()));
+        let plain = super::super::guide_ref(PAGES_STAY_PLAIN);
+        assert!(text.contains(&format!("Every classed div, by the pages it is on ({plain}):")), "{text}");
+        assert!(text.contains(&format!("renamed ({plain}):")), "{text}");
     }
 
     #[test]

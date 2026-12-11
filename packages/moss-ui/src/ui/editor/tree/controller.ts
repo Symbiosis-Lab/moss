@@ -94,6 +94,7 @@
 
 import { host as uiHost, type Documents } from "../../host";
 import { sessionDocuments } from '../session/documents';
+import { PendingRenames } from '../session/pending-renames';
 import { engine } from '../../engine';
 import { info as logInfo } from "../../log";
 import { EntryRegistry, type EntryId, type EntryRecord } from '../entry-registry';
@@ -190,10 +191,11 @@ export interface EditorCommitHooks {
    *  debounced autosave landing AFTER the rename would overwrite its own
    *  file's just-rewritten links with the stale pre-flush bytes. */
   flushPendingSave(): Promise<unknown>;
-  /** Freeze/unfreeze the open buffer for the commit's duration — closes the
-   *  window AFTER flushPendingSave where new typing could re-dirty it and
-   *  have a later autosave overwrite the commit's own rewrite. */
-  setEditorCommitLock(locked: boolean): void;
+  /** The moves moss has in flight. A commit runs inside `during`, whose open
+   *  span is what freezes the open buffer: the window AFTER flushPendingSave
+   *  where new typing could re-dirty it and have a later autosave overwrite
+   *  the commit's own rewrite. */
+  readonly moves: PendingRenames;
   /** Re-parse the active file from disk once the commit (or its undo)
    *  completes — the backend may have rewritten the open file's own content
    *  (a rebased link) or another open page's incoming links, and the rename
@@ -201,11 +203,11 @@ export interface EditorCommitHooks {
   reloadActiveFileFromDisk(): Promise<void>;
 }
 
-const NOOP_EDITOR_COMMIT_HOOKS: EditorCommitHooks = {
+const noopEditorCommitHooks = (): EditorCommitHooks => ({
   flushPendingSave: async () => {},
-  setEditorCommitLock: () => {},
+  moves: new PendingRenames(),
   reloadActiveFileFromDisk: async () => {},
-};
+});
 
 export class FileTree {
   private readonly registry: EntryRegistry;
@@ -215,7 +217,7 @@ export class FileTree {
   constructor(registry: EntryRegistry, fileEvents?: FileEventsCoordinator, editorCommitHooks?: EditorCommitHooks) {
     this.registry = registry;
     this.fileEvents = fileEvents;
-    this.editorCommitHooks = editorCommitHooks ?? NOOP_EDITOR_COMMIT_HOOKS;
+    this.editorCommitHooks = editorCommitHooks ?? noopEditorCommitHooks();
   }
 
   private container: HTMLElement | null = null;
@@ -546,6 +548,7 @@ export class FileTree {
     leaveInternal: () => this.leaveInternal(),
     flushPendingWork: () => this.editSession.flushPendingWork(),
     refreshDerivations: () => this.derivations.refresh(),
+    movingFrom: (to) => this.editorCommitHooks.moves.movingFrom(to),
   });
 
   /** The open documents a move or rename keeps up with: the host's own, else moss's session. */
@@ -574,7 +577,7 @@ export class FileTree {
     container: () => this.container,
     carriesSelfNamedHome: (path) => this.carriesSelfNamedHome(path),
     documents: this.documents,
-    setEditorCommitLock: (locked) => this.editorCommitHooks.setEditorCommitLock(locked),
+    moves: () => this.editorCommitHooks.moves,
     reloadActiveFileFromDisk: () => this.editorCommitHooks.reloadActiveFileFromDisk(),
   });
 
@@ -596,7 +599,7 @@ export class FileTree {
     update: (fn) => this.update(fn),
     showFolder: (folder) => this.showFolder(folder),
     documents: this.documents,
-    setEditorCommitLock: (locked) => this.editorCommitHooks.setEditorCommitLock(locked),
+    moves: () => this.editorCommitHooks.moves,
     reloadActiveFileFromDisk: () => this.editorCommitHooks.reloadActiveFileFromDisk(),
   });
 

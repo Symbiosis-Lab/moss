@@ -1,5 +1,5 @@
 /** FALSIFIER — renaming a page rewrites the links to it, and undo restores both, over the browser carrier. */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { startFlowServer, stopFlowServer, openFlowPage, md, type Server } from './flow-harness';

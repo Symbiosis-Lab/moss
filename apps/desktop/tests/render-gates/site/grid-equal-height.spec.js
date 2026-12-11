@@ -9,7 +9,7 @@
 // `site.css` and asserts the three `.moss-grid > .moss-card` cells in one row
 // are pairwise-equal height. The listing grid is NOT covered here — see the
 // note at the foot of this file.
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { assetAliases } from '../../../../../scripts/asset-aliases.mjs';

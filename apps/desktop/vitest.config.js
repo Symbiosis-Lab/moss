@@ -51,6 +51,7 @@ const NODE_ENV_TESTS = [
   "scripts/bench/__tests__/lib.test.js",
   "scripts/__tests__/moss-claude-identity.test.js",
   "scripts/__tests__/release-profile.test.js",
+  "scripts/__tests__/moss-ui-peers.test.js",
   "scripts/e2e/passkey-probe.test.cjs",
 ]
 

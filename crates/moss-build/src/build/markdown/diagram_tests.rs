@@ -27,6 +27,27 @@ fn the_embedded_bundle_is_the_pinned_release() {
     assert!(header.contains(&format!("Pele {}", engine::pele_version())), "{header}");
 }
 
+/// The bundle is read once per process, so the check runs in a child of this
+/// test binary with `MOSS_PACK_DIR` pointing at a damaged pack.
+#[test]
+fn a_damaged_pele_pack_in_the_pack_dir_is_read_first_and_refused() {
+    let name = "a_damaged_pele_pack_in_the_pack_dir_is_read_first_and_refused";
+    if std::env::var_os("MOSS_PACK_DIR").is_none() {
+        let packs = tempfile::tempdir().unwrap();
+        std::fs::write(packs.path().join(crate::infra::packs::Pack::Pele.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        assert!(child.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    }
+    let error = engine::bundle_source().unwrap_err();
+    assert!(matches!(error, EngineError::Pack(crate::infra::packs::PackError::Mismatch { .. })), "{error:?}");
+}
+
 #[test]
 fn every_corpus_type_draws() {
     let valid = corpus("valid");

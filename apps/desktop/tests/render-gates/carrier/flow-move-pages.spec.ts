@@ -1,5 +1,5 @@
 /** FALSIFIER — moving pages into a folder rewrites the links to them, and one undo restores the batch, over the browser carrier. */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
 import { startFlowServer, stopFlowServer, openFlowPage, md, type Server } from './flow-harness';

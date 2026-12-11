@@ -287,25 +287,16 @@ fn extract_heading_section(body: &str, target_anchor: &str) -> Option<(String, u
     Some((section, start))
 }
 
-/// Extract the line containing a block reference marker, with the marker stripped.
-///
-/// Block references are `^id` markers at the end of a line, preceded by a space.
-/// Returns the line content without the marker, or `None` if not found.
-///
-/// The space-before-`^` check prevents substring collisions: looking up `^stem`
-/// must not match a line tagged `^def-stem`.
+/// The lines of the block `^block_id` names, as the parser reads it, without
+/// the marker.
 fn extract_block_section(body: &str, block_id: &str) -> Option<(String, usize)> {
-    let marker = format!(" ^{}", block_id);
-    for (index, line) in body.lines().enumerate() {
-        let trimmed = line.trim();
-        if let Some(content) = trimmed.strip_suffix(marker.as_str()) {
-            let content = content.trim_end();
-            if !content.is_empty() {
-                return Some((content.to_string(), index));
-            }
-        }
-    }
-    None
+    let doc = crate::ast::parse_with_config(body, &crate::ast::ParseConfig { emit_source_lines: true, ..Default::default() });
+    let (first, last) = crate::resolve::block_ids::source_lines(&doc, block_id)?;
+    let lines = body.lines().skip(first - 1).take((last + 1).saturating_sub(first)).map(|line| match crate::resolve::block_ids::split_trailing(line) {
+        Some((text, id)) if id == block_id => text,
+        _ => line,
+    });
+    Some((lines.collect::<Vec<_>>().join("\n").trim_end().to_string(), first - 1))
 }
 
 /// Parse a markdown heading line into (level, text).
@@ -1006,6 +997,31 @@ mod tests {
     }
 
     #[test]
+    fn an_own_line_block_id_after_a_list_embeds_the_whole_list() {
+        let mut files = HashMap::new();
+        files.insert("page.md".to_string(), "Intro.\n\n- one\n- two\n\n^nodes\n\nAfter.".to_string());
+
+        let result = resolve_embeds("<!-- moss-embed:page.md#^nodes -->", "index.md", &mock_reader(&files));
+
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(result.content.contains("- one\n- two"), "{}", result.content);
+        assert!(!result.content.contains("Intro") && !result.content.contains("After"), "{}", result.content);
+        assert!(!result.content.contains("^nodes"), "{}", result.content);
+    }
+
+    #[test]
+    fn a_block_id_inside_a_quote_embeds_the_whole_quote() {
+        let mut files = HashMap::new();
+        files.insert("page.md".to_string(), "Intro.\n\n> First.\n>\n> Quoted ^q\n\nAfter.".to_string());
+
+        let result = resolve_embeds("<!-- moss-embed:page.md#^q -->", "index.md", &mock_reader(&files));
+
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(result.content.contains("> First.\n>\n> Quoted"), "{}", result.content);
+        assert!(!result.content.contains("Intro") && !result.content.contains("^q"), "{}", result.content);
+    }
+
+    #[test]
     fn test_block_ref_not_found() {
         let mut files = HashMap::new();
         files.insert(
@@ -1040,7 +1056,7 @@ mod tests {
 
     #[test]
     fn test_extract_block_section_no_substring_collision() {
-        let body = "About stems. ^stem\nA **stem** is a folder's own page. ^def-stem";
+        let body = "About stems. ^stem\n\nA **stem** is a folder's own page. ^def-stem";
         // Looking for "stem" must match the line tagged ^stem, not ^def-stem
         let section = extract_block_section(body, "stem").map(|(s, _)| s);
         assert!(section.is_some());

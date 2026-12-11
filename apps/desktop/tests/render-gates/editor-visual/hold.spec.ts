@@ -4,7 +4,7 @@
  * colour, nothing covers it, it scrolls and selects but takes no edit, and
  * the insert bar's place says why.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { ARTICLE_URL } from '../mock-site';
 
 const HARNESS = process.env.MOSS_HARNESS_URL ?? ARTICLE_URL;
@@ -171,11 +171,7 @@ test('a held editor scrolls and selects, and takes no edit by key, title or disp
   await page.setViewportSize(PANEL);
 
   // A rename's own short hold ends without lifting the publish's.
-  await page.evaluate(() => {
-    const d = (window as any).__moss_debug;
-    d.setEditorCommitLock(true);
-    d.setEditorCommitLock(false);
-  });
+  await page.evaluate(() => (window as any).__moss_debug.holdCommit()());
   await expect(page.locator('.hold-note')).toHaveText('Publishing…');
   await page.keyboard.type('x');
   expect(await docText(page)).toBe(text);
@@ -242,14 +238,14 @@ test("a rename's hold holds the text and names itself, and leaves the title alon
   await page.setViewportSize(PANEL);
   await boot(page);
   const text = await docText(page);
-  await page.evaluate(() => (window as any).__moss_debug.setEditorCommitLock(true));
+  await page.evaluate(() => { (window as any).__releaseCommit = (window as any).__moss_debug.holdCommit(); });
   await expect(page.locator('.hold-note')).toHaveText('Updating links…');
   await expect(page.locator('#editor-heading')).toHaveAttribute('contenteditable', 'plaintext-only');
   await page.evaluate(() =>
     (window as any).__harness.view.dispatch({ changes: { from: 0, insert: 'x' } }),
   );
   expect(await docText(page)).toBe(text);
-  await page.evaluate(() => (window as any).__moss_debug.setEditorCommitLock(false));
+  await page.evaluate(() => (window as any).__releaseCommit());
   await expect(page.locator('.hold-note')).toHaveCount(0);
 });
 

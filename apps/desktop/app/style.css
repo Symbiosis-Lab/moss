@@ -242,8 +242,10 @@ body.moss-action-panel-open:has(> .moss-modal-backdrop.visible) {
 .moss-settings-channel [data-slot="plugin-name"] { flex: 0 1 auto; min-width: 0; margin: 0; }
 /* The status wraps between words before anything else moves; an account name is never cut or broken. */
 .moss-settings-channel .moss-settings-connection-status { flex: 1 1 0; min-width: min-content; text-align: end; white-space: normal; }
-/* A sign-in question wraps to its own line before it shrinks to nothing. */
-.moss-settings-channel [data-slot="plugin-account"] > input:not([hidden]) { flex: 1 1 12rem; }
+/* A sign-in question wraps to its own line before it shrinks to nothing. It is as tall as the icon and
+   does not grow, so the line keeps its height and a failure's reason keeps the room beside it. */
+.moss-settings-channel [data-slot="plugin-account"] > input:not([hidden]) { flex: 0 1 12rem; height: 32px; }
+.moss-settings-channel .moss-settings-connection-status:empty { display: none; }
 /* A failed sign-in says why where the status sits, before the button, so nothing under the line moves. */
 .moss-settings-channel [data-slot="plugin-login-error"] { flex: 1 1 0; min-width: min-content; text-align: end; }
 /* A button that wraps to its own line stays at the end, where Sign in sits on every other line. */

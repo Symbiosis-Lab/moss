@@ -2299,10 +2299,8 @@ describe('FileTree row identity and the double-click', () => {
 
     const selected = vi.fn();
     const renamed = vi.fn();
-    const renaming = vi.fn();
     container.addEventListener('editor:file-selected', selected);
     container.addEventListener('editor:file-renamed', renamed);
-    container.addEventListener('editor:file-renaming', renaming);
 
     const input = container.querySelector('.moss-tree-rename-input') as HTMLInputElement;
     input.value = 'renamed';
@@ -2313,14 +2311,6 @@ describe('FileTree row identity and the double-click', () => {
       expect(renamed).toHaveBeenCalledTimes(1);
     });
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath });
-
-    // editor:file-renaming must fire BEFORE the disk rename so editor-main
-    // can register pending paths and silence the watcher's file-changed echo.
-    expect(renaming).toHaveBeenCalledTimes(1);
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath, newPath, settled: expect.any(Promise) });
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(
-      renamed.mock.invocationCallOrder[0],
-    );
 
     // The home-jump path: file-selected must NOT fire.
     expect(selected).not.toHaveBeenCalled();
@@ -2357,10 +2347,8 @@ describe('FileTree row identity and the double-click', () => {
       registry.rename(oldPath, newPath);
     });
 
-    const renaming = vi.fn();
     const renamed = vi.fn();
     const renameComplete = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
     container.addEventListener('editor:rename-complete', renameComplete);
 
@@ -2392,18 +2380,15 @@ describe('FileTree row identity and the double-click', () => {
       const activePath = priv(fileTree).view.anchor;
       expect(activePath[activePath.length - 1]).toBe('article-one.md');
     });
-    // Lifecycle: renaming BEFORE renamed (so editor-main can register pending
-    // before the move), and the canonical rename-complete broadcast fires.
-    expect((renaming.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md', settled: expect.any(Promise) });
+    // Lifecycle: the renamed event, then the canonical rename-complete broadcast.
     expect((renamed.mock.calls[0][0] as CustomEvent).detail).toEqual({ oldPath: 'posts/article-one.md', newPath: 'article-one.md' });
-    expect(renaming.mock.invocationCallOrder[0]).toBeLessThan(renamed.mock.invocationCallOrder[0]);
     expect(renameComplete).toHaveBeenCalledTimes(1);
   });
 
   test('drag-drop move of a non-active file does not dispatch rename events', async () => {
     // Single-file drops go through moveEntries (not renameEntry),
     // because startMultiRowDrag sets draggedSelection (size=1). The invariant
-    // tested here — no editor:file-renaming / editor:file-renamed events for a
+    // tested here — no editor:file-renamed event for a
     // NON-active file move — still holds: the batch moveEntries path dispatches
     // the rename lifecycle ONLY when the moved set includes the active file
     // (see the active-file regression test above); readme.txt is not active.
@@ -2418,9 +2403,7 @@ describe('FileTree row identity and the double-click', () => {
     fileTree.highlight(`${PROJECT_ROOT}/index.md`);
     enterDirMode(fileTree);
 
-    const renaming = vi.fn();
     const renamed = vi.fn();
-    container.addEventListener('editor:file-renaming', renaming);
     container.addEventListener('editor:file-renamed', renamed);
 
     const target = Array.from(container.querySelectorAll<HTMLElement>('.seg.leaf'))
@@ -2435,7 +2418,6 @@ describe('FileTree row identity and the double-click', () => {
 
     await vi.waitFor(() => expect(mockMoveEntries).toHaveBeenCalled());
     await new Promise(r => setTimeout(r, 10));
-    expect(renaming).not.toHaveBeenCalled();
     expect(renamed).not.toHaveBeenCalled();
   });
 

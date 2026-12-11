@@ -57,7 +57,7 @@ pub(crate) fn apply_cascade(docs: &mut Vec<ParsedDocument>, fields: &[moss_core:
         for doc in docs.iter_mut() {
             let format = moss_core::fields::PageFormat {
                 lang: doc.lang.as_bcp47_attr(),
-                decimal: crate::build::components::field_text::decimal_mark(doc.lang),
+                decimal: moss_core::fields::text::decimal_mark(doc.lang),
             };
             // The page's own `date`, which a group's `date` part reads.
             let frontmatter: std::collections::HashMap<String, serde_yaml::Value> =
@@ -298,7 +298,7 @@ fn apply_declared_field(doc: &mut ParsedDocument, decl: &moss_core::fields::Fiel
     let lang = doc.lang;
     let format = moss_core::fields::PageFormat {
         lang: lang.as_bcp47_attr(),
-        decimal: crate::build::components::field_text::decimal_mark(lang),
+        decimal: moss_core::fields::text::decimal_mark(lang),
     };
     match moss_core::fields::declare_one(decl, &file, Some(value), format) {
         Some(Ok(typed)) => {

@@ -13,7 +13,7 @@
  *
  * Config: playwright/editor-chrome-geometry.config.ts
  */
-import { test, expect, type Page, type TestInfo } from '@playwright/test';
+import { test, expect, type Page, type TestInfo } from '../../support/browser-test';
 import { buildSync } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

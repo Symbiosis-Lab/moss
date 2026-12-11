@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "../../support/browser-test";
 import { ARTICLE, ARTICLE_URL, pageName, PICTURES } from "../mock-site";
 
 const SEGMENTS = ARTICLE.split("/").slice(2);

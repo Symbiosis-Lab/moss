@@ -232,7 +232,8 @@ fn contains_token_boundary(word: &str, token: &str) -> bool {
 
 /// Hidden by class token (`hidden`, `invisible`) or by inline style. The
 /// `hidden` attribute is deliberately not tested: tab, accordion and FAQ
-/// panels carry it and hold real content.
+/// panels carry it and hold real content. Neither is `opacity: 0`, the first
+/// frame of a fade-in, as in Readability's visibility test.
 pub(crate) fn looks_hidden(class: &str, style: &str) -> bool {
     // Word-boundary check: only treat the class as hidden if a *whole*
     // class token is "hidden" or "invisible". `class="hidden-foo"` should
@@ -245,7 +246,7 @@ pub(crate) fn looks_hidden(class: &str, style: &str) -> bool {
         return true;
     }
     let s = style.replace(' ', "").to_ascii_lowercase();
-    s.contains("display:none") || s.contains("visibility:hidden") || s.contains("opacity:0")
+    s.contains("display:none") || s.contains("visibility:hidden")
 }
 
 fn small_image_px(attr: Option<&str>) -> Option<u32> {

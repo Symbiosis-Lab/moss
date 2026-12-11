@@ -177,21 +177,6 @@ proptest! {
     }
 }
 
-// ── markdown body transforms ────────────────────────────────────────────────
-
-proptest! {
-    #![proptest_config(cfg())]
-
-    // Obsidian-callout detection is part of the typed AST parser
-    // (`crates/moss-core/src/ast/parser.rs`'s Tag::BlockQuote arm), covered
-    // by the `parse_never_panics` proptest below.
-
-    #[test]
-    fn transform_block_refs_never_panics(content in any_str()) {
-        let _ = moss_core::resolve::block_refs::transform_block_refs(&content);
-    }
-}
-
 // ── AST / shortcode extraction ──────────────────────────────────────────────
 
 proptest! {

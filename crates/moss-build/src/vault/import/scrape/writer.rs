@@ -175,21 +175,19 @@ fn available_path(relative: &str, occupied: impl Fn(&str) -> bool) -> String {
 pub(crate) struct PendingPage {
     pub source: String,
     content: tempfile::TempPath,
-    pub imported: bool,
     /// The page's own `origin:`, which says which page of the folder it is.
     origin: Option<String>,
 }
 
 impl PendingPage {
-    pub fn new(source: &str, content: &str, imported: bool) -> Result<Self, String> {
+    pub fn new(source: &str, content: &str) -> Result<Self, String> {
         let mut spool = tempfile::NamedTempFile::new().map_err(|e| format!("Cannot spool imported page: {e}"))?;
         spool.write_all(content.as_bytes()).map_err(|e| format!("Cannot spool imported page: {e}"))?;
-        let origin = if imported { field(&moss_core::frontmatter::frontmatter_map(content), "origin") } else { None };
-        Ok(Self { source: source.to_string(), content: spool.into_temp_path(), imported, origin })
+        let origin = field(&moss_core::frontmatter::frontmatter_map(content), "origin");
+        Ok(Self { source: source.to_string(), content: spool.into_temp_path(), origin })
     }
 
-    /// The address that names this page: its `origin:`, or for a failed
-    /// fetch's placeholder, the address it failed on.
+    /// The address that names this page: its `origin:`, else where it was fetched.
     pub fn identity(&self) -> Option<String> {
         origin_key(self.origin.as_deref().unwrap_or(&self.source))
     }
@@ -231,9 +229,9 @@ impl OutputPaths {
     /// One origin, one page: a page the folder already has keeps its file.
     pub fn reserve_with(folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages) -> Result<Self, String> {
         let proposed: Vec<String> = pages.iter().map(|p| url_to_file_path(&p.source, scope)).collect();
-        let desired: Vec<String> = pages.iter().zip(&proposed).map(|(page, proposed_path)| {
+        let desired: Vec<String> = proposed.iter().map(|proposed_path| {
             let leaf = proposed_path.strip_suffix("/index.md").filter(|folder| {
-                page.imported && !proposed.iter().any(|other| {
+                !proposed.iter().any(|other| {
                     other != proposed_path && other.starts_with(&format!("{folder}/"))
                 })
             });
@@ -260,8 +258,7 @@ impl OutputPaths {
             let existing = page.identity().and_then(|key| held.get(&key));
             let relative = match existing {
                 Some(held) => {
-                    // A stub is replaced; a page is kept, and a failed fetch never covers it.
-                    if !held.placeholder { kept.insert(held.path.clone(), held.state == PageState::Written); }
+                    kept.insert(held.path.clone(), held.state == PageState::Written);
                     held.path.clone()
                 }
                 None => available_path(desired, |candidate| {
@@ -309,23 +306,15 @@ impl OutputPaths {
                 .ok_or_else(|| format!("No output path reserved for {}", page.source))?;
             // allow:raw_read a temporary spool written by this import, never a cloud-backed input
             let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
-            let content = if page.imported {
-                render_note(&source, &page.source, relative,
-                    if recursive { &self.pages } else { &no_pages }, redirects)
-            } else {
-                source
-            };
+            let content = render_note(&source, &page.source, relative,
+                if recursive { &self.pages } else { &no_pages }, redirects);
             if let Some(&this_run) = self.kept.get(relative) {
-                if page.imported {
-                    members |= add_absent_fields(folder, relative, &content, this_run).is_some_and(|merged| restricts(&merged));
-                }
+                members |= add_absent_fields(folder, relative, &content, this_run).is_some_and(|merged| restricts(&merged));
                 continue;
             }
             crate::vault::import::page::write_note(folder, relative, &content)?;
             members |= restricts(&content);
-            if page.imported {
-                written.push(relative.clone());
-            }
+            written.push(relative.clone());
         }
         if members { crate::vault::config::require_moss(folder, crate::vault::config::MEMBERS_MOSS)?; }
         Ok(written)
@@ -530,8 +519,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let scope = scope("https://example.test/blog/");
         let pages = vec![
-            PendingPage::new("https://example.test/blog/", "Home", true).unwrap(),
-            PendingPage::new("https://example.test/blog/post/", "Post", true).unwrap(),
+            PendingPage::new("https://example.test/blog/", "Home").unwrap(),
+            PendingPage::new("https://example.test/blog/post/", "Post").unwrap(),
         ];
         let paths = OutputPaths::reserve(folder.path(), &scope, &pages).unwrap();
         let md = "[home](/blog/#top) [post](https://example.test/blog/post/#part \"Title\") [missing](https://example.test/blog/missing/) [external](https://other.test/post/) ![](./assets/imported/a.png) [pdf](/blog/paper.pdf)";
@@ -545,9 +534,9 @@ mod tests {
         std::fs::create_dir(folder.path().join("posts")).unwrap();
         std::fs::write(folder.path().join("posts/CAFÉ.md"), "Existing page").unwrap();
         let pages = vec![
-            PendingPage::new("https://example.test/posts/caf%C3%A9/", "First", true).unwrap(),
-            PendingPage::new("https://example.test/posts/cafe%CC%81/", "Second", true).unwrap(),
-            PendingPage::new("https://example.test/new/deep/post/", "Third", true).unwrap(),
+            PendingPage::new("https://example.test/posts/caf%C3%A9/", "First").unwrap(),
+            PendingPage::new("https://example.test/posts/cafe%CC%81/", "Second").unwrap(),
+            PendingPage::new("https://example.test/new/deep/post/", "Third").unwrap(),
         ];
         let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
         assert_eq!(normalize_path(paths.get(&pages[0].source).unwrap()), "posts/café 2.md");
@@ -562,7 +551,7 @@ mod tests {
     fn reservations_report_errors_from_relevant_parents() {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("posts"), "Not a directory").unwrap();
-        let pages = vec![PendingPage::new("https://example.test/posts/article/", "Body", true).unwrap()];
+        let pages = vec![PendingPage::new("https://example.test/posts/article/", "Body").unwrap()];
         let error = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).err().unwrap();
         assert!(error.contains("Cannot inspect import destination"), "{error}");
         assert!(error.contains("posts"), "{error}");
@@ -592,7 +581,7 @@ mod tests {
         let edited = "---\ntitle: \"My own title\"\norigin: \"https://example.test/post/\"\n---\n\nThe author's edited body.\n";
         std::fs::write(folder.path().join("post.md"), edited).unwrap();
         let incoming = imported("https://www.example.test/post", "date: \"2024-05-01\"\ndraft: true\nnav: true\nweight: 2\n");
-        let pages = vec![PendingPage::new("https://www.example.test/post", &incoming, true).unwrap()];
+        let pages = vec![PendingPage::new("https://www.example.test/post", &incoming).unwrap()];
         let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
         let written = paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
         assert!(written.is_empty(), "{written:?}");
@@ -611,7 +600,7 @@ mod tests {
         let empty = "---\ntitle: \"Post\"\norigin: \"https://example.test/post/\"\n---\n\n";
         std::fs::write(folder.path().join("post.md"), empty).unwrap();
         let incoming = imported("https://example.test/post/", "members: \"subscribers\"\nnav: true\n");
-        let pages = vec![PendingPage::new("https://example.test/post/", &incoming, true).unwrap()];
+        let pages = vec![PendingPage::new("https://example.test/post/", &incoming).unwrap()];
         let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
         paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
         assert_eq!(
@@ -628,29 +617,12 @@ mod tests {
     fn a_page_at_its_own_percent_encoded_address_gets_no_redirect() {
         let folder = tempfile::tempdir().unwrap();
         let site = Url::parse("https://example.test/").unwrap();
-        let pages = vec![PendingPage::new("https://example.test/%E4%BD%A0/", "Body", true).unwrap()];
+        let pages = vec![PendingPage::new("https://example.test/%E4%BD%A0/", "Body").unwrap()];
         let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
         let mut report = Vec::new();
         crate::vault::import::items::add_redirects(folder.path(), Some(&site), &paths, vec![("/%E4%BD%A0/".into(), "https://example.test/%E4%BD%A0/".into())], &mut report).unwrap();
         let config = std::fs::read_to_string(folder.path().join(".moss/config.toml")).unwrap_or_default();
         assert!(!config.contains("E4"), "{config}");
-    }
-
-    #[test]
-    fn a_failed_fetchs_placeholder_is_replaced_and_never_covers_a_page() {
-        let folder = tempfile::tempdir().unwrap();
-        let placeholder = super::super::service::render_error_markdown("https://example.test/about/", "timed out");
-        std::fs::write(folder.path().join("about.md"), &placeholder).unwrap();
-        std::fs::write(folder.path().join("post.md"), imported("https://example.test/post/", "")).unwrap();
-        let pages = vec![
-            PendingPage::new("https://example.test/about/", &imported("https://example.test/about/", ""), true).unwrap(),
-            PendingPage::new("https://example.test/post/", &super::super::service::render_error_markdown("https://example.test/post/", "timed out"), false).unwrap(),
-        ];
-        let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
-        assert_eq!(paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap(), ["about.md"]);
-        assert_eq!(std::fs::read_to_string(folder.path().join("about.md")).unwrap(), imported("https://example.test/about/", ""));
-        assert_eq!(std::fs::read_to_string(folder.path().join("post.md")).unwrap(), imported("https://example.test/post/", ""));
-        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
     }
 
     #[test]

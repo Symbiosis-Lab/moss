@@ -713,6 +713,7 @@ pub fn generate_blocking_content_for_build(
                 _ => None,
             });
         let scope = crate::build::phase::beside_scope();
+        let pack_error = std::sync::Mutex::new(None);
         let rendered: Vec<Option<(ParsedDocument, Option<(String, Option<crate::build::stat::FileStat>)>)>> = project_structure
             .markdown_files
             .par_iter()
@@ -880,7 +881,11 @@ pub fn generate_blocking_content_for_build(
                         line_map: resolve_result.line_map.as_ref(),
                     };
 
-                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
+                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context)
+                        .map_err(|error| {
+                            pack_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(error);
+                        })
+                        .ok()?;
                     if empty_page { doc.mark_empty_source(); }
                     // Keep the transclusion
                     // edges the resolve phase just computed instead of dropping
@@ -1028,6 +1033,9 @@ pub fn generate_blocking_content_for_build(
                 completed: true,
                 advisories: vec![],
             });
+        }
+        if let Some(error) = pack_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            return Err(error.into());
         }
         // Collect fresh raw sources with their documents. Evidence and cache
         // identity are taken after this parallel read phase has ended.
@@ -1390,6 +1398,7 @@ pub fn generate_blocking_content_for_build(
                 &dir_overrides,
                 &event_level_image_lookup,
                 site_config.typesetting.as_deref(),
+                site_config.date_style,
                 &listing_counts,
                 site_config.place_maps.as_ref(),
                 Some(&term_index),
@@ -1440,6 +1449,7 @@ pub fn generate_blocking_content_for_build(
             Some(ref ts) => layout_config.with_typesetting(ts.clone()),
             None => layout_config,
         };
+        let layout_config = LayoutConfig { date_style: site_config.date_style, ..layout_config };
         let layout_config = layout_config.with_content_width(site_config.content_width.clone()).with_block_width(site_config.block_width.clone()).with_sections(site_config.sections);
         let layout_config = match site_config.comments {
             Some(c) => layout_config.with_comments(c),
@@ -1619,6 +1629,9 @@ pub fn generate_blocking_content_for_build(
     });
     for note in theme_css.iter().flat_map(|themed| &themed.notes) {
         log_warn_problem!("{}", note);
+    }
+    if site_config.share_cover.draws_cards() {
+        crate::build::page::og_card::inter_faces()?;
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
@@ -2309,7 +2322,7 @@ pub fn generate_blocking_content_for_build(
             let all_docs_refs: Vec<&ParsedDocument> = documents.iter().collect();
             let article_list = crate::build::folder_embed::generated_folder_listing(
                 folder_doc, &folder_docs, &all_docs_refs, project_structure, &dir_overrides,
-                layout_config.typesetting.as_deref(), &event_level_image_lookup, site_lang,
+                layout_config.typesetting.as_deref(), layout_config.date_style, &event_level_image_lookup, site_lang,
                 &shared.listing_counts, now,
             );
             let place_children_html = crate::build::components::place_hierarchy::render_children(

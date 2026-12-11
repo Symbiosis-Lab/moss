@@ -124,6 +124,8 @@ export interface RefreshHost {
   /** Folder id → child ids in display order — only the shape. Written here and nowhere else. */
   readonly dirIndex: Map<EntryId, EntryId[]>;
   update(fn: (view: TreeView) => TreeView): void;
+  /** Where a path is being moved from by a command still running, so a listing mid-move keeps the entry's identity. */
+  movingFrom(to: string): string | null;
   /** Drop selected ids that no longer exist and notify if the selection changed. */
   reconcileSelection(validIds: Set<EntryId>): void;
   /** May a refresh run now, or is an inline edit open? */
@@ -488,9 +490,10 @@ export class TreeRefresh {
       }
     };
     walk(node);
+    const movingFrom = (to: string) => host.movingFrom(to);
     host.registry().reconcileSnapshot(entries, mainReconcile
-      ? { pathPrefix: PROJECT_ROOT_REL, excludePrefixes: ['.moss'] }
-      : { pathPrefix: '.moss' });
+      ? { pathPrefix: PROJECT_ROOT_REL, excludePrefixes: ['.moss'], movingFrom }
+      : { pathPrefix: '.moss', movingFrom });
     // Every listed path was just reconciled, so each has an id.
     const idOf = (path: string): EntryId => {
       const id = host.registry().getByPath(path);

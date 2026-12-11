@@ -53,6 +53,14 @@ fn hosted_page_iframe_becomes_a_titled_link() {
 }
 
 #[test]
+fn an_iframe_that_fades_in_is_carried() {
+    let html = page("", r#"<iframe src="https://letters.example/archive" title="Letter archive" style="border:none;opacity:0;transition:opacity 0.3s"></iframe>"#);
+    let (md, count) = run(&html);
+    assert!(md.contains("[Letter archive](https://letters.example/archive)"), "{md}");
+    assert_eq!(count.carried, 1);
+}
+
+#[test]
 fn hosted_page_iframe_with_pixel_size_becomes_a_sized_frame_above_its_link() {
     let html = page("", r#"<iframe src="https://forms.example/f/2" title="Sign-up form" width="420" height="620"></iframe>"#);
     let md = run(&html).0;
@@ -548,4 +556,33 @@ fn a_page_builders_spacers_marquee_copies_and_file_name_alts_are_tidied() {
     assert_eq!(md.matches("kiln").count(), 1, "{md}");
     assert_eq!(md.matches("glaze_02").count(), 1, "{md}");
     assert!(md.contains("![](https://site.example/u/kiln-1024x683.jpg)"), "{md}");
+}
+
+/// htmd escapes a leading `01.` in every text node so it cannot start a list;
+/// in a heading line the escape is noise (`## 01. Title` is not a list item).
+#[test]
+fn a_numbered_heading_keeps_its_number_unescaped() {
+    let md = run(&page("", "<h2>01. Gather</h2><h3>7. Plant</h3><h2>Step 2. Water</h2><p>01. not a heading</p>")).0;
+    assert!(md.contains("\n## 01. Gather\n"), "{md}");
+    assert!(md.contains("\n### 7. Plant\n"), "{md}");
+    assert!(md.contains("\n## Step 2. Water\n"), "{md}");
+    assert!(md.contains("01\\. not a heading"), "{md}");
+}
+
+/// A server-rendered label splits its number from the dot with empty comments
+/// (`01<!-- -->.`), so no single text node starts with `01.`; the line must
+/// still be escaped, or it reads as a list numbered from 1.
+#[test]
+fn a_number_split_by_comments_still_reads_as_written() {
+    let label = r#"<div class="faq-section__header"><span class="faq-section__number">01<!-- -->.<!-- --> </span>Meetups</div>"#;
+    let md = run(&page("", label)).0;
+    assert!(md.contains("01\\. Meetups"), "{md}");
+}
+
+/// A heading read back as a paragraph keeps the escape a paragraph needs.
+#[test]
+fn a_numbered_heading_read_as_a_paragraph_keeps_its_escape() {
+    let long = "01. This heading runs on as a full paragraph of running text, long enough and ending in a full stop, so the reader takes it for a paragraph that a theme only styled large, which happens on pages built in a page builder where every block is a heading tag of some level.";
+    let md = run(&page("", &format!("<h2>{long}</h2>"))).0;
+    assert!(md.contains("01\\. This heading runs on"), "{md}");
 }

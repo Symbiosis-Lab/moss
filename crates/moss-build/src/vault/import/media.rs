@@ -2,6 +2,7 @@
 //! CDN transform queries hiding originals, provider thumbnails standing in
 //! for embeds, and file-carrying viewer URLs (Google Drive previews).
 
+use scraper::ElementRef;
 use url::Url;
 
 /// `Accept` header for a media/asset download — asks for the file as
@@ -214,6 +215,19 @@ pub(crate) fn is_localizable_file_url(url: &str) -> bool {
     path_has_extension(url, &[PDF_EXTENSIONS, AUDIO_EXTENSIONS])
 }
 
+/// The URL in an element's inline `background-image: url(…)`. Reads the
+/// `background-image` property only, not the `background` shorthand.
+pub(crate) fn background_image_url(el: ElementRef) -> Option<String> {
+    let style = el.value().attr("style")?;
+    let (_, after_prop) = style.split_once("background-image")?;
+    let (_, after_open) = after_prop.split_once("url(")?;
+    let (inner, _) = after_open.split_once(')')?;
+    let url = inner
+        .trim_matches(|c| c == '"' || c == '\'' || c == ' ')
+        .replace("&quot;", "");
+    (!url.is_empty()).then_some(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,3 +339,4 @@ mod tests {
         assert!(!is_localizable_file_url("https://example.com/page.html"));
     }
 }
+

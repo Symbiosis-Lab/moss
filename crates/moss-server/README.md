@@ -1,6 +1,6 @@
 # moss-server
 
-`moss-server <folder>` runs the same headless build, watch and serve loop as `moss build --serve --watch`, plus one addition: it serves a browser build of the editor at `/__moss/editor/`. It links only `moss-build`, not Tauri, so it runs anywhere the engine does — including a Linux box with no window system and no webview.
+`moss-server <folder>` runs the same headless build, watch and serve loop as `moss build --serve`, plus one addition: it serves a browser build of the editor at `/__moss/editor/`. It links only `moss-build`, not Tauri, so it runs anywhere the engine does — including a Linux box with no window system and no webview.
 
 ## Loopback only
 

@@ -7,7 +7,7 @@
  * The harness serves 120 deliverable English subscribers at example.com and stubs every
  * command; `window.__sent` records the request that would have gone out.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 
 const URL = '/composer-harness.html?compose=en/on-solitude.md';
 

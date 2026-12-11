@@ -47,7 +47,7 @@
 //!   [`InertRegions::intersects`].
 //!
 //! Not yet consolidated onto this module (each still carries a fence-only
-//! scan): [`crate::resolve::block_refs`], [`crate::ast::editor_scan`], and
+//! scan): [`crate::ast::editor_scan`] and
 //! moss-build's `build::scan::scan`. They should move here as they are next
 //! touched.
 

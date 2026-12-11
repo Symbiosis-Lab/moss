@@ -1725,7 +1725,7 @@ fn serve_answers_http_after_build_completes() {
     let port_base: u16 = 21000 + (std::process::id() % 3000) as u16;
 
     let child = moss_command(&binary)
-        .args(["build", site.to_str().expect("utf8 path"), "--serve", "--no-plugins"])
+        .args(["build", site.to_str().expect("utf8 path"), "--serve", "--no-watch", "--no-plugins"])
         .env("MOSS_PREVIEW_PORT_BASE", port_base.to_string())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -2299,7 +2299,7 @@ fn serve_watch_rebuilds_when_a_page_changes() {
     let _cleanup = Cleanup(site.clone());
 
     let child = moss_command(&binary)
-        .args(["build", site.to_str().unwrap(), "--serve", "--watch", "--no-plugins"])
+        .args(["build", site.to_str().unwrap(), "--serve", "--no-plugins"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()

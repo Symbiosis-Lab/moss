@@ -20,6 +20,14 @@
   border-block-start: 1px solid var(--moss-border-light);
 }
 
+/* Under a reading face (site.css, "--moss-font-reading") a page drawn whole
+   reads in it; a row, which lists a page as a card does, and a page's date
+   keep the body face. */
+article:where(.moss-stream-row),
+article :where(.moss-stream-row, .moss-stream-date) {
+  font-family: var(--moss-font-body), var(--moss-font-reading, inherit);
+}
+
 .moss-stream-item:first-child {
   padding-block-start: 0;
   border-block-start: 0;

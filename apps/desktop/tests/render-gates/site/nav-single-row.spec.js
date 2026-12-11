@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 /**
  * Regression test: nav wraps based on actual content fit, not a viewport heuristic.

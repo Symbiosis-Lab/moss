@@ -1,6 +1,6 @@
 /**
  * A rename, a move and an Undo of the open file go through the host's
- * documents: the pending save first, the open document told before and after
+ * documents: the pending save first, the open document told after
  * the write, and the write itself. A host whose own editor owns the text
  * (VS Code, Obsidian) supplies these; here a recording one stands in.
  */
@@ -26,6 +26,7 @@ import { host, type Documents } from "../../../host";
 import { FileTree } from '../controller';
 import { EntryRegistry } from '../../entry-registry';
 import { performRenameUndo } from '../rename-toast';
+import { PendingRenames } from '../../session/pending-renames';
 
 const ROOT = '/Users/me/Sites/Ada';
 const summary = (moved: Array<{ old_path: string; new_path: string; is_dir: boolean }>) =>
@@ -42,10 +43,7 @@ const recording: Documents = {
     calls.push(`move ${paths.join(',')} -> ${toDir}`);
     return { status: 'ok', data: summary([{ old_path: 'about.md', new_path: 'posts/about.md', is_dir: false }]) };
   },
-  retarget: (from, to, phase) => {
-    calls.push(`retarget ${phase} ${from} -> ${to}`);
-    return () => { calls.push(`settled ${from} -> ${to}`); };
-  },
+  retarget: (from, to) => { calls.push(`retarget ${from} -> ${to}`); },
 };
 
 let registry: EntryRegistry;
@@ -76,11 +74,9 @@ describe("the host's documents", () => {
     await tree.renameThroughTree(`${ROOT}/about.md`, `${ROOT}/colophon.md`);
     expect(calls).toEqual([
       'flush',
-      'retarget starting about.md -> colophon.md',
       // An in-place rename is painted before the write returns, the open file with it.
-      'retarget done about.md -> colophon.md',
+      'retarget about.md -> colophon.md',
       `rename ${ROOT}/about.md -> ${ROOT}/colophon.md`,
-      'settled about.md -> colophon.md',
     ]);
   });
 
@@ -88,10 +84,8 @@ describe("the host's documents", () => {
     await priv<{ ops: { moveEntriesTo(paths: string[], to: string): Promise<unknown> } }>(tree).ops.moveEntriesTo(['about.md'], 'posts');
     expect(calls).toEqual([
       'flush',
-      'retarget starting about.md -> posts/about.md',
       `move ${ROOT}/about.md -> ${ROOT}/posts`,
-      'retarget done about.md -> posts/about.md',
-      'settled about.md -> posts/about.md',
+      'retarget about.md -> posts/about.md',
     ]);
   });
 
@@ -104,17 +98,15 @@ describe("the host's documents", () => {
       broadcastRenameComplete: () => {},
       refresh: { refreshTree: async () => {} },
       reanchor: () => {},
-      setEditorCommitLock: () => {},
+      moves: () => new PendingRenames(),
       reloadActiveFileFromDisk: async () => {},
       undoRename: undo,
     }, summary([{ old_path: 'about.md', new_path: 'posts/about.md', is_dir: false }]));
     expect(undo).toHaveBeenCalledWith('undo-1');
     expect(calls).toEqual([
       'flush',
-      'retarget starting posts/about.md -> about.md',
       'undo',
-      'settled posts/about.md -> about.md',
-      'retarget done posts/about.md -> about.md',
+      'retarget posts/about.md -> about.md',
     ]);
   });
 });

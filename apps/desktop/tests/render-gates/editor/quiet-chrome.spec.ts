@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { mountQuietChrome } from './harness/mount-quiet-chrome';
 
 /**

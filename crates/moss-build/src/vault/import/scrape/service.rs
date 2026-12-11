@@ -127,34 +127,6 @@ pub(crate) fn strip_outbound_refs(markdown: &str, scope: &UrlScope) -> String {
         .to_string()
 }
 
-/// Body content used when a page failed to fetch.
-pub fn generate_error_page(source_url: &str, error: &str) -> String {
-    format!(
-        "This page could not be imported.\n\n**Reason:** {}\n\n[View original page]({})",
-        error, source_url
-    )
-}
-
-/// Render the complete markdown file content (frontmatter + body) for a page
-/// that could not be fetched.
-///
-/// Unlike [`imported_frontmatter`], this function does not require an
-/// [`ArticleMetadata`] struct — error pages are not articles and should not
-/// pretend to be one. The frontmatter contains only the minimal keys that are
-/// meaningful for an error record: `title`, `external_url`, `scrape_error`, and
-/// `listed: false`, so the stub stays out of navigation and listings.
-pub fn render_error_markdown(source_url: &str, error: &str) -> String {
-    use crate::vault::import::page::{render_frontmatter_with, PageStyle};
-    let fields = moss_core::frontmatter_typed::FrontMatter {
-        title: Some("Page Unavailable".into()),
-        external_url: Some(source_url.into()),
-        listed: Some(false),
-        ..Default::default()
-    };
-    let frontmatter = render_frontmatter_with(&fields, &[("scrape_error", error)], PageStyle::Html);
-    format!("{frontmatter}{}", generate_error_page(source_url, error))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,13 +135,6 @@ mod tests {
     fn generate_frontmatter(metadata: &ArticleMetadata, source_url: &str) -> String {
         crate::vault::import::page::render_frontmatter(&imported_frontmatter(metadata, source_url),
             crate::vault::import::page::PageStyle::Html)
-    }
-
-    #[test]
-    fn test_generate_error_page() {
-        let content = generate_error_page("https://example.com/page", "404 Not Found");
-        assert!(content.contains("404 Not Found"));
-        assert!(content.contains("https://example.com/page"));
     }
 
     #[test]
@@ -317,122 +282,6 @@ mod tests {
     }
 
     #[test]
-    fn render_error_markdown_contains_url_and_reason() {
-        let md = render_error_markdown("https://example.com/broken", "503 Service Unavailable");
-        // Frontmatter must open correctly.
-        assert!(md.starts_with("---\n"), "must start with YAML front-matter fence");
-        // The source URL must appear in the frontmatter external_url field.
-        assert!(
-            md.contains("external_url: \"https://example.com/broken\""),
-            "external_url must be present in frontmatter"
-        );
-        // The error reason must appear in the frontmatter scrape_error field.
-        assert!(
-            md.contains("scrape_error: \"503 Service Unavailable\""),
-            "scrape_error must be present in frontmatter"
-        );
-        // The body must contain the human-readable reason.
-        assert!(
-            md.contains("503 Service Unavailable"),
-            "body must include the error reason"
-        );
-        // The body must contain a link back to the original page.
-        assert!(
-            md.contains("https://example.com/broken"),
-            "body must reference the source URL"
-        );
-    }
-
-    #[test]
-    fn render_error_markdown_does_not_use_article_metadata() {
-        // The rendered content must NOT include article-only fields like
-        // author:, date:, publisher:, or lang: — those would indicate that
-        // an ArticleMetadata struct was fabricated and passed through
-        // generate_frontmatter.
-        let md = render_error_markdown("https://example.com/page", "Connection timeout");
-        assert!(!md.contains("author:"), "error page must not emit author:");
-        assert!(!md.contains("date:"), "error page must not emit date:");
-        assert!(!md.contains("publisher:"), "error page must not emit publisher:");
-        assert!(!md.contains("lang:"), "error page must not emit lang:");
-        assert!(!md.contains("description:"), "error page must not emit description:");
-        assert!(!md.contains("cover:"), "error page must not emit cover:");
-    }
-
-    #[test]
-    fn render_error_markdown_escapes_quotes_in_error() {
-        let md = render_error_markdown(
-            "https://example.com/page",
-            r#"Server said "try again""#,
-        );
-        assert!(
-            md.contains(r#"scrape_error: "Server said \"try again\"""#),
-            "double-quotes in error must be escaped in YAML"
-        );
-    }
-
-    #[test]
-    fn render_error_markdown_strips_control_chars_in_error() {
-        // Regression: `error` is remote server text (a status line, a reason
-        // phrase) and must get the same C0/C1 strip `push_string` applies to
-        // scraped metadata — not just the quote/backslash escape. Before this
-        // fix the two writers shared the escape but not the strip.
-        let control = "\u{7}".repeat(3); // BEL, a C0 control char
-        let md = render_error_markdown(
-            "https://example.com/page",
-            &format!("Connection reset{control}"),
-        );
-        let frontmatter_end = md.find("---\n\n").expect("frontmatter fence");
-        let frontmatter = &md[..frontmatter_end];
-        assert!(
-            !frontmatter.contains('\u{7}'),
-            "control chars must be stripped from frontmatter; got:\n{md}"
-        );
-        let doc: serde_yaml::Value =
-            serde_yaml::from_str(frontmatter.trim_start_matches("---\n"))
-                .expect("frontmatter must be valid YAML");
-        assert_eq!(doc["scrape_error"].as_str(), Some("Connection reset"));
-    }
-
-    #[test]
-    fn render_error_markdown_escapes_embedded_newline_in_error() {
-        // Regression: the frontmatter boundary finder
-        // (`moss_core::frontmatter::yaml_span`) locates the closing fence by
-        // scanning line-by-line for a line that trims to exactly "---" — it
-        // has no notion of YAML quoting. Before this fix, a raw `\n` reached
-        // the written file (the control-char strip explicitly keeps
-        // LF/CR/TAB as "legitimate whitespace"), so an `error` string
-        // containing "\n---\n" forged a closing fence from inside what was
-        // meant to be one quoted scalar. That truncated the real
-        // frontmatter early — `title` and `external_url` were lost
-        // entirely — and spilled the rest of the (half-escaped) error text
-        // into the page body as literal text, `\"` backslashes and all.
-        let malicious = "Connection reset\n---\ntitle: \"INJECTED\"\nsneaky: \"yes\"";
-        let md = render_error_markdown("https://example.com/page", malicious);
-        let doc = moss_core::frontmatter::parse(&md);
-        assert_eq!(
-            doc.frontmatter.get("title").and_then(|v| v.as_str()),
-            Some("Page Unavailable"),
-            "a forged '---' fence inside the error text must not truncate \
-             the real frontmatter; got:\n{md}"
-        );
-        assert_eq!(
-            doc.frontmatter.get("external_url").and_then(|v| v.as_str()),
-            Some("https://example.com/page")
-        );
-        assert_eq!(
-            doc.frontmatter.get("scrape_error").and_then(|v| v.as_str()),
-            Some(malicious),
-            "the error text must round-trip exactly, as one scalar"
-        );
-        assert_eq!(
-            doc.frontmatter.len(),
-            4,
-            "no extra key (e.g. the forged 'sneaky') may land in frontmatter; got:\n{:#?}",
-            doc.frontmatter
-        );
-    }
-
-    #[test]
     fn frontmatter_strips_stray_control_chars_from_untrusted_metadata() {
         // Regression test: metadata extracted from scraped/imported HTML is
         // untrusted and can carry stray C0 control chars (e.g. via the same
@@ -476,10 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_page_stub_is_unlisted_and_a_normal_page_is_not() {
-        let stub = render_error_markdown("https://example.com/gone", "404 Not Found");
-        assert!(stub.contains("\nlisted: false\n"), "stub must be unlisted; got:\n{stub}");
-
+    fn a_normal_page_stays_listed() {
         let meta = ArticleMetadata { title: Some("Hello".into()), ..Default::default() };
         let page = generate_frontmatter(&meta, "https://example.com/hello");
         assert!(!page.contains("listed"), "a normal page stays listed; got:\n{page}");

@@ -158,9 +158,9 @@ impl CardHost<PageFacts> for FactsHost<'_> {
 /// A card's props read from the build's document and from its `PageFacts`,
 /// which must be the same card.
 fn props_at(d: &ParsedDocument, all: &[ParsedDocument], overrides: &HashMap<String, String>, now: chrono::NaiveDateTime) -> ChildItemProps {
-    let built = props_for(d, all, &BuildCards::new(overrides, None, now), None);
+    let built = props_for(d, all, &BuildCards::new(overrides, None, Default::default(), now), None);
     let facts: Vec<PageFacts> = all.iter().map(PageFacts::from_page).collect();
-    let host = FactsHost { docs: all, cards: BuildCards::new(overrides, None, now) };
+    let host = FactsHost { docs: all, cards: BuildCards::new(overrides, None, Default::default(), now) };
     let from_facts = props_for(&PageFacts::from_page(d), &facts, &host, None);
     assert_eq!(format!("{built:?}"), format!("{from_facts:?}"));
     built
@@ -531,4 +531,23 @@ fn a_poster_listing_is_the_grid_flagged_data_poster_and_a_coverless_card_is_unch
     assert!(!grid.contains("data-poster"), "{grid}");
     let bare = |html: &str| html[html.find(r#"href="b/""#).unwrap()..].split("</a>").next().unwrap().to_string();
     assert_eq!(bare(&poster), bare(&grid));
+}
+
+/// A masonry listing is the grid flagged `data-masonry`, every card drawn as in
+/// a plain grid, so a browser without grid lanes shows the plain grid.
+#[test]
+fn a_masonry_listing_is_the_grid_flagged_data_masonry_with_the_same_cards() {
+    let cards = vec![
+        ChildItemProps { title: "Covered".into(), url: Some("a/".into()), cover: Some("a.jpg".into()), ..ChildItemProps::default() },
+        ChildItemProps { title: "Bare".into(), url: Some("b/".into()), description: Some("A longer quote.".into()), ..ChildItemProps::default() },
+    ];
+    let (sort, upcoming) = (moss_core::sort::ResolvedSort::by(moss_core::sort::SortAxis::Title), std::collections::HashSet::new());
+    let draw = |style| {
+        let ask = moss_core::render::cards::listing::RowsAsk { style, group: "none", pre_ordered: false, sort: Some(&sort), upcoming: &upcoming, is_embed: false, placement: &Default::default(), lazy_cards: false, no_dates: false, folder: None };
+        render_list_with_typesetting(&cards, &crate::build::media::cover::BuildPictures { root: None, lookup: None }, Language::En, None, &ask)
+    };
+    let (masonry, grid) = (draw("masonry"), draw("grid"));
+    assert!(masonry.contains(r#"<div class="moss-cards" data-layout="grid" data-masonry"#), "{masonry}");
+    assert!(!grid.contains("data-masonry"), "{grid}");
+    assert_eq!(masonry.replace(" data-masonry", ""), grid);
 }

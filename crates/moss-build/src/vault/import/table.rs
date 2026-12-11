@@ -84,7 +84,7 @@ impl SiteFields {
             (None, Some(FieldType::Boolean)) => (false, true),
             (None, _) => return Some(Value::String(cell.into())),
         };
-        let decimal = crate::i18n::Language::from_code(&self.lang).map_or(moss_core::fields::DecimalMark::Point, crate::build::components::field_text::decimal_mark);
+        let decimal = crate::i18n::Language::from_code(&self.lang).map_or(moss_core::fields::DecimalMark::Point, moss_core::fields::text::decimal_mark);
         let written = cell.replace(if decimal == moss_core::fields::DecimalMark::Comma { ',' } else { '.' }, ".");
         let typed = if number {
             written.parse::<i64>().map(Value::from).or_else(|_| written.parse::<f64>().map(Value::from)).ok()
@@ -172,7 +172,7 @@ pub(crate) fn import(
         origins.extend(origin_key(origin.as_str()));
         let name = Some(sanitize_filename(title)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("row-{line}"));
         let yaml = serde_yaml::to_string(&fields).map_err(|e| e.to_string())?;
-        pages.push(PendingPage::new(&format!("https://import.invalid/{within}{}?row={line}", urlencoding::encode(&name)), &format!("---\n{yaml}---\n"), true)?);
+        pages.push(PendingPage::new(&format!("https://import.invalid/{within}{}?row={line}", urlencoding::encode(&name)), &format!("---\n{yaml}---\n"))?);
     }
     if seen.values().any(|n| *n > 1) {
         report.push("Some rows share a key with an earlier row, so a re-import finds them by their order; name a column of unique values with --key.".into());

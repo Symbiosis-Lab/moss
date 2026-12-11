@@ -252,6 +252,7 @@ impl SitePage for Page {
     fn footer(&self) -> Option<bool> { None }
     fn slot(&self) -> Option<&str> { None }
     fn nav_label(&self) -> Option<&str> { None }
+    fn nav_cta(&self) -> bool { false }
     fn nav_link(&self) -> Option<&str> { None }
     fn breadcrumb(&self) -> Option<crate::frontmatter_typed::BreadcrumbSetting> { None }
     fn translates_home(&self) -> bool { false }

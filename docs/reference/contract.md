@@ -357,7 +357,7 @@ Total entries: **439**.
 
 **Kind:** container | **Status:** Confirmed | **Since:** 1
 
-A listing of child pages — auto-generated from a folder's children, or hand-picked by a `:::grid {summary}` fence, which emits this same container so both read through one card renderer. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
+A listing of child pages — auto-generated from a folder's children, or embedded with `![[folder/]]`. The single canonical container; layout density on `data-layout` (`grid` for cover-led tiles, `list` for cover+excerpt rows, `minimal` for text-only year-grouped indexes). Wrapped in `.moss-cards-container` to scope CSS container queries.
 
 **Attributes:**
 
@@ -365,12 +365,13 @@ A listing of child pages — auto-generated from a folder's children, or hand-pi
 |---|---|---|---|
 | `data-layout` | `grid`, `list`, `minimal` | `grid` | Card layout density. Grid: 2-3 cols with covers. List: single column with side covers. Minimal: text-only with year groupings. |
 | `data-density` | `default`, `compact` | `default` | Vertical spacing density. |
-| `data-list-axis` | `date`, `weight`, `title` | `title` | Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`, a `:::grid {.summary}` reads `date`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis. |
+| `data-list-axis` | `date`, `weight`, `title` | `title` | Sort axis for the listing, on every layout (mirrors the folder's `sort:` frontmatter, with `weight` standing for the `sort: order` axis of pages placed by `order:`; a typed `sort:` list and a field's hand-placed pages read `weight`). Drives `--moss-card-min` density tuning and decides what a page's `.moss-card-meta` slot holds. In the list and summary layouts it is filled only on the date axis and omitted on weight and title; in the grid layout a dated page shows its date on every axis. A folder's card always shows its article count, on every axis. |
 | `data-list-holds` | `entries`, `collections`, `mixed` | `entries` | What the listing's cards stand for, on every layout: `entries` (pages), `collections` (folders and terms, each drawn with a count of what it holds), or `mixed`. A folder with nothing to count is drawn as a page and counts as an entry. Use it to style a listing of folders apart from a listing of pages: `.moss-cards[data-list-holds="collections"]`. |
 | `data-list-folder` | (free-form) | `` | The address of the folder a folder listing lists, in the form `body[data-path]` takes (`/reading/`, `/de/reading/`), on every page that draws or embeds it; absent on a hand-picked `:::grid`. Scope a kind of listing by its folder, `.moss-cards[data-list-folder="/reading/"]`, rather than by the page it sits on. |
 | `data-list-has-covers` | (free-form) | `` | Boolean presence flag: emitted iff any child card has a cover. Combines with `data-list-axis` to widen `--moss-card-min` for cover-led layouts. Use `[data-list-has-covers]` in CSS to target it. |
 | `data-lead` | (free-form) | `` | Boolean presence flag: emitted on a `data-layout="list"` listing drawn with `children_style: lead`. The first card leads (picture beside its words on a wide screen, stacked on a phone) and the rest form a register of three columns with no pictures. Use `[data-lead]` in CSS to restyle it. |
 | `data-poster` | (free-form) | `` | Boolean presence flag: emitted on a `data-layout="grid"` listing drawn with `children_style: poster` or `style:poster`. Each card's cover fills it and the words sit over the cover's lower edge on `--moss-poster-scrim` in `--moss-poster-ink`; a card with no cover stays a plain grid card. Use `[data-poster]` in CSS to restyle it. |
+| `data-masonry` | (free-form) | `` | Boolean presence flag: emitted on a `data-layout="grid"` listing drawn with `children_style: masonry` or `style:masonry`. Where the browser supports `display: grid-lanes`, the cards pack into columns at their own heights, each cover at its picture's own shape, placed in reading order under the shortest column; elsewhere it is the plain grid, in the same order. Use `[data-masonry]` in CSS to restyle it. |
 
 **HTML:**
 
@@ -465,7 +466,7 @@ One card in a listing, in every layout; it says its shape as `data-shape` (`grid
 
 | Attribute | Values | Default | Description |
 |---|---|---|---|
-| `data-shape` | `grid`, `list`, `minimal` | `` | The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed, `{.summary}`), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it. |
+| `data-shape` | `grid`, `list`, `minimal` | `` | The card's shape, on every card wherever it is drawn: `grid` (cover over text: a grid listing, `:::grid`, an external link), `list` (text beside a cover: a list listing, a folder embed), `minimal` (one line). The same words as the container's `data-layout`. Select a shape here, `.moss-card[data-shape=list]`, rather than by the container, so one rule reaches every route that draws it. |
 | `data-linkblog` | (free-form) | `` | Presence flag: emitted IFF the card's source page has an `external_url:` frontmatter (linkblog pattern). When set, the element is a `<div>` rather than `<a>` so the kicker can host a nested `<a>★</a>` archive link; title, cover, and description carry their own inner anchors to the canonical URL. Absent on ordinary cards (single whole-card `<a>`). |
 | `data-cover-color` | (free-form) | `` | Presence flag: emitted IFF the cover-colour ladder produced a colour, which arrives alongside it as `--item-cover-color` in the element's `style` (the theme-facing token `--moss-cover-color` takes precedence over it when a theme sets it). Absent for a card with no cover, and for an image cover whose file moss could not read. |
 | `data-external` | (free-form) | `` | Present on a card drawn from a `:::grid` cell whose link leaves the site; the link then carries `target="_blank" rel="noopener"`. The kicker shows the link's domain, with its icon (`.moss-card-kicker-favicon`) when moss has one. The cover is the cell's own picture, or the plain placeholder when it has none. |
@@ -1556,6 +1557,33 @@ Marks a paragraph that is one bold run and nothing else, whatever the bold holds
 <p class="moss-bold-line"><strong>Opening hours</strong></p>
 ```
 
+### `.moss-section`
+
+**Kind:** instance | **Status:** Confirmed | **Since:** 0
+
+**Parent:** `.article`
+
+One section of a page with `sections: true`: a `##` heading and what follows it up to the next, or the lead before the first. As wide as the window, its blocks in the page's column. moss draws nothing for it; it is a hook for themes. `.moss-section:nth-child(even of .moss-section)` is every other section. The endnotes and what moss adds after the page's own text stay outside it.
+
+**Markdown:**
+
+```markdown
+---
+sections: true
+---
+
+## Hours
+
+Open daily.
+
+```
+
+**HTML:**
+
+```html
+<section class="moss-section" data-width="screen"><h2 id="hours">Hours</h2><p>Open daily.</p></section>
+```
+
 ### `.moss-hero-actions`
 
 **Kind:** instance | **Status:** Confirmed | **Since:** 0
@@ -2089,7 +2117,7 @@ Wraps a run of digits joined by hyphens or dashes (a year range such as 1626–1
 
 **Kind:** container | **Status:** Confirmed | **Since:** 0
 
-The container of a `:::grid`. Two words on the fence change what moss draws. `no-cards` sets `data-kind` on its cells. `summary` draws a listing instead, `.moss-cards-container > .moss-cards[data-layout="list"]`, so no `.moss-grid` reaches the page and a column count or `scroll` on the same fence is ignored. `data-width` is the grid's width; `data-scroll` marks a scrolling row.
+The container of a `:::grid`. `no-cards` on the fence sets `data-kind` on its cells. With one cell to a row, `data-beside` sets each card's picture beside its words, so hand-picked page links read like a summary listing. `data-width` is the grid's width; `data-scroll` marks a scrolling row.
 
 **Attributes:**
 
@@ -2101,6 +2129,7 @@ The container of a `:::grid`. Two words on the fence change what moss draws. `no
 | `data-fits` | (free-form) | `` | Presence flag alongside `data-scroll`: this row's cell count is at or under its `data-columns`, so it renders exactly like the plain wrapping grid on a screen wide enough to show every card at once — N equal tracks, no drag, no dots — and only becomes a real scroller once the viewport narrows past the same breakpoint that would otherwise collapse a plain grid to one column. Absent on a row that overflows its columns and so scrolls at every width, and on a one-cell `{scroll}` row (which gets no `data-scroll` either — nothing to scroll at any width). |
 | `data-collage` | (free-form) | `` | Presence flag: emitted from the bare `collage` keyword (`:::grid {collage}`) when the grid has 3 to 9 cells; with any other count the build warns and the grid stays plain. The first cell is the lead; on a wide screen it takes one column (`--moss-collage-lead`, half the collage, narrower when it is `data-upright`) at the height of every row, and the others pack six columns right of it. The rows follow the count (one for 3 or 4 tiles, two for 5 to 7, three for 8 or 9); the build computes each tile's spans (`--moss-collage-span`, `--moss-collage-span-sm`) and kind (`data-tile`) from what the cells hold. A row is at least `--moss-collage-row` tall and grows only to fit a quote or other text, never for a picture. On a phone the lead runs full width at 4:3, a quote or text tile takes a full row at its own height, and pictures fill rows of three squares, a short last row widened. Pictures crop with `object-fit: cover`, or as the display words after their pipe set (`focus:X%,Y%` for the point kept in view, `contain` to show the whole picture, `top`, `bottom left` and the other position words), and zoom slightly on hover unless shown whole. Keyboard focus rings the tile. A picture's caption is a credit on a band of the page colour at the tile's foot, shown on hover or keyboard focus and in the viewer on a touch screen; a bold run at its start is set as a title line of at most two lines (one in a short tile), ending in an ellipsis when it is longer, and a tile too small for both keeps only the title (the rest stays in the accessibility tree). A linked picture's title has a drawn ↗ beside it, with empty alternative text. The credit takes at most 40% of the tile and stops at a whole line, so a long credit's last lines are left to the viewer. A cell that is not a picture is set on the page's paper and never cut off; a quote's size follows its tile's width (`clamp()` over container units), so its longest word fits a narrow tile, and a word too long for the smallest size breaks or hyphenates. The collage's tracks are always horizontal; on a vertically typeset page a text tile still reads in the page's vertical direction. |
 | `data-rows` | `equal` | `` | Emitted from `rows=equal` (`:::grid 3 {rows=equal}`): the parts of the cards in a row (picture, title, text, whatever each holds) line up across it, each card spanning `--moss-grid-parts` tracks of the grid. Not honoured for a collage or a scroll row. |
+| `data-beside` | (free-form) | `` | Present when one cell takes the whole row at every width (`:::grid 1`, or a bare `:::grid`): a page's card, and a cell that opens with an uncaptioned picture, set the picture beside the words, `--moss-grid-beside` wide. Absent with `mid=`, `rows=equal`, a collage or a scroll row. |
 | `data-columns-mid` | `1`, `2`, `3`, `4`, `5`, `6` | `` | Emitted from `mid=N` (`:::grid 3 {mid=2}`): the column count from 48rem up to 64rem, where the grid has `data-columns` columns again. Overrides an author ratio in that range. Not honoured for a collage or a scroll row. |
 | `data-count` | `3`, `4`, `5`, `6`, `7`, `8`, `9` | `` | The collage's tile count, emitted with `data-collage` so the stylesheet picks one arrangement per count instead of a site writing `:nth-child` placement rules. |
 
@@ -4055,26 +4084,12 @@ Button cluster at the island's end edge. Holds the sections button only, and is 
 
 **Parent:** `.moss-nav-island-actions`
 
-Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler. The site runtime adds the current section's name before it, in a box of fixed width, and hides the button while the contents ruler is on screen (not under `[site].header = "none"`, where the island stays and the button always names the section).
+Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler, and the button's name is its `aria-label`. The site runtime hides the button while the contents ruler is on screen (not under `[site].header = "none"`, where the island stays).
 
 **HTML:**
 
 ```html
 <button class="moss-nav-island-sections" aria-expanded="false"><svg>…</svg></button>
-```
-
-### `.moss-nav-island-section-name`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-sections`
-
-The current section's title on the sections button, cut in the middle to a fixed 6em box and empty before the first section. Written by the site runtime; absent from emitted HTML.
-
-**HTML:**
-
-```html
-<span class="moss-nav-island-section-name">Method…results</span>
 ```
 
 ### `.moss-nav-island-menu`
@@ -7372,7 +7387,7 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 
 | Field | Type | Default | Allowed values | Description |
 |---|---|---|---|---|
-| `children_style` | `string` | `—` | `list`, `summary`, `lead`, `grid`, `poster`, `stream` | How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id |
+| `children_style` | `string` | `—` | `list`, `summary`, `lead`, `grid`, `poster`, `masonry`, `stream` | How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `masonry` is `grid` with each card at its own height, packed into columns, for testimonials or pictures of mixed shapes (browsers without CSS grid lanes show the plain grid). `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id |
 | `children_group` | `string` | `—` | `year`, `none`, `upcoming` | How children are grouped: year, none, or upcoming. Unset, a listing that is not summary-style and has dated pages groups by year |
 | `children_depth` | `string` | `—` | `direct`, `all` | Whether to include only immediate children or all descendants. Unset, the homepage lists all and every other page lists direct children. On a folder whose `series:` is on, `all` also carries its previous and next links through the subfolders |
 | `children_in` | `string` | `—` | `body`, `sidebar` | Where to render the children feed: body (after page content, default) or sidebar (right rail). |
@@ -7426,6 +7441,7 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 | `lang` | `string` | `—` | — | Language code (e.g. en, zh) |
 | `order` | `integer` | `—` | — | The page's place among its siblings in the nav bar and its folder's listing, lower first. `weight` is the older name moss still reads. |
 | `nav_label` | `string` | `—` | — | A shorter name for this page in the site's nav bar, footer links and breadcrumbs, when its title is too long for them (e.g. `nav_label: Reading` on a page titled "Course of Reading"). The page's own heading, <title>, listing cards and feeds keep the title. |
+| `nav_cta` | `boolean` | `—` | — | Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`. |
 | `members` | `string` | `—` | `public`, `subscribers`, `paid` | Page access: public overrides inherited restrictions; subscribers and paid restrict the body. cascade.members applies to descendants, excluding its declaring page. Only text before <!--members-only--> is public; without the marker no body is published. Paid pages remain restricted. Invalid values fail closed. |
 | `draft` | `boolean` | `—` | — | Shown in the preview only: never published, and hidden from all listings, feeds, and navigation |
 | `listed` | `boolean` | `—` | — | When off, hidden from listings, feeds, and sitemap — but still indexed and reachable at its URL |
@@ -7439,6 +7455,8 @@ All builtin frontmatter fields recognized by moss, derived from the SSOT in
 | `breadcrumb` | `one_of` | `—` | — | Breadcrumb style. Home page: true shows the trail in the header on every page, false hides it, and label hides the trail and shows each page's parent section as a small link above its title instead. Other pages: false hides the breadcrumb on this page only; true and label do nothing. |
 | `typesetting` | `string` | `"horizontal"` | `horizontal`, `vertical` | Typesetting direction: horizontal (default) or vertical (right-to-left columns for CJK content) |
 | `content_width` | `string` | `—` | `wide`, `full`, `screen` | Page width: default (42 reading sizes, 756px at 18px) for prose, wide (50 reading sizes, 900px at 18px) for grids/tables, full (the site max width) for dashboards, screen (the full column, with top-level grids and bands as wide as the window) |
+| `block_width` | `string` | `—` | `body`, `wide`, `page`, `screen` | The width a top-level grid or fenced-div band takes when it has no width word of its own: body (the text column), wide, page (the site max width) or screen (the window). The text column and its margin notes stay as they are. A folder sets it for its pages with cascade. |
+| `sections` | `boolean` | `—` | — | `true` wraps each `##` heading of the page and what follows it, up to the next, in a `<section>` as wide as the window, its text in the column; what comes before the first is a section of its own. A theme selects them with `article > section`. A folder sets it for its pages with cascade. |
 | `title_block` | `string` | `—` | `after-picture`, `beside-picture` | Where the title block (eyebrow, title, subtitle, date, byline, key figures, facts) goes: after-picture puts it under the body's leading picture, beside-picture next to it (two columns on a wide screen, stacked on a phone). Absent keeps it first. A folder sets it for its pages with cascade. |
 | `chrome` | `string` | `—` | `site`, `none` | `none` draws this page without the site's header, floating nav island and footer, for a landing page that stands alone. The page keeps its title, the language, search and theme controls at its top, and the colophon. Absent or `site` keeps the site's frame. |
 | `contents` | `string` | `—` | `pictures` | `pictures` puts a small picture of each section in the contents list in the left margin of a wide screen. At rest the list is the usual ruler of short dashes; hovering it (or tabbing into it) magnifies it in place, each name on one line, and the row under the pointer shows its section's picture after its name and is the one a click follows. Where the window is at least 64rem wide, the pointer is fine and the page is horizontal and left-to-right, the text column narrows to keep a lane free for the list and the floating bar stays away; elsewhere the column is unchanged and the bar is the contents. The nav island's sections panel carries the same pictures. Absent keeps the plain ruler. Independently of this field, `contents=end` on a fenced div (`::: {screen contents=end}`) or a heading (`## Proposals {contents=end}`) marks where the main sections stop: the ruler lists only the sections before it and steps aside once it passes the middle of the window |

@@ -9,17 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ast::shortcode_extract::old_forms::{cleaner, clean_openers}`: a block opener written in an older form and the form that replaced it, which the parser reads and `moss migrate` writes, so a migrated page builds as it did. `:::grid {.summary}`, `:::grid {summary}` and `cols=` are its forms.
+- `ast::shortcode::GridShortcode::is_one_per_row`: true when one cell takes the whole row at every width; the grid's open tag then carries `data-beside`, which sets a card's picture beside its words.
 - `ast::heading_text` gives a heading's words on one line, a line break in it (`<br>`, or a setext heading's own break) read as a space. Heading ids, `extract_headings`, linked embeds, a link card's title and a page's fallback description take the text from it, so `Title<br>Sub` has the id `title-sub` and the label "Title Sub"; the id that ran the lines together stays as the heading's alias. `inlines_to_plain_text` now reads an inline `<br>` as a space too, and `render_plain_text` as a line break. `heading::text` (`events_to_text`) is removed: nothing outside the parser called it.
 - A paragraph that is one `Strong` and nothing else renders with `class="moss-bold-line"`; `RenderHooks::paragraph_class` answers it beside `moss-links`.
 - `media::parse_pixel_size` reads a pipe segment that is wholly `N` or `NxM` as a `media::Pixels` size, and `ImageWords::pixels` carries the one `read_image_words` found in the last segment, out of the caption. `Inline::Image::size` holds it as a `media::PictureSize`. A paragraph whose pictures all carry a size renders as `<p data-pictures="sized">` with each size kept, never as a gallery, and there a percent is a size too; a lone picture with a pixel size and no italic caption line stays in its paragraph, and with one it is a figure as wide as the picture. `image_word_warnings` names a pixel width of 1000 or more.
 - `FrontMatter::sections` and its `BUILTIN_FIELDS` row: `true` splits a page's body into a `<section>` per `##` heading. The component contract lists the class those sections carry, `moss-section`.
 - `FrontMatter::block_width` and its `BUILTIN_FIELDS` row: the width (`body`, `wide`, `page` or `screen`) a page's top-level grids and fenced-div bands take when they carry no width word.
+- `fields::card::card_slots` reads a page's declared fields as a listing card draws them (meta spans, kicker, action links), and `fields::config::read` is the one reader of a `[fields]` table (`CoreConfig::field_decls`). The text a field draws as (`value_text`, `text_html`, `link_name`, `decimal_mark`) moved from the build to `fields::text`. A preview listing draws a card's declared kicker, meta fields and actions as the build does.
 
 ### Changed
 
 - **BREAKING:** `RenderHooks::render_image` takes one `ImageAttrs` (title, `img_style`, the figure's `width`, and `pixels`, the size the author wrote, which replaces the image's intrinsic `width`/`height` attributes) where it took three loose arguments. An `impl RenderHooks` that overrides `render_image` changes its signature to `(&self, out, src, alt, attrs: ImageAttrs<'_>)` and forwards `attrs` whole. `ImageRenderOptions` gains a `pixels` field.
 - **BREAKING:** `Inline::Image` gains `size: Option<media::PictureSize>`. A struct literal names it (`size: None`); a pattern that lists every field adds it or ends in `..`.
 - **BREAKING:** `contract::sizes::sizes_in_screen_block(sizes)` is now `sizes_in_widened_block(sizes, width)`, which restates a picture for a block widened to `wide`, `page` or `screen`. Pass `"screen"` for the old result.
+- **BREAKING:** `SiteBundle::declared_fields` is `Vec<FieldDecl>`, not `Vec<(String, FieldDefinition)>`, so a bundle's JSON for it changes shape: each entry is a whole declaration (`card`, `text`, `until`, `of`, `in`, `place`). `SiteInputs` gains `field_decls`, and `CoreConfig::declared_definitions` is replaced by `CoreConfig::field_decls`.
+- **BREAKING:** `ConfigValue::Table` holds a `ConfigTable`, the entries in the order the file writes them, where it held a `BTreeMap`; `parse_gazetteer` takes a `&ConfigTable`. `[fields]` declarations, `[terms]` kinds and a `[fields.<name>] of` table now keep the file's order in every host, and a `label` table still reads sorted by tag.
+
+### Removed
+
+- **BREAKING:** `ast::attrs::AttrBlock::summary` and `AttrBlock::grid_class_string`, with the grid's `summary` flag in `contract::shortcodes`: `{summary}` on a `:::grid` is an old form of `1`.
 
 ## [0.31.0] - 2026-12-08
 

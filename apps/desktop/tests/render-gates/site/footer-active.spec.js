@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 const BASE = 'http://localhost:8767';
 

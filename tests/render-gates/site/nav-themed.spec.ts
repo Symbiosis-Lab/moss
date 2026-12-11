@@ -16,7 +16,7 @@
  *   npx playwright test -c playwright/nav-themed.config.ts
  */
 
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 import { gatePort } from "../../../playwright/gate-ports";
 
 const SPLIT_HOME = `http://localhost:${gatePort("nav-themed:split")}/`;
