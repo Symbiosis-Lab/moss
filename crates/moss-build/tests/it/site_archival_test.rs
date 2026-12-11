@@ -149,6 +149,18 @@ fn the_source_copy_holds_the_authors_files_and_a_readme() {
 }
 
 #[test]
+fn a_form_inbox_is_neither_published_nor_copied_into_the_source() {
+    let mut files = FILES.to_vec();
+    files.push(("Eingang/x.md", "---\ntitle: Anfrage\n---\n\nPrivate request.\n"));
+    let site = Site::with_config("archival = true\n\n[forms.melden]\ninbox = \"Eingang\"\n", &files);
+    let copied = files_under(&site.output("_moss/source"));
+    assert!(copied.contains(&"index.md".to_string()), "{copied:?}");
+    assert!(!copied.iter().any(|f| f.contains("Eingang")), "{copied:?}");
+    assert!(!site.output("Eingang").exists() && !site.output("eingang").exists(), "no page for the inbox");
+    assert!(!site.served().iter().any(|p| p.to_lowercase().contains("eingang")), "{:?}", site.served());
+}
+
+#[test]
 fn the_readme_omits_the_licence_line_when_the_site_declares_none() {
     let site = Site::with_config("archival = true\n", FILES);
     let readme = fs::read_to_string(site.output("_moss/source/README.md")).unwrap();

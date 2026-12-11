@@ -968,9 +968,9 @@ A `:::form` block is a form written as a list, in the page where its words are. 
 
 `#booking` names the form: 1 to 40 lowercase letters, digits and hyphens, unique in the site. `next=` is the path the reader lands on after sending, and must be a page of the site. `button=` is the submit label ("Send" in the page's language by default). The types are `text` (the default), `email`, `tel`, `textarea`, `select`, `radio`, `checkbox` and `date`; `select` and `radio` need at least two choices, and a `checkbox` with no nested list is one box, sent as `yes` when ticked. `email` and `tel` fields get the matching `autocomplete`, and `{autocomplete=…}` passes any other token through. A field with no `*` says "Optional" beside its label.
 
-A field's name is its label in lowercase with words joined by `_`, letters of every script kept (`Your name` is `your_name`, `E-Mail für Rückfragen` is `e_mail_für_rückfragen`); it heads the field's column in `.moss/data/forms/<form name>.csv`. Set it with `{name=…}` when the label has no Latin letters, or when the label is long or starts with a digit. A name is a lowercase letter then up to 39 lowercase letters, digits or `_`, and `_next` and `_hp` are reserved for the form itself. Anything wrong with a form is a build warning, and `--strict` fails on it: a repeated form name, a bad name, an unknown type, too few choices, a nested list on a type that takes none, a `next=` that is not a path of the site.
+A field's name is its label in lowercase with words joined by `_`, letters of every script kept (`Your name` is `your_name`, `E-Mail für Rückfragen` is `e_mail_für_rückfragen`); it is the field's key in the entry's page (below). Set it with `{name=…}` when the label has no Latin letters, or when the label is long or starts with a digit. A name is a lowercase letter then up to 39 lowercase letters, digits or `_`, and `_next` and `_hp` are reserved for the form itself. Anything wrong with a form is a build warning, and `--strict` fails on it: a repeated form name, a bad name, an unknown type, too few choices, a nested list on a type that takes none, a `next=` that is not a path of the site.
 
-On a site published to mosspub.com the form needs no setting: entries go to the host, and `moss data pull` (and every publish) brings them into the folder, one row per entry in `.moss/data/forms/<form name>.csv`, beside `entries.jsonl`, where they are kept. Elsewhere, the form posts to `<endpoint>/<form name>`, where the endpoint is set in `.moss/config.toml`, and an endpoint set on a mosspub.com site wins over the host's:
+On a site published to mosspub.com the form needs no setting: entries go to the host, and `moss data pull` (and every publish) brings them into the folder: every entry is kept whole in `.moss/data/forms/entries.jsonl`, and each new one also arrives as a page (below). Elsewhere, the form posts to `<endpoint>/<form name>`, where the endpoint is set in `.moss/config.toml`, and an endpoint set on a mosspub.com site wins over the host's:
 
 ```toml
 [services.forms]
@@ -978,6 +978,17 @@ endpoint = "https://forms.example/f"
 ```
 
 `enabled = false` under `[services.forms]` turns the site's forms off.
+
+Entries arrive as pages. The first pull that brings an entry of a form writes `[forms.<name>]` into `.moss/config.toml` with `inbox`, `held` and `rejected` (an `Inbox` folder with `On hold` and `Rejected` inside it, named in the site's language), and creates the folders. The inbox is never published, whatever its pages say. Each entry becomes one page there, named `<date>-<title>.md`, with each field as a quoted frontmatter value, `entry: <number>` tying it to its line in `entries.jsonl`, and the form's one `textarea` as the body. Email and phone fields are left out of the page, so moving it can never publish them. Visitor text is written as text: markup in an answer is escaped. An entry the form service held as spam goes to `On hold` with a `reason`. Moving a page out of the inbox into a normal folder publishes it on the next build; moving it into `Rejected` keeps it unpublished. A file is written once and never overwritten, so edit pages freely.
+
+```toml
+[forms.melden]
+inbox = "Eingang"                 # written by the first pull, editable
+key = ["organisation", "quelle"]  # a second entry with the same values gets no page
+title = "organisation"            # the field a page's file name comes from
+```
+
+`key` names the fields that say what an entry is about; write the source field of such a form as required (`Quelle *`) so every entry has one. Values are compared trimmed and lowercase, a link without its scheme, `www.` and trailing slash, and an entry whose key equals any earlier entry's of the same form gets no page, wherever the earlier page went. The log is never rewritten.
 
 The post is `application/x-www-form-urlencoded`, with the fields plus `_next` (the `next=` path). With no script the browser checks `required` and each type, and the service answers with a redirect to `next`; with script the form stays on the page, goes to `next` when the post is accepted, marks each refused field and moves focus to the first, and keeps everything typed. A link can fill visible fields from the address (`/booking/?session=Family` selects that choice); it never sets `_next` or any hidden field. Off mosspub.com, with no endpoint the build warns naming `[services.forms] endpoint`, published pages do not show the form, and the preview shows it with sending simulated. The build also writes `/_moss/commerce.json`, the site's forms (names, types, required, choices, `next`) for the service to read; labels and help text stay in the page, and who receives a form is set in the service, never in the folder.
 

@@ -592,3 +592,23 @@ fn fields_draw_in_the_order_the_file_writes_them_through_the_build_and_the_bundl
     assert_eq!(values(&built), ["Second", "First"]);
     assert_eq!(values(&bundled), ["Second", "First"]);
 }
+
+#[test]
+fn a_mistyped_form_key_is_told_so_the_inbox_is_not_left_published_by_accident() {
+    let config = ConfigFile::parse("[forms.melden]\ninbx = \"Eingang\"\nkey = [\"a\"]\n").unwrap();
+    let notes = config.notes();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("forms.melden.inbx") && notes[0].contains("did you mean \"inbox\"?"), "{notes:?}");
+    assert!(crate::config::site_settings::config_keys().any(|k| k == "forms.*.inbox"));
+    assert!(ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"H\"\nrejected = \"R\"\ntitle = \"t\"\n").unwrap().notes().is_empty());
+}
+
+#[test]
+fn a_held_or_rejected_folder_that_leaves_the_inbox_is_told_and_not_used() {
+    let config = ConfigFile::parse("[forms.melden]\ninbox = \"Eingang\"\nheld = \"../Notes\"\nrejected = \"/tmp/out\"\n").unwrap();
+    let notes = config.notes();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes.iter().any(|n| n.contains("held = \"../Notes\"")), "{notes:?}");
+    let decl = &config.forms()[0];
+    assert_eq!((decl.held.as_deref(), decl.rejected.as_deref()), (None, None));
+}

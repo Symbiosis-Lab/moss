@@ -13,7 +13,7 @@ use crate::infra::edit_distance::levenshtein;
 /// are not in it.
 pub fn config_keys() -> impl Iterator<Item = String> {
     let site = SITE_SETTINGS.iter().map(|s| s.name);
-    [("site", site.collect::<Vec<_>>()), ("fields.*", moss_core::fields::config::FIELD_KEYS.to_vec()), ("map.layers.*", super::map_layers::KEYS.to_vec())]
+    [("site", site.collect::<Vec<_>>()), ("fields.*", moss_core::fields::config::FIELD_KEYS.to_vec()), ("map.layers.*", super::map_layers::KEYS.to_vec()), ("forms.*", super::forms::KEYS.to_vec())]
         .into_iter()
         .flat_map(|(table, keys)| keys.into_iter().map(move |k| format!("{table}.{k}")))
 }

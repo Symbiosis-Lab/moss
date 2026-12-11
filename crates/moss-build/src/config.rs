@@ -37,6 +37,7 @@
 
 pub mod deployment;
 pub mod environment;
+pub mod forms;
 pub mod map_layers;
 pub mod migrations;
 pub mod plugin_view;
@@ -212,7 +213,7 @@ impl ConfigFile {
     /// What the build says about this config without calling it a problem.
     pub fn notes(&self) -> Vec<String> {
         let analytics = crate::build::site_config::parse_services(self).ok().and_then(|s| s.analytics_note());
-        self.unknown_site_keys().into_iter().chain(analytics.map(String::from)).collect()
+        self.unknown_site_keys().into_iter().chain(forms::notes(self.root.get("forms"))).chain(analytics.map(String::from)).collect()
     }
 
     /// One note per `[site]` key the build does not read: it names the key and
@@ -368,6 +369,12 @@ impl ConfigFile {
         map_layers::parse_layers(self.root.get("map"), |name| order.iter().position(|key| *key == name).unwrap_or(usize::MAX))
     }
 
+    /// The `[forms.<name>]` tables in written order. A table that is not a
+    /// table, or a key of the wrong type, is skipped.
+    pub fn forms(&self) -> Vec<forms::FormDecl> {
+        forms::parse_forms(self.root.get("forms"))
+    }
+
     /// The `[redirects]` table: old address, new address, as the author wrote
     /// them. Optional — a config without it is a config with no hand-declared
     /// redirects, and adding the table needs no schema bump. A value that is
@@ -438,6 +445,36 @@ pub fn provider_name(name: &str) -> Result<&str, String> {
 
 fn provider_name_refusal(shown: &str) -> String {
     format!("[channels.email] provider must be a name such as \"sendgrid\", not {shown}")
+}
+
+/// The site's `.moss/config.toml` parsed, or `None` when it is absent or unreadable.
+pub(crate) fn read_config(site_root: &std::path::Path) -> Option<ConfigFile> {
+    let config = crate::moss_paths::MossPaths::new(site_root).config();
+    let Ok(Some(text)) = crate::build::site_config::read_managed_toml_no_wait(&config) else { return None };
+    ConfigFile::parse(&text).ok()
+}
+
+/// A folder as written in the config, as the scan's logical path; `None` when it names no folder.
+pub(crate) fn logical_folder(written: &str) -> Option<String> {
+    let parts: Vec<_> = std::path::Path::new(written)
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(n) => Some(n.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    (!parts.is_empty()).then(|| crate::build::scan::path_collision::logical_path(parts.join("/")))
+}
+
+/// The folders the config keeps out of the published site, as logical paths:
+/// each map layer's `source` and each form's `inbox`. A config that cannot be
+/// read or parsed declares none.
+pub fn unpublished_folders(site_root: &std::path::Path) -> Vec<(String, moss_core::source_edit::policy::LeftOut)> {
+    use moss_core::source_edit::policy::LeftOut;
+    let Some(parsed) = read_config(site_root) else { return Vec::new() };
+    let layers = map_layers::sources_in(&parsed).into_iter().map(|path| (path, LeftOut::LayerSource));
+    let inboxes = parsed.forms().into_iter().filter_map(|form| logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
+    layers.chain(inboxes).collect()
 }
 
 #[cfg(test)]

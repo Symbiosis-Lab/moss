@@ -97,6 +97,7 @@ mod folder_rows_test;
 mod folder_url_embed_test;
 mod folder_when_test;
 mod folder_wikilink_parity_test;
+mod form_inbox_test;
 mod footer_closing_picture_test;
 mod footer_touch_target_test;
 mod gallery_viewer_test;

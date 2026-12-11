@@ -263,6 +263,9 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "pause_motion" => ["Pause motion", "Bewegung anhalten", "暂停动态", "暫停動態"],
         "play_motion" => ["Play motion", "Bewegung abspielen", "播放动态", "播放動態"],
         // Gallery image link name; {n} is the 1-based position, {m} the total.
+        "form_inbox" => ["Inbox", "Eingang", "收件箱", "收件匣"],
+        "form_held" => ["On hold", "Zurückgestellt", "暂缓", "暫緩"],
+        "form_rejected" => ["Rejected", "Abgelehnt", "已拒绝", "已拒絕"],
         "gallery_open_image" => ["Open image {n} of {m}", "Bild {n} von {m} öffnen", "打开第 {n} 张图片，共 {m} 张", "開啟第 {n} 張圖片，共 {m} 張"],
         "opens_new_tab" => [" (opens in a new tab)", " (öffnet in neuem Tab)", "（在新标签页中打开）", "（在新分頁開啟）"],
         "view_in_article" => ["View in article", "Im Artikel ansehen", "在文章中查看", "在文章中查看"],

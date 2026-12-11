@@ -28,20 +28,20 @@ pub fn left_out_of_site(entry: &walkdir::DirEntry) -> Option<LeftOut> {
 /// site's settings leave out besides.
 pub struct SiteWalk<'a> {
     root: &'a Path,
-    layer_sources: Vec<String>,
+    unpublished: Vec<(String, LeftOut)>,
     plain: &'a PlainFolders,
 }
 
 impl<'a> SiteWalk<'a> {
     pub fn new(root: &'a Path, plain: &'a PlainFolders) -> Self {
-        Self { root, layer_sources: crate::config::map_layers::declared_sources(root), plain }
+        Self { root, unpublished: crate::config::unpublished_folders(root), plain }
     }
 
     pub fn left_out(&self, entry: &walkdir::DirEntry) -> Option<LeftOut> {
         let is_dir = entry.file_type().is_dir();
-        if (is_dir && !self.layer_sources.is_empty()) || !self.plain.is_empty() {
+        if (is_dir && !self.unpublished.is_empty()) || !self.plain.is_empty() {
             let rel = logical_path(entry.path().strip_prefix(self.root).unwrap_or(entry.path()));
-            if is_dir && self.layer_sources.contains(&rel) { return Some(LeftOut::LayerSource); }
+            if is_dir { if let Some((_, why)) = self.unpublished.iter().find(|(folder, _)| *folder == rel) { return Some(*why); } }
             if self.plain.in_guest_tree(&rel) || self.plain.is_plain(&rel) { return self.left_out_of_plain_folder(entry, &rel); }
         }
         left_out_of_site(entry)

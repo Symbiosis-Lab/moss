@@ -17,8 +17,7 @@
 //!   events.jsonl                 analytics, by `id`
 //!   email/events.jsonl           newsletter and forms: the subscriber stream, by `seq`
 //!   forms/<scope>.csv            a view of the subscribe-form answers in that stream, rewritten when one arrives
-//!   forms/entries.jsonl          request form entries, by `seq`
-//!   forms/<form name>.csv        a view of one request form's entries, rewritten when one arrives
+//!   forms/entries.jsonl          request form entries, by `seq`; each new one also arrives as a page in the form's inbox folder
 //!   comments/comment.jsonl       comments with their commenter's email, by `id`
 //!   comments/approved.jsonl      what became of a comment held as pending
 //!   booking/bookings.jsonl       every change to a booking, by `changeSeq`; the newest line per `id` is the booking
@@ -42,6 +41,7 @@ use crate::seta::client::{MossSetaClient, SetaError};
 use crate::seta::sites::RecordsPage;
 
 pub mod cli;
+mod inbox;
 
 /// One part of a site's records, named as the verb, the routes and the folders name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -237,7 +237,7 @@ async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<Subscribe
     Ok(SubscriberPull { added, entries })
 }
 
-/// Request form entries, then their views when any arrived.
+/// Request form entries, then a page in the form's inbox for each one not yet filed.
 async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, SetaError> {
     let fetch = |since: u64, _: usize| sources.seta.pull_form_entries(sources.site_id, since, PAGE_LIMIT);
     let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, |_| {}).await {
@@ -246,10 +246,8 @@ async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, Seta
         Err(SetaError::Api { status: 404, .. }) => 0,
         Err(e) => return Err(e),
     };
-    if added > 0 {
-        let r = root.to_path_buf();
-        blocking(move || write_request_views(&r)).await?;
-    }
+    let r = root.to_path_buf();
+    blocking(move || inbox::file_entries(&r)).await?;
     Ok(added)
 }
 
@@ -508,21 +506,6 @@ fn picks(v: &Value) -> Vec<String> {
         Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
         other => vec![other.to_string()],
     }
-}
-
-/// Regenerate `forms/<form>.csv` for each request form: one row per entry, the
-/// form's fields in the order it declared them.
-fn write_request_views(root: &Path) -> Result<(), SetaError> {
-    for form in request_forms(root).map_err(|e| SetaError::Io(e.to_string()))? {
-        let mut csv = String::new();
-        push_row(&mut csv, ["receivedAt", "page"].into_iter().chain(form.fields.iter().map(String::as_str)).map(str::to_string));
-        for entry in &form.entries {
-            let at = [entry.received_at.to_string(), entry.page.clone().unwrap_or_default()];
-            push_row(&mut csv, at.into_iter().chain(form.fields.iter().map(|f| entry.answers[f].join("; "))));
-        }
-        write_view(root, &form.name, csv)?;
-    }
-    Ok(())
 }
 
 /// A view's columns: a name from when field names kept only ASCII words
