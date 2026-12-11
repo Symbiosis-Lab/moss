@@ -35,9 +35,16 @@ Your site, and everything your readers send, is kept in your folder. The host on
 <!-- providers:hosting -->
 <ul class="providers">
 <li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
-<li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/github-pages/">GitHub Pages</a><span class="state">In preview</span></li>
-<li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="/docs/make-it-yours/plugins/ipfs/">IPFS</a><span class="state">In preview</span></li>
-<li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="/docs/make-it-yours/plugins/onionpress/">OnionPress (Tor)</a><span class="state">In preview</span></li>
+<li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github">GitHub Pages</a><span class="state">In preview</span></li>
+<li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs">IPFS</a><span class="state">In preview</span></li>
+<li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/onionpress">OnionPress (Tor)</a><span class="state">In preview</span></li>
+</ul>
+
+### On the way
+
+<ul class="providers">
+<li data-state="building"><img src="/assets/providers/cloudflare.svg" alt="" width="20" height="20"><span class="what"><span>Cloudflare</span> <small>Also your domain and visit counts</small></span><span class="state">Being built</span></li>
+<li data-state="planned"><span class="mark" aria-hidden="true">N</span><span>Netlify</span><span class="state">Planned</span></li>
 </ul>
 <!-- /providers -->
 

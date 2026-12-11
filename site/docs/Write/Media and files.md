@@ -50,4 +50,12 @@ In moss
 
 The cover is the picture or video that stands for the page in lists. A folder's home page also shows it beside its title. With no cover, lists use the page's first picture.
 
+## On the way
+
+<!-- row:visual-editing -->
+<ul class="providers">
+<li data-state="building"><span class="mark" aria-hidden="true">V</span><span>Visual editing</span><span class="state">Being built</span></li>
+</ul>
+<!-- /row -->
+
 Details: [[Writing syntax]]
