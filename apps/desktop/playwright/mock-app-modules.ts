@@ -6,7 +6,7 @@ import { CM_PEERS, resolveCmPeerAliases } from '../scripts/esbuild-cm-peers.mjs'
 const MOCKED = IPC_MODULES;
 
 // pnpm gives the app no copy of some of them, so each is reached through moss-ui.
-const MOSS_UI_ONLY_PEERS = [
+export const MOSS_UI_ONLY_PEERS = [
   '@codemirror/lint',
   '@codemirror/commands',
   '@codemirror/search',
@@ -19,7 +19,7 @@ const MOSS_UI_ONLY_PEERS = [
   '@codemirror/autocomplete',
   '@codemirror/lang-markdown',
   '@lezer/markdown',
-].map((dep) => `@symbiosis-lab/moss-ui > ${dep}`);
+];
 
 /**
  * Serve `mockPath` for every import that reaches a mocked module. It matches
@@ -36,7 +36,7 @@ export function mockAppModules(mockPath: string): Plugin {
     // An excluded package is not crawled, so vite's start-up scan misses the
     // peers only moss-ui imports and finds them while the first page loads: it
     // re-bundles and reloads that page, which a gate may be mid-click in.
-    config: () => ({ optimizeDeps: { exclude: ['@symbiosis-lab/moss-ui'], include: MOSS_UI_ONLY_PEERS } }),
+    config: () => ({ optimizeDeps: { exclude: ['@symbiosis-lab/moss-ui'], include: MOSS_UI_ONLY_PEERS.map((dep) => `@symbiosis-lab/moss-ui > ${dep}`) } }),
     async resolveId(source, importer) {
       if (!importer || !(source.startsWith('.') || source.startsWith('@symbiosis-lab/moss-ui/'))) return null;
       const reached = (await this.resolve(source, importer, { skipSelf: true }))?.id;
