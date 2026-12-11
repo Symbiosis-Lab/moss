@@ -84,7 +84,7 @@ fn fill(config: &crate::config::ConfigFile, records: &super::record::Records, fo
     let record = records.get(uid, &copy.channel).unwrap_or_else(|| super::record::CopyRecord::due(uid, &copy.channel, &post.source_path, &post.url_path));
     let opts = ShapeOptions::new(config, folder, live, post, &copy.channel, None);
     copy.pending_site_url = site.is_empty();
-    let shaped = assess(post, spec, (!site.is_empty()).then_some(site), &opts, &record);
+    let shaped = live.body_of(post).and_then(|body| assess(&body.of(post), spec, (!site.is_empty()).then_some(site), &opts, &record));
     match shaped {
         Ok(shaped) => {
             copy.form = Some(shaped.form);
@@ -105,5 +105,5 @@ fn fill(config: &crate::config::ConfigFile, records: &super::record::Records, fo
 
 fn read_map(mp: &MossPaths) -> Option<ArticleMap> {
     let bytes = std::fs::read(mp.article_map()).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    serde_json::from_slice::<ArticleMap>(&bytes).ok().map(|map| map.read_from_latest(mp))
 }

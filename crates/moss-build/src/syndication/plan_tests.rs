@@ -1,12 +1,11 @@
 use super::*;
 use std::collections::HashMap;
 
-fn post(source: &str, url: &str, uid: &str, syndicate: &[&str], fm: serde_json::Value) -> ArticleInfo {
-    ArticleInfo {
+fn post(source: &str, url: &str, uid: &str, syndicate: &[&str], fm: serde_json::Value) -> PublishedPost {
+    let article = ArticleInfo {
         source_path: source.into(),
         title: String::new(),
-        content: "Hello.\n".into(),
-        html_content: None,
+        body: None,
         frontmatter: fm.as_object().cloned().unwrap_or_default().into_iter().collect::<HashMap<_, _>>(),
         url_path: url.into(),
         date: None,
@@ -15,15 +14,15 @@ fn post(source: &str, url: &str, uid: &str, syndicate: &[&str], fm: serde_json::
         syndicate: Some(syndicate.iter().map(|s| s.to_string()).collect()),
         untitled: false,
         hidden_from_search_engines: false,
-    }
+    };
+    PublishedPost { article, content: String::new(), html_content: None, lang: None }
 }
 
-fn map(posts: Vec<ArticleInfo>) -> ArticleMap {
-    let mut m = ArticleMap::default();
-    for p in posts {
-        m.articles.insert(p.url_path.clone(), p);
-    }
-    m
+/// The map, with the folder its bodies are read back from: hold it as long as the map.
+fn map(posts: Vec<PublishedPost>) -> (tempfile::TempDir, ArticleMap) {
+    let (dir, mut m) = (tempfile::tempdir().unwrap(), ArticleMap::default());
+    PublishedPost::put_all(dir.path(), &mut m, posts);
+    (dir, m)
 }
 
 fn channels() -> BTreeMap<String, ChannelInfo> {
@@ -45,7 +44,7 @@ fn actions(plans: &[PostPlan]) -> Vec<(String, String, Action)> {
 fn a_new_post_is_due_on_every_channel_it_names() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky", "mastodon"], serde_json::json!({}))]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky", "mastodon"], serde_json::json!({}))]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     assert_eq!(
         actions(&plans),
@@ -57,7 +56,7 @@ fn a_new_post_is_due_on_every_channel_it_names() {
 fn a_post_live_before_its_folder_named_the_channel_waits_unless_it_names_it_itself() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![
+    let (_m_folder, m) = map(vec![
         post("notes/old.md", "notes/old/", "0a0a0a0a", &["bluesky"], serde_json::json!({"uid": "0a0a0a0a"})),
         post("notes/own.md", "notes/own/", "0b0b0b0b", &["bluesky"], serde_json::json!({"uid": "0b0b0b0b", "syndicate": ["bluesky"]})),
         // Live before under another uid: its address says it was live.
@@ -81,7 +80,7 @@ fn a_recorded_copy_is_not_planned_again_and_an_edit_marks_it_for_update() {
     records.save(&CopyRecord::due("aa11aa11", "mastodon", "notes/a.md", "notes/a/")).unwrap();
     std::fs::write(dir.path().join("aa11aa11.mastodon.json"), "garbage").unwrap();
 
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky", "mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky", "mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
     let unchanged = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     assert!(actions(&unchanged).is_empty(), "an unreadable record still blocks a repost: {unchanged:?}");
 
@@ -95,7 +94,7 @@ fn a_copy_already_listed_in_syndicated_is_adopted_not_posted() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
     let fm = serde_json::json!({"uid": "aa11aa11", "syndicated": ["https://bsky.app/profile/a/post/1"]});
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     assert_eq!(actions(&plans)[0].2, Action::Adopt { url: "https://bsky.app/profile/a/post/1".into() });
 
@@ -112,7 +111,7 @@ fn a_copy_listed_with_another_spelling_of_its_host_is_adopted() {
         let dir = tempfile::tempdir().unwrap();
         let records = Records::at(dir.path().into());
         let fm = serde_json::json!({"uid": "aa11aa11", "syndicated": [listed]});
-        let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
+        let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
         let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
         assert_eq!(actions(&plans)[0].2, Action::Adopt { url: listed.into() }, "{listed}");
     }
@@ -123,7 +122,7 @@ fn a_copy_listed_as_one_address_is_adopted_too() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
     let fm = serde_json::json!({"uid": "aa11aa11", "syndicated": "https://bsky.app/profile/a/post/1"});
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["bluesky"], fm)]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     assert_eq!(actions(&plans)[0].2, Action::Adopt { url: "https://bsky.app/profile/a/post/1".into() });
 }
@@ -132,7 +131,7 @@ fn a_copy_listed_as_one_address_is_adopted_too() {
 fn a_channel_nobody_set_up_is_reported_and_false_plans_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![
+    let (_m_folder, m) = map(vec![
         post("notes/a.md", "notes/a/", "aa11aa11", &["threads"], serde_json::json!({"uid": "aa11aa11"})),
         post("notes/b.md", "notes/b/", "bb22bb22", &[], serde_json::json!({"uid": "bb22bb22"})),
     ]);
@@ -148,8 +147,8 @@ fn a_handed_off_copy_is_adopted_once_the_author_lists_its_address() {
     let records = Records::at(dir.path().into());
     let mut handed = CopyRecord::due("aa11aa11", "mastodon", "notes/a.md", "notes/a/");
     handed.state = State::HandedOff;
-    let before = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
-    handed.post = Some(Box::new(PublishedPost::new(&before.articles["notes/a/"], &before)));
+    let (_before_folder, before) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], serde_json::json!({"uid": "aa11aa11"}))]);
+    handed.post = Some(Box::new(PublishedPost::new(&before.articles["notes/a/"], &before).unwrap()));
     records.save(&handed).unwrap();
     let (none, chans, choices) = (HashSet::new(), channels(), Default::default());
     let config = crate::config::ConfigFile::parse("").unwrap();
@@ -157,7 +156,7 @@ fn a_handed_off_copy_is_adopted_once_the_author_lists_its_address() {
     assert!(actions(&decide(&inputs(&before), &records)).is_empty(), "nothing to do until the address is listed");
 
     let fm = serde_json::json!({"uid": "aa11aa11", "syndicated": ["https://example.social/@a/9"]});
-    let after = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], fm)]);
+    let (_after_folder, after) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["mastodon"], fm)]);
     let plans = decide(&inputs(&after), &records);
     assert_eq!(actions(&plans)[0].2, Action::Adopt { url: "https://example.social/@a/9".into() });
     apply(plans, &records, None, None, &HashMap::new());
@@ -168,7 +167,7 @@ fn a_handed_off_copy_is_adopted_once_the_author_lists_its_address() {
 fn email_in_the_list_is_the_newsletter_and_plans_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["email", "bluesky"], serde_json::json!({"uid": "aa11aa11"}))]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["email", "bluesky"], serde_json::json!({"uid": "aa11aa11"}))]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     assert_eq!(actions(&plans), [("notes/a/".into(), "bluesky".into(), Action::Due)]);
 }
@@ -180,7 +179,7 @@ fn email_in_the_list_is_the_newsletter_and_plans_nothing() {
 fn a_copy_is_keyed_by_the_uid_its_page_was_built_under() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().join("copies"));
-    let m = map(vec![post("notes/copy.md", "notes/copy/", "bb22bb22", &["bluesky"], serde_json::json!({"uid": "aa11aa11"}))]);
+    let (_m_folder, m) = map(vec![post("notes/copy.md", "notes/copy/", "bb22bb22", &["bluesky"], serde_json::json!({"uid": "aa11aa11"}))]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     apply(plans, &records, None, None, &HashMap::new());
     assert!(records.exists("bb22bb22", "bluesky"));
@@ -191,7 +190,7 @@ fn a_copy_is_keyed_by_the_uid_its_page_was_built_under() {
 fn a_page_whose_uid_cannot_be_written_gets_no_record() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().join("copies"));
-    let m = map(vec![post("notes/missing.md", "notes/missing/", "aa11aa11", &["bluesky"], serde_json::json!({}))]);
+    let (_m_folder, m) = map(vec![post("notes/missing.md", "notes/missing/", "aa11aa11", &["bluesky"], serde_json::json!({}))]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &HashSet::new(), channels: &channels(), choices: &Default::default() }, &records);
     let unstamped = HashMap::from([("notes/missing.md".to_string(), "it is still in the cloud".to_string())]);
     let applied = apply(plans, &records, None, None, &unstamped);
@@ -201,14 +200,13 @@ fn a_page_whose_uid_cannot_be_written_gets_no_record() {
 
 #[test]
 fn edited_refusals_refresh_the_snapshot_while_uncertain_copies_keep_it() {
-    use super::super::record::PublishedPost;
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
     let mut original = post("a.md", "a/", "u", &["bluesky"], serde_json::json!({}));
     original.content = "Original".into();
     let mut edited = original.clone();
     edited.content = "Edited".into();
-    let m = map(vec![edited]);
+    let (_m_folder, m) = map(vec![edited]);
     let edits = HashSet::from(["a.md".into()]);
     let chans = channels();
     let inputs = PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), articles: &m, previously_live: None, edited_sources: &edits, channels: &chans, choices: &Default::default() };
@@ -218,7 +216,7 @@ fn edited_refusals_refresh_the_snapshot_while_uncertain_copies_keep_it() {
         r.form = Some(super::super::channel::Form::Short);
         r.part_count = Some(1);
         if state == State::Refused { r.discard_attempt(); }
-        r.post = Some(Box::new(PublishedPost { article: original.clone(), lang: None }));
+        r.post = Some(Box::new(original.clone()));
         records.save(&r).unwrap();
         let plans = decide(&inputs, &records);
         if state == State::Refused {
@@ -227,7 +225,7 @@ fn edited_refusals_refresh_the_snapshot_while_uncertain_copies_keep_it() {
             let saved = records.get("u", "bluesky").unwrap();
             assert_eq!(saved.state, State::Due);
             assert!(saved.form.is_none());
-            assert_eq!(saved.post.unwrap().article.content, "Edited");
+            assert_eq!(saved.post.unwrap().content, "Edited");
         } else if state == State::HandedOff {
             // The waiting draft is said again, and only the flag changes.
             assert_eq!(actions(&plans)[0].2, Action::Update);
@@ -254,7 +252,7 @@ fn unavailable_pages_are_skipped_before_any_new_record_is_written() {
     chans.get_mut("bluesky").unwrap().spec.max_chars = Some(20);
     let config = crate::config::ConfigFile::parse("").unwrap();
     for site_url in [None, Some("https://example.org")] {
-        let m = map(vec![article.clone()]);
+        let (_m_folder, m) = map(vec![article.clone()]);
         let inputs = PlanInputs { folder: std::path::Path::new("."), articles: &m, channels: &chans, config: &config, site_url, previously_live: None, edited_sources: &HashSet::new(), choices: &Default::default() };
         let plans = decide(&inputs, &records);
         assert!(matches!(&actions(&plans)[0].2, Action::Unavailable { reason } if reason.contains("take articles")));
@@ -262,7 +260,7 @@ fn unavailable_pages_are_skipped_before_any_new_record_is_written() {
         assert!(!records.exists("u", "bluesky"));
     }
     article.frontmatter.insert("syndicated".into(), serde_json::json!(["https://bsky.app/existing"]));
-    let m = map(vec![article]);
+    let (_m_folder, m) = map(vec![article]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), articles: &m, channels: &chans, config: &config, site_url: None, previously_live: None, edited_sources: &HashSet::new(), choices: &Default::default() }, &records);
     assert!(matches!(actions(&plans)[0].2, Action::Adopt { .. }), "identity wins over fit");
 }
@@ -275,16 +273,16 @@ fn old_posted_copies_are_not_marked_for_update() {
     r.state = State::Posted;
     r.remote = Some(RemoteRef { id: "1".into(), url: "https://bsky.app/1".into() });
     records.save(&r).unwrap();
-    let m = map(vec![post("a.md", "a/", "u", &["bluesky"], serde_json::json!({}))]);
+    let (_m_folder, m) = map(vec![post("a.md", "a/", "u", &["bluesky"], serde_json::json!({}))]);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), articles: &m, channels: &channels(), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), previously_live: None, edited_sources: &HashSet::from(["a.md".into()]), choices: &Default::default() }, &records);
     assert!(matches!(&actions(&plans)[0].2, Action::Unavailable { reason } if reason.contains("retaining")));
     apply(plans, &records, None, Some(&m), &HashMap::new());
     assert_eq!(records.get("u", "bluesky").unwrap(), r);
 }
 
-fn replan_edit(records: &Records, article: ArticleInfo) -> (Vec<Planned>, ArticleMap) {
+fn replan_edit(records: &Records, article: PublishedPost) -> (Vec<Planned>, ArticleMap) {
     let edits = HashSet::from([article.source_path.clone()]);
-    let m = map(vec![article]);
+    let (_m_folder, m) = map(vec![article]);
     let mut chans = channels();
     chans.get_mut("bluesky").unwrap().spec.max_chars = Some(80);
     let plans = decide(&PlanInputs { folder: std::path::Path::new("."), articles: &m, channels: &chans, config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"), previously_live: None, edited_sources: &edits, choices: &Default::default() }, records);
@@ -299,7 +297,7 @@ fn unavailable_first_work_cancels_and_resumes_on_a_fitting_edit() {
         let article = post("a.md", "a/", "u", &["bluesky"], serde_json::json!({}));
         let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
         r.state = state;
-        r.post = Some(Box::new(PublishedPost { article: article.clone(), lang: None }));
+        r.post = Some(Box::new(article.clone()));
         records.save(&r).unwrap();
         let mut impossible = article.clone();
         impossible.content = "too long ".repeat(80);
@@ -316,7 +314,7 @@ fn unavailable_first_work_cancels_and_resumes_on_a_fitting_edit() {
         replan_edit(&records, fitting);
         let resumed = records.get("u", "bluesky").unwrap();
         assert_eq!(resumed.next_op(false, true), Some(super::super::job::Op::Publish));
-        assert_eq!(resumed.post.unwrap().article.content, "Fits again.");
+        assert_eq!(resumed.post.unwrap().content, "Fits again.");
         assert_eq!(resumed.uid, r.uid);
     }
 }
@@ -338,7 +336,7 @@ fn an_edit_before_a_second_post_went_out_keeps_it_a_second_post() {
     assert_eq!(plan[0].action, Action::Due);
     let saved = records.get("u", "bluesky").unwrap();
     assert_eq!((saved.again, &saved.before), (1, &r.before));
-    assert!(saved.before.is_some() && saved.post.unwrap().article.content == "Edited.");
+    assert!(saved.before.is_some() && saved.post.unwrap().content == "Edited.");
 }
 
 #[test]
@@ -352,7 +350,7 @@ fn unavailable_posted_edits_cancel_queued_updates_and_resume_later() {
     r.remote = Some(RemoteRef { id: "1".into(), url: "https://bsky.app/1".into() });
     r.hash = Some("posted-hash".into());
     r.update_due = true;
-    r.post = Some(Box::new(PublishedPost { article: article.clone(), lang: None }));
+    r.post = Some(Box::new(article.clone()));
     records.save(&r).unwrap();
     let mut impossible = article.clone();
     impossible.content = "too long ".repeat(80);
@@ -367,7 +365,7 @@ fn unavailable_posted_edits_cancel_queued_updates_and_resume_later() {
     replan_edit(&records, fitting);
     let resumed = records.get("u", "bluesky").unwrap();
     assert_eq!(resumed.next_op(false, true), Some(super::super::job::Op::Update));
-    assert_eq!(resumed.post.unwrap().article.content, "Fits again.");
+    assert_eq!(resumed.post.unwrap().content, "Fits again.");
     assert_eq!(resumed.remote, r.remote);
 }
 
@@ -380,7 +378,7 @@ fn unavailable_edits_preserve_uncertain_attempts_and_drafts() {
         let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
         r.state = state;
         if state == State::Due { r.form = Some(super::super::channel::Form::Short); }
-        r.post = Some(Box::new(PublishedPost { article: article.clone(), lang: None }));
+        r.post = Some(Box::new(article.clone()));
         if state == State::HandedOff {
             r.handoff = Some(super::super::record::Handoff { text: String::new(), open_url: None, id: Some("draft".into()), missing: vec![], scheduled: false, unread: false, unseen: false });
         }
@@ -410,7 +408,7 @@ fn decide_with(channels: &BTreeMap<String, ChannelInfo>, m: &ArticleMap, before:
 fn a_page_that_names_a_channel_by_its_networks_name_is_planned_under_the_channels_id() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["x"], serde_json::json!({}))]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["x"], serde_json::json!({}))]);
     assert_eq!(decide_with(&with_x(), &m, None, &records), [("notes/a/".into(), "xcom".into(), Action::Due)]);
 
     // The copy it then has is the one the page names: nothing is planned again.
@@ -424,7 +422,7 @@ fn a_page_that_names_a_channel_by_its_networks_name_is_planned_under_the_channel
 fn a_page_live_before_that_names_the_channel_itself_by_name_is_posted() {
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
-    let m = map(vec![post("notes/own.md", "notes/own/", "0b0b0b0b", &["X"], serde_json::json!({"uid": "0b0b0b0b", "syndicate": ["X"]}))]);
+    let (_m_folder, m) = map(vec![post("notes/own.md", "notes/own/", "0b0b0b0b", &["X"], serde_json::json!({"uid": "0b0b0b0b", "syndicate": ["X"]}))]);
     let before = [live("0b0b0b0b", "notes/own/")];
     assert_eq!(decide_with(&with_x(), &m, Some(&before), &records), [("notes/own/".into(), "xcom".into(), Action::Due)]);
 }
@@ -435,7 +433,7 @@ fn a_name_two_channels_go_by_is_unavailable_and_says_both() {
     let records = Records::at(dir.path().into());
     let mut channels = with_x();
     channels.insert("xmirror".into(), ChannelInfo { name: Some("x".into()), ..channels["xcom"].clone() });
-    let m = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["x", "bluesky"], serde_json::json!({}))]);
+    let (_m_folder, m) = map(vec![post("notes/a.md", "notes/a/", "aa11aa11", &["x", "bluesky"], serde_json::json!({}))]);
     let got = decide_with(&channels, &m, None, &records);
     assert_eq!(got[0], ("notes/a/".into(), "bluesky".into(), Action::Due));
     let Action::Unavailable { reason } = &got[1].2 else { panic!("{got:?}") };
@@ -450,14 +448,14 @@ fn a_waiting_draft_the_live_page_left_behind_is_updated_though_this_publish_chan
     let dir = tempfile::tempdir().unwrap();
     let records = Records::at(dir.path().into());
     let page = |front| post("a.md", "a/", "u", &["bluesky"], front);
-    let live = map(vec![page(serde_json::json!({"cover": "new.jpg", "syndicated": ["https://example.net/1"]}))]);
+    let (_live_folder, live) = map(vec![page(serde_json::json!({"cover": "new.jpg", "syndicated": ["https://example.net/1"]}))]);
     let (none, chans, choices) = (HashSet::new(), channels(), Default::default());
     let config = crate::config::ConfigFile::parse("").unwrap();
     let inputs = PlanInputs { folder: std::path::Path::new("."), config: &config, site_url: Some("https://example.org"), articles: &live, previously_live: None, edited_sources: &none, channels: &chans, choices: &choices };
-    let hand_off = |state, saved: Option<ArticleInfo>| {
+    let hand_off = |state, saved: Option<PublishedPost>| {
         let mut r = CopyRecord::due("u", "bluesky", "a.md", "a/");
         r.state = state;
-        r.post = saved.map(|article| Box::new(PublishedPost { article, lang: None }));
+        r.post = saved.map(Box::new);
         records.save(&r).unwrap();
         actions(&decide(&inputs, &records)).pop().map(|a| a.2)
     };

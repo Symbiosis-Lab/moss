@@ -65,8 +65,7 @@ fn legacy_bytes(pages: &[(&str, &str, &str)]) -> String {
             crate::build::scan::article_map::ArticleInfo {
                 source_path: (*source_path).to_string(),
                 title: "t".into(),
-                content: "the whole body".into(),
-                html_content: None,
+                body: None,
                 frontmatter: HashMap::new(),
                 url_path: (*url).to_string(),
                 date: None,
@@ -522,8 +521,7 @@ fn from_article_map_carries_the_title_through() {
         crate::build::scan::article_map::ArticleInfo {
             source_path: "a.md".into(),
             title: "My Page".into(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "a/".into(),
             date: None,

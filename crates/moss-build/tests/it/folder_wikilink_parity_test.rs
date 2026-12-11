@@ -100,7 +100,7 @@ fn editor_and_build_agree_on_folder_wikilinks() {
     // produced by the real `build_article_map`, not assembled by hand. The
     // ablation below targets exactly the line inside it that populates this
     // field, so it must come from calling the function, not from a literal.
-    let mut article_map = build_article_map(
+    let (mut article_map, _) = build_article_map(
         &[],
         &project_structure.dirs,
         &dir_overrides,
@@ -122,8 +122,7 @@ fn editor_and_build_agree_on_folder_wikilinks() {
         ArticleInfo {
             source_path: "Other/Writings.md".to_string(),
             title: "Writings".to_string(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: HashMap::new(),
             url_path: "other/writings".to_string(),
             date: None,

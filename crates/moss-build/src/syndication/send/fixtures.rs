@@ -14,11 +14,11 @@ pub(super) fn site(root: &Path, channels: &[&str]) -> ArticleMap {
     for channel in channels {
         records.save(&CopyRecord::due(UID, channel, "a.md", "a/")).unwrap();
     }
-    let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+    let post = crate::syndication::record::PublishedPost::fixture(serde_json::json!({
         "source_path": "a.md", "title": "A", "content": "Body.\n", "url_path": "a/", "date": null, "uid": UID, "syndicate": channels
-    })).unwrap();
+    }));
     let mut articles = ArticleMap::default();
-    articles.articles.insert(post.url_path.clone(), post);
+    post.put_in(root, &mut articles);
     articles
 }
 

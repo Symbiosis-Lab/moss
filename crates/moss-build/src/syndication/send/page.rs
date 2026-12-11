@@ -48,27 +48,41 @@ impl<'a> Pages<'a> {
     ///
     /// `None` where the site does not serve the page. The folder's own build
     /// answers only where no publish is known and the record keeps no post.
-    pub fn of(&'a self, record: &CopyRecord, site: &str, fresh: bool) -> Option<Page<'a>> {
+    ///
+    /// An error where the page's text cannot be read from the build that holds it.
+    pub fn of(&'a self, record: &CopyRecord, site: &str, fresh: bool) -> Result<Option<Page<'a>>, String> {
         let live = self.live.as_ref();
         let kept = record.post.as_deref().filter(|_| !(fresh && live.is_some() && self.serves(site)));
         let mut page = match (kept, live) {
             (Some(post), _) => Page { published: post.clone(), from: "its record", map: self.latest, files: None },
             (None, Some(live)) => {
-                let article = live.articles().find(|a| a.uid.as_ref() == Some(&record.uid))?;
-                Page { published: PublishedPost::new(article, live.map()), from: "the last publish", map: live.map(), files: Some(live.files()) }
+                let Some(article) = live.articles().find(|a| a.uid.as_ref() == Some(&record.uid)) else { return Ok(None) };
+                Page { published: PublishedPost::new(article, live.map())?, from: "the last publish", map: live.map(), files: Some(live.files()) }
             }
-            (None, None) => Page { published: PublishedPost::new(self.by_uid.get(&record.uid)?, self.latest), from: "the latest build", map: self.latest, files: None },
+            (None, None) => {
+                let Some(article) = self.by_uid.get(&record.uid) else { return Ok(None) };
+                Page { published: PublishedPost::new(article, self.latest)?, from: "the latest build", map: self.latest, files: None }
+            }
         };
         // The copy's address is written into the file where it is now.
         if let Some(now) = self.by_uid.get(&record.uid) {
             page.published.article.source_path.clone_from(&now.source_path);
         }
-        Some(page)
+        Ok(Some(page))
     }
 
-    /// Whether the folder's page would make another copy than `page`.
-    pub fn ahead_of(&self, page: &Page<'_>, uid: &str) -> bool {
-        self.by_uid.get(uid).is_some_and(|now| !PublishedPost::new(now, self.latest).makes_the_same_copy(&page.published))
+    /// The page `record`'s copy carries when the folder's page would make another copy.
+    pub fn behind(&'a self, record: &CopyRecord, site: &str) -> Result<Option<Page<'a>>, String> {
+        match self.of(record, site, true)? {
+            Some(page) => Ok(self.ahead_of(&page, &record.uid)?.then_some(page)),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether the folder's page would make another copy than `page`. The
+    /// texts are compared by digest, so no body is read for the folder's page.
+    pub fn ahead_of(&self, page: &Page<'_>, uid: &str) -> Result<bool, String> {
+        self.by_uid.get(uid).map_or(Ok(false), |now| page.published.is_copy_of_now(now, self.latest).map(|same| !same))
     }
 
     /// Whether `site` is an address of the target the last publish went to.

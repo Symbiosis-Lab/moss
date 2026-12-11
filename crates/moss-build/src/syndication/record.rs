@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::job::Op;
+use crate::build::scan::article_bodies::{digest, BodiedArticle};
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::moss_paths::MossPaths;
 
@@ -438,19 +439,101 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-/// A post as one publish published it, with the language it was published in.
+/// A post as one publish published it, with the language it was published in
+/// and its own copy of the text: a record syncs between computers and the
+/// object store the article map's bodies live in does not.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "PostOnDisk", into = "PostOnDisk")]
 pub struct PublishedPost {
+    /// Without a `body`: the text is in `content` and `html_content`.
     pub article: ArticleInfo,
+    pub content: String,
+    pub html_content: Option<String>,
     /// Its rendered language, with authored/edition fallbacks for older maps.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
 }
 
+/// The shape a record has always had on disk: the text beside the article's
+/// other fields.
+#[derive(Serialize, Deserialize)]
+struct PostOnDisk {
+    article: ArticleOnDisk,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lang: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ArticleOnDisk {
+    #[serde(flatten)]
+    info: ArticleInfo,
+    #[serde(default)]
+    content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    html_content: Option<String>,
+}
+
+impl From<PostOnDisk> for PublishedPost {
+    fn from(d: PostOnDisk) -> Self {
+        Self { article: d.article.info, content: d.article.content, html_content: d.article.html_content, lang: d.lang }
+    }
+}
+
+impl From<PublishedPost> for PostOnDisk {
+    fn from(p: PublishedPost) -> Self {
+        Self { article: ArticleOnDisk { info: p.article, content: p.content, html_content: p.html_content }, lang: p.lang }
+    }
+}
+
+impl std::ops::Deref for PublishedPost {
+    type Target = ArticleInfo;
+    fn deref(&self) -> &ArticleInfo {
+        &self.article
+    }
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
 impl PublishedPost {
-    /// `article` as `map`, the build it is in, publishes it.
-    pub fn new(article: &ArticleInfo, map: &ArticleMap) -> Self {
-        Self { article: article.clone(), lang: effective_language(article, Some(map), None).map(|l| l.into_owned()) }
+    /// An article as a test writes it in JSON, `content` and `html_content` beside its other fields.
+    pub(crate) fn fixture(json: serde_json::Value) -> Self {
+        serde_json::from_value::<ArticleOnDisk>(json).map(|d| Self::from(PostOnDisk { article: d, lang: None })).unwrap()
+    }
+
+    /// This post's page and its text, in `map`, its text stored in `folder` as a build stores it.
+    pub(crate) fn put_in(self, folder: &std::path::Path, map: &mut ArticleMap) {
+        Self::put_all(folder, map, [self]);
+    }
+
+    /// These posts' pages and their text, in `map`: stored together, since a second store replaces the first.
+    pub(crate) fn put_all(folder: &std::path::Path, map: &mut ArticleMap, posts: impl IntoIterator<Item = Self>) {
+        let posts: Vec<Self> = posts.into_iter().collect();
+        let texts: Vec<(&str, &str, Option<&str>)> = posts.iter().map(|p| (p.article.url_path.as_str(), p.content.as_str(), p.html_content.as_deref())).collect();
+        for p in &posts {
+            map.articles.insert(p.article.url_path.clone(), p.article.clone());
+        }
+        crate::build::scan::article_bodies::give_bodies(folder, map, &texts).unwrap();
+    }
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+impl std::ops::DerefMut for PublishedPost {
+    fn deref_mut(&mut self) -> &mut ArticleInfo {
+        &mut self.article
+    }
+}
+
+impl PublishedPost {
+    /// `article` as `map`, the build it is in, publishes it; its body is read
+    /// through `map`, and an error says why it cannot be.
+    pub fn new(article: &ArticleInfo, map: &ArticleMap) -> Result<Self, String> {
+        let body = map.body_of(article)?;
+        let mut info = article.clone();
+        info.body = None;
+        Ok(Self { article: info, content: body.content, html_content: body.html_content, lang: effective_language(article, Some(map), None).map(|l| l.into_owned()) })
+    }
+
+    /// The post with its text, as shaping a copy reads it.
+    pub fn bodied(&self) -> BodiedArticle<'_> {
+        BodiedArticle::new(&self.article, &self.content, self.html_content.as_deref())
     }
 
     /// Whether a copy shaped from `other` would be this one's. The
@@ -458,10 +541,27 @@ impl PublishedPost {
     /// under an unchanged page; `syndicated:` and `uid:`, which a send writes,
     /// and a date read from the file are left out.
     pub(super) fn makes_the_same_copy(&self, other: &Self) -> bool {
-        let (a, b) = (&self.article, &other.article);
+        self.same_but_text(&other.article, other.lang.as_deref()) && self.content == other.content
+    }
+
+    /// [`makes_the_same_copy`](Self::makes_the_same_copy) for the page `now`
+    /// of `map`: its text is compared by digest, so no shard is read when the
+    /// map records one.
+    pub(crate) fn is_copy_of_now(&self, now: &ArticleInfo, map: &ArticleMap) -> Result<bool, String> {
+        let lang = effective_language(now, Some(map), None);
+        if !self.same_but_text(now, lang.as_deref()) { return Ok(false); }
+        let now_digest = match &now.body {
+            Some(body) => body.content_sha.clone(),
+            None => digest(&map.body_of(now)?.content),
+        };
+        Ok(digest(&self.content) == now_digest)
+    }
+
+    fn same_but_text(&self, b: &ArticleInfo, lang: Option<&str>) -> bool {
+        let a = &self.article;
         let authored = ["title", "description", "cover", "date"];
-        self.lang == other.lang
-            && (&a.title, a.untitled, &a.content, &a.url_path, &a.tags) == (&b.title, b.untitled, &b.content, &b.url_path, &b.tags)
+        self.lang.as_deref() == lang
+            && (&a.title, a.untitled, &a.url_path, &a.tags) == (&b.title, b.untitled, &b.url_path, &b.tags)
             && authored.iter().all(|key| a.frontmatter.get(*key) == b.frontmatter.get(*key))
     }
 }

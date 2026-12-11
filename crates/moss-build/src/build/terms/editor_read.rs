@@ -58,8 +58,7 @@ mod tests {
         ArticleInfo {
             source_path: source_path.into(),
             title: String::new(),
-            content: String::new(),
-            html_content: None,
+            body: None,
             frontmatter: Default::default(),
             url_path: url_path.into(),
             date: None,

@@ -39,11 +39,11 @@ fn site(root: &Path, state: State, account: Option<&str>) -> (Records, ArticleMa
         r.update_due = true;
     }
     records.save(&r).unwrap();
-    let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+    let post = crate::syndication::record::PublishedPost::fixture(serde_json::json!({
         "source_path": SOURCE, "title": "A", "content": "Body.\n", "url_path": "a/", "date": null, "uid": UID, "syndicate": ["acct"]
-    })).unwrap();
+    }));
     let mut articles = ArticleMap::default();
-    articles.articles.insert(post.url_path.clone(), post);
+    post.put_in(root, &mut articles);
     (records, articles)
 }
 

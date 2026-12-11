@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::record::{CopyRecord, PublishedPost, Records, RemoteRef, State};
 use crate::build::manifest::change_set::LiveEntry;
+use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 
 /// A `syndicate:` id that names the site's newsletter, not a channel plugin.
@@ -148,8 +149,14 @@ pub(super) fn verdict(channel: &str, info: Option<&ChannelInfo>, post: &PostFact
 
 /// Apply content constraints only after identity and adoption have been checked;
 /// a copy that goes comes back with the form it is shaped in.
-pub(super) fn assess_verdict(verdict: Verdict, post: &ArticleInfo, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> (Verdict, Option<super::channel::Form>) {
+/// `post` is `Err` when its text cannot be read: the copy is then unavailable.
+pub(super) fn assess_verdict(verdict: Verdict, post: Result<BodiedArticle<'_>, &str>, info: &ChannelInfo, records: &Records, channel: &str, site: Option<&str>, opts: &super::shape::ShapeOptions) -> (Verdict, Option<super::channel::Form>) {
     if !matches!(verdict, Verdict::Due | Verdict::Update) { return (verdict, None); }
+    let post = match post {
+        Ok(post) => post,
+        Err(reason) => return (Verdict::Unavailable { reason: reason.to_string() }, None),
+    };
+    let post = &post;
     let uid = post.uid.as_deref().unwrap_or_default();
     let record = records.get(uid, channel).unwrap_or_else(|| CopyRecord::due(uid, channel, &post.source_path, &post.url_path));
     match super::shape::assess(post, &info.spec, site, opts, &record) {
@@ -185,6 +192,7 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
         let already_live = was_live.contains(uid.as_str()) || was_live.contains(post.url_path.as_str());
         let facts = PostFacts { uid: &uid, own: asked.own.ids(), listed: &listed, already_live };
 
+        // A body that cannot be read leaves no copy to make from: it is said as unavailable.
         let live = PublishedPost::new(post, inputs.articles);
         let mut entries = Vec::new();
         for channel in named.ids() {
@@ -194,10 +202,10 @@ pub fn decide(inputs: &PlanInputs<'_>, records: &Records) -> Vec<PostPlan> {
             }
             let edited = inputs.edited_sources.contains(&post.source_path);
             let info = inputs.channels.get(channel);
-            let mut verdict = verdict(channel, info, &facts, records, edited, Some(&live));
+            let mut verdict = verdict(channel, info, &facts, records, edited, live.as_ref().ok());
             if let Some(info) = info {
                 let opts = super::shape::ShapeOptions::new(inputs.config, inputs.folder, inputs.articles, post, channel, None);
-                verdict = assess_verdict(verdict, post, info, records, channel, inputs.site_url, &opts).0;
+                verdict = assess_verdict(verdict, live.as_ref().map(PublishedPost::bodied).map_err(String::as_str), info, records, channel, inputs.site_url, &opts).0;
             }
             let Some(action) = verdict.into_action(channel) else { continue };
             entries.push(entry(channel, action));
@@ -229,7 +237,11 @@ pub(super) fn on_host(url: &str, domains: &[String]) -> bool {
 pub fn apply(plans: Vec<PostPlan>, records: &Records, site_url: Option<&str>, published: Option<&ArticleMap>, unstamped: &HashMap<String, String>) -> Vec<Planned> {
     let by_uid: HashMap<String, &ArticleInfo> =
         published.into_iter().flat_map(|map| map.articles.values()).filter_map(|a| Some((a.uid.clone()?, a))).collect();
-    let post_of = |uid: &str| Some(Box::new(PublishedPost::new(by_uid.get(uid)?, published?)));
+    let post_of = |uid: &str| {
+        PublishedPost::new(by_uid.get(uid)?, published?)
+            .inspect_err(|e| log::warn!(target: "syndication", "a copy's record keeps no post: {e}"))
+            .ok().map(Box::new)
+    };
     let mut out = Vec::new();
     for mut plan in plans {
         if let Some(e) = plan.source_path().and_then(|path| unstamped.get(path)) {

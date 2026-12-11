@@ -26,7 +26,7 @@ fn a_vault_article_brings_its_wikilink_cover_and_every_embedded_picture() {
     let map = ArticleMap::load(&site.root.join(".moss")).unwrap();
     let post = map.articles.values().find(|a| a.source_path.ends_with("The strange case.md")).expect("the article is in the map");
     let channel = ChannelSpec { forms: vec![Form::Long], ..Default::default() };
-    let article = shape_with(post, &channel, SITE, &ShapeOptions::default()).unwrap().article.expect("a long-form copy");
+    let article = shape_with(&map.body_of(post).unwrap().of(post), &channel, SITE, &ShapeOptions::default()).unwrap().article.expect("a long-form copy");
 
     assert_eq!(article.cover.as_deref(), Some("https://example.org/assets/timeline.jpg"));
     let pictures: Vec<_> = article.blocks.iter().filter_map(|b| match b { Block::Picture { picture } => Some(picture), _ => None }).collect();

@@ -270,7 +270,7 @@ mod tests {
             "people/sorrel".to_string(),
             crate::build::terms::TermSite { display: "Sorrel".to_string(), claimed_by: None, parent: None },
         );
-        map.save(&dir.path().join(".moss")).expect("save fixture");
+        map.save_linked(&dir.path().join(".moss")).expect("save fixture");
 
         let out = commands::session_read::dispatch(&*ctx, "list_vault_terms", json!({}))
             .await

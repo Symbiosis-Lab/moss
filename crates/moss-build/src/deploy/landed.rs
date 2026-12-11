@@ -88,7 +88,7 @@ pub async fn record_landed(
     // not live before.
     let copies_before = crate::syndication::landing::Before::capture(&mp, sealed, Some(target));
     let published = live_baseline::from_sealed(sealed);
-    let live = match crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) {
+    let live = match ArticleMap::from_generation(&mp, sealed.generation_id()) {
         Some(map) => Some(map),
         // A generation sealed before its article map was kept beside it. Delete
         // this arm and `read_live_article_map` once no such
@@ -120,7 +120,7 @@ pub async fn record_landed(
 pub(crate) fn plan_unchanged(folder: &Path, sealed: &SealedManifest, target: &str) {
     let mp = MossPaths::new(folder);
     let Some(before) = crate::syndication::landing::Before::capture(&mp, sealed, Some(target)) else { return };
-    let Some(live) = crate::build::manifest::publish_view::read_articles(&mp.generations_dir(), sealed.generation_id()) else { return };
+    let Some(live) = ArticleMap::from_generation(&mp, sealed.generation_id()) else { return };
     before.apply_only(folder, &live, |e| e.action == crate::syndication::plan::Action::Update);
 }
 
@@ -445,9 +445,10 @@ async fn read_live_article_map(mp: &MossPaths) -> Option<ArticleMap> {
             return None;
         }
     };
-    serde_json::from_slice(&bytes)
+    serde_json::from_slice::<ArticleMap>(&bytes)
         .map_err(|e| log::warn!("deploy: the article map does not parse ({e})"))
         .ok()
+        .map(|map| map.read_from_latest(mp))
 }
 
 /// The article map cut to the generation being published: its articles only,
