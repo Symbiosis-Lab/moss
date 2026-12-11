@@ -25,6 +25,8 @@ use crate::plugins::registry::listed_name;
 
 mod lines;
 mod page;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod fixtures;
 
 /// At most this many new copies per channel per run; the rest stay due. A
 /// burst of old posts on someone's timeline cannot be taken back.
@@ -261,7 +263,7 @@ impl SendOptions<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-fixtures"))]
 impl<'a> SendOptions<'a> {
     /// Every copy due, none retried, no page check and no sign-in record.
     pub(crate) fn test(site_url: &'a str, emit: &'a (dyn Fn(&Sent) + Sync)) -> Self {

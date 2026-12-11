@@ -1,0 +1,92 @@
+{
+  "signals": {
+    "address": "https://www.linkedin.com/article/edit/{id}/",
+    "answers": [
+      {
+        "on": "load",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "id": "included.*.entityUrn",
+        "id_as": "urn:li:fsd_firstPartyArticle:{id}",
+        "state": "included.*.state",
+        "url": "included.*.permalink",
+        "url_as": "https://www.linkedin.com/pulse/{url}/"
+      },
+      {
+        "on": "publish",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "id": "included.*.entityUrn",
+        "id_as": "urn:li:fsd_firstPartyArticle:{id}",
+        "state": "included.*.state",
+        "url": "included.*.permalink",
+        "url_as": "https://www.linkedin.com/pulse/{url}/"
+      }
+    ],
+    "states": {
+      "draft": [
+        "DRAFT",
+        "AUTOSAVED"
+      ],
+      "published": [
+        "PUBLISHED"
+      ],
+      "scheduled": [
+        "SCHEDULED"
+      ]
+    }
+  },
+  "recordings": {
+    "id": "7000000000000000001",
+    "draft_load": [
+      {
+        "source": "Put together from public code, not recorded. latestDraftById answers DRAFT, SCHEDULED and PUBLISHED by the article's id, and a permalink for a published one only. The id and the permalink are made up.",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "status": 200,
+        "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+        "state": "DRAFT"
+      }
+    ],
+    "published_load": [
+      {
+        "source": "As draft_load. That Publish saves under the draft's own id: xbill9/publishing-kit @c495926 (2026-11-19).",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "status": 200,
+        "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+        "state": "PUBLISHED",
+        "url": "an-article-abcde"
+      }
+    ],
+    "publish": [
+      {
+        "source": "Derived from public code, not recorded; the first real sample replaces it.",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "status": 200,
+        "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+        "state": "PUBLISHED",
+        "url": "an-article-abcde"
+      }
+    ],
+    "schedule": [
+      {
+        "source": "Derived from public code, not recorded; the first real sample replaces it.",
+        "method": "GET",
+        "path": "/voyager/api/voyagerPublishingDashFirstPartyArticles",
+        "status": 200,
+        "id": "urn:li:fsd_firstPartyArticle:7000000000000000001",
+        "state": "SCHEDULED"
+      }
+    ],
+    "refused": [
+      {
+        "source": "Derived from public code, not recorded; the first real sample replaces it.",
+        "method": "POST",
+        "path": "/voyager/api/graphql",
+        "status": 403
+      }
+    ]
+  }
+}

@@ -70,7 +70,7 @@ fn word(text: &str) -> &str {
     if known { text } else { "*" }
 }
 
-fn path(raw: &str) -> String {
+pub(super) fn path(raw: &str) -> String {
     raw.split('/').filter(|s| !s.is_empty()).take(SEGMENTS).fold(String::new(), |out, s| out + "/" + word(s))
 }
 
