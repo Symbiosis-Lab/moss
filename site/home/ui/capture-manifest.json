@@ -14,7 +14,7 @@
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {
-    "commit": "5ac259a2700e7a29b3c0b78b38d4eb88b7854615",
+    "commit": "ee5a07a04fdf511c8c10a40e9f995fc364c1b8c9",
     "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"
   }
 }

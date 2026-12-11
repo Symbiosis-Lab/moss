@@ -446,7 +446,7 @@ fn config_tables() -> Vec<ConfigTableInfo> {
     ConfigTableInfo {
         name: "services.forms",
         entry: "endpoint = \"https://forms.example/f\"",
-        description: "Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build warns, published pages do not show the forms, and the preview shows them with sending simulated.",
+        description: "Where the site's `:::form` blocks post: a form named `booking` posts to `<endpoint>/booking`. With no endpoint the build notes it (a note, so `--strict` still passes), published pages do not show the forms, and the preview shows them with sending simulated.",
         rules: vec![
             "A post is application/x-www-form-urlencoded, with `_next` (the form's next= path).",
             "The build writes the site's forms to /_moss/commerce.json whenever the site has a form or this table.",
