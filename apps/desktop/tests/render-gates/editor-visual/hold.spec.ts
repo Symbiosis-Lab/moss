@@ -4,7 +4,7 @@
  * colour, nothing covers it, it scrolls and selects but takes no edit, and
  * the insert bar's place says why.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { ARTICLE_URL } from '../mock-site';
 
 const HARNESS = process.env.MOSS_HARNESS_URL ?? ARTICLE_URL;

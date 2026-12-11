@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 // These tests verify the theme toggle stays right-aligned across breakpoints.
 // Serve tests/fixtures/collection-site/expected on port 8767 before running.

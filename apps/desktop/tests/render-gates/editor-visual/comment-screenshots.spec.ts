@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { test } from '../../support/browser-test';
 import { ARTICLE_URL } from '../mock-site';
 
 // Visual-verification capture for the comment feature (real CmEditor harness).

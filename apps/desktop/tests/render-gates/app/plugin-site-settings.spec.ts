@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { buildSync } from 'esbuild';
 import { watchLayout, expectStill } from './harness/stability';
 import { mkdirSync, readFileSync } from 'node:fs';

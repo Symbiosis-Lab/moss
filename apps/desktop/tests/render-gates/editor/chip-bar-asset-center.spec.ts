@@ -24,7 +24,7 @@
  * Run via: pnpm run test:chip-bar-layout
  * Config:  playwright/chip-bar.config.ts  (Chromium + WebKit)
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 const URL = '/playwright/fixtures/chip-bar-asset/live-css.html';
 

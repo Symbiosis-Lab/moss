@@ -7,7 +7,7 @@
  * PreviewState and FullWindowScreen, in both engines.
  */
 import { readFileSync } from "node:fs";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 
 const HARNESS = "/playwright/fixtures/waiting-screen/index.html";
 const event = (name: string) =>

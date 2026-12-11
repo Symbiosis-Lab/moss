@@ -8,7 +8,7 @@
  * The real editor shell types into CodeMirror; Node writes the file the way an
  * agent would, inside the 800 ms autosave debounce; the disk is the claim.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';

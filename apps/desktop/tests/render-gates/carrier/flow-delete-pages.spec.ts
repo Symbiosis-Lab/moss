@@ -2,7 +2,7 @@
  * FALSIFIER — two pages delete in one action over the browser carrier. The
  * outside-the-vault half pins the engine's existing guard, not code on this branch.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
 import { startFlowServer, stopFlowServer, openFlowPage, md, type Server } from './flow-harness';

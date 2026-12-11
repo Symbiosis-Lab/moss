@@ -1,5 +1,5 @@
 // @ts-check
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 // These tests verify the card grid layout renders correctly.
 // Serve tests/fixtures/shortcodes-site/expected on port 8766 before running.

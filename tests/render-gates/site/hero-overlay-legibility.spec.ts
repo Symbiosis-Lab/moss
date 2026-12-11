@@ -448,9 +448,9 @@ test.describe("hero overlay panel edge", () => {
     { path: "/align-center/", width: 1280, css: ".moss-hero-content { padding: calc(5% + 0.37px); }" },
   ];
   for (const dpr of [1, 1.5, 2]) {
-    test(`${dpr}x: every side of the panel that faces the picture fades into it, and the words keep the solid panel`, async ({ browser }) => {
+    test(`${dpr}x: every side of the panel that faces the picture fades into it, and the words keep the solid panel`, async ({ holder }) => {
       for (const c of CASES) {
-        const context = await browser.newContext({ viewport: { width: c.width, height: 900 }, deviceScaleFactor: dpr });
+        const context = await holder.newContext({ viewport: { width: c.width, height: 900 }, deviceScaleFactor: dpr });
         const page = await newPage(context);
         await page.goto(c.path);
         if (c.css) await page.addStyleTag({ content: c.css });

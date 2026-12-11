@@ -21,7 +21,7 @@
  * `window.__MOSS_HTTP_TOKEN__` (same channel a coding agent uses). It is never
  * put in a URL, a log line, or an assertion message.
  */
-import { test } from '@playwright/test';
+import { test } from '../../support/browser-test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import * as fs from 'node:fs';

@@ -224,8 +224,8 @@ const shownPictures = (page: Page) =>
 // The theme toggle sets `data-theme` on <html> whatever the system says, so the
 // picture follows the attribute, not the media query.
 for (const [system, chosen] of [['light', 'dark'], ['dark', 'light']] as const) {
-  test(`the toggle wins over the system: system ${system}, theme ${chosen}`, async ({ browser }) => {
-    const context = await browser.newContext({ colorScheme: system, viewport: { width: 1360, height: 800 } });
+  test(`the toggle wins over the system: system ${system}, theme ${chosen}`, async ({ holder }) => {
+    const context = await holder.newContext({ colorScheme: system, viewport: { width: 1360, height: 800 } });
     const page = await newPage(context);
     await page.goto('/', { waitUntil: 'load' });
     expect(await shownPictures(page)).toEqual([system]);
@@ -312,8 +312,8 @@ for (const [width, panel] of [[1360, false], [1000, false], [390, true]] as cons
 const BUSY = `http://localhost:${gatePort('closing-picture:busy')}/`;
 for (const scheme of SCHEMES) {
   for (const width of [1360, 390]) {
-    test(`busy foot, ${scheme}, ${width}px: the credit is legible on its own panel`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
+    test(`busy foot, ${scheme}, ${width}px: the credit is legible on its own panel`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await page.goto(BUSY, { waitUntil: 'load' });
       const credit = await page.evaluate(() => {
@@ -381,8 +381,8 @@ test.describe('a picture taller than the window', () => {
 // ending in a seam. The words' own box stays solid (their contrast is measured
 // there); the fade hangs outside it, inside the room the picture keeps clear.
 for (const scheme of SCHEMES) {
-  test(`phone, ${scheme}: a kept panel fades into the picture around the words`, async ({ browser }) => {
-    const context = await browser.newContext({ colorScheme: scheme, viewport: { width: 390, height: 800 } });
+  test(`phone, ${scheme}: a kept panel fades into the picture around the words`, async ({ holder }) => {
+    const context = await holder.newContext({ colorScheme: scheme, viewport: { width: 390, height: 800 } });
     const page = await newPage(context);
     await page.goto(SKY_PAGE, { waitUntil: 'load' });
     await page.evaluate(() => scrollTo(0, 1e6));
@@ -550,8 +550,8 @@ const THEMES = [
 
 for (const theme of THEMES) {
   for (const width of [2560, 1360, 768, 390]) {
-    test(`faded closing picture, ${theme.name}, ${width}px: the top fades into the page, the words and credit read on it`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: theme.system, viewport: { width, height: width > 2000 ? 1300 : 800 } });
+    test(`faded closing picture, ${theme.name}, ${width}px: the top fades into the page, the words and credit read on it`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: theme.system, viewport: { width, height: width > 2000 ? 1300 : 800 } });
       const page = await newPage(context);
       await openFaded(page, theme.toggle);
       const m = await fadedBoxes(page);
@@ -649,8 +649,8 @@ test('without fade=top nothing fades and the credit stays at the foot', async ({
 const WORDLESS = `http://localhost:${gatePort('closing-picture:wordless')}/`;
 for (const scheme of SCHEMES) {
   for (const width of [400, 1360]) {
-    test(`a closing picture with no words, ${scheme}, ${width}px: credit at the foot, top faded, foot kept`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
+    test(`a closing picture with no words, ${scheme}, ${width}px: credit at the foot, top faded, foot kept`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await openFaded(page, null, WORDLESS);
       const m = await page.evaluate(() => {
@@ -685,8 +685,8 @@ for (const scheme of SCHEMES) {
 const BUSY_FADE = `http://localhost:${gatePort('closing-picture:busy-fade')}/`;
 for (const scheme of SCHEMES) {
   for (const width of [390, 900]) {
-    test(`busy faded picture, ${scheme}, ${width}px: the words keep their panel, the credit its own at the foot`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
+    test(`busy faded picture, ${scheme}, ${width}px: the words keep their panel, the credit its own at the foot`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await page.goto(BUSY_FADE, { waitUntil: 'load' });
       const m = await page.evaluate(() => {
@@ -732,8 +732,8 @@ for (const width of [1360, 390]) {
 // A faded top shows the page, so the words in ink take the theme's own colours,
 // not moss's fixed near-black and white.
 for (const theme of THEMES) {
-  test(`a faded closing picture's words are the page's text colour, ${theme.name}`, async ({ browser }) => {
-    const context = await browser.newContext({ colorScheme: theme.system, viewport: { width: 1360, height: 800 } });
+  test(`a faded closing picture's words are the page's text colour, ${theme.name}`, async ({ holder }) => {
+    const context = await holder.newContext({ colorScheme: theme.system, viewport: { width: 1360, height: 800 } });
     const page = await newPage(context);
     await openFaded(page, theme.toggle);
     const m = await fadedBoxes(page);
@@ -748,8 +748,8 @@ for (const theme of THEMES) {
 const PLAIN = `http://localhost:${gatePort('closing-picture:plain')}/`;
 for (const scheme of SCHEMES) {
   for (const width of [390, 1360]) {
-    test(`panel=none over a busy picture, ${scheme}, ${width}px: plain ink, no panel behind the words or the credit`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
+    test(`panel=none over a busy picture, ${scheme}, ${width}px: plain ink, no panel behind the words or the credit`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: scheme, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await page.goto(PLAIN, { waitUntil: 'load' });
       const m = await page.evaluate(() => {
@@ -779,8 +779,8 @@ for (const scheme of SCHEMES) {
 const CAPPED = `http://localhost:${gatePort('closing-picture:capped')}/`;
 for (const theme of THEMES) {
   for (const width of [1360, 1100, 900, 768, 390]) {
-    test(`capped faded closing picture, ${theme.name}, ${width}px: measured as shown, words and credit in ink on the picture`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: theme.system, viewport: { width, height: 800 } });
+    test(`capped faded closing picture, ${theme.name}, ${width}px: measured as shown, words and credit in ink on the picture`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: theme.system, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await openFaded(page, theme.toggle, CAPPED);
       const m = await fadedBoxes(page);
@@ -834,8 +834,8 @@ for (const theme of THEMES) {
 const LANDSCAPE = `http://localhost:${gatePort('closing-picture:landscape')}/`;
 for (const theme of THEMES) {
   for (const width of [1360, 768, 390]) {
-    test(`pale-sky closing picture, ${theme.name}, ${width}px: words and credit in ink, no panel`, async ({ browser }) => {
-      const context = await browser.newContext({ colorScheme: theme.system, viewport: { width, height: 800 } });
+    test(`pale-sky closing picture, ${theme.name}, ${width}px: words and credit in ink, no panel`, async ({ holder }) => {
+      const context = await holder.newContext({ colorScheme: theme.system, viewport: { width, height: 800 } });
       const page = await newPage(context);
       await openFaded(page, theme.toggle, LANDSCAPE);
       const m = await fadedBoxes(page);
@@ -990,9 +990,9 @@ const gapsOf = (page: import('@playwright/test').Page) =>
   });
 
 for (const width of [1360, 390]) {
-  test(`the closing words keep their gaps, set by --moss-hero-words-gap, ${width}px`, async ({ browser }) => {
+  test(`the closing words keep their gaps, set by --moss-hero-words-gap, ${width}px`, async ({ holder }) => {
     for (const [url, text] of [[BUSY_FADE, true], [`http://localhost:${gatePort('closing-picture')}/`, false]] as const) {
-      const page = await newPage(browser, { viewport: { width, height: 800 } });
+      const page = await newPage(await holder.newContext({ viewport: { width, height: 800 } }));
       await page.goto(url, { waitUntil: 'load' });
       const rest = await gapsOf(page);
       const gaps = text ? 1 : 2; // a heading straight before the links is the heading's gap and the link's

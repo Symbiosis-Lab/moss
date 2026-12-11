@@ -4,7 +4,7 @@
  * the published one, as the real seed does when the post was edited during
  * the upload. Subject, preview and body must all come from the draft.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 
 test('the composer shows the published subject, preview and body, not the edited file', async ({ page }) => {
   await page.addInitScript(() => {

@@ -179,8 +179,8 @@ for (const [width, indent] of [[390, false], [1280, true]] as const) {
   });
 }
 
-test("without scripts a word is its link", async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+test("without scripts a word is its link", async ({ holder, baseURL }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false, baseURL });
   const page = await context.newPage();
   await page.goto("/guide/hosting/");
   await word(page, "header", "Guide").click();

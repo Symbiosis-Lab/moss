@@ -516,7 +516,7 @@ test.describe("style:map embed", () => {
     await expect(viewport).toHaveAttribute("data-gesture-mode", "cooperative");
   });
 
-  test("map controls reveal on hover and focus, and remain visible on touch", async ({ page, browser, baseURL }) => {
+  test("map controls reveal on hover and focus, and remain visible on touch", async ({ page, holder, baseURL }) => {
     await page.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });
     await waitForSettled(page);
     const expand = page.locator(".immersive-fullscreen-btn");
@@ -535,7 +535,7 @@ test.describe("style:map embed", () => {
     await mapControls.locator("button").first().focus();
     await expect(mapControls).toHaveCSS("opacity", "1");
 
-    const touchContext = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+    const touchContext = await holder.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
     try {
       const touchPage = await newPage(touchContext);
       await touchPage.goto("lisbon-overview/", { waitUntil: "domcontentloaded" });

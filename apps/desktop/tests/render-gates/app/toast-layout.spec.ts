@@ -20,7 +20,7 @@
  * Config:  playwright/toast-layout.config.ts
  * Run via: pnpm run test:toast-layout
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 
 const URL = '/playwright/fixtures/toast-layout/live-css.html';
 

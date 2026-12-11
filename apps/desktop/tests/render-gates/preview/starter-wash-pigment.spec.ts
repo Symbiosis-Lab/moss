@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "../../support/browser-test";
 import { createServer, type Server } from "node:http";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

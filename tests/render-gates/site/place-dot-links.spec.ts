@@ -85,8 +85,8 @@ test("Enter on the focused dot opens its place page, whose own dot is not a link
 });
 
 for (const path of ["places/", "nearby/", "maps/"]) {
-  test(`static map targets do not overlap at 390px: ${path}`, async ({ browser }) => {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
+  test(`static map targets do not overlap at 390px: ${path}`, async ({ holder }) => {
+    const context = await holder.newContext({ viewport: { width: 390, height: 844 }, javaScriptEnabled: false });
     const page = await newPage(context);
     await page.goto(new URL(path, test.info().project.use.baseURL).href);
     const map = page.locator(".moss-place-map").first();

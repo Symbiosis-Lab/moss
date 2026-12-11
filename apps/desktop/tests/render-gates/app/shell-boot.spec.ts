@@ -5,7 +5,7 @@
  * The page is the shipped `index.html`, its stylesheets and the bundle of
  * `main.ts`; `harness/tauri-stub/shell-ipc.ts` stands in for the backend.
  */
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../../support/browser-test';
 import { buildSync } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

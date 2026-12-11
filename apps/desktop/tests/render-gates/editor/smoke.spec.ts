@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../support/browser-test';
 import { ARTICLE_TEXT, ARTICLE_URL } from '../mock-site';
 
 test.describe('Editor smoke tests', () => {
