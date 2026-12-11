@@ -1,6 +1,6 @@
 //! A request form's entries, filed as pages in the form's inbox.
 //!
-//! Each entry a pull appends becomes one markdown page, written once with
+//! Each entry in the log becomes one markdown page, written once with
 //! `create_new`. The inbox folder is never published; moving a page out of it
 //! publishes it. The first entry of a form with no `inbox` declares one.
 
@@ -24,36 +24,55 @@ struct Folders {
     held: String,
 }
 
-/// File each entry whose `seq` is in `fresh` as a page. The log is read whole:
-/// an entry whose key an earlier one already had gets no page.
-pub(super) fn file_entries(root: &Path, fresh: &BTreeSet<u64>) -> Result<(), String> {
+/// How far filing got: every entry up to this `seq` has had its turn. Kept
+/// apart from the log's own cursor so a filing that fails is retried on the
+/// next pull, and a page a person deleted is not filed again.
+const FILED: &str = ".moss/data/forms/filed";
+
+/// File each entry past the `filed` mark as a page. The log is read whole: an
+/// entry whose key an earlier one already had gets no page.
+pub(super) fn file_entries(root: &Path) -> Result<(), String> {
     let records = read_lines(&root.join(FORM_ENTRIES.file)).map_err(|e| e.to_string())?;
+    let mark = root.join(FILED);
+    let filed: u64 = fs::read_to_string(&mark).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    let mut done = filed;
+    let result = file_past(root, &records, filed, &mut done);
+    if done > filed {
+        crate::infra::atomic_write::write_atomic(&mark, done.to_string())?;
+    }
+    result
+}
+
+fn file_past(root: &Path, records: &[Value], filed: u64, done: &mut u64) -> Result<(), String> {
     let mut decls = declared(root);
     let mut forms: Option<Vec<(String, FormShortcode)>> = None;
     let mut keys: BTreeMap<&str, BTreeSet<Vec<String>>> = BTreeMap::new();
     let mut folders: BTreeMap<&str, Folders> = BTreeMap::new();
-    for record in &records {
+    for record in records {
         let (Some(form), Some(seq)) = (record["form"].as_str(), key_of(record, "seq")) else { continue };
         let decl = decls.iter().find(|d| d.name == form).cloned().unwrap_or_else(|| FormDecl { name: form.to_string(), ..FormDecl::default() });
         let key: Vec<String> = decl.key.iter().map(|f| normalized(&picks(answer(&record["answers"], f)).join(" "))).collect();
         let refused = key.iter().any(|k| !k.is_empty()) && !keys.entry(form).or_default().insert(key);
-        if !fresh.contains(&seq) || refused {
+        if seq <= filed {
             continue;
-        }
-        if !folders.contains_key(form) {
-            let made = ensure_folders(root, &decl, &mut decls)?;
-            folders.insert(form, made);
         }
         let forms = forms.get_or_insert_with(|| declared_request_forms(root));
-        let Some((_, shortcode)) = forms.iter().find(|(name, _)| name == form) else {
-            log::warn!(target: "deploy", "form entry {seq}: no `:::form {{#{form}}}` in the site's pages, so it has no page; it stays in the log");
-            continue;
-        };
-        let held = record["held"] == true;
-        let at = &folders[form];
-        let dir = if held { root.join(&at.inbox).join(&at.held) } else { root.join(&at.inbox) };
-        let (name, text) = render(shortcode, &decl, record, seq, held);
-        create_page(&dir, &name, &text).map_err(|e| e.to_string())?;
+        match forms.iter().find(|(name, _)| name == form) {
+            _ if refused => {}
+            None => log::warn!(target: "deploy", "form entry {seq}: no `:::form {{#{form}}}` in the site's pages, so it has no page; it stays in the log"),
+            Some((_, shortcode)) => {
+                if !folders.contains_key(form) {
+                    let made = ensure_folders(root, &decl, &mut decls)?;
+                    folders.insert(form, made);
+                }
+                let held = record["held"] == true;
+                let at = &folders[form];
+                let dir = if held { root.join(&at.inbox).join(&at.held) } else { root.join(&at.inbox) };
+                let (name, text) = render(shortcode, &decl, record, seq, held);
+                create_page(&dir, &name, &text).map_err(|e| e.to_string())?;
+            }
+        }
+        *done = seq;
     }
     Ok(())
 }
@@ -80,7 +99,8 @@ fn ensure_folders(root: &Path, decl: &FormDecl, decls: &mut Vec<FormDecl>) -> Re
     if declared.inbox.is_none() {
         let taken = |name: &str| decls.iter().any(|d| d.name != decl.name && d.inbox.as_deref() == Some(name));
         let base = t(lang, "form_inbox");
-        let first = if taken(base) { format!("{base}-{}", decl.name) } else { base.to_string() };
+        let slug = moss_core::slug::generate_slug(&decl.name);
+        let first = if taken(base) && !slug.is_empty() { format!("{base}-{slug}") } else { base.to_string() };
         let mut name = first.clone();
         let mut n = 2;
         while root.join(&name).exists() {
@@ -147,10 +167,15 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
         page.push_str(&body_text(&value(body)));
         page.push('\n');
     }
+    // Contact details never name the file: a published page's address would carry them.
+    let nameable = |name: &&str| form.fields.iter().any(|f| f.name == *name && !matches!(f.kind, FieldKind::Email | FieldKind::Tel));
     let wanted: Vec<&str> = match &decl.title {
         Some(title) => vec![title.as_str()],
         None => decl.key.iter().map(String::as_str).collect(),
-    };
+    }
+    .into_iter()
+    .filter(nameable)
+    .collect();
     let from = wanted.iter().map(|f| value(f)).collect::<Vec<_>>().join(" ");
     let slug = if from.chars().any(char::is_alphanumeric) { moss_core::slug::generate_slug(&from).chars().take(60).collect::<String>().trim_end_matches('-').to_string() } else { format!("entry-{seq}") };
     let day = record.get("receivedAt").and_then(Value::as_i64).and_then(|s| chrono::DateTime::from_timestamp(s, 0)).map_or_else(|| "1970-01-01".to_string(), |d| d.format("%Y-%m-%d").to_string());

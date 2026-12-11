@@ -47,7 +47,8 @@ Written once, on the pull that first receives the entry, with `create_new`: a fi
 - **Body:** the form's one long-text field, when it has exactly one; otherwise none.
 - **Left out of the page:** every `email` and `tel` field. Contact details stay in `.moss/data/forms/entries.jsonl`, never in the site's folders, so moving a page can never publish them.
 - **Visitor text is text and links only.** HTML in a value is written escaped, a line that would open a shortcode (`:::`) is escaped, and frontmatter values are always quoted strings, so a submitted value can never become markup, a script or a moss block once the page is published.
-- **Held entries:** an entry the form service held as a honeypot hit gets no page. One held during a spam wave (a real person may have sent it while checks were tightened) goes to the on-hold folder with `reason: "arrived during a spam wave"`.
+- **Held entries:** an entry the form service held goes to the on-hold folder with `reason: "held by the spam check"`. The service marks an entry held without saying why, so every held entry carries the same reason; a person reads it and moves it on.
+- **Filed once:** `.moss/data/forms/filed` holds the number of the last entry that had its turn. A pull files every entry past it, so a filing that failed (a folder it could not make) is retried on the next pull even when nothing new arrived, and a page a person deleted is not filed again.
 
 When a form later names a page template, the fields fill that template through the same code `moss new` uses; until then the rule above is the whole mapping.
 

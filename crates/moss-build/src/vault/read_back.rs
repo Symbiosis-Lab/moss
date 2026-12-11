@@ -237,21 +237,17 @@ async fn pull_subscriber(sources: &Sources<'_>, root: &Path) -> Result<Subscribe
     Ok(SubscriberPull { added, entries })
 }
 
-/// Request form entries, then a page in the form's inbox for each one that arrived.
+/// Request form entries, then a page in the form's inbox for each one not yet filed.
 async fn pull_requests(sources: &Sources<'_>, root: &Path) -> Result<usize, SetaError> {
     let fetch = |since: u64, _: usize| sources.seta.pull_form_entries(sources.site_id, since, PAGE_LIMIT);
-    let mut fresh = BTreeSet::new();
-    let seen = |records: &[Value]| fresh.extend(records.iter().filter_map(|r| key_of(r, FORM_ENTRIES.key)));
-    let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, seen).await {
+    let added = match pull_stream(sources, root, &FORM_ENTRIES, 0, fetch, |_| {}).await {
         Ok((n, _)) => n,
         // A seta from before request forms has no such route, and so no entries.
         Err(SetaError::Api { status: 404, .. }) => 0,
         Err(e) => return Err(e),
     };
-    if !fresh.is_empty() {
-        let r = root.to_path_buf();
-        blocking(move || inbox::file_entries(&r, &fresh)).await?;
-    }
+    let r = root.to_path_buf();
+    blocking(move || inbox::file_entries(&r)).await?;
     Ok(added)
 }
 

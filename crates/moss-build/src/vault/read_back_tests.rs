@@ -538,6 +538,44 @@ async fn visitor_text_comes_out_as_text_and_a_held_entry_goes_to_on_hold() {
 async fn an_entry_of_a_form_the_site_does_not_declare_gets_no_page() {
     let dir = TempDir::new().unwrap();
     pull_melden(&dir, vec![melden_entry(1, "Haus A", "a", "x")]).await;
-    assert!(md_files(&dir.path().join("Inbox")).is_empty());
+    assert!(!dir.path().join(".moss/config.toml").exists() && !dir.path().join("Inbox").exists());
     assert_eq!(lines(dir.path(), FORM_ENTRIES.file).len(), 1);
+}
+
+#[tokio::test]
+async fn an_entry_whose_filing_failed_is_filed_on_the_next_pull_with_nothing_new() {
+    let dir = melden_site("[forms.melden]\ninbox = \"Eingang\"\n");
+    // A file where the inbox folder should be makes the first filing fail.
+    fs::write(dir.path().join("Eingang"), "").unwrap();
+    let entries = vec![melden_entry(3, "Haus A", "a", "x")];
+    let mut server = Server::new_async().await;
+    page(&mut server, "/api/sites/s1/subscriber-events", 0, json!({"records": [], "cursor": 0, "more": false})).await;
+    twice(&mut server, "/api/sites/s1/form-entries", "seq", json!(entries)).await;
+    let seta = client(&server);
+    let sources = Sources { seta: &seta, commerce: None, site_id: "s1", newest: None };
+    let failed = pull(&sources, dir.path(), &[Part::Forms]).await;
+    let error = failed.into_iter().find_map(|(_, r)| r.err()).expect("the filing error is reported").to_string();
+    assert!(error.contains("Not a directory"), "{error}");
+    assert_eq!(lines(dir.path(), FORM_ENTRIES.file).len(), 1);
+
+    fs::remove_file(dir.path().join("Eingang")).unwrap();
+    pull_melden(&dir, entries).await;
+    assert_eq!(md_files(&dir.path().join("Eingang")), ["2023-11-14-entry-3.md"]);
+}
+
+#[tokio::test]
+async fn a_page_a_person_deleted_is_not_filed_again() {
+    let dir = melden_site(TITLED);
+    let entries = vec![melden_entry(4, "Haus A", "a", "x")];
+    pull_melden(&dir, entries.clone()).await;
+    fs::remove_file(dir.path().join("Inbox/2023-11-14-haus-a.md")).unwrap();
+    pull_melden(&dir, entries).await;
+    assert!(md_files(&dir.path().join("Inbox")).is_empty());
+}
+
+#[tokio::test]
+async fn a_key_of_an_email_field_never_names_the_file() {
+    let dir = melden_site("[forms.melden]\nkey = [\"email\"]\n");
+    pull_melden(&dir, vec![melden_entry(5, "Haus A", "a", "x")]).await;
+    assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-entry-5.md"]);
 }

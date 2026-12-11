@@ -23,12 +23,13 @@ pub(super) fn parse_forms(forms: Option<&toml::Value>) -> Vec<FormDecl> {
         .filter_map(|(name, value)| {
             let t = value.as_table()?;
             let text = |key: &str| t.get(key).and_then(|v| v.as_str()).map(String::from);
+            let folder = |key: &str| text(key).filter(|name| is_plain_folder(name));
             let key = t.get("key").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
             Some(FormDecl {
                 name: name.clone(),
                 inbox: text("inbox"),
-                held: text("held"),
-                rejected: text("rejected"),
+                held: folder("held"),
+                rejected: folder("rejected"),
                 key,
                 title: text("title"),
             })
@@ -41,17 +42,29 @@ pub fn declared(site_root: &Path) -> Vec<FormDecl> {
     super::read_config(site_root).map(|parsed| parsed.forms()).unwrap_or_default()
 }
 
+/// `held` and `rejected` live inside the inbox, so each is one folder name:
+/// `../Notes` or an absolute path would file entries where they are published.
+fn is_plain_folder(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None))
+}
+
 /// One note per `[forms.<name>]` key the build does not read, so a mistyped
-/// `inbx` is told rather than silently leaving the inbox published.
-pub(super) fn unknown_keys(forms: Option<&toml::Value>) -> Vec<String> {
+/// `inbx` is told rather than silently leaving the inbox published, and one per
+/// `held` or `rejected` that is not a single folder name.
+pub(super) fn notes(forms: Option<&toml::Value>) -> Vec<String> {
     let Some(table) = forms.and_then(|v| v.as_table()) else { return Vec::new() };
     table
         .iter()
         .filter_map(|(name, value)| Some((name, value.as_table()?)))
         .flat_map(|(name, t)| {
-            t.keys().filter(|key| !KEYS.contains(&key.as_str())).map(move |key| {
-                let near = crate::config::site_settings::nearest_known_key(key, KEYS).map_or(String::new(), |k| format!("; did you mean \"{k}\"?"));
-                format!("[forms.{name}] has an unknown key \"{key}\" (forms.{name}.{key}) in .moss/config.toml{near}")
+            t.iter().filter_map(move |(key, value)| {
+                if !KEYS.contains(&key.as_str()) {
+                    let near = crate::config::site_settings::nearest_known_key(key, KEYS).map_or(String::new(), |k| format!("; did you mean \"{k}\"?"));
+                    return Some(format!("[forms.{name}] has an unknown key \"{key}\" (forms.{name}.{key}) in .moss/config.toml{near}"));
+                }
+                let folder = value.as_str().filter(|_| ["held", "rejected"].contains(&key.as_str()))?;
+                (!is_plain_folder(folder)).then(|| format!("[forms.{name}] {key} = \"{folder}\" in .moss/config.toml must be one folder name inside the inbox; the default is used"))
             })
         })
         .collect()
