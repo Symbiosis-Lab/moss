@@ -462,12 +462,12 @@ use layout::{build_svg, decode_plate, draw_plate, layout_plate};
 ///
 /// Inter is OFL-licensed; see src/assets/fonts/Inter-LICENSE.txt. No CJK
 /// face is bundled — they are megabytes, and the host always has one.
-pub(crate) fn shared_fontdb() -> &'static std::sync::Arc<usvg::fontdb::Database> {
+pub(crate) fn shared_fontdb() -> std::sync::Arc<usvg::fontdb::Database> {
     static DB: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> =
         std::sync::OnceLock::new();
-    DB.get_or_init(|| {
+    let build = |inter: Option<[&[u8]; 2]>| {
         let mut db = usvg::fontdb::Database::new();
-        for face in inter_faces() {
+        for face in inter.into_iter().flatten() {
             db.load_font_data(face.to_vec());
         }
         // Map generic family `sans-serif` to Inter so legacy SVG references
@@ -475,16 +475,31 @@ pub(crate) fn shared_fontdb() -> &'static std::sync::Arc<usvg::fontdb::Database>
         db.set_sans_serif_family("Inter");
         db.load_system_fonts();
         std::sync::Arc::new(db)
-    })
+    };
+    kept_from_inter(&DB, |faces| build(Some(faces))).cloned().unwrap_or_else(|| build(None))
 }
 
-/// The embedded Inter faces, regular and bold. Stored deflate-compressed
-/// (~1.2 MB of OTF raw) and inflated once, on first use. Paths are relative
-/// to this crate's manifest dir.
-pub(crate) fn inter_faces() -> [&'static [u8]; 2] {
-    include_flate::flate!(static INTER_REGULAR: [u8] from "src/assets/fonts/Inter-Regular.otf");
-    include_flate::flate!(static INTER_BOLD: [u8] from "src/assets/fonts/Inter-Bold.otf");
-    [&*INTER_REGULAR, &*INTER_BOLD]
+/// The Inter faces, regular and bold, from their brotli data packs. A build
+/// reads this with `?` before drawing a card or a diagram, so a broken pack
+/// stops it.
+pub(crate) fn inter_faces() -> Result<[&'static [u8]; 2], crate::infra::packs::PackError> {
+    use crate::infra::packs::{unpacked, Pack};
+    Ok([unpacked(Pack::InterRegular)?, unpacked(Pack::InterBold)?])
+}
+
+/// The Inter faces for a reader that cannot stop a build (the desktop
+/// newsletter, or anything before a build's own read): a broken pack is
+/// warned about once and the caller draws without Inter.
+pub(crate) fn inter_faces_or_none() -> Option<[&'static [u8]; 2]> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+    inter_faces().inspect_err(|e| WARNED.call_once(|| log::warn!("{e}"))).ok()
+}
+
+/// A value made from the Inter faces, kept in `cell` only once they read
+/// well. While the pack is broken this is `None` and the caller makes its
+/// fallback afresh, so a pack replaced in a running process is seen.
+pub(crate) fn kept_from_inter<T>(cell: &'static std::sync::OnceLock<T>, make: impl FnOnce([&'static [u8]; 2]) -> T) -> Option<&'static T> {
+    inter_faces_or_none().map(|faces| cell.get_or_init(|| make(faces)))
 }
 
 /// CJK faces we are willing to set a card in, most wanted first.
@@ -622,7 +637,7 @@ fn rasterize(
     // hosts a heading face brings its own database, built once per build by its first card.
     opt.fontdb = match theme.and_then(|t| t.heading()) {
         Some(face) => std::sync::Arc::clone(&face.db),
-        None => std::sync::Arc::clone(shared_fontdb()),
+        None => shared_fontdb(),
     };
     if let Some(script) = script {
         let usvg_fallback = usvg::FontResolver::default_fallback_selector();
@@ -713,6 +728,37 @@ pub(crate) fn carry_previous_cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reader outside a build (the newsletter) meets a damaged Inter pack,
+    /// the person replaces it, and the next reader draws with Inter under
+    /// Inter's address. The faces are kept per process, so this runs in a
+    /// child with `MOSS_PACK_DIR` set.
+    #[test]
+    fn a_reader_sees_inter_once_a_damaged_pack_is_replaced() {
+        use crate::build::markdown::diagram::picture::{address, Fonts};
+        use crate::infra::packs::Pack;
+        let name = "build::page::og_card::tests::a_reader_sees_inter_once_a_damaged_pack_is_replaced";
+        let Some(dir) = std::env::var_os("MOSS_PACK_DIR") else {
+            let packs = tempfile::tempdir().unwrap();
+            let child = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture", "--test-threads=1"])
+                .env("MOSS_PACK_DIR", packs.path())
+                .output()
+                .unwrap();
+            let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+            assert!(child.status.success() && out.contains("1 passed"), "{out}");
+            return;
+        };
+        let path = std::path::Path::new(&dir).join(Pack::InterRegular.file_name());
+        let has_inter = || shared_fontdb().faces().any(|f| f.families.iter().any(|(family, _)| family == "Inter"));
+        std::fs::write(&path, b"not the pack").unwrap();
+        assert!(!has_inter());
+        let without = address("graph TD; a-->b", Fonts::Inter);
+        let good = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Regular.otf.br")).unwrap();
+        std::fs::write(&path, good).unwrap();
+        assert!(has_inter(), "the font database kept the failed read");
+        assert_ne!(address("graph TD; a-->b", Fonts::Inter), without, "the picture address kept the failed read");
+    }
 
     fn no_previous() -> std::collections::HashMap<String, String> {
         std::collections::HashMap::new()
@@ -1341,7 +1387,7 @@ mod tests {
             db.face(id).expect("face").families[0].0.clone()
         };
         let pick = |base, script| {
-            select_cjk_fallback('\u{7dda}', &[base], db, script).map(family_of)
+            select_cjk_fallback('\u{7dda}', &[base], &db, script).map(family_of)
         };
 
         // The answer is the same for the bold title and the regular site name —

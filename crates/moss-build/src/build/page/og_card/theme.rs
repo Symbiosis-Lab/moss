@@ -250,7 +250,7 @@ fn font_files(src: &str) -> Vec<String> {
 }
 
 fn load_face(bytes: Vec<u8>) -> Option<HeadingFace> {
-    let mut db = (**super::shared_fontdb()).clone();
+    let mut db = (*super::shared_fontdb()).clone();
     let loaded = db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(bytes)));
     let family = db.face(*loaded.first()?)?.families.first()?.0.clone();
     // A host copy of the same family would be matched by name as well, and
@@ -347,7 +347,7 @@ mod tests {
 
     /// Inter with its family renamed, so a card can only name it from the theme.
     fn renamed_inter() -> Vec<u8> {
-        let mut bytes = crate::build::page::og_card::inter_faces()[1].to_vec();
+        let mut bytes = crate::build::page::og_card::inter_faces().unwrap()[1].to_vec();
         let (old, new) = ("Inter", "Intro");
         let wide = |s: &str| s.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
         for (from, to) in [(old.as_bytes().to_vec(), new.as_bytes().to_vec()), (wide(old), wide(new))] {

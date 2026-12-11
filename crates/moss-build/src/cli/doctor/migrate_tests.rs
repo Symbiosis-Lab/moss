@@ -34,7 +34,7 @@ fn a_place_kind_gets_the_landscape_key_and_moss_s_pack_once() {
     assert!(applied.applied && applied.pack, "{}", applied.to_text());
     let config = std::fs::read_to_string(dir.path().join(".moss/config.toml")).unwrap();
     assert!(config.starts_with("# places\n") && config.contains("landscape = \"detail\""), "{config}");
-    let stored = crate::build::place_map::embedded_stored();
+    let stored = crate::infra::packs::get(crate::infra::packs::Pack::PlaceMap).unwrap();
     assert_eq!(std::fs::read(maps.join(crate::build::place_map::landscape_file_name(stored))).unwrap(), stored);
 
     let again = migrate(dir.path(), &args(&["--apply"])).unwrap();

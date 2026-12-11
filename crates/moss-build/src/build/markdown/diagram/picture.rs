@@ -100,8 +100,8 @@ fn decode_reference(reference: &str) -> Option<char> {
 
 fn inter_has(c: char) -> bool {
     static FACE: std::sync::OnceLock<Option<ttf_parser::Face<'static>>> = std::sync::OnceLock::new();
-    FACE.get_or_init(|| ttf_parser::Face::parse(crate::build::page::og_card::inter_faces()[0], 0).ok())
-        .as_ref()
+    crate::build::page::og_card::kept_from_inter(&FACE, |[regular, _]| ttf_parser::Face::parse(regular, 0).ok())
+        .and_then(Option::as_ref)
         .is_some_and(|face| face.glyph_index(c).is_some())
 }
 
@@ -135,15 +135,18 @@ pub(crate) fn address_for(source: &str, drawn_svg: &str) -> Option<(Fonts, Strin
     Some((fonts, address(source, fonts)))
 }
 
+/// `none` while the Inter pack is broken, so a picture drawn without Inter
+/// never takes the address of one drawn with it.
 fn inter_fingerprint() -> &'static str {
     static SHA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    SHA.get_or_init(|| {
+    crate::build::page::og_card::kept_from_inter(&SHA, |faces| {
         let mut h = Sha256::new();
-        for face in crate::build::page::og_card::inter_faces() {
+        for face in faces {
             h.update(face);
         }
         format!("{:x}", h.finalize())
     })
+    .map_or("none", String::as_str)
 }
 
 /// The size a picture is shown at, in CSS px: the drawing plus its margin.

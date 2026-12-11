@@ -1403,9 +1403,9 @@ fn build_inner(
         .iter()
         .find(|kind| kind.is_place)
         .map(|kind| (kind.key.clone(), kind.parents.clone(), kind.explorer_enabled()))
-        .and_then(|(namespace, parents, explorer)| {
+        .map(|(namespace, parents, explorer)| {
             match crate::phase!("place_map_decode", { crate::build::place_map::PlaceMapContext::load(&paths, cfg.as_ref().and_then(crate::build::place_map::wanted_landscape).as_deref(), &input_evidence) }) {
-                Ok(maps) => {
+                Ok(maps) => Ok({
                     // Pure function of the pack and the gazetteer (see its
                     // own doc), so known before any document is parsed —
                     // unlike the places-explorer data hash, which needs
@@ -1427,13 +1427,16 @@ fn build_inner(
                         .with_region_shapes(cfg.as_ref().map(|c| crate::build::place_map::region_shapes(c, root.path())).unwrap_or_default())
                         .with_map_assets_hash(map_assets_hash),
                     )
-                }
+                }),
+                Err(crate::build::place_map::DecodeError::Pack(error)) => Err(BuildStopped::from(error)),
                 Err(error) => {
                     log::info!("bundled place-map data could not be decoded ({error:?}); omitting maps");
-                    None
+                    Ok(None)
                 }
             }
-        });
+        })
+        .transpose()?
+        .flatten();
     // Cloned before `place_maps` moves into `site_config.place_maps` below:
     // the place-map passes after the blocking render need it, by which point
     // `site_config` is long consumed.

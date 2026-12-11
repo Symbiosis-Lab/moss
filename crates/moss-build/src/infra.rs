@@ -20,6 +20,7 @@ pub mod folder_lock;
 pub mod folder_store;
 pub mod home;
 pub mod liveness;
+pub mod packs;
 #[cfg(target_os = "macos")]
 pub(crate) mod qos;
 pub mod toml_rewrite;

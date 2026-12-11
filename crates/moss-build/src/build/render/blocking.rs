@@ -713,6 +713,7 @@ pub fn generate_blocking_content_for_build(
                 _ => None,
             });
         let scope = crate::build::phase::beside_scope();
+        let pack_error = std::sync::Mutex::new(None);
         let rendered: Vec<Option<(ParsedDocument, Option<(String, Option<crate::build::stat::FileStat>)>)>> = project_structure
             .markdown_files
             .par_iter()
@@ -880,7 +881,11 @@ pub fn generate_blocking_content_for_build(
                         line_map: resolve_result.line_map.as_ref(),
                     };
 
-                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context).ok()?;
+                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context)
+                        .map_err(|error| {
+                            pack_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(error);
+                        })
+                        .ok()?;
                     if empty_page { doc.mark_empty_source(); }
                     // Keep the transclusion
                     // edges the resolve phase just computed instead of dropping
@@ -1028,6 +1033,9 @@ pub fn generate_blocking_content_for_build(
                 completed: true,
                 advisories: vec![],
             });
+        }
+        if let Some(error) = pack_error.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+            return Err(error.into());
         }
         // Collect fresh raw sources with their documents. Evidence and cache
         // identity are taken after this parallel read phase has ended.
@@ -1621,6 +1629,9 @@ pub fn generate_blocking_content_for_build(
     });
     for note in theme_css.iter().flat_map(|themed| &themed.notes) {
         log_warn_problem!("{}", note);
+    }
+    if site_config.share_cover.draws_cards() {
+        crate::build::page::og_card::inter_faces()?;
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));
