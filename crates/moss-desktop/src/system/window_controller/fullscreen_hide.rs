@@ -314,6 +314,7 @@ pub(super) fn prepare_bring_to_front(window: &tauri::Window) -> BringToFrontPlan
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system::window_controller::function_source;
 
     // ── plan_hide_main: the fullscreen-hide invariant, pure ────────────────
 
@@ -436,20 +437,5 @@ mod tests {
             hide_main_body.contains("reconcile_activation_policy(&app)"),
             "hide_main's timeout give-up branch must reconcile activation policy"
         );
-    }
-
-    /// Grabs one top-level function's source text by its signature, up to the
-    /// closing brace at column 0 — a simple heuristic, adequate for a single
-    /// small file this test also owns the formatting of (mirrors the
-    /// line-based heuristics `tests/window_invariant_test.rs` already uses).
-    fn function_source<'a>(src: &'a str, signature: &str) -> &'a str {
-        let start = src
-            .find(signature)
-            .unwrap_or_else(|| panic!("{signature} not found in fullscreen_hide.rs"));
-        let rest = &src[start..];
-        let end = rest
-            .find("\n}")
-            .unwrap_or_else(|| panic!("no top-level closing brace found after {signature}"));
-        &rest[..end]
     }
 }

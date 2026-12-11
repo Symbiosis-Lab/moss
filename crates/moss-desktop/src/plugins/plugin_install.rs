@@ -574,11 +574,8 @@ pub async fn sign_out_account(
     log::info!(target: "plugin", "[sign_out_account] {plugin_id} started by the person");
     let secrets = moss_build::identity::secrets::SecretStore::require("sign_out_account")?;
     let context_json = settings_context(&project_path)?;
-    let mut failed = Vec::new();
-    if let Err(e) = super::runtime::browser::close_browser_panel(&app, None).await {
-        failed.push(format!("the sign-in panel did not close: {e}"));
-    }
-    failed.extend(manager.sign_out(&plugin, &context_json, &secrets).await);
+    super::runtime::browser::close_browser_panel(&app, None);
+    let mut failed = manager.sign_out(&plugin, &context_json, &secrets).await;
     if !plugin.manifest.declared_domains().is_empty() {
         if let Err(e) = super::cookie_store::clear_plugin_cookies(&app, &plugin_id, &project_path).await {
             failed.push(format!("the {plugin_id} session was not cleared: {e}"));

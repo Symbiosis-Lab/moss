@@ -752,10 +752,15 @@ fn install_handlers(app: &tauri::AppHandle, window: &tauri::Window) {
     let app_clone = app.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            log::info!("[window] close requested (main)");
-            // Keep the window alive (tray-only-after-close), then
-            // run the WorkspaceClose teardown.
+            // Keep the window alive (tray-only-after-close) either way.
             api.prevent_close();
+            // A page in the panel sits under the window's close button and reads
+            // as its own, so a close shuts that page first, as a browser's closes a tab.
+            if crate::plugins::runtime::browser::close_browser_panel(&app_clone, None) {
+                log::info!("[window] close requested (main): closed the page in the panel");
+                return;
+            }
+            log::info!("[window] close requested (main)");
             crate::system::shutdown::begin_shutdown(&app_clone, crate::system::shutdown::ShutdownOutcome::WorkspaceClose);
         }
     });
@@ -853,9 +858,30 @@ pub fn ops_for(plan: MountPlan) -> Vec<Op> {
     }
 }
 
+/// One top-level function's source by its signature, up to the next closing
+/// brace at column 0: enough for the structural tests over handlers that no
+/// unit test can drive (there is no mock-app harness here).
+#[cfg(test)]
+fn function_source<'a>(src: &'a str, signature: &str) -> &'a str {
+    let start = src.find(signature).unwrap_or_else(|| panic!("{signature} not found"));
+    let rest = &src[start..];
+    let end = rest.find("\n}").unwrap_or_else(|| panic!("no top-level closing brace after {signature}"));
+    &rest[..end]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sign-in page in the panel sits under the window's close button, so a
+    /// close shuts that page and returns before the folder's teardown.
+    #[test]
+    fn a_close_with_a_page_in_the_panel_closes_only_the_page() {
+        let handler = function_source(include_str!("window_controller.rs"), "fn install_handlers(");
+        let page = handler.find("close_browser_panel(&app_clone, None)").expect("the close handler must close the page in the panel");
+        let teardown = handler.find("ShutdownOutcome::WorkspaceClose").expect("the close handler must still close the workspace");
+        assert!(page < teardown && handler[page..teardown].contains("return;"), "a close with a page open must close only the page");
+    }
 
     // The fullscreen-safe-hide pure-function tests (`plan_hide_main`,
     // `plan_bring_to_front`) moved to `fullscreen_hide.rs`'s own `mod tests`
