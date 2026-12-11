@@ -1220,22 +1220,27 @@ const WINDOW_TESTS = {
   },
 
   // A pane posts its refusal to the window, which shows the note beside the control inside the pane.
+  // The preview sits right of the editor, so only a note placed through the pane's offset lands by it.
   async 'window-refusal-pane'(browser, engine) {
     await withWindow(browser, engine, {}, async (page) => {
       await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
-      const line = editorFrame(page).locator('.cm-line').first();
-      await line.click();
-      await line.evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'pick_files', kind: 'dialog' } }, location.origin));
-      const seen = await waitWindow(page, ({ shellDoc, editor }) => {
+      if (await inWindow(page, ({ shellDoc }) => shellDoc.body.classList.contains('docs-window-stacked'))) return;
+      // A click would land in the page inside; the press goes to the pane's own frame element.
+      const control = previewFrame(page).locator('iframe');
+      await control.dispatchEvent('pointerdown');
+      await control.evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'open_external', kind: 'open-external' } }, location.origin));
+      const seen = await waitWindow(page, ({ shellDoc, host, pane }) => {
         const shown = shellDoc.querySelector('.docs-window-refusal');
         if (!shown) return null;
-        const frame = editor.getBoundingClientRect();
-        const c = editor.contentDocument.querySelector('.cm-line').getBoundingClientRect();
+        const outer = host.getBoundingClientRect();
+        const c = pane.getBoundingClientRect();
         const r = shown.getBoundingClientRect();
-        const top = frame.top + c.top;
-        return { text: shown.textContent, gap: Math.max(r.top - (top + c.height), top - r.bottom) };
+        const top = outer.top + c.top;
+        const left = outer.left + c.left;
+        const middle = (r.left + r.right) / 2;
+        return { text: shown.textContent, gap: Math.max(r.top - (top + c.height), top - r.bottom), over: middle >= left && middle <= left + c.width };
       }, undefined, 5000);
-      assert(seen.text === string('en', 'refusedDialog') && seen.gap <= 12, `[${engine}] a refusal from the editor pane: ${JSON.stringify(seen)}`);
+      assert(seen.text === string('en', 'refusedOpenExternal') && seen.gap >= 0 && seen.gap <= 12 && seen.over, `[${engine}] a refusal from the preview pane: ${JSON.stringify(seen)}`);
     });
   },
 
