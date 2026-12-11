@@ -38,4 +38,4 @@ Passwords and sign-ins stay on your computer, outside the folder.
 
 Details: [[Plugin reference]]
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml). [[What's coming]].
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml).

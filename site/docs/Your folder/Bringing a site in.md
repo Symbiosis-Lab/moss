@@ -11,13 +11,15 @@ translationKey: docs-start-from-matters
 
 moss copies a site's pages and pictures into a folder. The old site stays as it is.
 
-![[folder-to-site.html]]
-
 ## From an address
 
-In moss
-: New site… › From an existing site › Website address › Continue › Bring it in
-: In an empty folder: URL › Import
+On moss's opening window:
+
+1. Press **New site…** and choose **From an existing site**.
+2. Type the address in **Website address** and press **Continue**.
+3. Press **Bring it in**, then name the new folder.
+
+Or start from an empty folder: on a Mac, right-click it in Finder and choose **Preview Website** (or, in moss, press **Open folder** and choose it). Under **Start writing**, press **URL**, type the address and press **Import**.
 
 Each page comes with its title, date, cover and pictures, and the preview fills in as pages arrive.
 

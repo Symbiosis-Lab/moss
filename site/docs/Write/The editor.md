@@ -22,6 +22,8 @@ The other buttons work the same way, on any words you select. **Comment** leaves
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
+Press the `>` beside a quote to make it a **Note**, **Tip**, **Warning**, **Danger** or **Example** callout. Press the `:::` beside a grid, gallery or hero for its options, such as **Per line** and **Width**.
+
 ## Files and folders
 
 Click the site's name at the top to open your folder's file tree, then click a page to open it. [▶](#scene=tree)<noscript><img width="520" height="520" loading="lazy" src="../../assets/guides/choose-page-source.png" alt="The real moss file tree expanded from the breadcrumb, with The Tyger selected"></noscript>
@@ -38,7 +40,7 @@ The chips above the page are its [[Page properties|settings]]. Click one to chan
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Press **+** to save one, name it if you like, and press **✓**. Open a version to see what changed and restore it. [▶](#scene=versions)
+Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Press **Save a version**, name it if you like, and press **Save**. Open a version to see what changed and restore it. [▶](#scene=versions)
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 
@@ -51,6 +53,7 @@ On Windows and Linux, press Ctrl for ⌘ and Alt for ⌥.
 | Bold | ⌘B |
 | Italic | ⌘I |
 | Strikethrough | ⌘⇧S |
+| Code | ⌘~ |
 | Link | ⌘K |
 | Heading | ⌘⌥2 |
 | Quote | ⌘⇧9 |
