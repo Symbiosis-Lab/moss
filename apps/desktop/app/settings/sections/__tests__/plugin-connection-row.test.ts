@@ -91,6 +91,24 @@ describe('a setting asked on the sign-in row', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('stays open after a failed sign-in with the address selected, and Try again sends what the field holds', async () => {
+    commands.connectAccount.mockResolvedValueOnce({ status: 'error', error: { kind: 'said', message: 'No server answered at 127.0.0.1:8089' } });
+    const button = await mount({ sign_in_asks: asks });
+    await flush();
+    button.click();
+    type('127.0.0.1:8089');
+    button.click();
+    await flush();
+    expect(button.textContent).toBe('Try again');
+    expect(input().hidden).toBe(false);
+    expect(document.activeElement).toBe(input());
+    expect([input().selectionStart, input().selectionEnd]).toEqual([0, '127.0.0.1:8089'.length]);
+    type('127.0.0.1:8090');
+    button.click();
+    await flush();
+    expect(commands.connectAccount).toHaveBeenLastCalledWith('substack', { server: '127.0.0.1:8090' });
+  });
+
   it('is not shown once this computer is signed in', async () => {
     commands.channelAccount.mockResolvedValue({ status: 'ok', data: { state: 'signed-in', name: '@ana@example.social' } });
     const button = await mount({ sign_in_asks: asks });

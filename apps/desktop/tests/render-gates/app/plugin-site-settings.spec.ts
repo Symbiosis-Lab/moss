@@ -400,6 +400,14 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 640, height: 600 
         await finish(undefined, true);
         await expect(button).toHaveText('Try again');
         await expect(account.getByRole('status')).toHaveText(`Couldn't sign in to ${NAMES[plugin]}`);
+        // A plugin that asks a field leaves it open, its whole answer selected, so typing replaces it.
+        const askedAfterRefusal = account.getByRole('textbox');
+        if (await askedAfterRefusal.count()) {
+          await expect(askedAfterRefusal).toBeVisible();
+          const { start, end, length } = await askedAfterRefusal.evaluate((el: HTMLInputElement) => ({ start: el.selectionStart, end: el.selectionEnd, length: el.value.length }));
+          expect({ start, end }).toEqual({ start: 0, end: length });
+          expect(length).toBeGreaterThan(0);
+        }
         await shot('refused');
         await press();
         await shot('signing-in');
