@@ -69,7 +69,7 @@ impl LoginPanel for NativePanel {
         // A switch can already have replaced the panel with another workflow.
         if self.opened.load(Ordering::Acquire)
             && crate::plugins::runtime::browser::has_panel_origin(&self.active.origin) {
-            crate::plugins::runtime::browser::close_browser_panel(&self.app, None).await?;
+            crate::plugins::runtime::browser::close_browser_panel(&self.app, None);
         }
         Ok(())
     }

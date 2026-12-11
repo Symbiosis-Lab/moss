@@ -420,7 +420,10 @@ pub async fn open_system_browser(app: tauri::AppHandle, url: String) -> Result<(
 pub async fn browser_chrome_action(app: tauri::AppHandle, action: String) -> Result<(), String> {
     match action.as_str() {
         "reload" => browser::reload_browser_panel(&app),
-        "close" => browser::close_browser_panel(&app, None).await.map(drop),
+        "close" => {
+            browser::close_browser_panel(&app, None);
+            Ok(())
+        }
         other => Err(format!("Unknown browser chrome action: {other}")),
     }
 }
@@ -532,7 +535,7 @@ pub async fn close_action_panel(app: tauri::AppHandle) -> Result<(), String> {
 
 /// `closer`: the plugin closing its own page, `None` for the person or moss.
 pub(crate) async fn close_slot(app: tauri::AppHandle, closer: Option<&str>) -> Result<(), String> {
-    if browser::close_browser_panel(&app, closer).await? {
+    if browser::close_browser_panel(&app, closer) {
         return Ok(());
     }
     close_action_panel_inner(app, true).await

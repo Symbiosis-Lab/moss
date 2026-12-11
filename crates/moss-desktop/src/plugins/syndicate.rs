@@ -169,7 +169,8 @@ pub async fn stop_copies(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(manager) = open_manager(&app) {
         manager.stop_send();
     }
-    super::runtime::browser::close_browser_panel(&app, None).await.map(|_| ())
+    super::runtime::browser::close_browser_panel(&app, None);
+    Ok(())
 }
 
 /// Send the copies a publish or a row's fix asks for, telling `on_copy` about

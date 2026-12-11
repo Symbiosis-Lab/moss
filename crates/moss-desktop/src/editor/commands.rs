@@ -205,7 +205,7 @@ pub async fn open_editor(
     // below-titlebar body class, spinner) before the editor's
     // ActionPanelOpened rebuilds the split. The warm editor document
     // survives a browser-panel visit untouched.
-    let _ = crate::plugins::runtime::browser::close_browser_panel(&app, None).await;
+    crate::plugins::runtime::browser::close_browser_panel(&app, None);
 
     let panel_exists = app
         .get_webview(crate::plugins::commands::ACTION_PANEL_LABEL)
@@ -357,7 +357,7 @@ async fn open_editor_surface(
     // Single-slot: both surfaces are editor.html
     // surfaces in the action-panel — a live browser-panel must close first,
     // same as open_editor.
-    let _ = crate::plugins::runtime::browser::close_browser_panel(&app, None).await;
+    crate::plugins::runtime::browser::close_browser_panel(&app, None);
 
     // editor.html is already loaded -> navigate in place (no teardown/morph).
     // A plugin panel holding the slot is destroyed WITHOUT the destroy-path
