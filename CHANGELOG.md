@@ -45,6 +45,7 @@ All notable changes to moss will be documented here.
 - A `> [!abstract]` callout (or `[!summary]`, `[!tldr]`) written with no title and not folded shows no "Abstract" label, so it reads as the page's lede; a theme sets it by `.callout[data-type="abstract"]`. Obsidian shows the label; moss leaves it out on purpose. Every other callout type, and any folded callout, keeps its label.
 - Each kind of `moss doctor --surface` finding names the guide section it enforces, as the command that prints it (`moss guide "Pages stay plain"`, `moss guide authoring "Keep the theme stylesheet readable"`), so the report says where the rule is explained.
 - A build of a large site writes far less when one page changes: the text of every page now lives in shards beside the build, so an edit rewrites one shard and a small page index, and anything that needs no page text (the editor, link completion, a build's features) no longer reads it.
+- A site whose request forms have no `[services.forms] endpoint`, or have them switched off, now builds with a note instead of a problem, so `moss build --strict` passes: a folder cannot tell where it will be served, and a starter or a site bound for another host has no endpoint yet. Published pages still leave the forms out until one is set.
 
 ### Fixed
 
