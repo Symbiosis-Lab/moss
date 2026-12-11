@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "click": "tree.breadcrumb",
+      "reveals": 1
+    },
+    {
+      "click": "tree.pageRow",
+      "reveals": 3
+    },
+    {
+      "click": "comments.toggle",
+      "reveals": 3
+    },
+    {
+      "click": "comments.spam",
+      "reveals": 5
+    }
+  ]
+}
