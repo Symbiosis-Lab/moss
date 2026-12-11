@@ -200,11 +200,11 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
 
     & > moss-editor-demo { margin-block-end: var(--docs-gutter); }
     /* The moss window and its still take the column's full width, never the page's. */
-    & > :is(moss-window-demo, figure[data-width]:has(+ .moss-links > a[href^="#scene="])) { --moss-escape: 100%; }
+    & > :is(moss-window-demo, moss-settings-demo, figure[data-width]:has(+ .moss-links > a[href^="#scene="])) { --moss-escape: 100%; }
     /* A page with a demo: the demo holds the frame's right half and stays in view, the text keeps to the left, so nothing can wrap under the demo. The page is known by its scene links, before the script brings the demo, so the text never moves. */
-    /* A wide picture right above a ▶ is the still of the moss window: the window replaces it at the same width, so the text keeps its place. */
+    /* A wide picture right above a ▶ is the still of the moss window: the window replaces it at the same width, so the text keeps its place. A `settings-` scene is the window's Settings, which takes the column under its paragraph. */
     @media (min-width: 1100px) and (scripting: enabled) {
-      &:has(moss-demo-marker, a[href^="#scene="]):not(:has(> moss-window-demo, > figure[data-width] + .moss-links > a[href^="#scene="])) {
+      &:has(moss-demo-marker, a[href^="#scene="]):not(:has(> moss-window-demo, > moss-settings-demo, a[href^="#scene=settings-"], moss-demo-marker[name^="settings-"], > figure[data-width] + .moss-links > a[href^="#scene="])) {
         --docs-measure: calc(50% - 2rem); --docs-side: 0px; --docs-label: auto; --docs-hang: none;
         & > * { clear: none; }
         & > :is(.moss-table-scroll, .moss-field-end, [data-width]) { max-inline-size: var(--docs-measure); }

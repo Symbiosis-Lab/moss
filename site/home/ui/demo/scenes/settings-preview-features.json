@@ -1,0 +1,1 @@
+{"surface": "settings", "steps": [{"click": "settings.gear", "reveals": 3}, {"click": "settings.appSettings", "reveals": 3}, {"click": "appSettings.preview", "reveals": 1}, {"click": "appSettings.close", "reveals": 5}, {"click": "catalog.channels", "reveals": 4}]}

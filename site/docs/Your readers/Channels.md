@@ -22,7 +22,7 @@ In moss
 : Settings (the gear) › App Settings › Preview features
 : Settings (the gear) › Channels › Add channel
 
-Networks are unfinished, so moss lists them only with **Preview features** on. Click a network to add it, then sign in to it under **Channels**.
+Networks are unfinished, so moss lists them only with **Preview features** on ([[Plugins#Add one|where it is]]). Click a network to add it, then sign in to it under **Channels**.
 
 ## Post to it
 

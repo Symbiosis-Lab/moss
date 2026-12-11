@@ -134,6 +134,24 @@ moss-window-demo[data-live] .moss-demo__still {
   }
 }
 
+/* The moss window's Settings for the plugin pages: the catalog and the App Settings window over
+   it, at the window's height so the modal and its rail fit. */
+moss-settings-demo {
+  position: relative;
+  display: block;
+  margin-block: var(--docs-gutter, 1.5rem);
+}
+
+moss-settings-demo .moss-demo__frame-wrap {
+  height: min(80vh, 620px);
+}
+
+@media (max-width: 700px) {
+  moss-settings-demo .moss-demo__frame-wrap {
+    height: min(84svh, 700px);
+  }
+}
+
 /* An unupgraded `a[href^="#scene="]` (docs/reference/docs-demo.md, "Markdown markers"): without
    JavaScript there is no marker to click and no frame to open, so the plain link a no-script
    reader would otherwise see renders as nothing rather than a dead ▶ that does nothing. The

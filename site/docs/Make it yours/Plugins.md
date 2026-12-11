@@ -17,7 +17,7 @@ In moss
 : Settings (the gear) › App Settings › Preview features
 : Settings (the gear) › + Install plugin
 
-Plugins are unfinished, so moss lists them only with **Preview features** on. The page has hosts for your site ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. Click one to add it.
+Plugins are unfinished, so moss lists them only with **Preview features** on. The page has hosts for your site ([[Hosting]]), networks to post to ([[Channels]]), newsletter services ([[Subscribers]]) and tools. Click one to add it. [▶](#scene=settings-preview-features)
 
 A plugin can also be written for your site alone ([[Plugin reference]]), and an AI agent can do that for you ([[Build with an AI agent]]).
 
