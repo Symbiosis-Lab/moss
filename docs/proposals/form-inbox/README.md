@@ -1,6 +1,6 @@
 # Form entries arrive as pages in an inbox folder
 
-- **Status:** Proposed.
+- **Status:** In progress.
 
 ## The problem
 
@@ -34,7 +34,7 @@ title = "organisation"            # optional: the field a page's file name comes
 
 The form itself stays in markdown (`:::form {#melden …}`); config carries only what the scanner must know before it reads any page. The scanner reads only what is declared: there is no implicit default, because a default would silently unpublish any existing folder that happens to carry the name, and a change of site language would republish the inbox. Instead, the first pull that receives an entry for a form with no `inbox` writes `[forms.<name>] inbox = "<Inbox in the site's language>"` (`Inbox`, `Eingang`, `收件箱`, …; `-2` if a folder of that name already exists, and the form name appended when the site has several request forms) and creates the folder in the same step, so the declaration and the folder appear together. The on-hold and rejected folders inside it get localized names the same way (`held = "…"`, `rejected = "…"`, written beside `inbox`).
 
-**Not published, by folder.** The scanner already leaves out one kind of folder named in config: a map layer's `source` folder is read but never published (`LeftOut::LayerSource`, `source_edit/policy.rs`). The inbox gets the same treatment (`LeftOut::FormInbox`), but not by joining the layers' `declared_sources`: that list also feeds the published source copy, which adds every file of each declared folder (`emit/archival.rs`), so an inbox there would ship unchecked and rejected entries. A config-owned `unpublished_folders(root) -> Vec<(String, LeftOut)>` returns both kinds and replaces `declared_sources` at its three exclusion callers (the classifier, the scanner, the editor's page-source lookup); the source copy keeps the layers-only list. The first test written is that a source copy leaves out an inbox entry. No ignore file, no new rule kind. The scanner has no other folder-level exclusion: only dot-folders, `node_modules` and per-page `draft: true`, which does not cascade. A per-file `draft: true` is rejected as the gate because the curator would have to delete it after moving the file, and forgetting to is invisible.
+**Not published, by folder.** The scanner already leaves out one kind of folder named in config: a map layer's `source` folder is read but never published (`LeftOut::LayerSource`, `source_edit/policy.rs`). The inbox gets the same treatment (`LeftOut::FormInbox`), but not by joining the layers' `declared_sources`: that list also feeds the published source copy, which adds every file of each declared folder (`emit/archival.rs`), so an inbox there would ship unchecked and rejected entries. A config-owned `unpublished_folders(root) -> Vec<(String, LeftOut)>` returns both kinds and replaces `declared_sources` at its three exclusion callers (the classifier, the scanner, the editor's page-source lookup); at the editor's lookup it only stops an inbox page answering a URL, and the editor still opens it by path; the source copy keeps the layers-only list. The first test written is that a source copy leaves out an inbox entry. No ignore file, no new rule kind. The scanner has no other folder-level exclusion: only dot-folders, `node_modules` and per-page `draft: true`, which does not cascade. A per-file `draft: true` is rejected as the gate because the curator would have to delete it after moving the file, and forgetting to is invisible.
 
 The editor opens inbox pages like any other page, so a curator can correct a typo before publishing. A build warns, never fails, when a page outside the inbox links to a page inside it.
 
@@ -76,7 +76,7 @@ The log is in `.moss/data/` beside the entries, because it names people and is a
 
 ### 7. The Forms tab
 
-The tab keeps its list of entries. Each entry shows where its page is (In inbox, Published, On hold, Rejected, Same as …, No page) with **Show in folder**, and **Publish**, **Hold** and **Reject** actions that move the file (Publish asks which folder the first time, then remembers it per form). These are moves of a file the curator can also do by hand; the tab holds no state of its own.
+The tab keeps its list of entries. Each entry shows where its page is (In inbox, Published, On hold, Rejected, Same as …, No page) with **Show in folder**, and **Publish**, **Hold** and **Reject** actions that move the file (Publish asks which folder the first time and writes it as `publish_to` in `[forms.<name>]`). These are moves of a file the curator can also do by hand; the tab holds no state of its own.
 
 ## What this deletes
 
