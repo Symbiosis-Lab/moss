@@ -395,7 +395,8 @@ pub(crate) fn encode_sized_raster(
 
     let (w, h) = (img.width(), img.height());
     let resized = if w.max(h) > max_edge {
-        img.resize(max_edge, max_edge, image::imageops::FilterType::Lanczos3)
+        let (tw, th) = super::scale::fit_within(w, h, max_edge);
+        super::scale::scale_exact(&img, tw, th)
     } else {
         img
     };
@@ -469,7 +470,7 @@ pub(crate) fn sized_raster_oid_for_original(
     // cap — see `FALLBACK_MAX_EDGE`. `.min` keeps a caller that lowered the
     // global cap authoritative. A kept fallback of another size is re-made.
     let fallback_edge = config.max_edge.min(FALLBACK_MAX_EDGE);
-    let params = serde_json::json!({
+    let mut params = serde_json::json!({
         "quality": quality,
         "max_edge": fallback_edge,
         "flatten_alpha": !is_png,
@@ -478,6 +479,11 @@ pub(crate) fn sized_raster_oid_for_original(
         // re-measured, not trusted.
         "over_cap": "resized",
     });
+    if is_png {
+        // Scaled with colour weighted by alpha. A PNG kept without this key
+        // has grey edges on its transparency, so it is made again.
+        params["alpha"] = "weighted".into();
+    }
     let job = SizedRasterJob { source_file, source_oid, ext: &ext, fallback_edge, quality, params: &params };
 
     if source_oid.is_empty() {
@@ -496,7 +502,10 @@ pub(crate) fn sized_raster_oid_for_original(
     let today = || Some(crate::build::cache::Need::Scaled { source: super::rungs::sniffed_oriented_dims(source_file)?, bound: fallback_edge });
     let cached = || {
         let fit = crate::build::cache::Fit::Kept(&today);
-        transforms.find_kept_entry(source_oid, SIZED_RASTER_TRANSFORM, &params, crate::build::cache::RecordMode::Request, fit).map(|e| e.oid)
+        transforms
+            .find_kept_entry(source_oid, SIZED_RASTER_TRANSFORM, &params, crate::build::cache::RecordMode::Request, fit)
+            .filter(|e| !is_png || e.params.get("alpha").is_some())
+            .map(|e| e.oid)
     };
     if let Some(hit) = cached() {
         return Some(hit);

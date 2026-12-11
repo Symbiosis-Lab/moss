@@ -4894,6 +4894,27 @@ fn encode_sized_raster_leaves_small_images_uncapped_but_still_jpeg() {
 }
 
 #[test]
+fn a_sized_png_keeps_hidden_colour_out_of_its_edges() {
+    // White bars on clear black: an unweighted filter mixes the hidden black
+    // into every half-covered edge pixel, which then shows as a grey fringe.
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("bars.png");
+    image::RgbaImage::from_fn(3000, 1600, |x, _| {
+        if (x / 97) % 2 == 0 { image::Rgba([255; 4]) } else { image::Rgba([0; 4]) }
+    })
+    .save_with_format(&src, image::ImageFormat::Png)
+    .unwrap();
+
+    let bytes = encode_sized_raster(&src, FALLBACK_MAX_EDGE, SIZED_JPEG_QUALITY).expect("encode");
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).unwrap().to_rgba8();
+    assert_eq!((img.width(), img.height()), (1200, 640));
+    let edges: Vec<_> = img.pixels().filter(|p| (64..=191).contains(&p.0[3])).collect();
+    let grey = edges.iter().filter(|p| p.0[0] < 170).count();
+    assert!(edges.len() > 300, "only {} half-covered pixels to judge", edges.len());
+    assert!(grey * 10 < edges.len(), "{grey} of {} edge pixels turned grey", edges.len());
+}
+
+#[test]
 fn encode_sized_raster_png_preserves_transparency_and_caps_dimensions() {
     // The core bug fix: a transparent PNG larger than max_edge must come out
     // as a real PNG that is (a) still a PNG at the byte level, (b) has an
@@ -5090,6 +5111,50 @@ fn kept_recipe_a_sized_raster_of_todays_size_keeps_its_bytes() {
     assert_eq!(fs::read(transforms.record_path(&source_oid)).unwrap(), planted_record, "keeping a fallback leaves its record unwritten");
     let planted = plant(2);
     assert_ne!(size(), planted, "a fallback of another size is made again");
+}
+
+/// A PNG fallback scaled before colour was weighted by alpha has grey edges,
+/// so it is made again even at today's size; one scaled since is kept.
+#[test]
+fn a_png_fallback_scaled_without_alpha_weighting_is_made_again() {
+    use crate::build::cache::{ObjectStore, RecordMode::Request, TransformCache};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let objects_root = tmp.path().join("objects");
+    let objects = ObjectStore::new(objects_root.clone());
+    let transforms = TransformCache::new(tmp.path().join("transforms"), ObjectStore::new(objects_root));
+    let src = tmp.path().join("logo.png");
+    make_transparent_png(&src, 3000, 2000);
+    let source_oid = objects.store_file(&src).unwrap();
+    let cfg = ImageCompressionConfig::default();
+    let size = || sized_raster_oid_for_original(&src, &source_oid, &objects, &transforms, &cfg, SIZED_JPEG_QUALITY, None).unwrap();
+    let first = size();
+    assert_ne!(first, source_oid, "the fixture needs a downscaled fallback");
+
+    // Today's size, other bytes, and the params the earlier recipe wrote.
+    let plant = |weighted: bool| {
+        let mut record = transforms.get_with(&source_oid, Request).unwrap();
+        let entry = record.transforms.get_mut("image/sized-raster").unwrap();
+        let mut img = image::load_from_memory(&fs::read(objects.get_path(&first).unwrap()).unwrap()).unwrap().to_rgba8();
+        img.put_pixel(0, 0, image::Rgba([1, 2, 3, 255]));
+        let mut bytes = Vec::new();
+        img.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+        entry.oid = objects.store_bytes(&bytes).unwrap();
+        entry.size = bytes.len() as u64;
+        entry.params.as_object_mut().unwrap().remove("alpha");
+        entry.params["quality"] = 30.into();
+        if weighted {
+            entry.params["alpha"] = "weighted".into();
+        }
+        let oid = entry.oid.clone();
+        transforms.put(&record, Request).unwrap();
+        oid
+    };
+
+    let planted = plant(false);
+    assert_ne!(size(), planted, "a PNG scaled without alpha weighting is made again");
+    let planted = plant(true);
+    assert_eq!(size(), planted, "a PNG scaled with alpha weighting keeps its bytes");
 }
 
 /// Overlapping builds each run their own asset walk. On a cold cache they must
