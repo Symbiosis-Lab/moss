@@ -151,6 +151,7 @@ fields = ["author", "editor"]
 - `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
+- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.
 
 ### `[services.forms]`
 
@@ -175,7 +176,7 @@ join = "open"
 ```
 
 - `join` is open (default) or invite. Invalid values stop the build.
-- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Written to /.moss-email/sender.json on the moss host only, never to members.json.
+- `reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Kept beside the build output, never in it, and sent to moss alone; never in members.json.
 - Members pages publish only the preview before <!--members-only-->; without a marker no body is public. Paid pages remain restricted.
 
 ### `[services.booking]`
@@ -347,7 +348,8 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | `label` | The name shown beside the value; a string, or a table with one per language. |
 | `text` | For a `url`, the link's text. |
 | `in` | The folders whose pages take the field. |
-| `card` | `true` also shows it on the page's card in listings. Not on a `group`. |
+| `card` | `true` also shows it on the page's card in listings. Not on a `group`. A `url` with `text` is drawn there as its own link (`.moss-card-action`). |
+| `until` | For a `url` with `card = true` and `text`, a `date` field: the card's link is gone after that day. |
 | `pictures` | With `place = "end"`, how many pictures each linked page shows, 1 to 12. |
 
 What a page writes for each type, and what plugins receive:
@@ -456,6 +458,8 @@ The build writes the tiles under `_moss/map.<hash>/layers/<name>/`, and only wit
 | Key | Meaning |
 |---|---|
 | `[build] passthrough` | Paths copied into the site as they are, such as a folder of HTML; a leading `!` leaves one out. |
+| `[build] guest` | Folders anyone may write in, such as a shared cloud folder: `guest = ["Gifts/New"]`. A page there is its name, its text and its http and https links, and stays out of search engines; a folder inside one publishes only when it is named too. |
+| `[build] plain` | Folders whose pages hold text, links and pictures only: `plain = ["Gifts"]`. They are the site's own otherwise, with index pages and a place in search engines. |
 | `[build] keep_generations` | How many past builds moss keeps on this computer; 3 if unset, never fewer than 2; on a disk that cannot copy files cheaply, 2. |
 | `[build] prune_orphaned_images` | `false` keeps processed pictures no page uses any more. |
 | `[history] enabled` | `false` stops each publish from saving a version in `.moss/history/`. |
