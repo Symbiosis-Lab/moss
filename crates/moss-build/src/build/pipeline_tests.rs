@@ -7223,6 +7223,20 @@ fn a_generation_keeps_its_renders_article_map() {
     let kept = crate::build::manifest::publish_view::read_articles(&paths.generations_dir(), sealed.generation_id())
         .expect("the generation's article map is kept beside it");
     assert!(kept.articles.values().any(|a| a.source_path == "note.md" && a.title == "Note"));
+
+    fs::write(dir.join("note.md"), "---\ntitle: Renamed\n---\nText\n").unwrap();
+    let (_, _, _, next) = build_test_promoted_or_withheld(dir.to_str().unwrap()).unwrap();
+    let first = crate::build::manifest::publish_view::read_articles(&paths.generations_dir(), sealed.generation_id()).unwrap();
+    assert!(first.articles.values().any(|a| a.source_path == "note.md" && a.title == "Note"), "the next render leaves the first record alone");
+    // The record is the render's own file under a second name, not a second write.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let record = crate::build::manifest::publish_view::articles_path(&paths.generations_dir(), next.generation_id());
+        assert_eq!(fs::metadata(record).unwrap().ino(), fs::metadata(paths.article_map()).unwrap().ino());
+    }
+    let leftovers = fs::read_dir(paths.build_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".articles.")).count();
+    assert_eq!(leftovers, 0, "every render's second name is claimed or swept");
 }
 
 /// A publish writes each page's uid into it, and the build after that serves

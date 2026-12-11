@@ -111,6 +111,34 @@ fn test_article_map_save_is_atomic_no_temp_leftover() {
     ArticleMap::load(moss_dir).unwrap();
 }
 
+/// The second name a render keeps still holds that render's map after the
+/// next render replaces `article-map.json`, so its generation's record is the
+/// map that built it, written once.
+#[test]
+fn a_renders_linked_map_outlives_the_next_save() {
+    let temp_dir = TempDir::new().unwrap();
+    let moss_dir = &temp_dir.path().join(".moss");
+    let paths = MossPaths::from_moss_dir(moss_dir.to_path_buf());
+    fs::create_dir_all(paths.build_dir()).unwrap();
+
+    let mut first = ArticleMap::new();
+    first.page_site_names.insert("a".into(), "First".into());
+    let link = first.save_linked(moss_dir).unwrap().expect("a linked save keeps a second name");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(fs::metadata(&link).unwrap().ino(), fs::metadata(paths.article_map()).unwrap().ino(), "one file, two names");
+    }
+
+    let mut second = ArticleMap::new();
+    second.page_site_names.insert("a".into(), "Second".into());
+    second.save(moss_dir).unwrap();
+
+    let kept: ArticleMap = serde_json::from_slice(&fs::read(&link).unwrap()).unwrap();
+    assert_eq!(kept.page_site_names["a"], "First");
+    assert_eq!(ArticleMap::load(moss_dir).unwrap().page_site_names["a"], "Second");
+}
+
 // ===== Tests for to_pretty_url() =====
 // These must match frontend extractDisplayPath() behavior exactly
 

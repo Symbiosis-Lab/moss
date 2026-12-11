@@ -2310,6 +2310,7 @@ pub(crate) fn collect_build_store(
         log::info!("generation GC failed (non-fatal): {}", e);
     }
     store_gc::sweep_in_background(store_gc::gone_dir(&mp.generations_dir()));
+    crate::build::manifest::publish_view::sweep_unclaimed_articles(&mp.build_dir());
     store_gc::record_store_size(&mp.build_dir());
     crate::infra::folder_store::touch_use(&mp.record_dir());
     store_gc::maybe_gc_cache(mp);
