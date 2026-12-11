@@ -2276,11 +2276,11 @@ pub(crate) fn reclaim_staging(
     stage_dir: &Path,
     sealed: &crate::build::manifest::SealedManifest,
     previous: Option<&SiteHashes>,
-    folder: &Path,
+    folder: &Path, entered_swept: bool,
     permit: &crate::build::lifecycle::SweepPermit,
 ) -> usize {
     let view = sealed.site_hashes_view();
-    let whole = permit.claim_whole_sweep(folder);
+    let whole = permit.claim_whole_sweep(folder, entered_swept);
     let Some(previous) = previous.filter(|p| !whole && !p.files.is_empty()) else {
         return sweep_staging(stage_dir, view, Some(permit));
     };
