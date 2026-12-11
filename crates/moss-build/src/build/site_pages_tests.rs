@@ -23,7 +23,11 @@ pub(crate) struct Captured {
     /// Each page's term lines and place names, by source path.
     pub lines: BTreeMap<String, (Vec<moss_core::terms::lines::TermLine>, Option<String>)>,
     pub term_cards: TermCards,
+    /// Each page's card extras, kicker and field actions by source path.
+    pub card_fields: BTreeMap<String, CardFields>,
 }
+
+pub(crate) type CardFields = (Option<String>, Option<String>, Vec<(moss_core::page::card::CardAction, Option<String>)>);
 
 /// What terms put on the build's cards, by address.
 #[derive(Default)]
@@ -88,7 +92,8 @@ pub(crate) fn record(
         credits: docs.iter().filter_map(|d| Some((d.url_path.clone(), d.card_extras.clone()?))).collect(),
         covers,
     };
-    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines, term_cards };
+    let card_fields = docs.iter().filter_map(|d| Some((d.source_path.clone()?, (d.card_extras.clone(), d.card_kicker.clone(), d.card_actions.clone())))).collect();
+    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines, term_cards, card_fields };
     if let Ok(mut all) = CAPTURED.lock() {
         all.push((root.path().to_path_buf(), captured));
     }
@@ -200,6 +205,28 @@ fn term_cards_report(name: &str, built: &TermCards, site: &moss_core::page::site
     report
 }
 
+/// The page texts and the bundle core reads from a built folder.
+fn core_bundle(folder: &Path) -> (HashMap<String, String>, moss_core::page::SiteBundle) {
+    let mut files = Vec::new();
+    site_files(folder, folder, &mut files);
+    let texts: HashMap<String, String> = files.iter()
+        .filter(|f| moss_core::source_edit::policy::is_page_path(Path::new(f)))
+        .filter_map(|f| Some((f.clone(), std::fs::read_to_string(folder.join(f)).ok()?)))
+        .collect();
+    let config_toml = std::fs::read_to_string(folder.join(".moss/config.toml")).ok();
+    let places_toml = std::fs::read_to_string(folder.join(".moss/places.toml")).ok();
+    let markdown: Vec<crate::types::content::FileInfo> = files.iter().filter(|f| f.ends_with(".md"))
+        .map(|f| crate::types::content::FileInfo { path: f.clone(), file_type: "md".into(), size: 0, modified: None })
+        .collect();
+    let detected_lang = Some(crate::i18n::detect::resolve_site_lang(None, None, &markdown, &folder.to_string_lossy()).code);
+    let (bundle, _) = moss_core::page::site_bundle(moss_core::page::SiteSources {
+        files, texts: texts.clone(), config_toml, places_toml, detected_lang,
+        detected: texts.iter().map(|(p, t)| (p.clone(), crate::i18n::detect::detected(t))).collect(),
+        ..Default::default()
+    });
+    (texts, bundle)
+}
+
 /// Fixture × field mismatch counts, and the first few differing pages.
 #[test]
 fn core_site_pages_match_the_builds_pages_on_every_fixture() {
@@ -232,23 +259,7 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
             failures += 1;
             continue;
         };
-        let mut files = Vec::new();
-        site_files(&folder, &folder, &mut files);
-        let texts: HashMap<String, String> = files.iter()
-            .filter(|f| moss_core::source_edit::policy::is_page_path(Path::new(f)))
-            .filter_map(|f| Some((f.clone(), std::fs::read_to_string(folder.join(f)).ok()?)))
-            .collect();
-        let config_toml = std::fs::read_to_string(folder.join(".moss/config.toml")).ok();
-        let places_toml = std::fs::read_to_string(folder.join(".moss/places.toml")).ok();
-        let markdown: Vec<crate::types::content::FileInfo> = files.iter().filter(|f| f.ends_with(".md"))
-            .map(|f| crate::types::content::FileInfo { path: f.clone(), file_type: "md".into(), size: 0, modified: None })
-            .collect();
-        let detected_lang = Some(crate::i18n::detect::resolve_site_lang(None, None, &markdown, &folder.to_string_lossy()).code);
-        let (bundle, _) = moss_core::page::site_bundle(moss_core::page::SiteSources {
-            files, texts: texts.clone(), config_toml, places_toml, detected_lang,
-            detected: texts.iter().map(|(p, t)| (p.clone(), crate::i18n::detect::detected(t))).collect(),
-            ..Default::default()
-        });
+        let (texts, bundle) = core_bundle(&folder);
         if bundle.terms != captured.kinds {
             report.push_str(&format!("{name}: term kinds\n  build {:?}\n  core  {:?}\n", captured.kinds, bundle.terms));
             failures += 1;
@@ -398,4 +409,36 @@ fn core_site_pages_match_the_builds_pages_on_every_fixture() {
     assert!(footer_fills > 0 && footer_links > 0, "no footer file or footer link list was compared");
     assert!(footer_report.is_empty(), "the preview's footer differs from the build's:\n{footer_report}");
     assert_eq!(failures, 0, "core's pages differ from the build's in {failures} of {} fixtures:\n{report}", names.len());
+}
+
+/// The kicker, meta fields and action links the build draws on a card are the ones the preview draws.
+#[test]
+fn core_draws_a_pages_card_fields_as_the_build_does() {
+    let folder = std::env::temp_dir().join(format!("moss_site_pages_card_fields_{}", std::process::id()));
+    let write = |rel: &str, text: &str| {
+        let path = folder.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n\n[fields.kind]\ntype = \"choice\"\ncard = \"kicker\"\nof = { Study = \"A study\" }\n\n[fields.holder]\ntype = \"text\"\ncard = true\n\n[fields.ticket]\ntype = \"url\"\ntext = \"Tickets\"\ncard = true\nuntil = \"closes\"\n\n[fields.closes]\ntype = \"date\"\n");
+    write("index.md", "---\ntitle: Home\n---\n");
+    write("projects/index.md", "---\ntitle: Projects\n---\n");
+    write("projects/a.md", "---\ntitle: Bridge\ndate: 2026-01-02\nkind: Study\nholder: Example *Archive*\nticket: https://example.com/t\ncloses: 2026-12-01\n---\nBody.\n");
+    write("projects/b.md", "---\ntitle: Plain\ndate: 2026-01-01\n---\nBody.\n");
+    build(&folder);
+    let root = crate::vault_root::VaultRoot::resolve(&folder);
+    let captured = take(root.path()).expect("the build captured the site");
+    let (texts, bundle) = core_bundle(&folder);
+    let site = moss_core::page::site_page::site_pages(&texts, &bundle, &captured.root_name);
+    let mut inputs = bundle.inputs();
+    inputs.now = NOW.to_string();
+    let html = site.own_listing("projects/index.md", &texts, &inputs, None).expect("the folder's own listing");
+    let (extras, kicker, actions) = &captured.card_fields["projects/a.md"];
+    let (extras, kicker) = (extras.as_deref().expect("meta fields"), kicker.as_deref().expect("a kicker"));
+    assert!(html.contains(extras) && html.contains(kicker), "the preview's card differs from the build's\n  build {extras} {kicker}\n  core  {html}");
+    let [(action, until)] = actions.as_slice() else { panic!("one action: {actions:?}") };
+    assert!(html.contains(&format!("href=\"{}\"", action.href)) && html.contains("Tickets"), "no action link: {html}");
+    assert_eq!(until.as_deref(), Some("2026-12-01"));
+    assert_eq!(captured.card_fields["projects/b.md"].1, None);
+    let _ = std::fs::remove_dir_all(&folder);
 }

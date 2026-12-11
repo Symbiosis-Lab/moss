@@ -1926,6 +1926,7 @@ nav: true
 title: Contact
 uid: "nmg00107"
 nav: true
+nav_cta: true
 ---
 
 # Contact
@@ -1933,6 +1934,19 @@ nav: true
     ".moss/config.toml": CONFIG_TOML,
     // No user theme: this gate is about moss's own defaults.
     ".moss/theme/style.css": null,
+  },
+};
+
+/** The nav-mobile site with a theme that wants the phone menu up to its own
+ *  48rem breakpoint: one line in its own media query, no sheet rules. */
+export const NAV_MENU_SHEET_GATE: ScratchSiteSpec = {
+  name: "nav-menu-sheet-gate",
+  files: {
+    ...NAV_MOBILE_GATE.files,
+    ".moss/theme/style.css": `@media (max-width: 48rem) {
+  :root { --moss-nav-menu: sheet; }
+}
+`,
   },
 };
 
@@ -3307,6 +3321,29 @@ Scratch site for the footer render gate, with an authored footer.md.
 
 Written by [an editor](/editor) for this scratch site.
 `,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": null,
+  },
+};
+
+// A footer whose rows come from a listing embed, not a markdown list: each
+// row is a `.moss-card` holding one link, with none of the list's spacing.
+export const TOUCH_TARGETS_FOOTER_LISTING_GATE: ScratchSiteSpec = {
+  name: "touch-targets-footer-listing-gate",
+  files: {
+    "index.md": `---
+title: Footer Touch Targets (listing)
+uid: "ttf00301"
+---
+
+# Footer Touch Targets
+`,
+    "footer.md": `![[nodes/|style:list,sort:title]]
+`,
+    "nodes/alpha.md": `---\ntitle: Alpha\n---\n\nText.\n`,
+    "nodes/beta.md": `---\ntitle: Beta\n---\n\nText.\n`,
+    "nodes/gamma.md": `---\ntitle: Gamma\n---\n\nText.\n`,
+    "nodes/delta.md": `---\ntitle: Delta\n---\n\nText.\n`,
     ".moss/config.toml": CONFIG_TOML,
     ".moss/theme/style.css": null,
   },
@@ -6480,6 +6517,49 @@ Films.
       posterFilm("one", "A long title for a film that wraps onto a second line", "2026-04-01", true),
       posterFilm("two", "Harbour", "2026-03-01", true, "A short film", true),
       posterFilm("three", "No picture", "2026-02-01", false),
+    ]),
+  },
+};
+
+// One tall card (a portrait picture) among short ones, so packing into columns
+// shows. Served by playwright/masonry-listing.config.ts.
+const voice = (slug: string, title: string, cover = false) => [
+  `voices/${slug}.md`,
+  `---
+title: ${title}
+uid: "masonry${slug}"
+description: A short line.
+${cover ? "cover: portrait.png\n" : ""}---
+
+A voice.
+`,
+] as const;
+
+export const MASONRY_LISTING_GATE: ScratchSiteSpec = {
+  name: "masonry-listing-gate",
+  files: {
+    "voices/portrait.png": syntheticBusyImage(600, 900),
+    "index.md": `---
+title: Masonry Listing
+uid: "masonry0001"
+---
+
+![[voices/|style:masonry,sort:title]]
+`,
+    "voices/index.md": `---
+title: Voices
+uid: "masonry0010"
+---
+
+Voices.
+`,
+    ...Object.fromEntries([
+      voice("a", "A tall one", true),
+      voice("b", "B"),
+      voice("c", "C"),
+      voice("d", "D"),
+      voice("e", "E"),
+      voice("f", "F"),
     ]),
   },
 };

@@ -453,6 +453,7 @@ impl<'a> PageFacts<'a> {
             &context.chrome.project.root_path,
             context.shared.media_lookup,
             self.typesetting,
+            context.chrome.layout.date_style,
             context.shared.now,
         );
         splice_body_locator(&mut plan, doc, context.chrome.layout, self.locator_placement);
@@ -494,6 +495,7 @@ impl<'a> PageFacts<'a> {
             Some(context.shared.media_lookup),
             None,
             &listed,
+            context.chrome.layout.date_style,
             context.shared.now,
         );
         crate::build::folder_embed::note_repeated_child_listing(doc, &listed);
@@ -636,7 +638,7 @@ pub(super) fn render_page<'d>(
     let page_lang_tag = &facts.page_lang_tag;
     let site_title = &facts.site_title;
     let resolved_typesetting = facts.typesetting;
-    let cards = components::child_list::BuildCards::new(dir_overrides, resolved_typesetting, now);
+    let cards = components::child_list::BuildCards::new(dir_overrides, resolved_typesetting, layout_config.date_style, now);
     let shell_type = facts.shell_type;
     let is_article_page = facts.is_article_page;
     let locator_placement = facts.locator_placement;
@@ -1136,7 +1138,7 @@ pub(super) fn render_page<'d>(
         } else if doc.is_some_and(crate::build::components::field_places::title_block_beside_picture) {
             finished = crate::build::components::field_places::beside_leading_picture(&finished);
         }
-        let thread = doc.map(|d| crate::build::folder_embed::stream::page_thread(d, all_docs, dir_overrides, resolved_typesetting, now)).unwrap_or_default();
+        let thread = doc.map(|d| crate::build::folder_embed::stream::page_thread(d, all_docs, dir_overrides, resolved_typesetting, layout_config.date_style, now)).unwrap_or_default();
         // Under the parent label while it still heads the page, else first.
         finished.insert_str(label.filter(|l| finished.starts_with(l.as_str())).map_or(0, |l| l.len()), &thread.before);
         finished = crate::build::page::default_width::apply(finished, facts.widths);
@@ -1146,7 +1148,7 @@ pub(super) fn render_page<'d>(
         // A page with its listing off shows no events here; its embedded
         // listings carry their own folders' links (`folder_embed`).
         if let Some(d) = doc {
-            finished.push_str(&crate::build::components::field_places::end_for_page(d, all_docs, &crate::build::components::field_places::EndCards { graph: context.content_graph, dir_overrides, typesetting: resolved_typesetting, now, media_lookup }));
+            finished.push_str(&crate::build::components::field_places::end_for_page(d, all_docs, &crate::build::components::field_places::EndCards { graph: context.content_graph, dir_overrides, typesetting: resolved_typesetting, date_style: layout_config.date_style, now, media_lookup }));
             if let Some(href) = calendar_at_body_end.as_deref() {
                 finished.push_str(&context.shared.calendar.event_link_html(href, d.lang));
             }

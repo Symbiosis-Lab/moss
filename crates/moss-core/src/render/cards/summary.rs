@@ -132,9 +132,9 @@ pub fn render_with_sort(
             row_mark,
         )
     } else if let Some(links) = &event_links {
-        format!(r#"<h3 class="moss-card-title"{}>{}{}</h3>"#, row_lang, links.title, row_mark)
+        format!(r#"<h3 class="moss-card-title"{}>{}{}{}</h3>"#, row_lang, props.title_kicker_html(), links.title, row_mark)
     } else {
-        format!(r#"<h3 class="moss-card-title"{}>{}{}</h3>"#, row_lang, html_escape(&props.title), row_mark)
+        format!(r#"<h3 class="moss-card-title"{}>{}{}{}</h3>"#, row_lang, props.title_kicker_html(), html_escape(&props.title), row_mark)
     };
 
     // Kicker, meta, title, in block flow directly inside `.moss-card-body`

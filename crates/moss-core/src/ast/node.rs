@@ -357,6 +357,10 @@ pub enum Block {
     /// file on the block's first element. Present only when source lines are
     /// emitted, and draws nothing itself.
     SourceMark { file: String, host: u32, line: u32, end: u32 },
+    /// Precedes a block inside a container and names it: the renderer writes
+    /// `id` on the block's first element. First in a list item, it names the
+    /// `<li>`. A top-level block's id is [`super::BlockMeta::id`] instead.
+    BlockId(String),
     /// Image-only paragraph promoted to a typed figure.
     ///
     /// Detected by the parser's `Tag::Paragraph` arm: a paragraph that contains exactly one
@@ -446,11 +450,11 @@ pub enum Block {
 }
 
 /// A container's children as the author wrote them, without the
-/// [`Block::SourceMark`]s between them. Code that matches children by shape,
+/// [`Block::SourceMark`]s and [`Block::BlockId`]s between them. Code that matches children by shape,
 /// count or neighbour goes through this, so content embedded from another file
 /// reads as it would written in place.
 pub fn without_marks(blocks: &[Block]) -> Vec<&Block> {
-    blocks.iter().filter(|b| !matches!(b, Block::SourceMark { .. })).collect()
+    blocks.iter().filter(|b| !matches!(b, Block::SourceMark { .. } | Block::BlockId(_))).collect()
 }
 
 /// An inline-level AST node.

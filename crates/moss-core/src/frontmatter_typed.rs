@@ -152,6 +152,11 @@ pub struct FrontMatter {
     /// content (heading, `<title>`, cards, breadcrumbs, feeds) keeps `title`.
     #[serde(default, deserialize_with = "deserialize_string_lenient")]
     pub nav_label: Option<String>,
+    /// Draws this page's nav-bar link as a button (a call to action such as
+    /// "Donate"), marked `data-nav-cta` so a theme restyles it without
+    /// matching the link's address.
+    #[serde(default, deserialize_with = "deserialize_bool_lenient")]
+    pub nav_cta: Option<bool>,
     /// Custom URL slug (e.g., "links" -> "/links/"). Pin a stable ASCII slug when
     /// the filename isn't one — moss's convention is to name files after the page
     /// title in their own language, then pin `url:` here (隐私.md + url: privacy -> /privacy).
@@ -517,6 +522,16 @@ pub struct FrontMatter {
 }
 
 impl FrontMatter {
+    /// The page's `nav_label`, trimmed; a blank one names nothing.
+    pub fn nav_label_text(&self) -> Option<String> {
+        self.nav_label.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string)
+    }
+
+    /// Whether the page's nav-bar link is drawn as a button (`nav_cta: true`).
+    pub fn draws_nav_cta(&self) -> bool {
+        self.nav_cta == Some(true)
+    }
+
     /// One-time normalization after deserialize: consume legacy
     /// `series: [list]` (SeriesField::Ordered) into `sort: List + series: Flag(true)`.
     /// Idempotent. If `sort:` is already set explicitly, only the `series` field
@@ -1267,7 +1282,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                         }
                     };
                 }
-                "nav" | "home" | "draft" | "listed" | "search_engines" | "partial" | "footer" | "comments" => {
+                "nav" | "nav_cta" | "home" | "draft" | "listed" | "search_engines" | "partial" | "footer" | "comments" => {
                     let unquoted = value.trim_matches(|c| c == '\'' || c == '"');
                     // Anything other than "true"/"false" is a likely typo (e.g.
                     // "yes", "Ture"); warn rather than silently defaulting to
@@ -1286,6 +1301,7 @@ pub fn parse_simplified_frontmatter(content: &str) -> (FrontMatter, String) {
                     };
                     match key {
                         "nav" => frontmatter.nav = flag,
+                        "nav_cta" => frontmatter.nav_cta = flag,
                         "home" => frontmatter.home = flag,
                         "draft" => frontmatter.draft = flag,
                         "listed" => frontmatter.listed = flag,

@@ -575,7 +575,7 @@ fn render_block(
         }
         Block::Shortcode(_) => {}
         Block::ThematicBreak => out.push_str("---\n\n"),
-        Block::SourceMark { .. } => {}
+        Block::SourceMark { .. } | Block::BlockId(_) => {}
         Block::Figure { image, .. } => {
             render_inline_plain(image, index, out);
             out.push_str("\n\n");

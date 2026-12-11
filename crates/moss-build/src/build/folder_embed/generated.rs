@@ -17,6 +17,7 @@ pub(crate) fn generated_folder_listing(
     project: &ProjectStructure,
     dir_overrides: &std::collections::HashMap<String, String>,
     typesetting: Option<&str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     media_lookup: &MediaDimensionLookup,
     site_lang: crate::i18n::Language,
     counts: &ListingCounts,
@@ -34,6 +35,7 @@ pub(crate) fn generated_folder_listing(
         listing_tag: Some(lang_tag),
         host_url_path: &folder_doc.url_path,
         folder: Some(crate::build::served_path::served_address(&folder_doc.url_path)),
+        date_style,
         ..Default::default()
     };
     let members = &ordered.limited;

@@ -1824,9 +1824,17 @@ fn a_backslash_escape_reads_as_its_character_outside_code() {
 }
 
 #[test]
-fn a_card_opening_drops_a_block_anchor_written_or_resolved() {
+fn a_card_opening_drops_a_block_id_in_either_form() {
     assert_eq!(opening("Boil water first. ^cook-tip\n\nThen salt.", true).as_deref(), Some("Boil water first."));
-    assert_eq!(opening("Boil water first. <span id=\"cook-tip\"></span>\n\nThen salt.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("^cook-tip\n\nThen salt.", true).as_deref(), Some("Then salt."));
+}
+
+#[test]
+fn a_card_opening_keeps_a_marker_the_page_shows() {
+    // Mid-paragraph, the parser takes no id, so the page shows the text.
+    assert_eq!(opening("Boil water ^first\nthen salt.", true).as_deref(), Some("Boil water ^first then salt."));
+    let fenced = crate::resolve::block_ids::without_block_end_markers("```\ncode ^x\n\n```\n");
+    assert!(fenced.contains("code ^x"), "{fenced}");
 }
 
 #[test]

@@ -65,14 +65,20 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto(base + '/');
     await installPaint(page);
-    const callouts = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('.callout')].map((c) => ({
-        type: c.dataset.type,
-        ink: (window as unknown as Painted).paint(getComputedStyle(c.querySelector('.callout-title')!).color),
-        band: (window as unknown as Painted).paint(getComputedStyle(c).backgroundColor),
-      })),
-    );
-    expect(callouts.length).toBeGreaterThanOrEqual(16);
+    const { total, callouts } = await page.evaluate(() => {
+      const all = [...document.querySelectorAll<HTMLElement>('.callout')];
+      return {
+        total: all.length,
+        // A title-less abstract callout draws no label, so it has no title to read.
+        callouts: all.flatMap((c) => {
+          const title = c.querySelector('.callout-title');
+          if (!title) return [];
+          const { paint } = window as unknown as Painted;
+          return [{ type: c.dataset.type, ink: paint(getComputedStyle(title).color), band: paint(getComputedStyle(c).backgroundColor) }];
+        }),
+      };
+    });
+    expect(total).toBeGreaterThanOrEqual(16);
     for (const { type, ink, band } of callouts) {
       const ratio = contrastRatio(relativeLuminance(...(ink as [number, number, number])), relativeLuminance(...(band as [number, number, number])));
       expect(ratio, `${type} title ${ink} on ${band}`).toBeGreaterThanOrEqual(4.5);

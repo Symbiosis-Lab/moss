@@ -215,6 +215,7 @@ impl SavedDoc {
             permalink: _,
             label: _,
             nav_label: _,
+            nav_cta: _,
             order: _,
             analytics: _,
             logo,
@@ -263,6 +264,7 @@ impl SavedDoc {
             card_extras,
             // Drawn only from declared fields, and a page with any is not cached.
             card_actions: _,
+            card_kicker: _,
             is_place_namespace_root: _,
             explorer_places_hash,
             passthrough_root,

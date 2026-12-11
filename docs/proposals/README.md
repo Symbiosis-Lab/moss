@@ -27,7 +27,7 @@ Each proposal is a folder here: a `README.md` with the design, and its screens b
 | [Comment moderation that survives a new site key](moderation-key-continuity/README.md) | In progress |
 | [Plugin listing styles in body embeds](plugin-styles-in-embeds/README.md) | Proposed |
 | [A hero that stays while the page rises over it](fixed-hero/README.md) | Proposed |
-| [A site-wide date style](site-date-style/README.md) | Proposed |
+| [A site-wide date style](site-date-style/README.md) | In progress |
 | [Plugin sandbox: declared hosts, budgets, no network in a build](plugin-sandbox/README.md) | In progress |
 | [Markdown copies: every page readable as markdown](markdown-copies/README.md) | Proposed |
 | [A cloud drive's conflict copy is held back, and you are asked](drive-conflict-copies/README.md) | Proposed |

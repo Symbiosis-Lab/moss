@@ -36,6 +36,8 @@ pub struct SiteConfig {
     /// lets each folder's prose decide its own.
     pub lang_declared: bool,
     pub typesetting: Option<String>,
+    /// `[site] date_style`: how cards write a full date.
+    pub date_style: moss_core::i18n::dates::DateStyle,
     pub content_width: Option<String>,
     pub block_width: Option<String>,
     pub sections: Option<bool>,
@@ -225,6 +227,7 @@ impl Default for SiteConfig {
             // false. The `true` defaults these docs describe are resolved at
             // the construction site, never here.
             typesetting: None,
+            date_style: Default::default(),
             content_width: None,
             block_width: None,
             sections: None,
@@ -267,6 +270,20 @@ impl Default for SiteConfig {
             public_data: Vec::new(),
             plugins_skipped: false,
         }
+    }
+}
+
+/// `[site] date_style`, read once for the build; an unknown value warns and
+/// builds as the default.
+pub(crate) fn date_style(value: Option<&str>) -> moss_core::i18n::dates::DateStyle {
+    use moss_core::i18n::dates::DateStyle;
+    match value {
+        None | Some("") => DateStyle::default(),
+        Some(v) => DateStyle::parse(v).unwrap_or_else(|| {
+            let values = DateStyle::VALUES.join("', '");
+            crate::build::cli_output::log_warn_problem!("[site].date_style must be one of '{values}', not '{v}'; using '{}'", DateStyle::VALUES[0]);
+            DateStyle::default()
+        }),
     }
 }
 

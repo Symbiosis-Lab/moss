@@ -340,7 +340,7 @@ fn collect_images_in_block<'a>(
             _ => collect_images_in_blocks(children, notes, hoisted, out),
         },
 
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
     }
 }
 

@@ -6,11 +6,15 @@
 
 use crate::date::{parse_edtf, Edtf, EdtfDate};
 use crate::media::{split_pipe, wikilink_inner};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+pub mod card;
+pub mod config;
+pub mod text;
 use serde_json::Value;
 
 /// The type a declared field holds. Names match the `type` key in config.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FieldKind {
     #[default]
     Text,
@@ -58,8 +62,18 @@ impl FieldKind {
     }
 }
 
+/// Where a card draws a declared field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CardSlot {
+    /// In the meta, after the date and the term credits (`card = true`).
+    Meta,
+    /// First in the card's title, as an overline a theme can run in (`card = "kicker"`).
+    Kicker,
+}
+
 /// One `[fields.<name>]` declaration.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FieldDecl {
     pub name: String,
     pub kind: FieldKind,
@@ -75,8 +89,8 @@ pub struct FieldDecl {
     pub scope: Vec<String>,
     /// For a group: the fields it draws, in order.
     pub of: Vec<String>,
-    /// Whether every listing card and row draws this field's value for a page; see [`Self::card_action`].
-    pub card: bool,
+    /// Where every listing card draws this field's value for a page that has one; see [`Self::card_action`].
+    pub card: Option<CardSlot>,
     /// For a url card action: the declared `date` field whose day, once past, hides the action.
     pub until: Option<String>,
     /// For a page field placed at `end`: how many of each linked page's pictures its card draws; 0 or 1 = the cover alone.
@@ -98,7 +112,7 @@ impl FieldDecl {
     /// Any other card field is drawn as plain text.
     pub fn card_action<'v>(&self, value: &'v TypedValue) -> Option<&'v str> {
         match value {
-            TypedValue::Url(u) if self.card && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
+            TypedValue::Url(u) if self.card == Some(CardSlot::Meta) && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
             _ => None,
         }
     }
@@ -128,7 +142,7 @@ pub fn label_in<'a>(labels: &'a [(String, String)], lang: &str) -> Option<&'a st
     find(lang).or_else(|| find("en"))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
     pub value: String,
     /// `(language tag, label)` pairs. A plain string in config is stored as the
@@ -158,7 +172,7 @@ pub struct PageFormat<'a> {
     pub decimal: DecimalMark,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
     Eyebrow,
     Subtitle,

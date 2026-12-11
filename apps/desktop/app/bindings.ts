@@ -7336,6 +7336,10 @@ label: string;
  */
 nav_label: string | null; 
 /**
+ * Frontmatter `nav_cta: true`: the nav bar draws the link as a button.
+ */
+nav_cta: boolean; 
+/**
  * Navigation order for ordering (lower numbers = higher priority)
  */
 order: number | null; 
@@ -7637,6 +7641,7 @@ path: string;
  * The same, as a visitor addresses it: `/a/`, `/scales.html`.
  */
 address: string; cause: RemovalCause }
+export type Pins = "None" | "Prefix" | "Sequence"
 /**
  * What a publish of `folder` would lose right now: the removals that would
  * refuse it (unexplained and not accepted), and the `[redirects]` lines that
@@ -8726,7 +8731,7 @@ export type ResolvedOrigin =
  * Auto-detected by a default-derivation rule.
  */
 "Auto"
-export type ResolvedSort = { axis: SortAxis; explicit_order: string[] | null }
+export type ResolvedSort = { axis: SortAxis; explicit_order: string[] | null; scope?: SortScope | null }
 /**
  * What became of a response's answers on the way to the newsletter.
  */
@@ -9825,6 +9830,7 @@ export type SortAxis =
  */
 "order" | "title"
 export type SortField = SortAxis | string[]
+export type SortScope = { folder: string; pins: Pins | null }
 export type SourceKind = "ghost" | "wordpress" | "site" | "file"
 /**
  * SHA-256 of the final UTF-8 source bytes that produced an occurrence.

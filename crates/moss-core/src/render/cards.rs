@@ -180,21 +180,34 @@ impl ListHolds {
 }
 
 /// How a listing draws its cards beyond its layout: `lead` (the first summary
-/// row leads) or `poster` (the words over each grid card's cover).
+/// row leads), `poster` (the words over each grid card's cover) or `masonry`
+/// (grid cards packed into columns at their own heights).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ListVariant {
     #[default]
     Plain,
     Lead,
     Poster,
+    Masonry,
 }
 
 impl ListVariant {
+    /// The variant a style drawn as the grid takes; `None` for a style drawn as rows.
+    fn of_grid_style(style: &str) -> Option<Self> {
+        match style {
+            "grid" => Some(Self::Plain),
+            "poster" => Some(Self::Poster),
+            "masonry" => Some(Self::Masonry),
+            _ => None,
+        }
+    }
+
     fn attr(self) -> &'static str {
         match self {
             Self::Plain => "",
             Self::Lead => " data-lead",
             Self::Poster => " data-poster",
+            Self::Masonry => " data-masonry",
         }
     }
 }

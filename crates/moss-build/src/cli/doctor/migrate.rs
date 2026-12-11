@@ -328,7 +328,7 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             let lang = crate::i18n::Language::from_code(lang.as_deref().unwrap_or("en")).unwrap_or(crate::i18n::Language::En);
             let format = moss_core::fields::PageFormat {
                 lang: lang.as_bcp47_attr(),
-                decimal: crate::build::components::field_text::decimal_mark(lang),
+                decimal: moss_core::fields::text::decimal_mark(lang),
             };
             let request = lift::LiftRequest { class, field, place };
             let plan = lift::plan(&request, &pages, &config_text, &decls, format)?;

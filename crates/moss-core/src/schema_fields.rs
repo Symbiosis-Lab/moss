@@ -790,6 +790,16 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
+        name: "nav_cta",
+        field_type: FieldType::Boolean,
+        widget: Widget::Checkbox,
+        score: 40,
+        description: "Draw this page's link in the nav bar as a button, for a call to action such as Donate or Get involved. A theme restyles it with `[data-nav-cta]`.",
+        label_key: "chip.nav_cta.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
         name: "members",
         field_type: FieldType::String,
         widget: Widget::Select,
@@ -1166,11 +1176,11 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         name: "children_style",
         field_type: FieldType::String,
         widget: Widget::Select,
-        enum_values: Some(&["list", "summary", "lead", "grid", "poster", "stream"]),
+        enum_values: Some(&crate::page::listing_style::CARD_STYLE_IDS),
         default_json: None,
         // Frequency=3, Importance=3 → score=70
         score: 70,
-        description: "How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id",
+        description: "How child pages are rendered. When absent, moss picks from the children: `summary` if most of them have a cover or a description (or all but three do), otherwise `list` if any child has a date, otherwise `grid`. `lead` is `summary` whose first item leads (large picture beside its date, title and opening line on a wide screen, stacked on a phone) and whose other items form a register of three columns with no pictures. `masonry` is `grid` with each card at its own height, packed into columns, for testimonials or pictures of mixed shapes (browsers without CSS grid lanes show the plain grid). `stream` draws each page whole, one column with a hairline between pages: its title as a heading when it has one of its own, its body, then its date as a link to the page; it suits short dated posts, a changelog or a page of quotes. An installed plugin can add styles of its own (its `contributes.listing_styles`); name one by its id",
         label: Some("Child Layout"),
         label_key: "chip.children_style.label",
         group: "Child Styles",

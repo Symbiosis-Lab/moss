@@ -24,35 +24,25 @@ declare global {
 }
 
 /**
- * The media query site.css's mobile-menu block (`@media (max-width: 20rem)`)
- * uses to collapse `.nav-links` to `max-height: 0; opacity: 0`. Below this
- * width a closed `.nav-links` is present but invisible; above it, `.nav-links`
- * is the plain always-on flex row and was never hidden by the toggle at all.
- * Both `syncMobileMenuInert` and the initial-load IIFE below key off the same
- * query so `inert` is only ever applied where the CSS is actually hiding
- * something — applying it above the breakpoint would make the always-visible
- * links unfocusable and unreadable by assistive tech even though they are
- * on screen.
- */
-const MOBILE_MENU_QUERY = "(max-width: 20rem)";
-
-/**
  * Keep `.nav-links`' `inert` in sync with whether it is actually hidden.
  *
  * `inert` (not just `aria-hidden`) removes the closed menu's links from the
  * tab order and from assistive-tech navigation — otherwise a keyboard user
  * could Tab into a link with `opacity: 0`, landing on nothing visible (WCAG
- * 2.4.7/2.4.3). Desktop nav must never be inert: `.nav-links` there is never
- * hidden, so this only sets it when the mobile-menu media query is the one
- * actually in effect.
+ * 2.4.7/2.4.3). Where the links sit in the header row they are on screen, so
+ * this sets it only while site.css's sheet rules apply.
  */
 function syncMobileMenuInert(navLinks: HTMLElement, open: boolean): void {
-  navLinks.inert = isMobileMenuActive() && !open;
+  navLinks.inert = isMobileMenuActive(navLinks) && !open;
 }
 
-/** True when `.nav-links`' visibility is governed by the mobile-menu CSS. */
-function isMobileMenuActive(): boolean {
-  return window.matchMedia?.(MOBILE_MENU_QUERY).matches ?? false;
+/**
+ * True while site.css's sheet rules apply to `.nav-links`. They mark it with
+ * `--_nav-sheet: on`; `--moss-nav-menu` itself is no answer, since it
+ * computes to `sheet` in a browser without style queries too.
+ */
+function isMobileMenuActive(navLinks: HTMLElement): boolean {
+  return getComputedStyle(navLinks).getPropertyValue("--_nav-sheet").trim() === "on";
 }
 
 /**
@@ -67,9 +57,11 @@ function setMobileMenuOpen(open: boolean, returnFocus = false): void {
   const button = document.querySelector<HTMLElement>(".mobile-menu-button");
   if (!navLinks) return;
 
+  // `inert` first: its style read would otherwise flush a frame with neither
+  // `.mobile-open` nor `inert`, starting the header=over link colour transition.
+  syncMobileMenuInert(navLinks, open);
   navLinks.classList.toggle("mobile-open", open);
   button?.setAttribute("aria-expanded", String(open));
-  syncMobileMenuInert(navLinks, open);
 
   if (open) {
     holdPageScroll("menu", true);
@@ -104,12 +96,13 @@ function syncMobileMenuToViewport(): void {
   if (!open) holdPageScroll("menu", false);
   if (!navLinks) return;
   // An open sheet (and its scroll lock) must not outlive the width that made it one.
-  if (open && !isMobileMenuActive()) setMobileMenuOpen(false);
+  if (open && !isMobileMenuActive(navLinks)) setMobileMenuOpen(false);
   else syncMobileMenuInert(navLinks, open);
 }
 
 syncMobileMenuToViewport();
-window.matchMedia?.(MOBILE_MENU_QUERY).addEventListener?.("change", syncMobileMenuToViewport);
+// A theme's own media query can turn the sheet on at any width.
+window.addEventListener("resize", syncMobileMenuToViewport);
 
 // idiomorph reconciles attributes, so a rebuild can drop `inert` (or the
 // open class) from the live menu with nothing else noticing; re-assert after

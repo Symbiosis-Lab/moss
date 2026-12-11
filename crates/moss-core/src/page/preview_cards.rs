@@ -10,11 +10,14 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::card::{CardHost, SectionAccent, TermCardFacts};
+use super::card::{CardAction, CardHost, SectionAccent, TermCardFacts};
 use super::card_pictures::{card_pictures_after_cover, PagePictures};
 use super::site_page::{PageFacts, SitePage, SitePages};
 use super::SiteInputs;
 use crate::content_graph::ContentGraph;
+use crate::fields::card::{card_slots, meta_after_credits, CardSlots};
+use crate::fields::text::decimal_mark;
+use crate::fields::{declare_one, PageFormat};
 use crate::frontmatter_union::ChildrenCount;
 use crate::render::cards::{listing, stream};
 
@@ -28,6 +31,8 @@ struct PreviewCards<'a> {
     terms: &'a crate::terms::index::TermIndex,
     /// Each listed page's pictures and listing cover, once read.
     pictures: RefCell<HashMap<String, (PagePictures, Option<String>)>>,
+    /// Each listed page's declared fields as its card draws them, once read.
+    card_slots: RefCell<HashMap<String, CardSlots>>,
     /// Each term's card by the address of the page that draws it, once worked out.
     term_cards: RefCell<Option<HashMap<String, TermCardFacts>>>,
 }
@@ -60,6 +65,26 @@ impl PreviewCards<'_> {
     }
 }
 
+impl PreviewCards<'_> {
+    /// `read` over the card slots of the page's declared fields; `None` when the site declares none for a card.
+    fn with_card_slots<T>(&self, page: &PageFacts, read: impl FnOnce(&CardSlots) -> T) -> Option<T> {
+        if !self.site.field_decls.iter().any(|d| d.card.is_some()) {
+            return None;
+        }
+        let path = page.source_path.as_deref()?;
+        let mut cache = self.card_slots.borrow_mut();
+        if !cache.contains_key(path) {
+            let frontmatter = crate::frontmatter::frontmatter_map(self.texts.get(path)?);
+            let format = PageFormat { lang: page.lang.as_bcp47_attr(), decimal: decimal_mark(page.lang) };
+            let declared = self.site.field_decls.iter()
+                .filter_map(|d| Some((d.name.clone(), declare_one(d, path, frontmatter.get(&d.name), format)?.ok()?)))
+                .collect();
+            cache.insert(path.to_string(), card_slots(&self.site.field_decls, &declared, page.lang, self.typesetting));
+        }
+        cache.get(path).map(read)
+    }
+}
+
 impl CardHost<PageFacts> for PreviewCards<'_> {
     /// Relative to the site root, which is the preview's base.
     fn resolve_url(&self, path: &str) -> String {
@@ -82,7 +107,17 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
         self.with_pictures(page, |_, cover| cover.map(str::to_string)).flatten()
     }
     fn place_names(&self, page: &PageFacts) -> Option<String> { crate::terms::lines::place_names(page, self.terms) }
-    fn credits(&self, page: &PageFacts) -> Option<String> { crate::terms::cards::card_credits(page, self.terms.kinds()) }
+    fn credits(&self, page: &PageFacts) -> Option<String> {
+        let credits = crate::terms::cards::card_credits(page, self.terms.kinds());
+        match self.with_card_slots(page, |slots| slots.meta.clone()) {
+            Some(meta) => meta_after_credits(credits, meta),
+            None => credits,
+        }
+    }
+    fn title_kicker(&self, page: &PageFacts) -> Option<String> { self.with_card_slots(page, |slots| slots.kicker.clone()).flatten() }
+    fn field_actions(&self, page: &PageFacts) -> Vec<(CardAction, Option<String>)> {
+        self.with_card_slots(page, |slots| slots.actions.clone()).unwrap_or_default()
+    }
     fn section(&self, page: &PageFacts) -> Option<SectionAccent> { page.section.clone() }
     fn pictures_after_cover(&self, page: &PageFacts, n: usize) -> Vec<String> {
         let own = page.card.cover.clone();
@@ -103,7 +138,7 @@ impl SitePages {
     /// page's source by path; `None` when it ends in none.
     pub fn own_listing(&self, path: &str, texts: &HashMap<String, String>, site: &SiteInputs, typesetting: Option<&str>) -> Option<String> {
         let host = &self.pages[self.paths.iter().position(|p| p == path)?];
-        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), term_cards: RefCell::default() };
+        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), card_slots: RefCell::default(), term_cards: RefCell::default() };
         let ordered = super::listing::host_listing(
             host,
             &self.pages,

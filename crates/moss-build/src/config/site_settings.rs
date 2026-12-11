@@ -13,7 +13,7 @@ use crate::infra::edit_distance::levenshtein;
 /// are not in it.
 pub fn config_keys() -> impl Iterator<Item = String> {
     let site = SITE_SETTINGS.iter().map(|s| s.name);
-    [("site", site.collect::<Vec<_>>()), ("fields.*", super::FIELD_KEYS.to_vec()), ("map.layers.*", super::map_layers::KEYS.to_vec())]
+    [("site", site.collect::<Vec<_>>()), ("fields.*", moss_core::fields::config::FIELD_KEYS.to_vec()), ("map.layers.*", super::map_layers::KEYS.to_vec())]
         .into_iter()
         .flat_map(|(table, keys)| keys.into_iter().map(move |k| format!("{table}.{k}")))
 }
@@ -99,6 +99,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         r#type: "string",
         default: None,
         description: "The site's own one-line credit, inline Markdown, shown before moss's mark in the colophon: `Designed by [Example Studio](https://example.org) · (mark)`. Not shown when `colophon` is false.",
+    },
+    SiteSettingInfo {
+        name: "date_style",
+        r#type: "string",
+        default: Some(moss_core::i18n::dates::DateStyle::VALUES[0]),
+        description: "How cards and listing rows write a full date. \"written\" shows the month (Dec 2026); \"written-day\" keeps the day, as the page's own date line writes it (Dec 3, 2026). A month or a year date shows as written either way, and `datetime` attributes and feeds do not change.",
     },
     SiteSettingInfo {
         name: "embeddable_on",
@@ -272,5 +278,13 @@ mod tests {
     fn a_short_key_needs_an_exact_or_one_edit_match() {
         assert_eq!(nearest_known_key("map", &["math", "lang"]), None);
         assert_eq!(nearest_known_key("mat", &["math", "lang"]), Some("math"));
+    }
+
+    #[test]
+    fn date_style_describes_every_value_it_takes() {
+        let entry = SITE_SETTINGS.iter().find(|s| s.name == "date_style").unwrap();
+        for value in moss_core::i18n::dates::DateStyle::VALUES {
+            assert!(entry.description.contains(&format!("\"{value}\"")), "describe omits {value}");
+        }
     }
 }

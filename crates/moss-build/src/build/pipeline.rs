@@ -1461,6 +1461,7 @@ fn build_inner(
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
         typesetting: site_str("typesetting"),
+        date_style: crate::build::render::config::date_style(site_str("date_style").as_deref()),
         content_width: site_str("content_width"),
         block_width: site_str("block_width"),
         sections: site_bool("sections"),

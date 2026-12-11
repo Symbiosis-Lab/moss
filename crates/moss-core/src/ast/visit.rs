@@ -168,7 +168,7 @@ where
             }
         }
         Block::Other(html) => v.raw_html(html),
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } => {
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) => {
             // No URLs in these.
         }
     }
@@ -330,7 +330,7 @@ pub fn for_each_child_sequence(block: &Block, mut f: impl FnMut(&[Block]) -> boo
         | Block::CodeBlock { .. }
         | Block::Table { .. }
         | Block::ThematicBreak
-        | Block::SourceMark { .. }
+        | Block::SourceMark { .. } | Block::BlockId(_)
         | Block::Figure { .. }
         | Block::Other(_) => true,
     }

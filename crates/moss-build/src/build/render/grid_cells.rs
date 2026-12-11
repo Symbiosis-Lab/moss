@@ -63,6 +63,7 @@ pub(crate) struct BuildIndex<'a> {
     pub page_url_path: &'a str,
     /// The rendering page's resolved typesetting, for the card's CJK date and count.
     pub typesetting: Option<&'a str>,
+    pub date_style: moss_core::i18n::dates::DateStyle,
     /// The build's clock, for the past/upcoming reading of a linked event.
     pub now: chrono::NaiveDateTime,
 }
@@ -262,6 +263,7 @@ pub(crate) fn resolve_page_body(
     root_path: &str,
     media_lookup: &crate::build::media::dimensions::MediaDimensionLookup,
     typesetting: Option<&str>,
+    date_style: moss_core::i18n::dates::DateStyle,
     now: chrono::NaiveDateTime,
 ) -> BodyPlan {
     let mut plan = match &doc.body_plan {
@@ -277,6 +279,7 @@ pub(crate) fn resolve_page_body(
         lang: doc.lang,
         page_url_path: &doc.url_path,
         typesetting,
+        date_style,
         now,
     };
     apply_collection_cards(&mut plan, &index, doc.body_claims_eager);
@@ -704,7 +707,7 @@ fn resolve_cell_href(page_url_path: &str, href: &str) -> String {
 /// rung showed one in the listing and none here.
 fn picked_card_props(link: &CellLink<'_>, index: &BuildIndex<'_>) -> Option<ChildItemProps> {
     let doc = find_linked_document(link.href, index.page_url_path, index.documents, index.graph)?;
-    let cards = crate::build::components::child_list::BuildCards::new(index.dir_overrides, index.typesetting, index.now);
+    let cards = crate::build::components::child_list::BuildCards::new(index.dir_overrides, index.typesetting, index.date_style, index.now);
     let mut props = moss_core::page::card::props_for(doc, index.documents, &cards, None);
     // An explicit link text wins; otherwise the linked page's own label, which
     // `props_for` already filled in.

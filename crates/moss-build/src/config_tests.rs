@@ -557,3 +557,38 @@ fn a_refused_tables_label_never_reaches_a_role() {
     let people = kinds.iter().find(|k| k.key == "people").unwrap();
     assert_eq!(moss_core::terms::lines::term_role_label(people, crate::i18n::Language::En, "editor"), "Editor");
 }
+
+#[test]
+fn one_fields_table_reads_the_same_through_the_build_and_the_bundle() {
+    let text = "[fields.kind]\ntype = \"choice\"\nof = [\"Study\", \"Built\"]\ncard = \"kicker\"\nin = [\"Projects\"]\n\n\
+        [fields.ticket]\ntype = \"url\"\ntext = { en = \"Tickets\" }\ncard = true\nuntil = \"closes\"\n\n\
+        [fields.closes]\ntype = \"date\"\n\n[fields.people]\ntype = \"group\"\nof = [\"kind\", \"closes\"]\nplace = \"facts\"\n";
+    let (mut built, built_problems) = ConfigFile::parse(text).unwrap().field_decls();
+    let (config, _) = moss_core::page::site_config::parse_config(text);
+    let kinds = config.terms_kinds();
+    let (labels, mut bundled_problems) = config.field_labels(&kinds);
+    let (mut bundled, more) = config.field_decls(&kinds, &labels);
+    bundled_problems.extend(more);
+    built.sort_by(|a, b| a.name.cmp(&b.name));
+    bundled.sort_by(|a, b| a.name.cmp(&b.name));
+    assert!(built_problems.is_empty(), "got: {built_problems:?}");
+    assert_eq!(built_problems, bundled_problems);
+    assert_eq!(built, bundled);
+    let ticket = built.iter().find(|d| d.name == "ticket").unwrap();
+    assert_eq!((ticket.card, ticket.until.as_deref()), (Some(moss_core::fields::CardSlot::Meta), Some("closes")));
+}
+
+#[test]
+fn fields_draw_in_the_order_the_file_writes_them_through_the_build_and_the_bundle() {
+    let text = "[fields.zeta]\ntype = \"text\"\ncard = true\n\n[fields.alpha]\ntype = \"text\"\ncard = true\n\n[fields.mid]\ntype = \"choice\"\nof = { Second = \"2\", First = \"1\" }\n";
+    let names = |decls: &[moss_core::fields::FieldDecl]| decls.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+    let (built, _) = ConfigFile::parse(text).unwrap().field_decls();
+    let (config, _) = moss_core::page::site_config::parse_config(text);
+    let kinds = config.terms_kinds();
+    let (bundled, _) = config.field_decls(&kinds, &config.field_labels(&kinds).0);
+    assert_eq!(names(&built), ["zeta", "alpha", "mid"]);
+    assert_eq!(names(&bundled), ["zeta", "alpha", "mid"]);
+    let values = |decls: &[moss_core::fields::FieldDecl]| decls[2].choices.iter().map(|c| c.value.clone()).collect::<Vec<_>>();
+    assert_eq!(values(&built), ["Second", "First"]);
+    assert_eq!(values(&bundled), ["Second", "First"]);
+}
