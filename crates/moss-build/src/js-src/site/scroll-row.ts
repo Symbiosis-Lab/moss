@@ -462,7 +462,11 @@ function buildCounter(
 
   const nameOf = (card: HTMLElement): string => {
     const title = card.querySelector(".moss-card-title, h1, h2, h3, h4, h5, h6");
-    return card.getAttribute("aria-label") || (title ? lineText(title) : "");
+    if (card.getAttribute("aria-label") || !title) return card.getAttribute("aria-label") || "";
+    // A declared kicker leads the title but is not part of its name.
+    const bare = title.cloneNode(true) as Element;
+    bare.querySelector(".moss-card-kicker")?.remove();
+    return lineText(bare);
   };
   const step = (direction: -1 | 1): void => {
     const { first, span } = range();

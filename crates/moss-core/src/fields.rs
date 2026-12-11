@@ -58,6 +58,15 @@ impl FieldKind {
     }
 }
 
+/// Where a card draws a declared field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardSlot {
+    /// In the meta, after the date and the term credits (`card = true`).
+    Meta,
+    /// First in the card's title, as an overline a theme can run in (`card = "kicker"`).
+    Kicker,
+}
+
 /// One `[fields.<name>]` declaration.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FieldDecl {
@@ -75,8 +84,8 @@ pub struct FieldDecl {
     pub scope: Vec<String>,
     /// For a group: the fields it draws, in order.
     pub of: Vec<String>,
-    /// Whether every listing card and row draws this field's value for a page; see [`Self::card_action`].
-    pub card: bool,
+    /// Where every listing card draws this field's value for a page that has one; see [`Self::card_action`].
+    pub card: Option<CardSlot>,
     /// For a url card action: the declared `date` field whose day, once past, hides the action.
     pub until: Option<String>,
     /// For a page field placed at `end`: how many of each linked page's pictures its card draws; 0 or 1 = the cover alone.
@@ -98,7 +107,7 @@ impl FieldDecl {
     /// Any other card field is drawn as plain text.
     pub fn card_action<'v>(&self, value: &'v TypedValue) -> Option<&'v str> {
         match value {
-            TypedValue::Url(u) if self.card && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
+            TypedValue::Url(u) if self.card == Some(CardSlot::Meta) && !self.text.is_empty() && crate::event::when::is_web_url(u.trim()) => Some(u),
             _ => None,
         }
     }

@@ -1400,6 +1400,7 @@ pub fn process_markdown_file(
         reader_controls: frontmatter.reader_controls,
         card_extras: None,
         card_actions: Vec::new(),
+        card_kicker: None,
         label,
         nav_label,
         nav_cta,

@@ -7518,6 +7518,15 @@ article a:where(:not(.moss-btn)):focus {
   opacity: 0.85;
 }
 
+/* A declared field's kicker leads the title, so it restates what it had as a
+ * sibling in the card body: the page's line height and the body's gap below it.
+ * A theme runs it into the title with `display: inline`. */
+.moss-card-title > .moss-card-kicker {
+  display: block;
+  line-height: var(--moss-read-leading);
+  margin-block-end: 0.3rem;
+}
+
 .moss-card-meta {
   font-size: var(--moss-size-xs);
   color: var(--moss-color-text-secondary);
@@ -7674,11 +7683,6 @@ span.moss-embed-missing {
 }
 
 .moss-cards[data-layout="list"] .moss-card-kicker {
-  font-family: var(--moss-font-body);
-  font-size: var(--moss-size-2xs);
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--moss-color-muted);
   margin-block-end: 0.3em;
 }

@@ -426,7 +426,7 @@ impl ConfigFile {
     /// per build. A declaration with a bad `place` or an unknown key is kept;
     /// one with a bad type or a built-in name is dropped.
     pub fn field_decls(&self) -> (Vec<moss_core::fields::FieldDecl>, Vec<String>) {
-        use moss_core::fields::{Choice, FieldDecl, FieldKind};
+        use moss_core::fields::{CardSlot, Choice, FieldDecl, FieldKind};
         let mut decls = Vec::new();
         let mut problems = Vec::new();
         let Some(value) = self.root.get("fields") else {
@@ -539,8 +539,8 @@ impl ConfigFile {
                 Vec::new()
             };
             let scope = Self::string_list(sub, "in", &format!("fields.{name}"), &mut problems);
-            let card = Self::declared_card(sub, name, kind, &mut problems);
-            let until = Self::declared_until(sub, name, kind == FieldKind::Url && card && !text.is_empty(), &mut problems);
+            let card = Self::declared_card(sub, name, kind, !text.is_empty(), &mut problems);
+            let until = Self::declared_until(sub, name, kind == FieldKind::Url && card == Some(CardSlot::Meta) && !text.is_empty(), &mut problems);
             decls.push(FieldDecl { name: name.clone(), kind, choices, place, label, text, scope, of, card, until, pictures });
         }
         let dates: Vec<String> = decls.iter().filter(|d| d.kind == FieldKind::Date).map(|d| d.name.clone()).collect();
@@ -632,20 +632,27 @@ impl ConfigFile {
         }
     }
 
-    /// A declaration's `card`: whether listing cards draw its value. Absent means no.
-    fn declared_card(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, problems: &mut Vec<String>) -> bool {
-        match sub.get("card") {
-            None => false,
-            Some(Value::Boolean(true)) if kind == moss_core::fields::FieldKind::Group => {
-                problems.push(format!("[fields.{name}] is a group, which holds no value for a card to draw; ignoring `card`"));
-                false
+    /// A declaration's `card`: where listing cards draw its value. Absent means nowhere.
+    fn declared_card(sub: &toml::Table, name: &str, kind: moss_core::fields::FieldKind, has_text: bool, problems: &mut Vec<String>) -> Option<moss_core::fields::CardSlot> {
+        use moss_core::fields::CardSlot;
+        let slot = match sub.get("card")? {
+            Value::Boolean(true) => CardSlot::Meta,
+            Value::Boolean(false) => return None,
+            Value::String(s) if s == "kicker" => CardSlot::Kicker,
+            _ => {
+                problems.push(format!("[fields.{name}] `card` must be true, false or \"kicker\"; ignoring it"));
+                return None;
             }
-            Some(Value::Boolean(b)) => *b,
-            Some(_) => {
-                problems.push(format!("[fields.{name}] `card` must be true or false; ignoring it"));
-                false
-            }
+        };
+        if kind == moss_core::fields::FieldKind::Group {
+            problems.push(format!("[fields.{name}] is a group, which holds no value for a card to draw; ignoring `card`"));
+            return None;
         }
+        if slot == CardSlot::Kicker && kind == moss_core::fields::FieldKind::Url && has_text {
+            problems.push(format!("[fields.{name}] is a url field with `text`, which is a card action link, not a kicker; ignoring `card`"));
+            return None;
+        }
+        Some(slot)
     }
 
     /// A declaration's `until`: the date field whose day, once past, hides a card action. Only a url field with

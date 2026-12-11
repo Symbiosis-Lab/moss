@@ -55,6 +55,7 @@ impl moss_core::page::card::CardHost<ParsedDocument> for BuildCards<'_> {
     fn place_names(&self, doc: &ParsedDocument) -> Option<String> { doc.place_names.clone() }
     fn credits(&self, doc: &ParsedDocument) -> Option<String> { doc.card_extras.clone() }
     fn field_actions(&self, doc: &ParsedDocument) -> Vec<(moss_core::page::card::CardAction, Option<String>)> { doc.card_actions.clone() }
+    fn title_kicker(&self, doc: &ParsedDocument) -> Option<String> { doc.card_kicker.clone() }
     fn section(&self, doc: &ParsedDocument) -> Option<crate::build::types::SectionAccent> { doc.section.clone() }
     fn pictures_after_cover(&self, doc: &ParsedDocument, n: usize) -> Vec<String> {
         moss_core::page::card_pictures::card_pictures_after_cover(doc.listing_cover(), doc.hero_image_url.as_deref(), &doc.body_cover_candidates, n)

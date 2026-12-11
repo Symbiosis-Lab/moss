@@ -686,7 +686,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
+        description: "A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. With `card = \"kicker\"` it is drawn instead as the first child of the card's title, inside `.moss-card-kicker`, on a grid or summary card (a row has no slot for it), and no longer in the meta. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field=\"mark\"][data-value=\"wanted\"])` selects the cards of one value.",
     },
     ComponentEntry {
         class: "moss-credit-role",
@@ -708,7 +708,7 @@ const CORE: &[ComponentEntry] = &[
         example_markdown: "",
         status: Status::Confirmed,
         since: "1",
-        description: "Eyebrow / overline above the title inside `.moss-card`.",
+        description: "Eyebrow / overline above the title inside `.moss-card`. A declared field with `card = \"kicker\"` draws its `.moss-card-field` here as the first child of `.moss-card-title`, a block by default; `.moss-card-title > .moss-card-kicker { display: inline; }` runs it into the title's first line. On a card with action links it comes before the title link, never inside it.",
     },
     ComponentEntry {
         class: "moss-card-kicker-favicon",

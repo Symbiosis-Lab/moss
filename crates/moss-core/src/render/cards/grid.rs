@@ -146,7 +146,7 @@ pub fn render_item_with_typesetting(
         Some(links) => (
             format!(r#"<div class="moss-card" data-shape="grid"{}{}>"#, props.root_attrs(), cover_color_attrs),
             "</div>".to_string(),
-            format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), links.title, super::lang_mark(props.lang.as_ref())),
+            format!(r#"<span class="moss-card-title"{}>{}{}{}</span>"#, super::lang_attr(props.lang.as_ref()), props.title_kicker_html(), links.title, super::lang_mark(props.lang.as_ref())),
             links.actions.as_str(),
         ),
         None => {
@@ -166,7 +166,7 @@ pub fn render_item_with_typesetting(
             (
                 open,
                 close,
-                format!(r#"<span class="moss-card-title"{}>{}{}</span>"#, super::lang_attr(props.lang.as_ref()), html_escape(&props.title), super::lang_mark(props.lang.as_ref())),
+                format!(r#"<span class="moss-card-title"{}>{}{}{}</span>"#, super::lang_attr(props.lang.as_ref()), props.title_kicker_html(), html_escape(&props.title), super::lang_mark(props.lang.as_ref())),
                 "",
             )
         }

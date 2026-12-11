@@ -387,6 +387,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub card_actions: Vec<(moss_core::page::card::CardAction, Option<String>)>,
+    /// The `moss-card-field` span of the declared `card = "kicker"` field the page
+    /// has a value for (`field_places::set_card_fields`).
+    #[serde(skip)]
+    #[specta(skip)]
+    pub card_kicker: Option<String>,
     /// True for a folder-index page sitting exactly at a place-typed term
     /// namespace root — an authored `places/index.md` with no `place_page:`
     /// claim, or a synthetic one when no such file exists. An authored page

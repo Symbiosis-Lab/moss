@@ -10,7 +10,7 @@ use crate::build::components::child_list;
 use crate::build::types::ParsedDocument;
 use crate::i18n::Language;
 use moss_core::content_graph::ContentGraph;
-use moss_core::fields::{in_folders, FieldDecl, FieldKind, LinkTarget, PageFormat, PageLink, Placed, Place, TypedValue};
+use moss_core::fields::{in_folders, CardSlot, FieldDecl, FieldKind, LinkTarget, PageFormat, PageLink, Placed, Place, TypedValue};
 use moss_core::media::html_escape;
 use std::collections::BTreeMap;
 
@@ -330,31 +330,31 @@ fn subtitle_line(field: &str, html: &str) -> String {
     format!("<p class=\"moss-subtitle\" data-field=\"{field}\">{html}</p>\n")
 }
 
-/// Appends, to each page's card extras, the declared fields with `card = true` that the page has a value for.
+/// Appends, to each page's card extras, the declared fields with `card = true` that the page has a value for,
+/// and sets its card kicker from the first `card = "kicker"` field it has a value for.
 /// Never a link (a text value keeps only inline emphasis): a card is already one link. A url field with `text`
 /// is the exception, drawn beside the card as its own action ([`FieldDecl::card_action`]) and kept in `card_actions`.
 /// `decls` is in declaration order, which is the drawing order.
 pub fn set_card_fields(documents: &mut [ParsedDocument], decls: &[FieldDecl], typesetting: Option<&str>) {
-    let cards: Vec<&FieldDecl> = decls.iter().filter(|d| d.card).collect();
+    let cards: Vec<&FieldDecl> = decls.iter().filter(|d| d.card.is_some()).collect();
     if cards.is_empty() {
         return;
     }
     for doc in documents.iter_mut() {
         doc.card_actions = cards.iter().filter_map(|d| card_action(d, &doc.declared, doc.lang)).collect();
-        let fields: Vec<String> = cards
-            .iter()
-            .filter_map(|d| {
-                let v = doc.declared.get(&d.name).filter(|v| d.card_action(v).is_none())?;
-                let name = html_escape(&d.name);
-                let text = text_html(d, v, doc.lang, typesetting).unwrap_or_else(|| html_escape(&card_text(v, doc.lang, typesetting)));
-                // A choice's `data-value` is the slug of its key, as on a placed choice and a term credit; any other value is its own text without markup.
-                let value = match v {
-                    TypedValue::Choice { value, .. } => html_escape(&moss_core::terms::term_slug(value)),
-                    _ => strip_tags(&text),
-                };
-                Some(format!(r#"<span class="moss-card-field" data-field="{name}" data-value="{value}">{text}</span>"#))
-            })
-            .collect();
+        let span_of = |d: &&FieldDecl| {
+            let v = doc.declared.get(&d.name).filter(|v| d.card_action(v).is_none())?;
+            let name = html_escape(&d.name);
+            let text = text_html(d, v, doc.lang, typesetting).unwrap_or_else(|| html_escape(&card_text(v, doc.lang, typesetting)));
+            // A choice's `data-value` is the slug of its key, as on a placed choice and a term credit; any other value is its own text without markup.
+            let value = match v {
+                TypedValue::Choice { value, .. } => html_escape(&moss_core::terms::term_slug(value)),
+                _ => strip_tags(&text),
+            };
+            Some(format!(r#"<span class="moss-card-field" data-field="{name}" data-value="{value}">{text}</span>"#))
+        };
+        doc.card_kicker = cards.iter().filter(|d| d.card == Some(CardSlot::Kicker)).find_map(span_of);
+        let fields: Vec<String> = cards.iter().filter(|d| d.card == Some(CardSlot::Meta)).filter_map(span_of).collect();
         if fields.is_empty() {
             continue;
         }
