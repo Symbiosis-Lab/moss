@@ -88,11 +88,11 @@ A draft is never published: it shows in the preview, and publishing leaves it ou
 
 ## Sort order
 
-moss orders a folder's pages by `order` (lower first), by date or by title, whichever the pages carry; [[Page settings reference#Sort]] has the rule and the `sort` field. ^sort-order
+moss orders a folder's pages by `order` (lower first), by date or by title, whichever the pages carry; [[Page properties reference#Sort]] has the rule and the `sort` field. ^sort-order
 
 ## Navigation and footer
 
-moss generates the site's header navigation and footer from page settings. Mark pages with `nav:` or `footer:`; there is no menu file. Every setting is in [[Page settings reference]].
+moss generates the site's header navigation and footer from page settings. Mark pages with `nav:` or `footer:`; there is no menu file. Every property is in [[Page properties reference]].
 
 ### Header nav
 

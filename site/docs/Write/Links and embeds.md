@@ -6,7 +6,7 @@ order: 8
 description: "Link a page, or show a file, by its name."
 translationKey: docs-author-links
 builds_on: ["[[Markdown]]"]
-goes_on_to: ["[[Media and files]]", "[[Page blocks]]"]
+goes_on_to: ["[[Media and files]]"]
 ---
 
 Link to anything in your folder, or show it inside a page, by its name.
@@ -17,25 +17,35 @@ To link to a page, type `[[` and pick it from the list. The link follows the pag
 
 - `[[Folders and pages|your own words]]` shows your words instead of the page's name.
 - `[[Folders and pages#The menu]]` goes to one heading on the page.
+- `[[Analytics#^skipped]]` goes to one paragraph you named.
 
-To link to another site, select some words and paste the address over them.[^tab]
+To link to another site, select some words and paste the address over them.
 
-## Show it in the page
+### Name a paragraph or a list
 
-In moss
-: \+ in the margin of an empty line
+To link to a paragraph that has no heading, or to show it on another page, give it a name. At its end, type a space, `^` and a name of plain letters, digits and hyphens. Readers don't see the name. The page's address with `#` and the name goes straight to it: `/#about` takes a menu link to that paragraph on your front page.
 
-A `!` in front shows the thing itself: `![[harbour.jpg]]`. The menu writes it for you:
+- `- Tuesday 9–5 ^tuesday` names one item of a list.
+- `^hours` on a line of its own, right after a list, a quote, a callout or a table, names all of it.
 
-- **Picture or file**: a picture, video, sound or PDF ([[Media and files]]), or a table from a spreadsheet saved as CSV or TSV.[^csv]
-- **Page or folder**: all of another page, so you write it once.
-- **Part of a page**: one section of another page. Type the page's name and the heading.
-- **A folder's pages**: a list of the pages in a folder.
-- **Latest from a folder**: only the first three. Change the 3 for more.
+Don't give a paragraph the same name as a heading on its page.
+
+## Show a picture or file
+
+On an empty line, press **+** in the margin and choose **Picture or file**: a picture, video or sound ([[Media and files]]). Drag in a PDF, or a spreadsheet saved as CSV or TSV, which becomes a table. To type it yourself: <code class="whole">!&#91;&#91;harbour.jpg]]</code>.
 
 For a YouTube, Vimeo or CodePen player, type `![](address)` with the video's address, on a line of its own.
 
-[^tab]: A link to another site opens in a new tab.
-[^csv]: Edit the file, and the table follows.
+## Show the same text on several pages
+
+Keep a passage, such as your opening hours, in one place and show it wherever it's needed. [[Transclusion]] shows how to reuse a whole page, one section or one paragraph.
+
+### Text with no page of its own
+
+See [[Transclusion#Use a source without a page|how to keep a source that only appears in other pages]].
+
+## List a folder's pages
+
+On an empty line, press **+** in the margin and choose **A folder's pages** for all of them, or **Latest from a folder** for the newest three ([[Folders and pages#Your newest posts on the front page|on your front page]], for example).
 
 Details: [[Writing syntax]]

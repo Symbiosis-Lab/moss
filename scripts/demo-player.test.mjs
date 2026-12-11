@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { play, playChain, resolveLocale } from '../site/home/ui/demo/player.js';
-import { travelDurationMs, holdAfterResultMs } from '../site/home/ui/demo/driver.js';
+import { travelDurationMs, holdAfterResultMs, waitForTarget } from '../site/home/ui/demo/driver.js';
 
 // A driver whose animated verbs resolve true on the next microtask, as if each finished instantly.
 function fastDriver() {
@@ -244,4 +244,28 @@ test('holdAfterResultMs caps reveals at 5 and defaults to 2 when omitted', () =>
   assert.equal(holdAfterResultMs(6), 1400, 'past the cap holds no longer than exactly at it');
   assert.equal(holdAfterResultMs(19), 1400, 'a real count far past the cap (properties.add) is still just the cap');
   assert.equal(holdAfterResultMs(undefined), holdAfterResultMs(2), 'omitted reveals defaults to 2');
+});
+
+// The composer's text end is only a target once its scroller has reached the bottom. When every line
+// is already drawn, that scroll changes no DOM, so a wait that re-checks only on mutations never
+// sees it land.
+test('waitForTarget re-checks when a scroll lands, with no DOM mutation', async () => {
+  const listeners = new Map();
+  const doc = {
+    documentElement: {},
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+  };
+  const real = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  try {
+    let atBottom = false;
+    const found = waitForTarget(() => (atBottom ? 'text end' : null), doc, 'composer.bodyEnd');
+    atBottom = true;
+    listeners.get('scroll')?.();
+    assert.equal(await found, 'text end');
+    assert.equal(listeners.size, 0, 'the scroll listener is removed once the target is found');
+  } finally {
+    globalThis.MutationObserver = real;
+  }
 });

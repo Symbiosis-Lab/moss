@@ -7,8 +7,7 @@ order: 13
 description: "Whether search engines and AI may read your site."
 builds_on:
   - "[[Hosting]]"
-goes_on_to:
-  - "[[Search on your site]]"
+goes_on_to: ["[[Who follows these requests]]"]
 ---
 
 In moss
@@ -22,7 +21,7 @@ Programs read public websites for three different uses, and each has its own swi
 
 A new site allows the first two and asks AI companies not to train on it. A change goes out with your next [[Hosting|publish]].
 
-To keep one page out of search engines, turn off **Search engines** in that page's own settings ([[Page settings]]). That also takes it out of your own lists, feeds and search.
+To keep one page out of search engines, turn off **Search engines** in that page's own settings ([[Page properties]]). That also takes it out of your own lists, feeds and search.
 
 Each switch is a request, and not every company follows it ([[Who follows these requests]]). To keep a page private, make it [[Members-only pages|members-only]].
 

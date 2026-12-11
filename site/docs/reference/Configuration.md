@@ -4,7 +4,6 @@ url: configuration
 order: 4
 description: "Every setting in `.moss/config.toml`, services included."
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Command line]]"]
 ---
 
 A site's settings live in one plain text file, `.moss/config.toml`, in [TOML](https://toml.io). The moss app's Settings write the same file, so you can change a setting in either place.
@@ -236,7 +235,7 @@ Each part of a site can be served by moss, by another service, or by a plugin. "
 | Your own server | Built in | A server you can reach over SSH or SFTP |
 | Any other host | Any service | Upload the folder `moss build` writes |
 
-The host is chosen under **Deployment** in the site's settings, or by `[hooks] deploy`:
+The host is chosen under **Publishing** in the site's settings, or by `[hooks] deploy`:
 
 ```toml
 [hooks]
@@ -339,7 +338,7 @@ One table per channel, the networks each post is copied to (see Channels under P
 
 ## `[fields.<name>]`
 
-Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page settings reference]]). Quote non-ASCII names in TOML, as in `[fields."階段"]`. In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
+Declares a page setting of your own, such as a year, a role or a place, so moss checks its value and draws it on the page ([[Page properties reference]]). In the app, typing a new name into the + search of a page's settings and choosing New setting writes one of these with `place = "facts"`, for a `text`, `number`, `date`, `url` or `page`.
 
 | Key | Meaning |
 |---|---|

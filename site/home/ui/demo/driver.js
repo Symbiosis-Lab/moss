@@ -90,8 +90,8 @@ function sleep(ms, signal) {
  * rendering; this lives here, once, rather than as a sleep verb in a scene, so every click/context
  * step benefits instead of only the scenes that happen to need it (docs/reference/docs-demo.md keeps the
  * verb table free of timing hacks on purpose). Resolves the element as soon as it appears; rejects
- * with an AbortError if `signal` aborts first, or after PACE.targetWaitMs. */
-function waitForTarget(resolveTarget, doc, name, signal) {
+ * with an AbortError if `signal` aborts first, or after PACE.targetWaitMs. Exported for its test. */
+export function waitForTarget(resolveTarget, doc, name, signal) {
   const immediate = resolveTarget(doc, name);
   if (immediate) return Promise.resolve(immediate);
   return new Promise((resolve, reject) => {
@@ -100,18 +100,22 @@ function waitForTarget(resolveTarget, doc, name, signal) {
       cleanup();
       reject(new Error(`Target "${name}" did not appear in time`));
     }, PACE.targetWaitMs);
-    const observer = new MutationObserver(() => {
+    const recheck = () => {
       const el = resolveTarget(doc, name);
       if (el) { cleanup(); resolve(el); }
-    });
+    };
+    // A resolver may scroll to bring its target in; a scroll over content already drawn mutates nothing.
+    const observer = new MutationObserver(recheck);
     const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
     function cleanup() {
       observer.disconnect();
+      doc.removeEventListener('scroll', recheck, true);
       clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
     }
     signal?.addEventListener('abort', onAbort, { once: true });
     observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true });
+    doc.addEventListener('scroll', recheck, true);
   });
 }
 

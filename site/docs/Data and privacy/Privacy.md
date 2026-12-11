@@ -14,18 +14,17 @@ Your folder stays on your computer, and wherever you sync it. This page lists wh
 
 **Publishing** sends your site to the host you chose.
 
-**Crash reports.** When moss hits an error it sends us a report: the error, what moss was doing just before, the moss version, and your kind of computer and system. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in. Your IP address isn't stored.
+**Crash reports and logs.** moss asks once whether it may send them, and sends neither without a yes.
 
 In moss
-: Settings, from the moss menu › Crash reporting
+: Settings, from the moss menu › Crash reports and logs
 
-Turn it off and moss sends none.
+- **A crash report** says where in moss's code the error was, with the timings and warnings just before it.
+- **The log** goes about once a minute while a site is open, during the beta only. It says how long things take, where in moss's code a warning came from, and which plugin you signed in to or synced and whether that worked. It's marked with your site's public key, so we can tell which site it is. It's deleted after 30 days.
 
-**Send logs** sends us moss's recent log, only when you press it. The same details are taken out, but your folder's name and place on the computer stay in. It's deleted after 30 days.
+Both give the moss version and your kind of computer and system. Neither holds your text, or the names of your files, folders and pages. Your IP address isn't stored.
 
-**Sites we look after.** If we've agreed with you to maintain your site, moss also tells us how it runs while that site is open: your kind of computer, how long things take, and where in moss's code a warning came from. That's deleted after 30 days.
-
-Your [[Subscribers|email list]], form entries ([[Forms]]) and [[Comments]] are held for your site on our server, and copied into your folder ([[Your records]]). You are responsible for your readers' data; we hold it on your behalf. Newsletters use confirmed sign-up. For 30 days after a sign-up, reader sign-in or bot check, we keep a record to tell bots from readers: the site, the time, what came of the request, the country, the browser version, which common headers it carried, what the bot check said, and a keyed code made from the IP address, not the address itself. During the 30 days we can match this record to the sign-up, to the email we sent, and to other requests from the same IP address. For 180 days, our mail log keeps when we sent each email, whether it was accepted, and a keyed code made from the address it went to. The codes can't be read back, but we could look up an address we already know. The bot check is Cloudflare's Turnstile: it runs in the reader's browser and shows Cloudflare their IP address and browser. A comment also keeps the writer's IP address and browser, to catch abuse, in our own comment system.
+**Send logs** is a button, and works whatever you answered. It sends us moss's recent log in full. Email addresses, card numbers, keys and your computer's user name are taken out first, but the names of files, folders and pages can be left in, and your folder's name and place on the computer stay in. It's deleted after 30 days.
 
 **Downloads.** Some features download a tool the first time you use them, most from GitHub. These carry your IP address, as any download does:
 
@@ -34,8 +33,6 @@ Your [[Subscribers|email list]], form entries ([[Forms]]) and [[Comments]] are h
 - A link shown as a card fetches the title and picture of the page it links to.
 - A review of a book or film looks it up on NeoDB, a public catalogue, by the link you gave.
 - The tool that prepares films comes from GitHub, or on Windows from gyan.dev.
-
-moss doesn't record which features you use.
 
 ## Your account
 
@@ -58,7 +55,11 @@ On a site published with moss, our server holds these for you and moss copies th
 - **[[Forms]]:** the answers, the page and the time. They're also emailed to you. The reader's IP address isn't stored.
 - **[[Comments]]:** name, email address, website, the comment, and the writer's IP address and browser, to catch abuse. The email address isn't shown, but anyone who asks our server for the comments also gets the writer's browser and a code made from the address, which someone who already knows the address could match. If a comment is refused for linking to a site you blocked, we keep a short piece of it. The reader's browser remembers their name, email address and website for next time.
 
-When someone subscribes or signs in as a reader, or sends many forms or comments, Cloudflare may check that they're a person. It sees their IP address and browser.
+Newsletters use confirmed sign-up. For 30 days after a sign-up, reader sign-in or bot check, we keep the site, time, outcome, country, browser version, which common headers the request carried, the bot check result, and a keyed code made from the IP address, not the address itself. During that time we can match the record to the sign-up, the email we sent, and other requests from the same IP address.
+
+For 180 days, our mail log keeps when we sent each email, whether it was accepted, and a keyed code made from the recipient's address. The code can't be turned back into an address, but we can look up an address we already know.
+
+Cloudflare's Turnstile bot check runs in the reader's browser and shows Cloudflare their IP address and browser.
 
 ## Visits
 
@@ -72,7 +73,11 @@ Every site published with moss counts its visits ([[Analytics]]). The counter se
 
 With each visit our server keeps the country the reader's IP address belongs to. It doesn't keep the clicks on links to other sites and downloads, the scrolling or the time.
 
-The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site. Browsers that send Global Privacy Control or Do Not Track aren't counted. Visits are deleted from our server after 400 days; the copy in your folder stays.
+The reader's IP address is never stored with a visit. It's turned into a code that changes every day and differs from site to site.
+
+![[Analytics#^skipped]]
+
+Visits are deleted from our server after 400 days; the copy in your folder stays.
 
 The server also keeps a log of requests to the sites it hosts: the page, the page before it, the browser, the time, and a shortened IP address. It's deleted after 14 days.
 

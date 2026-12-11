@@ -3,10 +3,11 @@ title: The editor
 url: editor
 uid: c91e6a42
 order: 5
-description: "Create pages and write in moss."
+description: "Type in plain text and use the bottom toolbar to format your words."
 translationKey: docs-editor-intro
 builds_on: ["[[How moss works]]"]
-goes_on_to: ["[[Markdown]]", "[[Page settings]]"]
+goes_on_to: ["[[Page properties]]"]
+cover: false
 ---
 
 Open a page and type. The preview follows, and what you write is saved as a [[Markdown]] file in your folder.
@@ -17,7 +18,7 @@ Open a page and type. The preview follows, and what you write is saved as a [[Ma
 
 Double-click a word and press **Bold** in the bar at the bottom. [▶](#scene=format-text)
 
-The other buttons work the same way, on any words you select.[^keys] **Comment** leaves a note that isn't published.
+The other buttons work the same way, on any words you select. **Comment** leaves a note that isn't published.
 
 Press **+** in the margin of an empty line for lists, pictures and [[Page blocks|blocks]]. Type `[[` to [[Links and embeds|link a page]]. [[Media and files|Drag in a file]], or paste a picture.
 
@@ -27,21 +28,33 @@ Click the site's name at the top to open your folder's file tree, then click a p
 
 Click the page with a plus, at the top right, to add a page beside the one you're on. [▶](#scene=create-page) Open the arrow beside it and choose **New Folder** to add a section. [▶](#scene=new-folder)
 
-Right-click a page and choose **Save as Template…** to start new ones from it. [▶](#scene=save-as-template) Beside that page, the button at the top right now starts from it. Anywhere else, the template is in the arrow's menu, under **From template**. [▶](#scene=from-template) **Manage Templates…** there renames or deletes it.
+To start the same kind of page each time, use a [[Templates|template]].
 
 ## Title and settings
 
-The big title is the page's name. Change it, and every link to the page follows.[^title]
+The big title is the page's name. Change it, and every link to the page follows. To show a different title on the site, add a **Title** chip.
 
-The chips above the page are its [[Page settings|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
+The chips above the page are its [[Page properties|settings]]. Click one to change it, or press **+** to add one. [▶](#scene=properties)
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…**. Press **+** to save one, name it if you like, and press **✓**. Open a version to see what changed and restore it. [▶](#scene=versions)
+Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Press **+** to save one, name it if you like, and press **✓**. Open a version to see what changed and restore it. [▶](#scene=versions)
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 
-[^keys]: Shortcuts: ⌘B bold, ⌘I italic, ⌘⇧S strikethrough, ⌘K link, ⌘⌥2 heading, ⌘⇧9 quote, ⌘⇧M comment, ⌘J the **+** menu. On Windows and Linux, Ctrl for ⌘ and Alt for ⌥.
-[^title]: To show a different title on the site, add a **Title** chip.
+## Shortcuts
+
+On Windows and Linux, press Ctrl for ⌘ and Alt for ⌥.
+
+| Button | Shortcut |
+|---|---|
+| Bold | ⌘B |
+| Italic | ⌘I |
+| Strikethrough | ⌘⇧S |
+| Link | ⌘K |
+| Heading | ⌘⌥2 |
+| Quote | ⌘⇧9 |
+| Comment | ⌘⇧M |
+| The **+** menu | ⌘J |
 
 Details: [[Writing syntax]]

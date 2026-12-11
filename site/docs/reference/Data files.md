@@ -65,15 +65,15 @@ The page asked for (without anything after a `?`), the referring page, the brows
 
 ### Crash reports, log streaming and support logs
 
-Crash reports go to our own server; the IP address is masked before it reaches the error tracker, and the computer's user name is taken out of file paths. The names of files, folders and pages can be left in. Log streaming (beta only) sends about once a minute how long it took to build, preview and publish and, for each warning or error, the place in moss's code it came from; email addresses, keys and the computer's user name are removed before leaving and again on the server; deleted after 30 days. Send logs uploads the recent app log with a log number. Email addresses, keys and the user name are taken out; the folder's name and place on the computer stay in. Deleted after 30 days.
+The answer to moss's one question is kept on that computer, in the app's own settings, not in the site's folder. `[support] stream_logs = false` in a folder's `.moss/config.toml` keeps that folder's log from being sent whatever the answer; `true` there turns nothing on.
+
+A crash report goes to our own server, and the IP address is masked before it reaches the error tracker. It holds the kind of error and its place in moss's code, an error message only when it is fixed text in that code, the warnings and timings just before, the moss version, and the computer's model and system. The log holds how long it took to build, preview and publish, how busy the computer was and its free disk space, the cloud drive's name, each plugin sign-in, sign-out or sync with its outcome, and the time and place in moss's code of each warning or error. It is signed with the site's key, and the server keeps it only for a site with a moss account. Deleted after 30 days.
+
+Send logs uploads the recent app log with a log number. Email addresses, keys and the user name are taken out; the folder's name and place on the computer stay in. Deleted after 30 days.
 
 ### Sign-in and computer records
 
 A sign-in link request tells the server which app asked (the moss app or the command line, its version, the operating system) and the kind of device, never the computer's name; kept 180 days. Signing in or publishing also sends a random key made on that computer, different for each folder, with the kind of computer; it identifies no hardware. It is kept with when the computer first used the folder, when you confirmed it by email and the day it last used the folder, for as long as the folder stays signed in.
-
-### Sites we look after
-
-If you ask us to maintain your site, we can agree that moss sends that site's activity log to us while the site is open in moss. It is set up in your site's folder; the app has no setting for it. The same details are taken out as for Send logs, and it's deleted after 30 days; we stop and delete on request.
 
 ### Threads
 

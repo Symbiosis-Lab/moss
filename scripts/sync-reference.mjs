@@ -125,7 +125,7 @@ function regionsFor(d) {
 
   // Page settings — [Field, Type, Group, Description], in the editor's groups
   out["page-fields"] = {
-    page: REF + "Page settings reference.md",
+    page: REF + "Page properties reference.md",
     md: table(
       ["Field", "Type", "Group", "Description"],
       forReaders(d.frontmatter).map((f) => [code(f.name), f.type || "", f.group || "", f.description || ""]),

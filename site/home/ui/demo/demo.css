@@ -4,7 +4,9 @@
    and inline) lives in ../../.moss/theme/style.css, keyed on `article:has(> moss-editor-demo)`;
    this file never places the frame, only what is inside or beside it. */
 
-moss-editor-demo {
+moss-editor-demo,
+moss-composer-demo,
+moss-analytics-demo {
   display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
   color: var(--moss-color-text);
@@ -127,10 +129,33 @@ moss-window-demo[data-live] .moss-demo__still {
   display: none;
 }
 
+moss-composer-demo .moss-demo__frame-wrap {
+  height: 480px;
+  min-height: 0;
+}
+
 /* Stacked, both panes fit on a phone's screen together. */
 @media (max-width: 700px) {
   moss-window-demo .moss-demo__frame-wrap {
     height: min(84svh, 760px);
+  }
+}
+
+/* The moss window's Settings for the plugin pages: the catalog and the App Settings window over
+   it, at the window's height so the modal and its rail fit. */
+moss-settings-demo {
+  position: relative;
+  display: block;
+  margin-block: var(--docs-gutter, 1.5rem);
+}
+
+moss-settings-demo .moss-demo__frame-wrap {
+  height: min(80vh, 620px);
+}
+
+@media (max-width: 700px) {
+  moss-settings-demo .moss-demo__frame-wrap {
+    height: min(84svh, 700px);
   }
 }
 

@@ -62,15 +62,3 @@ body.docs-window-stacked .moss-control-panel,
 body.docs-window-stacked .moss-publish-button {
   display: none !important;
 }
-
-.docs-window-refusal {
-  position: fixed;
-  z-index: 10;
-  padding: 0.3rem 0.6rem;
-  border-radius: 6px;
-  background: var(--moss-color-text);
-  color: var(--moss-color-bg);
-  font: 500 12px/1.4 var(--moss-font-body, system-ui, sans-serif);
-  pointer-events: none;
-  white-space: nowrap;
-}

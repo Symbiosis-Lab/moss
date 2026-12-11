@@ -31,7 +31,7 @@ function firstWord(doc) {
 /** The last character of the page's text, as a Range: where a reader clicks to keep writing.
  * The editor draws only the lines near the view, so this scrolls to the bottom first and answers
  * once the last lines are drawn. */
-function textEnd(doc) {
+export function textEnd(doc) {
   const scroller = doc.querySelector('.cm-scroller');
   if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2) {
     scroller.scrollTop = scroller.scrollHeight;
@@ -143,6 +143,11 @@ const TARGETS = {
   // Restores the open version. For page scope this needs no confirm modal, and it exits Versions
   // mode on its own once it finishes — no further step is needed to leave it.
   'versions.restore': (doc) => doc.querySelector('.moss-versions__restore'),
+
+  // The comment count under the home page, which opens its comments; then the Spam of the last
+  // one, the sample's spam.
+  'comments.toggle': (doc) => doc.querySelector('.pc-bar:not([hidden]) .pc-toggle'),
+  'comments.spam': (doc) => doc.querySelector('.pc-bar[data-open] .pc-row:last-child:not(.is-hidden) .pc-actions button:last-child'),
 };
 
 /** Resolves a named target against the framed document, or `null` if it is not (yet) present —

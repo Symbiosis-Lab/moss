@@ -1,6 +1,6 @@
 # The live window on How moss works: what a reader can do
 
-The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together.
+The docs page How moss works carries a live moss window: the real editor beside a page preview drawn by moss's own engine, compiled to WebAssembly. This is the list of every way a reader can act on it, with what must happen. `scripts/check-docs-demo.mjs` reads the table below as its spec: each row's id is a test, and the checker fails when a row has no test or a test has no row. Add a row and its test together. A row whose id starts `editor-` is the editor demo on the Write pages, not the window.
 
 The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/demo/moss-window-demo.js`, `demo-frame.js`, `preview-host.js` and `strings.js`.
 
@@ -24,10 +24,22 @@ The mechanics are in [docs-demo.md](docs-demo.md); the code is `site/home/ui/dem
 | `window-marker-inline` | Reads the sentence that introduces the window, in English, 简体 and 繁體 | The ▶ sits at the end of that sentence, and the window follows the paragraph |
 | `window-narrow` | Opens the page at 390 px wide | The editor sits above the preview with no sideways scrolling, and the preview comes into view to show what the scene typed |
 | `window-divider-drag` | Drags the divider between the editor and the preview 120 px left, then 200 px right | The editor's width follows each drag, and the release ends it; at 390 px the stacked window shows no divider |
-| `window-refusal` | Presses Publish in the window's corner, waits 3 seconds, then clicks in the editor | Publish asks for the publish the app runs and the window refuses it: "Only in the moss app" (the player's `onlyInApp` string) shows beside the button, whole inside the window, and stays until the click in the editor; at 390 px the stacked window shows no app controls |
+| `window-refusal` | Presses Publish in the window's corner, lets a pane post a refusal no press caused, waits 3 seconds, then clicks in the editor | Publish asks for the publish the app runs and the window refuses it as a publish: "Publishing needs the moss app" (the `refusedPublish` string) shows beside the button, whole inside the window, the background refusal adds no second note and leaves this one as it is, and the note stays until the click in the editor; at 390 px the stacked window shows no app controls |
+| `window-refusal-pane` | Presses the preview pane (right of the editor), whose page then posts a refusal as opening an outside link does | The window shows "Opening links needs the moss app" (the `refusedOpenExternal` string) beside the pane's page: the note is within 12 px above or below it and centred over it, as the window sees it; at 390 px the stacked window is not checked |
 | `window-app-controls` | Presses Settings, the website channel, the + below the channels, the pencil and the device toggle in turn | Each asks for what the app does on that press and the window refuses it: the same "Only in the moss app" note shows beside the control just pressed; at 390 px the stacked window shows none of them |
+| `editor-insert-menu` | On Page blocks, in English and 简体, presses **+** on an empty line of the editor demo, at 1280 and 390 px, light and dark | The menu is the app's: at most seven rows, among them Grid (网格 in 简体) and none named Columns, whole inside the demo frame, and the page does not scroll sideways |
+| `window-plugins-gate` | On Plugins, in English or 简体, at 1280 or 390 px, light or dark: presses ▶ after the Add one steps, then presses Mastodon in the catalog and Trust in the question that follows | Settings (the app's own modal, on its Install plugin page) opens from the gear; App Settings opens the App Settings form in a window over it, Preview features turns on, the window closes and the catalog's Channels list shows the preview plugins. The frame follows the page's theme and language and stays inside the column with nothing overflowing. Mastodon asks "Trust …?" for the folder, which came with a plugin and was opened without it, and Trust is refused: "Only in the moss app" (the `onlyInApp` string) shows beside it |
 
 Scroll sync, the preview following the editor's scroll, is not in the window yet. In the app the editor sends its top visible line to the preview webview, which scrolls to the element marked with that line; the window's preview is the docs' own renderer, which nothing sends that line to. It waits for the app's own preview to run in a browser, so the window does not grow a second scroll sync of its own.
+
+## Comments and Analytics
+
+Comments carries the editor with the sample site's home page and three invented comments; Hide, Show and Spam act on them in the page and nothing is sent. Analytics carries the app's Analytics tab in its settings dialog, over three months of invented visits; any other tab is refused with the "Only in the moss app" note. Each row is checked in Chromium and WebKit at 1280 and 390 px, light and dark, English and 简体, with the figure whole inside the page and nothing in it scrolling sideways.
+
+| id | The reader | Expected |
+| --- | --- | --- |
+| `live-comments-moderation` | Presses ▶ on Comments, then presses Show on the hidden comment and Hide on the first | The scene opens the home page, its comment count and marks the last comment as spam, which turns grey with Show; the reader's Show brings it back and Hide greys the first |
+| `live-analytics-map` | Presses ▶ on Analytics, then presses 7d and the Publishing tab | The scene picks 90d and the second country, and the counts show only that country's visits; 7d redraws the tab for seven days, and Publishing shows "Only in the moss app" beside it |
 
 ## Weight
 
@@ -51,3 +63,11 @@ The window replaced two films on this page: `Intro to moss.mp4`, and the earlier
 | Choosing a starter site and starting from it | The `from-template` demo on The editor shows starting a page from a template. Picking a whole starter site is dropped: it needs the app's start screen |
 | Editing a starter's title and text and seeing the site change | The live window, with the reader's own typing |
 | Publishing the site | The `first time publish` film on Hosting, kept because the email and name steps are system UI
+
+## The email composer on Subscribers
+
+Subscribers, under Send a post, carries the app's email composer (`site/home/ui/app-composer.html`, built by `apps/desktop/scripts/docs-app/build.mjs`): a post's letter to a made-up list of 248 subscribers. The list, the draft and the sender are canned in `answers.ts`; Send test and Send now are refused as sends.
+
+| id | The reader | Expected |
+| --- | --- | --- |
+| `composer-send` | Presses ▶ after the paragraph, waits for the scene, presses Send now → in the recap, then Go back and Send test, then types in the letter; in English and 简体, at 1280 and 390, light and dark | The scene types a line at the end of the letter and presses Send → 248, which opens the recap; the composer stays inside the text column with no sideways scrolling and follows the page's theme. Each send is refused: "Sending needs the moss app" (the `refusedSend` string) shows beside the button, no command name shows, and the reader's typing still lands in the letter |

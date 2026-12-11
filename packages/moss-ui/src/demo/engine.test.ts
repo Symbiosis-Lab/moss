@@ -21,6 +21,19 @@ test('a command the demo does not answer fails with a warning, which check-docs-
   expect(warn).toHaveBeenCalledWith('[demo] get_all_pages has no answer');
 });
 
+test('inside the docs window, a command the demo does not answer tells the window it needs the app', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const postMessage = vi.fn();
+  vi.stubGlobal('window', { parent: { postMessage } });
+  vi.stubGlobal('location', { origin: 'https://docs.example' });
+  try {
+    await expect(call('get_all_pages', {})).rejects.toBe('Not available in this demo');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(postMessage).toHaveBeenCalledWith({ mossRefusal: { cmd: 'get_all_pages', kind: 'in-app' } }, 'https://docs.example');
+});
+
 // The cases and answers of crates/moss-build/src/editor/rename_plan/create_for_page_tests.rs, which
 // the vault's pageDestination and createForPage follow.
 describe('a new page or folder for a page lands where the app puts it', () => {

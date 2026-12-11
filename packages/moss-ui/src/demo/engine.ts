@@ -8,11 +8,13 @@ import { ENGINE_PARAMS } from '@symbiosis-lab/moss-ui';
 import type { ContentSchema, EngineClient, EngineResult, EngineTransport } from '@symbiosis-lab/moss-ui';
 import { NO_PAGE_FACTS } from '../ui/editor/field-applies';
 import schema from './builtin-schema.generated.json';
+import { refuse } from './refuse';
+import type { DemoComments } from './comments';
 import type { Vault } from './vault';
 
 const ok = <T>(data: T): EngineResult<T> => ({ status: 'ok', data });
 
-export function demoCommands(v: Vault): Partial<EngineClient> {
+export function demoCommands(v: Vault, comments?: DemoComments): Partial<EngineClient> {
   return {
     editorBootstrap: async () => ok({
       schema: schema as unknown as ContentSchema,
@@ -27,7 +29,7 @@ export function demoCommands(v: Vault): Partial<EngineClient> {
     computeHeadingState: async (path, frontmatter) => ok(v.headingState(path, frontmatter)),
     describeSourceRole: async (path) => ok({ slot: null, language: null, can_be_page: path.endsWith('.md') }),
     pageFacts: async (path) => ok({ ...NO_PAGE_FACTS, position: v.position(path) }),
-    pageComments: async () => ok({ comments: [] }),
+    pageComments: async (path) => ok(comments?.on(path) ?? { comments: [] }),
     validateContent: async () => ok([]),
     scanShortcodes: async () => ok({ blocks: [], legacy_dash: false }),
     getPublishPreflight: async () => ok(null),
@@ -71,12 +73,13 @@ export function demoCommands(v: Vault): Partial<EngineClient> {
 }
 
 /** Carries each command to the folder, as `engineClient` asks: it rejects with the engine's error string. */
-export function demoTransport(v: Vault): EngineTransport {
-  const commands = demoCommands(v) as Record<string, ((...args: unknown[]) => Promise<EngineResult<unknown>>) | undefined>;
+export function demoTransport(v: Vault, comments?: DemoComments): EngineTransport {
+  const commands = demoCommands(v, comments) as Record<string, ((...args: unknown[]) => Promise<EngineResult<unknown>>) | undefined>;
   return async (cmd, args) => {
     const answer = commands[cmd.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())];
     if (!answer) {
       console.warn(`[demo] ${cmd} has no answer`);
+      refuse(cmd, 'in-app');
       throw 'Not available in this demo';
     }
     const result = await answer(...ENGINE_PARAMS[cmd].map((name) => args[name]));
