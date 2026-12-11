@@ -847,7 +847,7 @@ mod seta_client {
                 .await;
 
             let result = client
-                .register_domain("example.com", "pi_123", &test_registrant())
+                .register_domain("example.com", "pi_123", &test_registrant(), None)
                 .await;
 
             mock.assert_async().await;
@@ -871,7 +871,7 @@ mod seta_client {
                 .await;
 
             let result = client
-                .register_domain("example.com", "invalid_pi", &test_registrant())
+                .register_domain("example.com", "invalid_pi", &test_registrant(), None)
                 .await;
 
             mock.assert_async().await;

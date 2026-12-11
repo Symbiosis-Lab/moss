@@ -31,6 +31,7 @@ All notable changes to moss will be documented here.
 - When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
 - **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.
 - `moss build --serve` rebuilds on every change and refreshes the preview, as `--serve --watch` did; `--watch` stays accepted. `--no-watch` serves the build as it is. A `--serve` run now stands by while another moss process serves the folder, saying so on stderr, and takes over when that process stops; with `--no-watch` it refuses instead, as before.
+- Buying a domain in the app attaches it to the site in the same step when the server supports it, so a failure between the purchase and the link no longer leaves the name parked. An older server, or a folder that has not published yet, keeps the separate link that followed the purchase.
 
 ### Fixed
 
