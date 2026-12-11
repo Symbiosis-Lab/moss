@@ -159,14 +159,6 @@ impl SealedManifest {
     }
 }
 
-/// The article map of the render that built `generation`, or `None` when the
-/// generation was sealed before these were kept, or its record cannot be read.
-pub(crate) fn read_articles(generations: &Path, generation: &str) -> Option<crate::build::scan::article_map::ArticleMap> {
-    // allow:raw_read regenerable build output under `.moss/build.nosync/`
-    let bytes = std::fs::read(articles_path(generations, generation)).ok()?;
-    serde_json::from_slice(&bytes).ok()
-}
-
 /// What the site's last publish did with a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublishState {
@@ -197,7 +189,7 @@ pub struct PublishedPages {
 pub fn published_pages(folder: &Path) -> Option<PublishedPages> {
     let generation = crate::build::site_config::get_domain_config(&folder.to_string_lossy()).ok()?.last_deployed_generation_id?;
     let generations = crate::moss_paths::MossPaths::new(folder).generations_dir();
-    let map = read_articles(&generations, &generation)?;
+    let map = crate::build::scan::article_map::ArticleMap::from_generation(&crate::moss_paths::MossPaths::new(folder), &generation)?;
     let held_back = read_withheld(&generations, &generation).iter().map(|out| crate::build::scan::article_map::to_pretty_url(out)).collect();
     Some(PublishedPages { map, held_back, files: generations.join(&generation) })
 }
@@ -250,9 +242,11 @@ pub fn last_publish_state(folder: &Path, source_path: &str) -> PublishState {
 /// The page at `source_path` as the site's last publish built it: the text on
 /// the site, whatever the folder says now, so a step that follows the upload
 /// (a newsletter) sends what the site published even when the page was edited
-/// while it uploaded. `None` unless that publish serves it as an article.
-pub fn published_article(folder: &Path, source_path: &str) -> Option<crate::build::scan::article_map::ArticleInfo> {
-    published_pages(folder)?.article(source_path).cloned()
+/// while it uploaded. `None` unless that publish serves it as an article; an
+/// error, naming the publish, when its text cannot be read.
+pub fn published_article(folder: &Path, source_path: &str) -> Result<Option<crate::syndication::record::PublishedPost>, String> {
+    let Some(pages) = published_pages(folder) else { return Ok(None) };
+    pages.article(source_path).map(|article| crate::syndication::record::PublishedPost::new(article, pages.map())).transpose()
 }
 
 /// Keeps `map` beside `generation` as the article map its render built, so a
@@ -302,17 +296,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().to_string_lossy().to_string();
         let generations = crate::moss_paths::MossPaths::new(dir.path()).generations_dir();
-        assert!(published_article(dir.path(), "notes/caf\u{e9}.md").is_none(), "nothing has been published");
+        assert!(published_article(dir.path(), "notes/caf\u{e9}.md").unwrap().is_none(), "nothing has been published");
         assert_eq!(last_publish_state(dir.path(), "notes/draft.md"), PublishState::Unknown, "nothing has been published");
 
         std::fs::create_dir_all(&generations).unwrap();
         let page = |source: &str, url: &str| -> crate::build::scan::article_map::ArticleInfo {
-            serde_json::from_value(serde_json::json!({ "source_path": source, "title": "", "content": "As published.", "url_path": url, "date": null })).unwrap()
+            serde_json::from_value(serde_json::json!({ "source_path": source, "title": "", "url_path": url, "date": null })).unwrap()
         };
         let mut map = ArticleMap::default();
         for a in [page("notes/caf\u{e9}.md", "notes/cafe/"), page("notes/draft.md", "notes/draft/")] {
             map.articles.insert(a.url_path.clone(), a);
         }
+        crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[("notes/cafe/", "As published.", None), ("notes/draft/", "As published.", None)]).unwrap();
         for (address, source, title) in [("", "index.md", "Home"), ("wip/", "wip/index.md", "In progress")] {
             map.pages.insert(address.into(), source.into());
             map.page_titles.insert(address.into(), title.into());
@@ -323,9 +318,9 @@ mod tests {
         crate::vault::deployment_state::save_domain_config(&folder, &config).unwrap();
 
         let decomposed = "notes/cafe\u{301}.md";
-        assert_eq!(published_article(dir.path(), decomposed).map(|a| a.content).as_deref(), Some("As published."));
-        assert!(published_article(dir.path(), "notes/draft.md").is_none(), "a draft the publish withheld");
-        assert!(published_article(dir.path(), "notes/other.md").is_none());
+        assert_eq!(published_article(dir.path(), decomposed).unwrap().map(|a| a.content).as_deref(), Some("As published."));
+        assert!(published_article(dir.path(), "notes/draft.md").unwrap().is_none(), "a draft the publish withheld");
+        assert!(published_article(dir.path(), "notes/other.md").unwrap().is_none());
         let states: Vec<PublishState> = [decomposed, "notes/draft.md", "notes/other.md", "index.md", "wip/index.md"].iter().map(|p| last_publish_state(dir.path(), p)).collect();
         use PublishState::{Absent, HeldBack, Served};
         assert_eq!(states, [Served, HeldBack, Absent, Served, HeldBack]);

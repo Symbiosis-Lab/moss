@@ -17,6 +17,7 @@ use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
 use super::signals::{DraftCheck, PressCheck, ResumeDraft, StillDraft};
+use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::plugins::manager::copies::{Account, CopyCall, CopyChannel};
@@ -309,7 +310,7 @@ pub async fn after_live(
     }
     // The latest build's pages: which post a host asks for, and which channels
     // each post still names. A record that keeps its post answers without them.
-    let articles: ArticleMap = match std::fs::read(mp.article_map()).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string())) {
+    let articles: ArticleMap = match ArticleMap::load(&folder.join(".moss")) {
         Ok(map) => map,
         Err(e) => {
             log::warn!(target: "syndication", "the latest build's pages could not be read ({e}); only copies that keep their post are sent");
@@ -488,11 +489,11 @@ impl Run<'_> {
             // The press would send the words already there: what changed waits for a publish.
             if opts.presses(&record) {
                 let site = record.site(opts.site_url);
-                let behind = pages.of(&record, site, true).filter(|page| pages.ahead_of(page, &record.uid));
-                let same = behind.is_some_and(|page| build_job(&record, channel, &page.published.article, &page.shape(config, folder, &record.channel), Op::Update, site, None)
+                let Ok(behind) = pages.behind(&record, site).inspect_err(|reason| push(held(&record, reason.clone()))) else { continue };
+                let same = behind.is_some_and(|page| build_job(&record, channel, &page.published.bodied(), &page.shape(config, folder, &record.channel), Op::Update, site, None)
                     .is_ok_and(|(_, hash)| record.hash.as_ref() == Some(&hash)));
                 if same {
-                    push(sent(&record, Outcome::Held { why: HeldWhy::NotPublished, reason: "the site does not have the page's changes yet".into() }));
+                    push(held(&record, "the site does not have the page's changes yet".into()));
                     continue;
                 }
             }
@@ -540,8 +541,9 @@ impl Run<'_> {
                 Ok(()) => {}
             }
             let page_of = |record: &CopyRecord, op: Op| pages.of(record, record.site(opts.site_url), op == Op::Update || record.definite_first());
-            let not_published = |record: &CopyRecord| sent(record, Outcome::Held { why: HeldWhy::NotPublished, reason: "its page is not in this publish".into() });
-            let Some(mut page) = page_of(&record, op) else {
+            let not_published = |record: &CopyRecord| held(record, "its page is not in this publish".into());
+            let Ok(page) = page_of(&record, op).inspect_err(|reason| push(held(&record, reason.clone()))) else { continue };
+            let Some(mut page) = page else {
                 if record.state == State::Sending {
                     record.state = State::Unconfirmed;
                     record.reason = Some(INTERRUPTED.into());
@@ -556,14 +558,15 @@ impl Run<'_> {
             let mut shape = page.shape(config, folder, &record.channel);
             // An uncertain copy is looked up before anything is sent again.
             let (op, still_draft) = if op == Op::Find {
-                let found = reconcile(manager, &record, channel, &page.published.article, &shape, opts.site_url).await;
+                let found = reconcile(manager, &record, channel, &page.published.bodied(), &shape, opts.site_url).await;
                 let ask = Ask { retry, asked, rests, pressed: opts.pressed(&record) };
                 match ask.next(&mut record, found, &channel.spec) {
                     Next::Send(op, still_draft) => {
                         // The lookup asks about the copy as it was sent; what goes now is the page's own say.
-                        let Some(now) = page_of(&record, op) else {
-                            push(not_published(&record));
-                            continue;
+                        let now = match page_of(&record, op) {
+                            Ok(Some(now)) => now,
+                            Ok(None) => { push(not_published(&record)); continue; }
+                            Err(reason) => { push(held(&record, reason)); continue; }
                         };
                         page = now;
                         shape = page.shape(config, folder, &record.channel);
@@ -674,7 +677,7 @@ async fn send_one(
     opts: &SendOptions<'_>,
     icon: Option<&str>,
 ) -> Step {
-    let post = &published.article;
+    let post = &published.bodied();
     record.source_path.clone_from(&post.source_path);
     record.url_path.clone_from(&post.url_path);
     let check = if op == Op::Update { DraftCheck::of(&record, channel) } else { None };
@@ -920,7 +923,7 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
 }
 
 /// The job for one copy, and the hash of the copy it carries.
-pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &ArticleInfo, options: &ShapeOptions, op: Op, site_url: &str, icon: Option<String>) -> Result<(CopyJob, String), String> {
+pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &BodiedArticle<'_>, options: &ShapeOptions, op: Op, site_url: &str, icon: Option<String>) -> Result<(CopyJob, String), String> {
     let copy = match shape_record(post, &channel.spec, site_url, options, record) {
         Ok(copy) => Some(copy),
         // A lookup needs the stable identity even when changed limits prevent
@@ -967,6 +970,10 @@ pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome
 
 fn sent(record: &CopyRecord, outcome: Outcome) -> Sent {
     Sent { source_path: record.source_path.clone(), channel: record.channel.clone(), outcome, write_back: None, left: None }
+}
+
+fn held(record: &CopyRecord, reason: String) -> Sent {
+    sent(record, Outcome::Held { why: HeldWhy::NotPublished, reason })
 }
 
 /// The one writer of a page's `syndicated:` list: lists `url`, or takes it
@@ -1054,12 +1061,12 @@ mod tests {
         let doc = crate::build::types::ParsedDocument { content: "$x$".into(), ..Default::default() };
         emit_math_pngs(&[doc], true, &mp.initial_serve_dir(), &mut crate::build::manifest::PendingManifest::new(Default::default())).unwrap();
         std::fs::write(root.join("page.md"), "---\nuid: aa11aa11\nsyndicate: one\n---\n$x$\n").unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "page.md", "title": "", "content": "$x$", "url_path": "page/", "uid": "aa11aa11", "syndicate": ["one"],
             "html_content": crate::build::markdown::math::render_math("x", false).unwrap()
-        })).unwrap();
+        }));
         let mut map = ArticleMap::default();
-        map.articles.insert(post.url_path.clone(), post.clone());
+        post.clone().put_in(root, &mut map);
         map.page_languages.insert(post.url_path.clone(), "zh-Hans".into());
         map.page_site_names.insert(post.url_path.clone(), "山居".into());
         std::fs::create_dir_all(mp.article_map().parent().unwrap()).unwrap();
@@ -1074,7 +1081,7 @@ mod tests {
         assert_eq!(plans[0].entries[0].action, plan::Action::Due);
         let options = ShapeOptions::new(&config, root, &map, &post, "one", None);
         assert_eq!(options.site_name.as_deref(), Some("山居"));
-        let planned = shape::assess(&post, &channels["one"].spec, Some(site), &options, &CopyRecord::due("aa11aa11", "one", "page.md", "page/")).unwrap();
+        let planned = shape::assess(&post.bodied(), &channels["one"].spec, Some(site), &options, &CopyRecord::due("aa11aa11", "one", "page.md", "page/")).unwrap();
         assert_eq!(planned.pictures.len(), 1);
         assert_eq!(planned.pictures[0].url, expected_url);
         plan::apply(plans, &records, Some(site), Some(&map), &Default::default());
@@ -1104,9 +1111,9 @@ mod tests {
         let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         std::fs::write(root.join("page.md"), "---\nuid: aa11aa11\nsyndicate: one\n---\nHello.\n").unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/", "uid": "aa11aa11", "syndicate": ["one"]})).unwrap();
+        let post = PublishedPost::fixture(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/", "uid": "aa11aa11", "syndicate": ["one"]}));
         let mut map = ArticleMap::default();
-        map.articles.insert(post.url_path.clone(), post);
+        post.put_in(root, &mut map);
         records.save(&CopyRecord::due("aa11aa11", "one", "page.md", "page/")).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
@@ -1147,10 +1154,10 @@ mod tests {
                 record.update_due = true;
             }
             let channel = CopyChannel { spec: ChannelSpec { forms: vec![Form::Short], max_chars: Some(300), ..Default::default() }, ..Default::default() };
-            let post: ArticleInfo = serde_json::from_value(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/"})).unwrap();
+            let post = PublishedPost::fixture(serde_json::json!({"source_path": "page.md", "title": "", "content": "Hello.", "url_path": "page/"}));
             let emit = |_: &Sent| {};
             let opts = SendOptions::test("https://example.org", &emit);
-            send_one(root, &manager, &records, record, &channel, &super::super::record::PublishedPost { article: post, lang: None }, &ShapeOptions::default(), op, None, &opts, None).await.sent().unwrap();
+            send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), op, None, &opts, None).await.sent().unwrap();
             let saved = records.get("u", "one").unwrap();
             assert_eq!(saved.state, expected_state, "{name}");
             assert_eq!(saved.form, expected_form, "{name}");
@@ -1171,11 +1178,11 @@ mod tests {
         record.update_due = true;
         records.save(&record).unwrap();
         let before = records.get("u", "one").unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({"source_path": "edited.md", "title": "New", "content": "Edited", "url_path": "edited/"})).unwrap();
+        let post = PublishedPost::fixture(serde_json::json!({"source_path": "edited.md", "title": "New", "content": "Edited", "url_path": "edited/"}));
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Long], ..Default::default() }, ..Default::default() };
         let emit = |_: &Sent| panic!("a frozen copy cannot send");
         let opts = SendOptions::test("https://example.org", &emit);
-        let result = send_one(root, &manager, &records, record, &channel, &super::super::record::PublishedPost { article: post, lang: None }, &ShapeOptions::default(), Op::Update, None, &opts, None).await.sent().unwrap();
+        let result = send_one(root, &manager, &records, record, &channel, &post, &ShapeOptions::default(), Op::Update, None, &opts, None).await.sent().unwrap();
         assert!(matches!(result.outcome, Outcome::Refused { reason, .. } if reason.contains("retaining the prior version")));
         assert_eq!(records.get("u", "one").unwrap(), before);
     }
@@ -1187,24 +1194,24 @@ mod tests {
         record.form = Some(super::super::channel::Form::Short);
         record.part_count = Some(1);
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Short], max_chars: Some(1), ..Default::default() }, ..Default::default() };
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({ "source_path": "page.md", "title": "", "content": "Longer than allowed", "url_path": "page/", "date": null })).unwrap();
-        let (job, _) = build_job(&record, &channel, &post, &ShapeOptions::default(), Op::Find, "https://example.org", None).unwrap();
+        let post = PublishedPost::fixture(serde_json::json!({ "source_path": "page.md", "title": "", "content": "Longer than allowed", "url_path": "page/", "date": null }));
+        let (job, _) = build_job(&record, &channel, &post.bodied(), &ShapeOptions::default(), Op::Find, "https://example.org", None).unwrap();
         assert_eq!(job.idempotency_key, idempotency_key("u", "one", 0));
         assert!(job.copy.is_none());
-        assert!(build_job(&record, &channel, &post, &ShapeOptions::default(), Op::Publish, "https://example.org", None).is_err());
+        assert!(build_job(&record, &channel, &post.bodied(), &ShapeOptions::default(), Op::Publish, "https://example.org", None).is_err());
     }
 
     #[test]
     fn a_job_names_the_site_its_post_lives_on() {
         let record = CopyRecord::due("u", "one", "page.md", "page/");
         let channel = CopyChannel { spec: super::super::channel::ChannelSpec { forms: vec![super::super::channel::Form::Short], max_chars: Some(300), ..Default::default() }, ..Default::default() };
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({ "source_path": "page.md", "title": "", "content": "Hi", "url_path": "page/", "date": null })).unwrap();
-        let (job, _) = build_job(&record, &channel, &post, &ShapeOptions::default(), Op::Publish, "https://example.org/", None).unwrap();
+        let post = PublishedPost::fixture(serde_json::json!({ "source_path": "page.md", "title": "", "content": "Hi", "url_path": "page/", "date": null }));
+        let (job, _) = build_job(&record, &channel, &post.bodied(), &ShapeOptions::default(), Op::Publish, "https://example.org/", None).unwrap();
         assert_eq!(job.site.url, "https://example.org");
         assert!(job.post.url.starts_with(&job.site.url), "the post's address is built on the same base");
         assert_eq!(job.site.name, "example.org");
         let named = ShapeOptions { site_name: Some("山居".into()), ..Default::default() };
-        let (job, _) = build_job(&record, &channel, &post, &named, Op::Publish, "https://example.org", None).unwrap();
+        let (job, _) = build_job(&record, &channel, &post.bodied(), &named, Op::Publish, "https://example.org", None).unwrap();
         assert_eq!(job.site.name, "山居");
         let json = serde_json::to_value(&job).unwrap();
         assert_eq!(json["site"], serde_json::json!({ "url": "https://example.org", "name": "山居" }));
@@ -1278,14 +1285,13 @@ mod tests {
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         records.save(&CopyRecord::due("aaaa0001", "one", "notes/old.md", "notes/old/")).unwrap();
         let mut articles = ArticleMap::default();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "notes/new.md", "title": "", "content": "Hello.\n", "url_path": "notes/new/", "date": null,
             "uid": "aaaa0001", "syndicate": ["one"]
-        }))
-        .unwrap();
-        articles.articles.insert(post.url_path.clone(), post);
+        }));
+        post.put_in(root, &mut articles);
         let mp = crate::moss_paths::MossPaths::new(root);
-        std::fs::create_dir_all(mp.article_map().parent().unwrap()).unwrap();
+        std::fs::create_dir_all(mp.article_map().parent().unwrap());
         std::fs::write(mp.article_map(), serde_json::to_vec(&articles).unwrap()).unwrap();
         let emit = |_: &Sent| {};
         let opts = |only_source| SendOptions { only_source, ..SendOptions::test("https://example.org", &emit) };
@@ -1310,14 +1316,13 @@ mod tests {
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         records.save(&CopyRecord::due("aaaa0001", "one", "notes/caf\u{e9}.md", "notes/cafe/")).unwrap();
         let mut articles = ArticleMap::default();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "notes/caf\u{e9}.md", "title": "", "content": "Hello.\n", "url_path": "notes/cafe/", "date": null,
             "uid": "aaaa0001", "syndicate": ["one"]
-        }))
-        .unwrap();
-        articles.articles.insert(post.url_path.clone(), post);
+        }));
+        post.put_in(root, &mut articles);
         let mp = crate::moss_paths::MossPaths::new(root);
-        std::fs::create_dir_all(mp.article_map().parent().unwrap()).unwrap();
+        std::fs::create_dir_all(mp.article_map().parent().unwrap());
         std::fs::write(mp.article_map(), serde_json::to_vec(&articles).unwrap()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions { only_source: Some("notes/cafe\u{301}.md"), ..SendOptions::test("https://example.org", &emit) };
@@ -1341,6 +1346,7 @@ mod tests {
         super::super::test_channel(root, "two", posts);
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         let mut articles = ArticleMap::default();
+        let mut bodied = Vec::new();
         for (uid, name) in [("aaaa0001", "a"), ("aaaa0002", "b"), ("aaaa0003", "c")] {
             let (source, url) = (format!("notes/{name}.md"), format!("notes/{name}/"));
             std::fs::create_dir_all(root.join("notes")).unwrap();
@@ -1351,13 +1357,13 @@ mod tests {
                 r.site_url = (name == "b").then(|| "https://notes.example.org".into());
                 records.save(&r).unwrap();
             }
-            let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+            let post = PublishedPost::fixture(serde_json::json!({
                 "source_path": source, "title": "", "content": "Hello.\n", "url_path": url, "date": null,
                 "uid": uid, "syndicate": ["one", "two"]
-            }))
-            .unwrap();
-            articles.articles.insert(post.url_path.clone(), post);
+            }));
+            bodied.push(post);
         }
+        PublishedPost::put_all(root, &mut articles, bodied);
         let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
         let manager = cache.get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
@@ -1392,13 +1398,12 @@ mod tests {
         std::fs::create_dir_all(root.join("notes")).unwrap();
         std::fs::write(root.join("notes/a.md"), "Hello.\n").unwrap();
         Records::in_vault(&crate::moss_paths::MossPaths::new(root)).save(&CopyRecord::due("aaaa0001", "keyed", "notes/a.md", "notes/a/")).unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "notes/a.md", "title": "", "content": "Hello.\n", "url_path": "notes/a/", "date": null,
             "uid": "aaaa0001", "syndicate": ["keyed"]
-        }))
-        .unwrap();
+        }));
         let mut articles = ArticleMap::default();
-        articles.articles.insert(post.url_path.clone(), post);
+        post.put_in(root, &mut articles);
         let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
         let emit = |_: &Sent| {};
         let opts = SendOptions::test("https://example.org", &emit);
@@ -1431,17 +1436,18 @@ mod tests {
         for a in [article("aaaa0001", "a", &["one", "two"]), article("aaaa0002", "b", &["two"])] {
             landed.articles.insert(a.url_path.clone(), a);
         }
+        crate::build::scan::article_bodies::give_bodies(root, &mut landed, &[("notes/a/", "Hello.\n", None), ("notes/b/", "Hello.\n", None)]).unwrap();
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         for channel in ["one", "two"] {
             let mut r = CopyRecord::due("aaaa0001", channel, "notes/a.md", "notes/a/");
-            r.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/a/"], &landed)));
+            r.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/a/"], &landed).unwrap()));
             records.save(&r).unwrap();
         }
         let mut posted = CopyRecord::due("aaaa0002", "two", "notes/b.md", "notes/b/");
         posted.state = State::Posted;
         posted.update_due = true;
         posted.remote = Some(super::super::record::RemoteRef { id: "b-1".into(), url: "https://example.social/b-1".into() });
-        posted.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/b/"], &landed)));
+        posted.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/b/"], &landed).unwrap()));
         records.save(&posted).unwrap();
 
         let mut latest = ArticleMap::default();
@@ -1472,16 +1478,15 @@ mod tests {
         super::super::test_channel_named(root, "xcom", "X", posts);
         std::fs::create_dir_all(root.join("notes")).unwrap();
         std::fs::write(root.join("notes/a.md"), "Hello.\n").unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "notes/a.md", "title": "", "content": "Hello.\n", "url_path": "notes/a/", "date": null, "uid": "aaaa0001", "syndicate": ["x", "one"]
-        }))
-        .unwrap();
+        }));
         let mut landed = ArticleMap::default();
-        landed.articles.insert(post.url_path.clone(), post);
+        post.put_in(root, &mut landed);
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         for channel in ["one", "xcom"] {
             let mut r = CopyRecord::due("aaaa0001", channel, "notes/a.md", "notes/a/");
-            r.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/a/"], &landed)));
+            r.post = Some(Box::new(PublishedPost::new(&landed.articles["notes/a/"], &landed).unwrap()));
             records.save(&r).unwrap();
         }
         let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
@@ -1509,13 +1514,12 @@ mod tests {
         std::fs::write(root.join("notes/a.md"), "Hello.\n").unwrap();
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         records.save(&CopyRecord::due("aaaa0001", "once", "notes/a.md", "notes/a/")).unwrap();
-        let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+        let post = PublishedPost::fixture(serde_json::json!({
             "source_path": "notes/a.md", "title": "", "content": "Hello.\n", "url_path": "notes/a/", "date": null,
             "uid": "aaaa0001", "syndicate": ["once"]
-        }))
-        .unwrap();
+        }));
         let mut articles = ArticleMap::default();
-        articles.articles.insert(post.url_path.clone(), post);
+        post.put_in(root, &mut articles);
         async fn run(root: &Path, articles: &ArticleMap, emit: &(dyn Fn(&Sent) + Sync)) -> Vec<Sent> {
             let manager = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned()).get_or_create(&root.to_string_lossy()).unwrap();
             let opts = SendOptions::test("https://example.org", emit);
@@ -1568,6 +1572,7 @@ mod tests {
     fn lookup_site(root: &Path, states: &[State]) -> (Records, ArticleMap) {
         let records = Records::in_vault(&crate::moss_paths::MossPaths::new(root));
         let mut articles = ArticleMap::default();
+        let mut bodied = Vec::new();
         for (i, state) in states.iter().enumerate() {
             let (source, url, uid) = (format!("a{i}.md"), format!("a{i}/"), format!("aaaa000{i}"));
             std::fs::write(root.join(&source), "---\ntitle: A\n---\nBody.\n").unwrap();
@@ -1579,11 +1584,12 @@ mod tests {
             }
             r.updated_at = (chrono::Utc::now() - chrono::Duration::days(i as i64)).to_rfc3339();
             records.save(&r).unwrap();
-            let post: ArticleInfo = serde_json::from_value(serde_json::json!({
+            let post = PublishedPost::fixture(serde_json::json!({
                 "source_path": source, "title": "A", "content": "Body.\n", "url_path": url, "date": null, "uid": uid, "syndicate": ["social"]
-            })).unwrap();
-            articles.articles.insert(post.url_path.clone(), post);
+            }));
+            bodied.push(post);
         }
+        PublishedPost::put_all(root, &mut articles, bodied);
         (records, articles)
     }
 
@@ -1892,8 +1898,14 @@ mod tests {
             }))
             .unwrap()
         };
-        let articles = ArticleMap { editions: moss_core::home::Editions::new("zh", ["de/a.md"]), ..Default::default() };
-        let lang = |p: ArticleInfo| PublishedPost::new(&p, &articles).lang;
+        let mut articles = ArticleMap { editions: moss_core::home::Editions::new("zh", ["de/a.md"]), ..Default::default() };
+        for path in ["de/a", "notes/a", "a"] {
+            articles.articles.insert(format!("{path}/"), post(path, None));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        crate::build::scan::article_bodies::give_bodies(dir.path(), &mut articles, &[("de/a/", "", None), ("notes/a/", "", None), ("a/", "", None)]).unwrap();
+        // The pages differ from the stored ones only in language; the body a page names is the same.
+        let lang = |p: ArticleInfo| PublishedPost::new(&ArticleInfo { body: articles.articles[&p.url_path].body.clone(), ..p }, &articles).unwrap().lang;
         assert_eq!(lang(post("notes/a", Some("en"))).as_deref(), Some("en"));
         assert_eq!(lang(post("de/a", None)).as_deref(), Some("de"));
         assert_eq!(lang(post("notes/a", None)), None, "a send falls back to the site's");

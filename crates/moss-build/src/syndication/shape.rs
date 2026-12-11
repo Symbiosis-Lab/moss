@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::channel::{ChannelSpec, Form};
-use crate::build::scan::article_map::ArticleInfo;
+use crate::build::scan::{article_bodies::BodiedArticle, article_map::ArticleInfo};
 
 /// One post of a copy. A thread has several, in order.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,9 +126,9 @@ impl ShapeOptions {
 }
 
 /// Choose the first declared form that fits, independently of the page's title.
-pub fn shape_with(post: &ArticleInfo, spec: &ChannelSpec, site_url: &str, opts: &ShapeOptions) -> Result<Shaped, String> {
+pub fn shape_with(post: &BodiedArticle<'_>, spec: &ChannelSpec, site_url: &str, opts: &ShapeOptions) -> Result<Shaped, String> {
     let page = page_url(site_url, &post.url_path);
-    let mut whole = lower(&post.content, &page, site_url);
+    let mut whole = lower(post.content, &page, site_url);
     own_title(&mut whole, post);
     if opts.link_back && !site_url.is_empty() { link_back(&mut whole, &page); }
     let mut included_pictures = 0;
@@ -136,7 +136,7 @@ pub fn shape_with(post: &ArticleInfo, spec: &ChannelSpec, site_url: &str, opts: 
     let (form, parts, teaser, article) = if spec.takes(Form::Short) && spec.fits(&whole.text) {
         (Form::Short, vec![whole], None, None)
     } else {
-        let mut parts: Vec<Part> = split_parts(&post.content).iter().map(|md| lower(md, &page, site_url)).collect();
+        let mut parts: Vec<Part> = split_parts(post.content).iter().map(|md| lower(md, &page, site_url)).collect();
         if let Some(first) = parts.first_mut() { own_title(first, post); }
         if opts.link_back && !site_url.is_empty() {
             if let Some(last) = parts.last_mut() { link_back(last, &page); }
@@ -170,7 +170,7 @@ pub fn shape_with(post: &ArticleInfo, spec: &ChannelSpec, site_url: &str, opts: 
 /// The article, where the channel takes one this long. The limit is checked
 /// on the article as plain text with its link back, as a network that takes
 /// no markup receives it.
-fn long_article(post: &ArticleInfo, page: &str, site_url: &str, spec: &ChannelSpec, opts: &ShapeOptions) -> Option<(Article, usize, usize)> {
+fn long_article(post: &BodiedArticle<'_>, page: &str, site_url: &str, spec: &ChannelSpec, opts: &ShapeOptions) -> Option<(Article, usize, usize)> {
     if !spec.takes(Form::Long) { return None; }
     let (html, included, omitted) = super::pictures::article_html(post, site_url, opts, spec.max_article_images());
     let mut html = super::pictures::clean(&html, &post.title);
@@ -183,7 +183,7 @@ fn long_article(post: &ArticleInfo, page: &str, site_url: &str, spec: &ChannelSp
         html.push_str(&format!("\n<p>{prefix} <a href=\"{url}\">{name}</a>{stop}</p>"));
     }
     if !spec.article_fits(&plain_text(&html)) { return None; }
-    let article = Article { title: post.title.clone(), blocks: super::pictures::blocks(&html), html, text: lower(&post.content, page, site_url).text, description: described(post), cover: cover(post, site_url) };
+    let article = Article { title: post.title.clone(), blocks: super::pictures::blocks(&html), html, text: lower(post.content, page, site_url).text, description: described(post), cover: cover(post, site_url) };
     Some((article, included, omitted))
 }
 
@@ -220,13 +220,13 @@ fn plain_text(html: &str) -> String {
 
 /// Assess with the same selector as sends. An unknown publish address cannot
 /// prove a link fits: omit its footer for now and mark previews provisional.
-pub(super) fn assess(post: &ArticleInfo, spec: &ChannelSpec, site: Option<&str>, opts: &ShapeOptions, record: &super::record::CopyRecord) -> Result<Shaped, String> {
+pub(super) fn assess(post: &BodiedArticle<'_>, spec: &ChannelSpec, site: Option<&str>, opts: &ShapeOptions, record: &super::record::CopyRecord) -> Result<Shaped, String> {
     if let Some(site) = site.filter(|s| !s.is_empty()) { return shape_record(post, spec, site, opts, record); }
     shape_record(post, spec, "", opts, record)
 }
 
 /// Shape an existing copy only in its original form; uncertainty keeps it intact.
-pub fn shape_record(post: &ArticleInfo, spec: &ChannelSpec, site: &str, opts: &ShapeOptions, record: &super::record::CopyRecord) -> Result<Shaped, String> {
+pub fn shape_record(post: &BodiedArticle<'_>, spec: &ChannelSpec, site: &str, opts: &ShapeOptions, record: &super::record::CopyRecord) -> Result<Shaped, String> {
     let existing = record.remote.is_some() || record.form.is_some();
     if !existing { return shape_with(post, spec, site, opts); }
     let form = record.form.ok_or_else(|| "retaining the prior version: its original form was not recorded".to_string())?;

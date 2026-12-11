@@ -1,20 +1,20 @@
 use super::*;
+use crate::syndication::record::PublishedPost;
 use crate::syndication::channel::Counting;
 use std::collections::HashMap;
 
-fn shape(post: &ArticleInfo, spec: &ChannelSpec, site: &str) -> Result<Shaped, String> {
-    shape_with(post, spec, site, &ShapeOptions::default())
+fn shape(post: &PublishedPost, spec: &ChannelSpec, site: &str) -> Result<Shaped, String> {
+    shape_with(&post.bodied(), spec, site, &ShapeOptions::default())
 }
 
 const SITE: &str = "https://example.org";
 const PAGE: &str = "https://example.org/notes/2026-11-06-1432/";
 
-fn post(title: &str, content: &str) -> ArticleInfo {
-    ArticleInfo {
+fn post(title: &str, content: &str) -> PublishedPost {
+    let article = ArticleInfo {
         source_path: "notes/2026-11-06 1432.md".into(),
         title: title.into(),
-        content: content.into(),
-        html_content: Some("<p>html</p>".into()),
+        body: None,
         frontmatter: HashMap::new(),
         url_path: "notes/2026-11-06-1432/".into(),
         date: None,
@@ -23,7 +23,8 @@ fn post(title: &str, content: &str) -> ArticleInfo {
         syndicate: None,
         untitled: false,
         hidden_from_search_engines: false,
-    }
+    };
+    PublishedPost { article, content: content.into(), html_content: Some("<p>html</p>".into()), lang: None }
 }
 
 fn spec(forms: &[Form], max: u32) -> ChannelSpec {
@@ -280,15 +281,15 @@ fn footer_settings_language_and_escaping_are_shared() {
     let mut p = post("Essay", "Body");
     let mut opts = ShapeOptions { site_name: Some("A & <B>".into()), lang: Some("zh-Hans".into()), ..Default::default() };
     let long = spec(&[Form::Long], 300);
-    let html = shape_with(&p, &long, SITE, &opts).unwrap().article.unwrap().html;
+    let html = shape_with(&p.bodied(), &long, SITE, &opts).unwrap().article.unwrap().html;
     assert!(html.ends_with(&format!("<p>本文首发于 <a href=\"{PAGE}\">A &amp; &lt;B&gt;</a>。</p>")), "{html}");
     p.frontmatter.insert("lang".into(), serde_json::json!("en"));
-    assert!(shape_with(&p, &long, SITE, &opts).unwrap().article.unwrap().html.contains("Originally published on"));
+    assert!(shape_with(&p.bodied(), &long, SITE, &opts).unwrap().article.unwrap().html.contains("Originally published on"));
     opts.link_back = false;
-    assert_eq!(shape_with(&p, &long, SITE, &opts).unwrap().article.unwrap().html, "<p>html</p>");
-    let copy = shape_with(&p, &spec(&[Form::Short], 300), SITE, &opts).unwrap();
+    assert_eq!(shape_with(&p.bodied(), &long, SITE, &opts).unwrap().article.unwrap().html, "<p>html</p>");
+    let copy = shape_with(&p.bodied(), &spec(&[Form::Short], 300), SITE, &opts).unwrap();
     assert_eq!(copy.parts[0].text, "Essay\nBody");
-    assert!(shape_with(&p, &spec(&[Form::Teaser], 300), SITE, &opts).unwrap().parts[0].text.ends_with(PAGE));
+    assert!(shape_with(&p.bodied(), &spec(&[Form::Teaser], 300), SITE, &opts).unwrap().parts[0].text.ends_with(PAGE));
 }
 
 #[test]
@@ -318,15 +319,15 @@ fn edits_keep_form_and_thread_count_or_retain_the_prior_version() {
     record.part_count = Some(1);
     let channel = spec(&[Form::Short, Form::Thread, Form::Long, Form::Teaser], 100);
     let opts = ShapeOptions::default();
-    assert!(shape_record(&post("", &"word ".repeat(40)), &channel, SITE, &opts, &record).unwrap_err().contains("retaining"));
+    assert!(shape_record(&(post("", &"word ".repeat(40))).bodied(), &channel, SITE, &opts, &record).unwrap_err().contains("retaining"));
     record.form = Some(Form::Long);
-    assert_eq!(shape_record(&post("", "tiny"), &channel, SITE, &opts, &record).unwrap().form, Form::Long);
+    assert_eq!(shape_record(&(post("", "tiny")).bodied(), &channel, SITE, &opts, &record).unwrap().form, Form::Long);
     record.form = Some(Form::Thread);
     record.parts = vec![RemoteRef { id: "2".into(), url: "https://example.social/2".into() }];
-    assert_eq!(shape_record(&post("", "one\n\n---\n\ntwo"), &channel, SITE, &opts, &record).unwrap().form, Form::Thread);
-    assert!(shape_record(&post("", "one\n\n---\n\ntwo\n\n---\n\nthree"), &channel, SITE, &opts, &record).unwrap_err().contains("number of parts"));
+    assert_eq!(shape_record(&(post("", "one\n\n---\n\ntwo")).bodied(), &channel, SITE, &opts, &record).unwrap().form, Form::Thread);
+    assert!(shape_record(&(post("", "one\n\n---\n\ntwo\n\n---\n\nthree")).bodied(), &channel, SITE, &opts, &record).unwrap_err().contains("number of parts"));
     record.form = None;
-    assert!(shape_record(&post("", "tiny"), &channel, SITE, &opts, &record).unwrap_err().contains("not recorded"));
+    assert!(shape_record(&(post("", "tiny")).bodied(), &channel, SITE, &opts, &record).unwrap_err().contains("not recorded"));
 }
 
 #[test]
@@ -342,7 +343,7 @@ fn copies_reuse_emitted_math_pngs_and_keep_picture_alt_and_limits() {
     let opts = ShapeOptions { output: Some(dir.path().into()), ..Default::default() };
     let mut channel = spec(&[Form::Short], 300);
     channel.images = Some(super::super::channel::ImageLimits { max: 3, alt: true });
-    let copy = shape_with(&p, &channel, SITE, &opts).unwrap();
+    let copy = shape_with(&p.bodied(), &channel, SITE, &opts).unwrap();
     assert!(copy.parts[0].text.contains("$x$") && copy.parts[0].text.contains("$$y$$"));
     assert_eq!(copy.pictures.len(), 3);
     assert_eq!(copy.pictures[0].url, page_url(SITE, email_math_img("x", false).unwrap().served_path().as_str()));
@@ -350,21 +351,21 @@ fn copies_reuse_emitted_math_pngs_and_keep_picture_alt_and_limits() {
     assert_eq!(copy.pictures[1].alt, "$$y$$");
     assert_eq!(copy.pictures[2].alt, "A & B");
     channel.forms = vec![Form::Long];
-    let html = shape_with(&p, &channel, SITE, &opts).unwrap().article.unwrap().html;
+    let html = shape_with(&p.bodied(), &channel, SITE, &opts).unwrap().article.unwrap().html;
     assert!(!html.contains("<svg"));
     assert!(html.contains("https://example.org/_moss/math/"));
     channel.images.as_mut().unwrap().max = 1;
-    let limited = shape_with(&p, &channel, SITE, &opts).unwrap();
+    let limited = shape_with(&p.bodied(), &channel, SITE, &opts).unwrap();
     assert!(limited.pictures.is_empty(), "long images belong only to HTML");
     assert_eq!(limited.included_pictures, 1);
     assert_eq!(limited.omitted_pictures, 2);
     assert_eq!(limited.article.unwrap().html.matches("<img").count(), 1);
     channel.images = None;
-    let unlimited = shape_with(&p, &channel, SITE, &opts).unwrap();
+    let unlimited = shape_with(&p.bodied(), &channel, SITE, &opts).unwrap();
     assert_eq!(unlimited.article.unwrap().html.matches("<img").count(), 3, "an article keeps its pictures on a channel that states no limit");
     assert_eq!((unlimited.included_pictures, unlimited.omitted_pictures), (3, 0));
     channel.images = Some(super::super::channel::ImageLimits { max: 1, alt: true });
-    let missing = shape_with(&p, &channel, SITE, &ShapeOptions::default()).unwrap();
+    let missing = shape_with(&p.bodied(), &channel, SITE, &ShapeOptions::default()).unwrap();
     assert!(!missing.article.unwrap().html.contains("/_moss/math/"));
     assert!(missing.pictures.iter().all(|p| !p.url.contains("/_moss/math/")));
 }
@@ -381,7 +382,7 @@ fn math_disabled_never_advertises_formula_assets_even_if_retained_on_disk() {
     channel.images = Some(super::super::channel::ImageLimits { max: 4, alt: true });
     let mut p = post("", "$x$");
     p.html_content = Some(crate::build::markdown::math::render_math("x", false).unwrap());
-    let copy = shape_with(&p, &channel, SITE, &opts).unwrap();
+    let copy = shape_with(&p.bodied(), &channel, SITE, &opts).unwrap();
     assert!(copy.pictures.is_empty());
     assert!(copy.parts[0].text.contains("$x$"));
 }
@@ -411,14 +412,14 @@ fn posted_threads_need_complete_remote_parts_but_attempts_keep_their_count() {
     record.part_count = Some(2);
     let p = post("", "one\n\n---\n\ntwo");
     let channel = spec(&[Form::Thread], 300);
-    assert!(shape_record(&p, &channel, SITE, &ShapeOptions::default(), &record).is_ok());
+    assert!(shape_record(&p.bodied(), &channel, SITE, &ShapeOptions::default(), &record).is_ok());
     record.remote = Some(RemoteRef { id: "1".into(), url: "https://example.social/1".into() });
-    assert!(shape_record(&p, &channel, SITE, &ShapeOptions::default(), &record).is_err());
+    assert!(shape_record(&p.bodied(), &channel, SITE, &ShapeOptions::default(), &record).is_err());
     record.parts.push(RemoteRef { id: "2".into(), url: "https://example.social/2".into() });
     records.save(&record).unwrap();
     let saved = records.get("u", "c").unwrap();
     assert_eq!(saved.part_count, None);
-    assert!(shape_record(&p, &channel, SITE, &ShapeOptions::default(), &saved).is_ok());
+    assert!(shape_record(&p.bodied(), &channel, SITE, &ShapeOptions::default(), &saved).is_ok());
     let mut old = serde_json::to_value(&saved).unwrap();
     old["prior_post"] = serde_json::json!({"obsolete": true});
     assert!(serde_json::from_value::<CopyRecord>(old).is_ok());
@@ -431,11 +432,12 @@ fn published_language_uses_the_builds_pretty_key_and_preserves_precedence() {
     for path in ["/zh-hans/a/index.html", "zh-hans/a.html", "zh-hans/a/", "/a/index.html"] {
         let doc = crate::build::types::ParsedDocument { url_path: path.into(), source_path: Some("a.md".into()), title: "A".into(), content: "Body".into(), ..Default::default() };
         let editions = moss_core::home::Editions::new("en", ["zh-hans/index.html"]);
-        let mut map = build_article_map(&[doc], &[], &HashMap::new(), &[], &[], &Default::default(), &editions);
+        let (mut map, shards) = build_article_map(&[doc], &[], &HashMap::new(), &[], &[], &Default::default(), &editions);
+        crate::build::scan::article_bodies::store_bodies(tempfile::tempdir().unwrap().path(), &mut map, &shards).unwrap();
         let key = to_pretty_url(path);
         map.page_languages.insert(key.clone(), "zh-Hans".into());
         let mut article = map.articles[&key].clone();
-        assert_eq!(PublishedPost::new(&article, &map).lang.as_deref(), Some("zh-Hans"));
+        assert_eq!(PublishedPost::new(&article, &map).unwrap().lang.as_deref(), Some("zh-Hans"));
         article.frontmatter.insert("lang".into(), serde_json::json!("en"));
         assert_eq!(effective_language(&article, Some(&map), Some("fr")).as_deref(), Some("en"));
         article.frontmatter.remove("lang");
@@ -449,9 +451,9 @@ fn an_unknown_publish_address_defers_the_footer_length_check() {
     let p = post("", "tiny");
     let channel = spec(&[Form::Short], 4);
     let record = crate::syndication::record::CopyRecord::due("u", "c", "page.md", "page/");
-    let provisional = assess(&p, &channel, None, &ShapeOptions::default(), &record).unwrap();
+    let provisional = assess(&p.bodied(), &channel, None, &ShapeOptions::default(), &record).unwrap();
     assert_eq!(provisional.parts[0].text, "tiny");
-    assert!(assess(&p, &channel, Some(SITE), &ShapeOptions::default(), &record).is_err());
+    assert!(assess(&p.bodied(), &channel, Some(SITE), &ShapeOptions::default(), &record).is_err());
 }
 
 #[test]
@@ -460,19 +462,19 @@ fn provisional_teasers_preserve_known_limits_and_form_order() {
     p.url_path = "a/very/long/page/path/whose/final/address/is/not/known/".into();
     let record = crate::syndication::record::CopyRecord::due("u", "c", "page.md", &p.url_path);
     let channel = spec(&[Form::Short, Form::Teaser], 20);
-    assert!(assess(&p, &channel, None, &ShapeOptions::default(), &record).is_err(), "an unknown URL cannot exempt the title");
+    assert!(assess(&p.bodied(), &channel, None, &ShapeOptions::default(), &record).is_err(), "an unknown URL cannot exempt the title");
     p.title = "Title".into();
     p.content = "First. More words that cannot all fit. ".repeat(40);
     p.frontmatter.insert("description".into(), serde_json::json!("First."));
-    let teaser = assess(&p, &channel, None, &ShapeOptions::default(), &record).unwrap();
+    let teaser = assess(&p.bodied(), &channel, None, &ShapeOptions::default(), &record).unwrap();
     assert_eq!(teaser.form, Form::Teaser, "the whole body still exceeds the short limit");
     let card = teaser.teaser.unwrap();
     assert_eq!(card.description, "First.");
     assert!(channel.fits(&format!("{}\n\n{}", card.title, card.description)));
     assert_eq!(card.url, page_url("", &p.url_path));
     assert!(teaser.parts[0].text.ends_with(&card.url), "a provisional teaser still carries its link");
-    assert!(assess(&p, &channel, Some(SITE), &ShapeOptions::default(), &record).is_err());
-    assert!(assess(&p, &spec(&[Form::Short], 20), None, &ShapeOptions::default(), &record).is_err());
+    assert!(assess(&p.bodied(), &channel, Some(SITE), &ShapeOptions::default(), &record).is_err());
+    assert!(assess(&p.bodied(), &spec(&[Form::Short], 20), None, &ShapeOptions::default(), &record).is_err());
 }
 
 #[test]
@@ -505,7 +507,7 @@ fn old_maps_without_page_names_use_the_hostname() {
     let p = post("", "Body");
     let options = ShapeOptions::new(&config, std::path::Path::new("."), &map, &p, "one", None);
     assert!(options.site_name.is_none());
-    let html = shape_with(&p, &spec(&[Form::Long], 300), SITE, &options).unwrap().article.unwrap().html;
+    let html = shape_with(&p.bodied(), &spec(&[Form::Long], 300), SITE, &options).unwrap().article.unwrap().html;
     assert!(html.contains("example.org</a>"));
     assert!(!html.contains("Stale default"));
 }

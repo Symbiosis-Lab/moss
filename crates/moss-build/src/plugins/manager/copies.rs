@@ -285,8 +285,8 @@ mod tests {
         let mut posted = CopyRecord::due("u", "social", "page.md", "page/");
         posted.form = Some(Form::Long);
         posted.remote = Some(RemoteRef { id: "1".into(), url: "https://social.example.net/1".into() });
-        let post: crate::build::scan::article_map::ArticleInfo = serde_json::from_value(serde_json::json!({ "source_path": "page.md", "title": "Page", "content": "Body.", "url_path": "page/", "date": null })).unwrap();
-        let reshape = || shape::shape_record(&post, &crate::syndication::landing::channels(root)["social"].spec, "https://example.org", &shape::ShapeOptions::default(), &posted);
+        let post = crate::syndication::record::PublishedPost::fixture(serde_json::json!({ "source_path": "page.md", "title": "Page", "content": "Body.", "url_path": "page/", "date": null }));
+        let reshape = || shape::shape_record(&post.bodied(), &crate::syndication::landing::channels(root)["social"].spec, "https://example.org", &shape::ShapeOptions::default(), &posted);
         assert!(reshape().is_ok());
         std::fs::write(plugin.join("config.json"), r#"{"articles": false}"#).unwrap();
         assert_eq!(reshape().unwrap_err(), "retaining the prior version: the channel no longer accepts its original form");

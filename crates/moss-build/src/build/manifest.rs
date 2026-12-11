@@ -248,7 +248,7 @@ pub struct PendingManifest {
     /// See [`RenderOutcome`].
     outcome: RenderOutcome,
     /// The article map this render built, which its generation's publish reads
-    /// (`publish_view::read_articles`).
+    /// (`ArticleMap::from_generation`).
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
     /// The same bytes as `articles`, already on disk under a name only this
     /// render holds.

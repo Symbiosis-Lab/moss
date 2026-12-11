@@ -13,6 +13,7 @@
 //! - Preview system to determine if current page is syndicatable
 //! - Syndication system to get article info for current preview URL
 
+use crate::build::scan::article_bodies::{ArticleBodies, ArticleBody, BodyShards, Pending};
 use crate::build::terms::{TermIndex, TermKind, TermSite};
 use crate::moss_paths::MossPaths;
 use crate::build::scan::slug::UrlCollision;
@@ -46,12 +47,10 @@ pub struct ArticleInfo {
     /// Title extracted from frontmatter or content
     pub title: String,
 
-    /// Article content (markdown)
-    pub content: String,
-
-    /// Rendered HTML content (article body, no page template)
+    /// Where the markdown and rendered HTML are kept, read through
+    /// `ArticleBodies::get`. Absent in a map written before they moved out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub html_content: Option<String>,
+    pub body: Option<crate::build::scan::article_bodies::BodyRef>,
 
     /// Frontmatter metadata
     #[serde(default)]
@@ -92,6 +91,16 @@ pub struct ArticleInfo {
 pub struct ArticleMap {
     /// Map from url_path (e.g., "posts/article.html") to ArticleInfo
     pub articles: HashMap<String, ArticleInfo>,
+
+    /// The object ids of the shards holding the articles' bodies, K of them.
+    /// Empty in a map written before bodies moved out of it.
+    #[serde(default)]
+    pub body_shards: Vec<String>,
+
+    /// Where this map's bodies are read from: set by whatever loaded the map,
+    /// absent on a map built in memory.
+    #[serde(skip)]
+    pub(crate) bodies: Option<std::sync::Arc<ArticleBodies>>,
 
     /// Map from url_path to source_path for non-article pages (homepage, section indexes).
     /// These pages aren't articles but still need url→source resolution for editor sync.
@@ -229,20 +238,12 @@ impl ArticleMap {
         self.articles.contains_key(normalized)
     }
 
-    /// Save article map to .moss/build.nosync/article-map.json
-    pub fn save(&self, moss_dir: &Path) -> Result<(), String> {
-        self.write(moss_dir, false).map(drop)
-    }
-
-    /// [`save`](Self::save), plus a second name for the same bytes that no
-    /// later render replaces, for this render's generation to claim as its
-    /// record (`publish_view::write_publish_view`). `None` when the link
-    /// could not be made.
+    /// Save to `.moss/build.nosync/article-map.json`, plus a second name for
+    /// the same bytes that no later render replaces, for this render's
+    /// generation to claim as its record (`publish_view::write_publish_view`).
+    /// `None` when the link could not be made. The shards it names are stored
+    /// first.
     pub(crate) fn save_linked(&self, moss_dir: &Path) -> Result<Option<std::path::PathBuf>, String> {
-        self.write(moss_dir, true)
-    }
-
-    fn write(&self, moss_dir: &Path, link: bool) -> Result<Option<std::path::PathBuf>, String> {
         let paths = MossPaths::from_moss_dir(moss_dir.to_path_buf());
         let map_path = paths.article_map();
         let json = serde_json::to_string(self)
@@ -259,7 +260,7 @@ impl ArticleMap {
         let tmp_path = map_path.with_extension("json.tmp");
         std::fs::write(&tmp_path, json)  // allow:raw_write the temp for this file's own atomic save; the rename below places it
             .map_err(|e| format!("Failed to write article map: {}", e))?;
-        let linked = link.then(|| crate::build::manifest::publish_view::private_articles_path(&map_path))
+        let linked = Some(crate::build::manifest::publish_view::private_articles_path(&map_path))
             // allow:hard_link both names are in the folder's store, never a synced path, and the map is only ever replaced by rename
             .filter(|private| std::fs::hard_link(&tmp_path, private).is_ok());
         // allow:unlink rename into place for the article map, not staging
@@ -290,6 +291,31 @@ impl ArticleMap {
         if key.is_empty() { "/".to_string() } else { format!("/{key}/") }
     }
 
+    /// `article`'s markdown and rendered HTML, the one way to read them. An
+    /// error names the map when they cannot be had: a body is never empty
+    /// because it was lost.
+    pub fn body_of(&self, article: &ArticleInfo) -> Result<ArticleBody, String> {
+        match &self.bodies {
+            Some(bodies) => bodies.get(article),
+            None => Err(format!("the body of {} cannot be read: this map was not loaded from a store", article.url_path)),
+        }
+    }
+
+    /// The map `generation` kept, bodies readable through it.
+    pub(crate) fn from_generation(mp: &MossPaths, generation: &str) -> Option<Self> {
+        // allow:raw_read regenerable build output under `.moss/build.nosync/`
+        let bytes = std::fs::read(crate::build::manifest::publish_view::articles_path(&mp.generations_dir(), generation)).ok()?;
+        let mut map: Self = serde_json::from_slice(&bytes).ok()?;
+        map.bodies = Some(ArticleBodies::of_generation(mp, &map, generation));
+        Some(map)
+    }
+
+    /// This map, read from the latest build's file, with its bodies readable.
+    pub(crate) fn read_from_latest(mut self, mp: &MossPaths) -> Self {
+        self.bodies = Some(ArticleBodies::latest(mp, &self));
+        self
+    }
+
     /// Load article map from .moss/build.nosync/article-map.json
     pub fn load(moss_dir: &Path) -> Result<Self, String> {
         let paths = MossPaths::from_moss_dir(moss_dir.to_path_buf());
@@ -299,7 +325,8 @@ impl ArticleMap {
         }
         let json = std::fs::read_to_string(&map_path)
             .map_err(|e| format!("Failed to read article map: {}", e))?;
-        serde_json::from_str(&json)
+        serde_json::from_str::<Self>(&json)
+            .map(|map| map.read_from_latest(&paths))
             .map_err(|e| format!("Failed to parse article map: {}", e))
     }
 }
@@ -451,7 +478,8 @@ pub fn extract_tags(frontmatter: &std::collections::BTreeMap<String, Value>) -> 
 /// * `url_collisions` - Duplicated `url:` values this build had to move
 ///
 /// # Returns
-/// An ArticleMap containing metadata for all articles
+/// An ArticleMap containing metadata for all articles, and the shards holding
+/// their bodies, which the caller stores before it writes the map
 pub fn build_article_map(
     documents: &[ParsedDocument],
     dirs: &[String],
@@ -460,8 +488,9 @@ pub fn build_article_map(
     generated: &[String],
     terms: &TermIndex,
     editions: &moss_core::home::Editions,
-) -> ArticleMap {
+) -> (ArticleMap, BodyShards) {
     let mut map = ArticleMap::new();
+    let mut bodies: HashMap<String, Pending<'_>> = HashMap::new();
     map.editions = editions.clone();
     map.generated = generated.to_vec();
     map.terms = terms.sites().clone();
@@ -557,12 +586,7 @@ pub fn build_article_map(
         let article_info = ArticleInfo {
             source_path: doc.source_path.clone().unwrap_or_default(),
             title: doc.title.clone(),
-            content: doc.content.clone(),
-            html_content: if !doc.html_content.is_empty() {
-                Some(doc.html_content.clone())
-            } else {
-                None
-            },
+            body: None,
             frontmatter: frontmatter.into_iter().collect(),
             url_path: pretty_url.clone(),
             date: doc.date.clone(),
@@ -572,6 +596,11 @@ pub fn build_article_map(
             untitled: doc.untitled,
             hidden_from_search_engines: doc.kept_from_channels(),
         };
+        bodies.insert(pretty_url.clone(), Pending {
+            key: doc.uid.as_deref().unwrap_or(&doc.url_path),
+            content: &doc.content,
+            html: Some(doc.html_content.as_str()).filter(|html| !html.is_empty()),
+        });
         map.articles.insert(pretty_url, article_info);
     }
 
@@ -584,7 +613,8 @@ pub fn build_article_map(
         .map(|c| (c.loser.clone(), c.clone()))
         .collect();
 
-    map
+    let bodies = BodyShards::seal(&mut map, bodies);
+    (map, bodies)
 }
 
 #[cfg(test)]

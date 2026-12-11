@@ -585,7 +585,7 @@ async fn a_rebuild_during_the_upload_does_not_change_the_addresses_the_receipt_n
 /// A post syndicated to the test channel `notes`, as an article map holds it.
 fn syndicated(name: &str, uid: &str, title: &str, words: &str) -> crate::build::scan::article_map::ArticleInfo {
     serde_json::from_value(serde_json::json!({
-        "source_path": format!("posts/{name}.md"), "title": title, "content": words, "url_path": format!("posts/{name}/"),
+        "source_path": format!("posts/{name}.md"), "title": title, "url_path": format!("posts/{name}/"),
         "date": null, "uid": uid, "syndicate": ["notes"],
     }))
     .unwrap()
@@ -617,6 +617,9 @@ fn seal_posts(root: &std::path::Path, posts: &[(&str, &str, &str, &str)]) -> Sea
         pending.register_page_meta(src, built_under(uid));
         built.articles.insert(format!("posts/{name}/"), syndicated(name, uid, title, words));
     }
+    let texts: Vec<(String, &str)> = posts.iter().map(|(name, _, _, words)| (format!("posts/{name}/"), *words)).collect();
+    let texts: Vec<(&str, &str, Option<&str>)> = texts.iter().map(|(url, words)| (url.as_str(), *words, None)).collect();
+    crate::build::scan::article_bodies::give_bodies(root, &mut built, &texts).unwrap();
     pending.record_articles(std::sync::Arc::new(built), None);
     let sealed = pending.seal();
     let generations = MossPaths::new(root).generations_dir();
@@ -669,6 +672,7 @@ pub(crate) fn seal_post_naming(root: &std::path::Path, own: Option<&[&str]>) -> 
     }
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), info);
+    crate::build::scan::article_bodies::give_bodies(root, &mut built, &[("posts/a/", "Words.", None)]).unwrap();
     pending.record_articles(std::sync::Arc::new(built), None);
     let sealed = pending.seal();
     let generations = MossPaths::new(root).generations_dir();
@@ -785,7 +789,7 @@ async fn send_alone_published_elsewhere(root: &std::path::Path, post_live: bool)
     crate::vault::deployment_state::record_site_id(&root.to_string_lossy(), "site-1").unwrap();
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
-    built.save(&root.join(".moss")).unwrap();
+    built.save_linked(&root.join(".moss")).unwrap();
     crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
 
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
@@ -811,7 +815,7 @@ async fn a_send_of_one_live_post_starts_the_copy_turned_on_for_it() {
     // The rail reads the build's own map, which the build beside that publish wrote.
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "A", "Words."));
-    built.save(&root.join(".moss")).unwrap();
+    built.save_linked(&root.join(".moss")).unwrap();
     let records = crate::syndication::record::Records::in_vault(&MossPaths::new(root));
     assert!(!records.exists("aaaa0001", "notes"), "nothing names the channel yet");
     crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
@@ -839,7 +843,7 @@ async fn a_send_of_one_post_carries_the_published_page_not_a_later_draft() {
     crate::vault::deployment_state::record_live_build(&root.to_string_lossy(), TARGET, draft.generation_id()).unwrap();
     let mut built = crate::build::scan::article_map::ArticleMap::default();
     built.articles.insert("posts/a/".into(), syndicated("a", "aaaa0001", "B", "Words."));
-    built.save(&root.join(".moss")).unwrap();
+    built.save_linked(&root.join(".moss")).unwrap();
     crate::syndication::choose::set_post(root, "posts/a.md", "notes", true).unwrap();
 
     let cache = crate::plugins::manager::ManagerCache::headless(crate::build::ports::reporter::discard_owned());
@@ -938,7 +942,7 @@ async fn a_page_reads_back_as_its_landing_published_it_after_an_edit() {
     std::fs::write(root.join("posts/a.md"), "---\ntitle: Edited\nuid: aaaa0001\n---\nEdited words.\n").unwrap();
     rebuild_with_an_edit(root);
 
-    let page = crate::build::manifest::published_article(root, "posts/a.md").expect("the landed page");
+    let page = crate::build::manifest::published_article(root, "posts/a.md").unwrap().expect("the landed page");
     assert_eq!((page.title.as_str(), page.content.as_str()), ("Sealed", "Sealed words."));
 }
 

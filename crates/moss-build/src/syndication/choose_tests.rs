@@ -25,8 +25,7 @@ fn article(own: Option<&[String]>, folders: &[String], listed: &[String]) -> Art
     ArticleInfo {
         source_path: SOURCE.into(),
         title: String::new(),
-        content: String::new(),
-        html_content: None,
+        body: None,
         frontmatter: fm.as_object().cloned().unwrap_or_default().into_iter().collect::<HashMap<_, _>>(),
         url_path: URL.into(),
         date: None,
@@ -77,6 +76,7 @@ fn a_chip_reads_on_exactly_when_a_publish_would_act_or_a_copy_stands() {
                             let post = article(own.map(Vec::as_slice), folders, listed);
                             let mut map = ArticleMap::default();
                             map.articles.insert(URL.into(), post);
+                            crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, "", None)]).unwrap();
                             let before = [LiveEntry { uid: UID.into(), url: URL.into(), source_path: String::new(), title: String::new() }];
                             let sources = HashSet::from([SOURCE.to_string()]);
                             let inputs = PlanInputs { folder: std::path::Path::new("."), config: &crate::config::ConfigFile::parse("").unwrap(), site_url: Some("https://example.org"),
@@ -187,7 +187,8 @@ fn site(post: &str) -> tempfile::TempDir {
     let mut map = ArticleMap::default();
     map.pages.insert("notes/".into(), "notes/index.md".into());
     map.articles.insert(URL.into(), article(None, &strings(&["bluesky"]), &[]));
-    map.save(&root.join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(root, &mut map, &[(URL, "Body.", None)]).unwrap();
+    map.save_linked(&root.join(".moss")).unwrap();
     dir
 }
 
@@ -196,8 +197,8 @@ fn site(post: &str) -> tempfile::TempDir {
 fn a_channel_that_cannot_take_the_page_reads_unavailable_with_the_reason() {
     let dir = site("---\ntitle: A\n---\n\nBody.\n");
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
-    map.articles.get_mut(URL).unwrap().content = "word ".repeat(100);
-    map.save(&dir.path().join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, &"word ".repeat(100), None)]).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     let mut channels = channels();
     channels.get_mut("bluesky").unwrap().spec.max_chars = Some(300);
     for own in ["", "syndicate: false\n"] {
@@ -215,8 +216,8 @@ fn a_chip_opens_the_editor_only_for_the_shape_its_copy_takes() {
     use super::super::channel::Form;
     let dir = site("---\ntitle: A\n---\n\nBody.\n");
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
-    map.articles.get_mut(URL).unwrap().content = "word ".repeat(100);
-    map.save(&dir.path().join(".moss")).unwrap();
+    crate::build::scan::article_bodies::give_bodies(dir.path(), &mut map, &[(URL, &"word ".repeat(100), None)]).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     let opens = |editor: Vec<Form>, max_chars: Option<u32>| {
         let mut channels = channels();
         let spec = &mut channels.get_mut("bluesky").unwrap().spec;
@@ -293,7 +294,7 @@ fn adopt_requires_a_built_source_and_built_uid() {
     assert_eq!(adopt(dir.path(), "absent.md", "bluesky", COPY_URL), Err(AdoptRefusal::NotAPost));
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
     map.articles.get_mut(URL).unwrap().uid = None;
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(adopt(dir.path(), SOURCE, "bluesky", COPY_URL), Err(AdoptRefusal::NotAPost));
     assert_eq!(page_of(&dir, SOURCE), POST);
     assert!(!copies(&dir).exists(UID, "bluesky"));
@@ -455,7 +456,7 @@ fn adopt_writes_a_renamed_post_and_only_refreshes_pending_records() {
         let post = map.articles.get_mut(URL).unwrap();
         post.source_path = renamed.into();
         post.url_path = "notes/renamed/".into();
-        map.save(&dir.path().join(".moss")).unwrap();
+        map.save_linked(&dir.path().join(".moss")).unwrap();
         adopt(dir.path(), renamed, "bluesky", COPY_URL).unwrap();
         assert_listed_once(&dir, renamed, COPY_URL);
         assert_eq!(page_of(&dir, SOURCE), "An unrelated page.\n");
@@ -581,7 +582,7 @@ fn a_choice_is_never_applied_to_a_post_with_its_own_line_and_the_next_click_remo
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
     let post = map.articles.get_mut(URL).unwrap();
     post.frontmatter.insert("syndicate".into(), serde_json::json!(["bluesky"]));
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(chips_on(&dir), strings(&["bluesky"]));
     assert_eq!(sends(&dir), strings(&["bluesky"]));
     set_post(dir.path(), SOURCE, "xcom", false).unwrap();
@@ -606,7 +607,7 @@ fn a_choice_never_sends_a_page_reached_only_by_its_link() {
     let post = map.articles.get_mut(URL).unwrap();
     post.hidden_from_search_engines = true;
     post.syndicate = Some(Vec::new());
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     assert_eq!(sends(&dir), Vec::<String>::new());
     let chips = read_post(dir.path(), SOURCE).unwrap();
     assert!(chips.iter().all(|c| c.origin == ChoiceOrigin::Unavailable && c.reason.as_deref() == Some(HIDDEN)), "{chips:?}");
@@ -619,7 +620,7 @@ fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
     let dir = site_with_x("---\ntitle: A\n---\n\nBody stays.\n");
     let mut map = ArticleMap::load(&dir.path().join(".moss")).unwrap();
     map.articles.get_mut(URL).unwrap().hidden_from_search_engines = true;
-    map.save(&dir.path().join(".moss")).unwrap();
+    map.save_linked(&dir.path().join(".moss")).unwrap();
     let config = dir.path().join(".moss/config.toml");
     let before = std::fs::read_to_string(&config).unwrap_or_default();
     let folder = SOURCE.split_once('/').unwrap().0;

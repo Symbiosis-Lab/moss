@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use super::channel::ChannelSpec;
 use super::shape::{absolute, page_url, ShapeOptions};
-use crate::build::scan::article_map::ArticleInfo;
+use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::emit::math_png::swap_math_svgs_for_email_imgs;
 use crate::build::served_path::MATH_PNG_PREFIX;
 
@@ -26,8 +26,8 @@ fn available(opts: &ShapeOptions, path: &str) -> bool {
 }
 
 /// Reuse the newsletter projection, retaining TeX when its PNG is unavailable.
-pub(super) fn article_html(post: &ArticleInfo, site: &str, opts: &ShapeOptions, max: usize) -> (String, usize, usize) {
-    let html = swap_math_svgs_for_email_imgs(post.html_content.as_deref().unwrap_or_default(), site);
+pub(super) fn article_html(post: &BodiedArticle<'_>, site: &str, opts: &ShapeOptions, max: usize) -> (String, usize, usize) {
+    let html = swap_math_svgs_for_email_imgs(post.html_content.unwrap_or_default(), site);
     let page = page_url(site, &post.url_path);
     let mut count = 0;
     let html = lol_html::rewrite_str(&html, lol_html::RewriteStrSettings {
@@ -54,7 +54,7 @@ pub(super) fn article_html(post: &ArticleInfo, site: &str, opts: &ShapeOptions, 
     (html, count.min(max), count.saturating_sub(max))
 }
 
-pub(super) fn collect(post: &ArticleInfo, spec: &ChannelSpec, site: &str, opts: &ShapeOptions) -> (Vec<Picture>, usize) {
+pub(super) fn collect(post: &BodiedArticle<'_>, spec: &ChannelSpec, site: &str, opts: &ShapeOptions) -> (Vec<Picture>, usize) {
     let mut pictures = Vec::new();
     // Rendered addresses have already resolved wiki embeds and source-relative paths.
     let (html, _, _) = article_html(post, site, opts, usize::MAX);

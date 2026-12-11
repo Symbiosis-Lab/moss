@@ -2594,7 +2594,7 @@ pub fn generate_blocking_content_for_build(
     // Build and save article map for syndication support
     // This creates a mapping from URL paths to article metadata
     generated_index_urls.sort(); // HashMap iteration order above; the persisted map must be stable
-    let mut article_map = build_article_map(
+    let (mut article_map, article_bodies) = build_article_map(
         &documents,
         &project_structure.dirs,
         &dir_overrides,
@@ -2611,7 +2611,9 @@ pub fn generate_blocking_content_for_build(
         (crate::build::scan::article_map::to_pretty_url(&doc.url_path), render_context.chrome.site_title(Some(doc)))
     }).collect();
     let article_map = std::sync::Arc::new(article_map);
-    let link = article_map.save_linked(&moss_dir)
+    // The shards go to the store before the map that names them exists.
+    let link = article_bodies.write(&crate::build::cache::ObjectStore::new(crate::moss_paths::MossPaths::from_moss_dir(moss_dir.clone()).cache_local_objects()))
+        .and_then(|()| article_map.save_linked(&moss_dir))
         .inspect_err(|e| log::info!("⚠️ Failed to save article map: {}", e)).ok().flatten();
     // The publish of this render's generation reads this map, never the file
     // above, which the next render replaces.

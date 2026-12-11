@@ -509,7 +509,7 @@ async fn a_page_whose_name_the_disk_spells_decomposed_finds_its_built_url() {
     std::fs::create_dir_all(MossPaths::new(&root).build_dir()).unwrap();
     let mut map = crate::build::scan::article_map::ArticleMap::new();
     map.pages.insert("menu/".into(), "caf\u{e9}.md".into());
-    map.save(&root.join(".moss")).unwrap();
+    map.save_linked(&root.join(".moss")).unwrap();
     let url: Option<String> = ok(session_read::dispatch(&TestHost::site(&root), "resolve_url_for_file", json!({ "filePath": page })).await).await;
     assert_eq!(url.as_deref(), Some("/menu/"));
 }
@@ -523,7 +523,7 @@ async fn the_built_page_is_the_served_file_at_the_previews_address() {
     std::fs::create_dir_all(MossPaths::new(&root).build_dir()).unwrap();
     let mut map = crate::build::scan::article_map::ArticleMap::new();
     map.pages.insert("men\u{fc}/".into(), "a.md".into());
-    map.save(&root.join(".moss")).unwrap();
+    map.save_linked(&root.join(".moss")).unwrap();
     let read = |preview: Option<&str>| {
         let host = TestHost { preview: preview.map(Into::into), ..TestHost::site(&root) };
         async move { ok::<Value>(session_read::dispatch(&host, "built_page", json!({ "filePath": "a.md" })).await).await }

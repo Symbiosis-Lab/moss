@@ -419,8 +419,8 @@ fn assemble_email_render(
     // At the address the last publish serves it; the site's address stands in
     // when no publish says where the post is. `site_base_url` has no path:
     // only moss's own hosting arms a newsletter, and it serves from the root.
-    let read_on_web_url = moss_build::build::manifest::published_article(Path::new(project_path), article_id)
-        .map(|post| format!("{}/{}", site_base_url.trim_end_matches('/'), post.url_path))
+    let read_on_web_url = moss_build::build::manifest::published_pages(Path::new(project_path))
+        .and_then(|pages| pages.article(article_id).map(|post| format!("{}/{}", site_base_url.trim_end_matches('/'), post.url_path)))
         .unwrap_or_else(|| site_base_url.to_string());
     let pages = crate::email::page_loader::load_pages_for_email(project_path);
     let from_name =
@@ -786,7 +786,7 @@ pub async fn email_draft_get_or_seed(
             existing.body = strip_leading_yaml_blocks(&existing.body).to_string();
             return Ok(existing);
         }
-        let article = match newsletter::published_for_email(&project_path, &article_id) {
+        let article = match newsletter::published_for_email(&project_path, &article_id)? {
             Some(published) => published,
             None => newsletter::parse_article_for_email(&crate::plugins::project_files::read_project_file_impl(&project_path, None, &article_id).await?),
         };
@@ -1653,11 +1653,12 @@ mod draft_frontmatter_tests {
         let tmp = tempfile::TempDir::new_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         std::fs::create_dir_all(tmp.path().join("posts")).unwrap();
         std::fs::write(tmp.path().join("posts/a.md"), "---\ntitle: Edited\n---\nEdited while it uploaded.\n").unwrap();
-        let map = serde_json::from_value(serde_json::json!({ "articles": { "posts/a/": {
-            "source_path": "posts/a.md", "title": "As published", "content": "As published.", "url_path": "posts/a/", "date": null,
+        let mut map: moss_build::build::scan::article_map::ArticleMap = serde_json::from_value(serde_json::json!({ "articles": { "posts/a/": {
+            "source_path": "posts/a.md", "title": "As published", "url_path": "posts/a/", "date": null,
             "frontmatter": { "title": "As published", "description": "The published summary." }
         } } }))
         .unwrap();
+        moss_build::build::scan::article_bodies::give_bodies(tmp.path(), &mut map, &[("posts/a/", "As published.", None)]).unwrap();
         moss_build::build::manifest::keep_articles_for_tests(tmp.path(), "g1", &map).unwrap();
         let p = tmp.path().to_str().unwrap().to_string();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
