@@ -10,6 +10,8 @@ import { folderOf, openProject, seedFrom } from './fixtures';
 const params = new URLSearchParams(location.search);
 const lang = params.get('lang') ?? 'en';
 const seed = params.get('seed') === 'parent' ? seedFrom(window.parent) : undefined;
+// Without this, a broken seed opens the built-in project and looks like it worked.
+if (params.get('seed') === 'parent' && !seed) console.warn('moss demo: ?seed=parent, but the framing page has no usable __mossSeed (missing, malformed, or on another origin); opening the built-in project');
 const { vault, defaultOpenRel } = seed
   ? { vault: folderOf(seed.name, seed.pages, lang), defaultOpenRel: seed.open }
   : openProject(lang);
@@ -24,9 +26,8 @@ const follow = (path: string) => {
   openAt(path.replace(/^\/vault\/[^/]+\//, ''));
   window.dispatchEvent(new Event('moss-demo-change'));
 };
-for (const [type, key] of [['editor:file-selected', 'filePath'], ['editor:file-renamed', 'newPath']] as const) {
-  document.addEventListener(type, (e) => follow((e as CustomEvent<Record<string, string>>).detail[key]));
-}
+document.addEventListener('editor:file-selected', (e) => follow((e as CustomEvent<{ filePath: string }>).detail.filePath));
+document.addEventListener('editor:file-renamed', (e) => follow((e as CustomEvent<{ newPath: string }>).detail.newPath));
 
 // A focus inside the frame must not scroll the docs page around it.
 const focus = HTMLElement.prototype.focus;
