@@ -3,12 +3,10 @@ import { routeHeadingCommit } from '../heading-routing';
 
 describe('routeHeadingCommit', () => {
   const renameEntry = vi.fn().mockResolvedValue({ status: 'ok', data: null });
-  const registerPendingRename = vi.fn();
   const setTitleField = vi.fn();
 
   beforeEach(() => {
     renameEntry.mockClear();
-    registerPendingRename.mockClear();
     setTitleField.mockClear();
     renameEntry.mockResolvedValue({ status: 'ok', data: null });
   });
@@ -20,7 +18,6 @@ describe('routeHeadingCommit', () => {
     source: 'Filename' as 'Filename' | 'Title',
     headingStateLoaded: true as boolean,
     renameEntry,
-    registerPendingRename,
     setTitleField,
     ...overrides,
   });
@@ -49,8 +46,6 @@ describe('routeHeadingCommit', () => {
     const result = await routeHeadingCommit(baseArgs({ newText: 'New Name' }));
     expect(result).toEqual({ ok: true, renamedTo: 'posts/New Name.md' });
     expect(renameEntry).toHaveBeenCalledWith('/proj/posts/foo.md', '/proj/posts/New Name.md');
-    // Both sides, relative — the domain the watcher echo carries.
-    expect(registerPendingRename).toHaveBeenCalledWith('posts/foo.md', 'posts/New Name.md', expect.any(Promise));
     expect(setTitleField).not.toHaveBeenCalled();
   });
 
@@ -79,7 +74,6 @@ describe('routeHeadingCommit', () => {
     expect(result).toEqual({ ok: true });
     expect(setTitleField).toHaveBeenCalledWith('Custom Heading');
     expect(renameEntry).not.toHaveBeenCalled();
-    expect(registerPendingRename).not.toHaveBeenCalled();
   });
 
   it('Title source: empty text writes title: "" (suppresses heading), not a rename', async () => {

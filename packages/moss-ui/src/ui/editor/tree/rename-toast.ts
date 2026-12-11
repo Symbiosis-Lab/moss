@@ -14,6 +14,7 @@
  * (tree refresh, active-EntryId re-keying, breadcrumb/preview follow).
  */
 import type { Documents } from "../../host";
+import type { PendingRenames } from "../session/pending-renames";
 import { t } from "../../i18n/index";
 import { showAck } from "../../shared/ui/toast/toast-manager";
 import { runAction } from "../../shared/ui/run-action";
@@ -187,13 +188,14 @@ export interface RenameUndoHost {
   registry(): RenameUndoRegistry;
   /** The open documents: the pending save, and the open file following its path. */
   readonly documents: Pick<Documents, 'flush' | 'retarget'>;
+  /** The undo is a move: its pairs are recorded for its whole span. */
+  moves(): Pick<PendingRenames, 'during'>;
   broadcastRenameComplete(oldPath: string, newPath: string): void;
   readonly refresh: { refreshTree(): Promise<unknown> };
   /** Reanchor the breadcrumb after these (already-reversed) moves — the
    *  caller wraps its own `host.update(v => reanchorAfterMove(v, moved))`;
    *  this module doesn't import `TreeView`/`model.ts`. */
   reanchor(moved: readonly RenameToastMoveEntry[]): void;
-  setEditorCommitLock(locked: boolean): void;
   reloadActiveFileFromDisk(): Promise<void>;
   undoRename(undoId: string): Promise<{ status: 'ok'; data: UndoResultShape } | { status: 'error'; error: string }>;
 }
@@ -204,8 +206,7 @@ export interface RenameUndoHost {
  *
  * Flushes any pending save first (same reasoning as the forward commit:
  * `undo_applied`'s server-side staleness check compares against disk, not
- * the open buffer), locks the editor for the round trip (see
- * `EditorCommitHooks` in controller.ts), mirrors the active-file lifecycle
+ * the open buffer), all inside one recorded move span, mirrors the active-file lifecycle
  * in reverse — dispatch/refresh/reanchor/broadcast, only when the active
  * file was among the reversed entries, directly or inside a reversed
  * folder — reloads the active buffer from disk, and, if the backend left
@@ -214,33 +215,28 @@ export interface RenameUndoHost {
  * changing back is confirmation enough).
  */
 export async function performRenameUndo(host: RenameUndoHost, summary: RenameToastSummary): Promise<void> {
-  // Locked BEFORE the flush below, not after — same reasoning as
-  // commitRename/moveEntriesTo: a keystroke landing while the flush's own
-  // IPC is in flight would otherwise arm a fresh autosave debounce nothing
-  // then cancels, and it can fire mid-undo and clobber the restored content.
-  // Wrapping the flush itself in the try means a failed
-  // flush still unlocks.
-  host.setEditorCommitLock(true);
-  try {
+  const reversed: RenameToastMoveEntry[] = summary.moved.map((m) => ({
+    old_path: m.new_path,
+    new_path: m.old_path,
+    is_dir: m.is_dir,
+  }));
+  // The span opens BEFORE the flush: a keystroke landing while the flush's
+  // own IPC is in flight would arm an autosave nothing then cancels, and it
+  // could clobber the restored content.
+  await host.moves().during(reversed.map((m) => ({ from: m.old_path, to: m.new_path })), async () => {
     await host.documents.flush();
     const registry = host.registry();
     const activePathNow = registry.pathOf(registry.activeEntryId);
-    const reversed: RenameToastMoveEntry[] = summary.moved.map((m) => ({
-      old_path: m.new_path,
-      new_path: m.old_path,
-      is_dir: m.is_dir,
-    }));
     const activeMove = (() => {
       if (activePathNow === null) return null;
       const to = mapMovedPath(activePathNow, reversed);
       return to === activePathNow ? null : { from: activePathNow, to };
     })();
 
-    const settle = activeMove !== null ? host.documents.retarget(activeMove.from, activeMove.to, 'starting') : () => {};
-    const undoResult = await host.undoRename(summary.undo_id).finally(settle);
+    const undoResult = await host.undoRename(summary.undo_id);
     if (undoResult.status !== 'ok') throw new Error(undoResult.error);
 
-    if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to, 'done');
+    if (activeMove !== null) host.documents.retarget(activeMove.from, activeMove.to);
     for (const m of reversed) registry.rename(m.old_path, m.new_path);
 
     await host.refresh.refreshTree();
@@ -252,7 +248,5 @@ export async function performRenameUndo(host: RenameUndoHost, summary: RenameToa
     if (undoResult.data.skipped.length > 0) {
       showAck(buildSkippedPagesNote(undoResult.data.skipped), { duration: RENAME_TOAST_DURATION_MS });
     }
-  } finally {
-    host.setEditorCommitLock(false);
-  }
+  });
 }

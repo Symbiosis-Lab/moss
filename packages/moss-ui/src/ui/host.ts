@@ -172,13 +172,8 @@ export interface Documents {
   rename(from: string, to: string): Promise<EngineResult<EngineOut<'rename_entry_with_refs'>>>;
   /** Moves entries into a folder and rewrites the links to them. Absolute paths. */
   move(paths: string[], toDir: string): Promise<EngineResult<EngineOut<'move_entries'>>>;
-  /**
-   * The open document follows its file, root-relative paths: `starting`
-   * before the write, so its own echo is not read as an outside change, and
-   * `done` once the file is there. Call what `starting` returns when the
-   * write has settled, failed or not.
-   */
-  retarget(from: string, to: string, phase: 'starting' | 'done'): () => void;
+  /** The open document follows its file, root-relative paths, once the file is there. */
+  retarget(from: string, to: string): void;
 }
 
 /** How the preview painted after an edit: one word, never a page. */

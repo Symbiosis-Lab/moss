@@ -170,7 +170,6 @@ function makeHarness(anchor: { path: string; isDir: boolean } = { path: 'posts',
     currentFilePath: () => currentPath,
     upsert,
     pathOf: (id: EntryId) => byId.get(id as unknown as number) ?? null,
-    registerPendingRename: vi.fn(),
     showInPreview: vi.fn(),
     renameEntry,
     setTitleField: vi.fn(),
@@ -345,7 +344,6 @@ describe('rename-follows-title', () => {
 
     const result = await h.flow.commitTitle('Winter light');
     expect(result.ok).toBe(true);
-    expect(h.deps.registerPendingRename).toHaveBeenCalledWith('posts/untitled.md', 'posts/Winter light.md', expect.any(Promise));
     expect(h.deps.renameEntry).toHaveBeenCalledWith(
       `${ROOT}/posts/untitled.md`,
       `${ROOT}/posts/Winter light.md`,

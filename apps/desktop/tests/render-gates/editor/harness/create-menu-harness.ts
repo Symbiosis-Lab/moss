@@ -77,7 +77,6 @@ const createFlow = new CreateFlow({
   currentFilePath: () => currentFile,
   upsert: (rel) => registry.upsert(rel, false),
   pathOf: (id) => registry.pathOf(id),
-  registerPendingRename: () => {},
   renameEntry: async () => ({ status: 'ok' as const }),
   showInPreview: () => {},
   setTitleField: () => {},

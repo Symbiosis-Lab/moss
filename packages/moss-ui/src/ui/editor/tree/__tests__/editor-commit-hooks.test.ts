@@ -69,6 +69,14 @@ if (typeof globalThis.CSS === 'undefined') {
 
 import { FileTree } from '../controller';
 import { EntryRegistry } from '../../entry-registry';
+import { PendingRenames } from '../../session/pending-renames';
+
+/** Hooks whose `moves` span reports through `setEditorCommitLock`, the way editor-main's hold reads it. */
+function hooksWithLock(flushPendingSave: () => Promise<unknown>, setEditorCommitLock: (locked: boolean) => void, reloadActiveFileFromDisk: () => Promise<void>) {
+  const moves = new PendingRenames();
+  moves.subscribe(() => setEditorCommitLock(moves.isOpen));
+  return { flushPendingSave, moves, reloadActiveFileFromDisk };
+}
 
 const ROOT = '/Users/me/Sites/vault';
 
@@ -105,7 +113,7 @@ describe('editor commit hooks: read-only lock, flush and reload ordering', () =>
     mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['a.md', 'b.md']) });
 
     registry = new EntryRegistry();
-    fileTree = new FileTree(registry, undefined, hooks);
+    fileTree = new FileTree(registry, undefined, hooksWithLock(hooks.flushPendingSave, hooks.setEditorCommitLock, hooks.reloadActiveFileFromDisk));
     container = document.createElement('div');
     document.body.appendChild(container);
     await fileTree.mount(container, ROOT, false);
@@ -282,7 +290,7 @@ describe('a keystroke during the flush cannot outlive the commit lock (fake time
       reloadActiveFileFromDisk: vi.fn(async () => {}),
     };
 
-    fileTree = new FileTree(registry, undefined, hooks);
+    fileTree = new FileTree(registry, undefined, hooksWithLock(hooks.flushPendingSave, hooks.setEditorCommitLock, hooks.reloadActiveFileFromDisk));
     await fileTree.mount(container, ROOT, false);
     enterDirMode(fileTree);
 
@@ -307,5 +315,74 @@ describe('a keystroke during the flush cannot outlive the commit lock (fake time
 
     expect(hooks.setEditorCommitLock).toHaveBeenCalledWith(true);
     expect(writes).toEqual([]); // the debounce never wrote — the lock was already held
+  });
+});
+
+describe('a page moved while a save and a watcher event arrive', () => {
+  test('keeps the page: the listing mid-move carries its identity to the new path, and the hold and echo guard stay up', async () => {
+    const registry = new EntryRegistry();
+    const moves = new PendingRenames();
+    const locked: boolean[] = [];
+    moves.subscribe(() => locked.push(moves.isOpen));
+    mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
+    mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['a.md', 'posts']) });
+    const fileTree = new FileTree(registry, undefined, {
+      flushPendingSave: async () => {},
+      moves,
+      reloadActiveFileFromDisk: async () => {},
+    });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    await fileTree.mount(container, ROOT, false);
+    enterDirMode(fileTree);
+    const id = registry.getByPath('a.md')!;
+    registry.setActive(id);
+
+    const command = deferred<{ status: 'ok'; data: typeof okSummary }>();
+    mockRenameEntryWithRefs.mockReturnValue(command.promise);
+    const rename = fileTree.renameThroughTree(`${ROOT}/a.md`, `${ROOT}/posts/a.md`);
+    await vi.waitFor(() => expect(mockRenameEntryWithRefs).toHaveBeenCalled());
+
+    // The watcher's refresh lists the file at its new path, with a new inode
+    // (the rewrite), before the command returns.
+    mockListTree.mockResolvedValue({
+      status: 'ok',
+      data: dir(ROOT, [dir(`${ROOT}/posts`, [file(`${ROOT}/posts/a.md`, { file_id: 'rewritten' })])], { name: 'vault' }),
+    });
+    await priv<{ refresh: { refreshTree(): Promise<unknown> } }>(fileTree).refresh.refreshTree();
+
+    // A save would be refused (the span is open), and the watcher's echo is swallowed.
+    expect(moves.isOpen).toBe(true);
+    expect(moves.swallows(['posts/a.md'], [['a.md', 'posts/a.md']])).toBe(true);
+    // The page is kept, at its new path, under the same identity.
+    expect(registry.getByPath('posts/a.md')).toBe(id);
+    expect(registry.activeEntryId).toBe(id);
+
+    command.settle({ status: 'ok', data: { ...okSummary, moved: [{ old_path: 'a.md', new_path: 'posts/a.md', is_dir: false }] } });
+    await rename;
+    expect(locked).toEqual([true, false]);
+  });
+});
+
+describe("the heading and create-flow renames reach the tree's own commit", () => {
+  test('a rename through the tree records its pair for the command, and a refusal leaves nothing behind', async () => {
+    const registry = new EntryRegistry();
+    const moves = new PendingRenames();
+    mockGetProjectPath.mockResolvedValue({ status: 'ok', data: ROOT });
+    mockListTree.mockResolvedValue({ status: 'ok', data: makeTree(['a.md', 'b.md']) });
+    const fileTree = new FileTree(registry, undefined, { flushPendingSave: async () => {}, moves, reloadActiveFileFromDisk: async () => {} });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    await fileTree.mount(container, ROOT, false);
+    enterDirMode(fileTree);
+
+    const seen: boolean[] = [];
+    mockRenameEntryWithRefs.mockImplementation(async () => {
+      seen.push(moves.isInFlight('a.md') && moves.isInFlight('renamed.md'));
+      return { status: 'error', error: 'refused' };
+    });
+    await expect(fileTree.renameThroughTree(`${ROOT}/a.md`, `${ROOT}/renamed.md`)).rejects.toThrow('refused');
+    expect(seen).toEqual([true]);
+    expect(moves.isInFlight('renamed.md')).toBe(false);
   });
 });

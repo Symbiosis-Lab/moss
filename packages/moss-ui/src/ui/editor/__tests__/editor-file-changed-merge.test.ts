@@ -105,7 +105,7 @@ describe('dispatchEditorFileChanged', () => {
 
   test('pending rename round-trip → suppressed', async () => {
     const d = baseDeps();
-    d.pendingRenames.register('post.md', 'renamed.md', running);
+    void d.pendingRenames.during([{ from: 'post.md', to: 'renamed.md' }], () => running);
     await dispatchEditorFileChanged(ev({ modified_paths: ['post.md'] }), d);
     expect(d.reloadExternalDocument).not.toHaveBeenCalled();
   });
@@ -131,7 +131,7 @@ describe('dispatchEditorFileChanged', () => {
     const d = baseDeps();
     // A rename of some OTHER file that happens to mention our old path on one
     // side is not the definitive echo, so the record must survive it.
-    d.pendingRenames.register('post.md', 'renamed.md', running);
+    void d.pendingRenames.during([{ from: 'post.md', to: 'renamed.md' }], () => running);
     await dispatchEditorFileChanged(ev({ source_renames: [['post.md', 'elsewhere.md']] }), d);
     expect(d.reloadExternalDocument).not.toHaveBeenCalled();
     await dispatchEditorFileChanged(ev({ modified_paths: ['renamed.md'] }), d);
@@ -143,7 +143,7 @@ describe('dispatchEditorFileChanged', () => {
     // path until the clock ran out, so a genuine external edit landing inside
     // the window was silently dropped.
     const d = baseDeps();
-    d.pendingRenames.register('post.md', 'renamed.md', running);
+    void d.pendingRenames.during([{ from: 'post.md', to: 'renamed.md' }], () => running);
     await dispatchEditorFileChanged(ev({ source_renames: [['post.md', 'renamed.md']] }), d);
     expect(d.reloadExternalDocument).not.toHaveBeenCalled();
 
@@ -156,8 +156,8 @@ describe('dispatchEditorFileChanged', () => {
     // pairs. Retiring only the first left the second suppressing genuine
     // edits for the full backstop.
     const d = baseDeps();
-    d.pendingRenames.register('post.md', 'a.md', running);
-    d.pendingRenames.register('other.md', 'b.md', running);
+    void d.pendingRenames.during([{ from: 'post.md', to: 'a.md' }], () => running);
+    void d.pendingRenames.during([{ from: 'other.md', to: 'b.md' }], () => running);
     await dispatchEditorFileChanged(
       ev({ source_renames: [['post.md', 'a.md'], ['other.md', 'b.md']] }), d,
     );
@@ -205,7 +205,7 @@ test('a delete of the open page\'s old path while its move is in flight keeps th
   const id = registry.upsert('blocks.md', false);
   registry.setActive(id);
   const d = { ...baseDeps(), registry, currentFilePath: () => registry.pathOf(registry.activeEntryId), currentEntryId: () => registry.activeEntryId };
-  d.pendingRenames.register('blocks.md', 'blocks/blocks.md', running);
+  void d.pendingRenames.during([{ from: 'blocks.md', to: 'blocks/blocks.md' }], () => running);
 
   await dispatchEditorFileChanged(
     ev({ source_deletes: ['blocks.md'], source_creates: ['blocks/blocks.md'] }), d);
@@ -222,7 +222,7 @@ test('a move whose command outlasts the backstop still owns its paths; the backs
   registry.setActive(id);
   const d = { ...baseDeps(), registry, pendingRenames: new PendingRenames(5), currentFilePath: () => registry.pathOf(registry.activeEntryId), currentEntryId: () => registry.activeEntryId };
   let commandReturns = () => {};
-  d.pendingRenames.register('blocks.md', 'blocks/blocks.md', new Promise<void>((r) => { commandReturns = r; }));
+  void d.pendingRenames.during([{ from: 'blocks.md', to: 'blocks/blocks.md' }], () => new Promise<void>((r) => { commandReturns = r; }));
   await new Promise((r) => setTimeout(r, 20));
 
   await dispatchEditorFileChanged(ev({ source_deletes: ['blocks.md'], source_creates: ['blocks/blocks.md', 'blocks/Teaching.md'] }), d);
@@ -232,13 +232,4 @@ test('a move whose command outlasts the backstop still owns its paths; the backs
   commandReturns();
   await new Promise((r) => setTimeout(r, 20));
   expect(d.pendingRenames.isInFlight('blocks.md')).toBe(false);
-});
-
-test('a move whose command fails still starts its backstop', async () => {
-  const renames = new PendingRenames(5);
-  const failed = Promise.reject(new Error('refused'));
-  renames.register('blocks.md', 'blocks/blocks.md', failed);
-  await failed.catch(() => {});
-  await new Promise((r) => setTimeout(r, 20));
-  expect(renames.isInFlight('blocks.md')).toBe(false);
 });
