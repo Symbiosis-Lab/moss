@@ -5,8 +5,9 @@
 # the commit and leaves a DRAFT release with the installers, the command-line
 # binaries, latest.json and SHA256SUMS. A failed leg leaves no tag and no
 # release. Publishing the draft (a person's act) fires `release: published`,
-# which publishes moss-core to crates.io and the npm packages here, and
-# announce-release.yml tells npm and Homebrew.
+# which publishes moss-core to crates.io and the npm packages here. The npm
+# wrapper, the Homebrew tap and the registry's starter pin each look for a
+# newer release once a day, so nothing here holds a token for them.
 #
 # The version is `[workspace.package] version` in Cargo.toml, the one source
 # for the app and the CLI. Nothing rewrites it during a release.
@@ -26,9 +27,6 @@
 #
 # Signing secrets live in the `release` environment, which admits only `main`
 # and `v*` tags and waits for a maintainer's approval; a dry run does not use
-# it. The registry token lives in `registry`, which must admit `develop` (the
-# default branch, where `schedule` runs) with no reviewer, so any workflow
-# change that lands on develop can use that token.
 #
 # The app's build.rs downloads the registry releases build-config.toml pins, so
 # every job that compiles the app needs github.com. Those are release files,
@@ -60,10 +58,6 @@ on:
         required: false
         default: all
         type: string
-  # Daily: move the registry's starter pin when it has fallen behind the
-  # latest release.
-  schedule:
-    - cron: '17 6 * * *'
 
 permissions:
   contents: read
@@ -881,6 +875,10 @@ jobs:
     permissions:
       contents: write
       pull-requests: read   # release-plz reads each commit's pull request for the changelog
+      # crates.io Trusted Publishing exchanges this OIDC token for a
+      # publish token that lives for this job only. crates.io trusts this
+      # workflow by file name and environment.
+      id-token: write
     steps:
       # release-plz pushes tags from a branch; a tag checkout is detached.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -888,12 +886,14 @@ jobs:
           ref: main
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: crates-io
       - uses: release-plz/action@064f4d1e36c843611ddf013be726beaa4ad804db # v0.5.129
         with:
           command: release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io.outputs.token }}
 
   changesets-release:
     needs: notes-guard
@@ -929,76 +929,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NPM_CONFIG_PROVENANCE: "true"
-
-  # Starter previews in the registry are built with a pinned moss; this moves
-  # the pin to the newest published release.
-  starter-pin:
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish == 'npm')
-    concurrency:
-      group: starter-pin
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    environment: registry
-    env:
-      REGISTRY: Symbiosis-Lab/moss-registry
-      GH_TOKEN: ${{ secrets.MIRROR_PUSH_TOKEN }}
-    steps:
-      - name: Compare the pin with the newest published release
-        id: gate
-        run: |
-          set -euo pipefail
-          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
-          latest="${latest#v}"
-          pinned=$(gh api "repos/$REGISTRY/contents/starters/moss.json" --jq .content | base64 --decode | jq -r .version)
-          newest=$(printf '%s\n%s\n' "$latest" "$pinned" | sort -V | tail -1)
-          if [ "$latest" = "$pinned" ] || [ "$newest" != "$latest" ]; then
-            echo "registry pins $pinned, newest release is $latest: nothing to do"
-            echo "behind=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "behind=true" >> "$GITHUB_OUTPUT"
-            echo "version=$latest" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Hash the release's Linux binary
-        id: hash
-        if: steps.gate.outputs.behind == 'true'
-        env:
-          V: ${{ steps.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          gh release download "v$V" --repo "$GITHUB_REPOSITORY" -p moss-cli-linux-x86_64 -p SHA256SUMS -D /tmp/moss-rel
-          got=$(sha256sum /tmp/moss-rel/moss-cli-linux-x86_64 | cut -d' ' -f1)
-          want=$(awk '$2 == "moss-cli-linux-x86_64" { print $1 }' /tmp/moss-rel/SHA256SUMS)
-          [ "$got" = "$want" ] || { echo "::error::moss-cli-linux-x86_64 of v$V hashes to $got, but SHA256SUMS says $want"; exit 1; }
-          echo "sha256=$got" >> "$GITHUB_OUTPUT"
-
-      - name: Open a pin pull request on the registry
-        if: steps.gate.outputs.behind == 'true'
-        env:
-          V: ${{ steps.gate.outputs.version }}
-          SHA256: ${{ steps.hash.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          git config --global user.name  "moss release bot"
-          git config --global user.email "noreply@mosspub.com"
-          # shellcheck disable=SC2016 # git expands $GH_TOKEN when it runs the helper
-          git config --global credential.helper '!f() { echo "username=x-access-token"; echo "password=$GH_TOKEN"; }; f'
-          url="https://github.com/$REGISTRY.git"
-          rm -rf /tmp/registry
-          git clone --quiet --depth 1 "$url" /tmp/registry
-          cd /tmp/registry
-          jq -n --arg v "$V" --arg s "$SHA256" '{version: $v, sha256: $s}' > starters/moss.json
-          branch=pin/moss
-          git checkout --quiet -B "$branch"
-          git commit --quiet -am "Build starter previews with moss $V"
-          git push --force --quiet "$url" "HEAD:refs/heads/$branch"
-          pr=$(gh pr list --repo "$REGISTRY" --head "$branch" --state open --json number --jq '.[0].number // empty')
-          if [ -z "$pr" ]; then
-            gh pr create --repo "$REGISTRY" --base main --head "$branch" \
-              --title "Build starter previews with moss $V" \
-              --body "moss $V is published. This moves \`starters/moss.json\` to it, with the sha256 of its Linux command-line binary, checked against the release's \`SHA256SUMS\`. Starters already released keep their previews; the next version of each starter is built with this moss."
-          else
-            gh pr edit "$pr" --repo "$REGISTRY" --title "Build starter previews with moss $V"
-          fi
