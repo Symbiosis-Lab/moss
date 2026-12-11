@@ -17,7 +17,6 @@ What readers do on a site published with moss comes back to the folder as plain 
 | `events.jsonl` | Every counted visit | When you publish or open **Analytics** |
 | `email/subscribers.csv` | Your readers and their status | When you open **Subscribers** |
 | `email/events.jsonl` | Every sign-up, confirmation and unsubscribe | When you publish |
-| `forms/<form name>.csv` | One row per form entry | When you publish |
 | `forms/entries.jsonl` | Every form entry, in full | When you publish |
 | `comments/comment.jsonl` | Every comment, with the writer's email | When you publish |
 | `booking/bookings.jsonl` | Every booking, for a site that takes them | When you publish |
@@ -39,7 +38,7 @@ The list is copied into the folder, with every sign-up and unsubscribe (`email/s
 
 ## Forms
 
-Entries arrive at moss, and each publish copies them into the folder, one spreadsheet row per entry in `.moss/data/forms/enquiry.csv` (named after the form). Entries stay where they were sent: those already in the folder stay there when the endpoint changes, and entries sent to another service stay with that service.
+Entries arrive at moss, and each publish copies them into the folder: every entry stays whole in `forms/entries.jsonl`, and each new one also becomes a page in the form's inbox folder (`Inbox`, never published; move a page out to publish it). Entries stay where they were sent: those already in the folder stay there when the endpoint changes, and entries sent to another service stay with that service.
 
 ## Comments
 

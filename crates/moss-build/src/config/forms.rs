@@ -47,3 +47,8 @@ pub fn unpublished_folders(site_root: &Path) -> Vec<(String, LeftOut)> {
     let inboxes = parsed.forms().into_iter().filter_map(|form| super::map_layers::logical_folder(&form.inbox?)).map(|path| (path, LeftOut::FormInbox));
     layers.chain(inboxes).collect()
 }
+
+/// The `[forms.<name>]` tables of the site's config; none when it cannot be read.
+pub fn declared(site_root: &Path) -> Vec<FormDecl> {
+    super::map_layers::read_config(site_root).map(|parsed| parsed.forms()).unwrap_or_default()
+}

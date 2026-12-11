@@ -23,7 +23,7 @@ The form has one question per line, for you to reword. A question can ask for te
 
 ## Read the answers
 
-moss emails you each answer as it arrives.[^host] Each publish also copies the answers into your folder, as one spreadsheet per form ([[Your records|your data]]).[^tab]
+moss emails you each answer as it arrives.[^host] Each publish brings the answers into your folder: every new one becomes a page in an `Inbox` folder that is never published, and moving the page into your site publishes it ([[Your records|your data]]).[^tab] Entries held as spam go to `On hold` inside it, and a page you move to `Rejected` stays unpublished. Name the fields that identify an entry with `[forms.<name>] key` in `.moss/config.toml`, and a second entry with the same values gets no page; write the field that holds the source with a `*`, so it is always filled.
 
 [^host]: On a site published with moss ([[Hosting]]). On another host, a form needs a service to send its answers to: [[Configuration]].
 [^tab]: The **Forms** tab in Settings is for another kind: the questions a subscribe box asks.
