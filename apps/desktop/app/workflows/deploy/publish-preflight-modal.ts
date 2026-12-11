@@ -37,6 +37,7 @@ interface PreflightReport {
 /** The shared skeleton of a pre-publish report; a use supplies the content. */
 abstract class PreflightReportModal extends BaseModal {
   private title: HTMLHeadingElement | null = null;
+  private body: HTMLParagraphElement | null = null;
 
   constructor() {
     super();
@@ -53,7 +54,6 @@ abstract class PreflightReportModal extends BaseModal {
     this.title = document.createElement('h2');
     this.title.className = 'moss-modal-title';
     this.title.tabIndex = -1;
-    this.title.textContent = report.title;
 
     const rows = document.createElement('ul');
     rows.className = 'moss-publish-preflight-rows';
@@ -64,15 +64,26 @@ abstract class PreflightReportModal extends BaseModal {
     actions.className = 'moss-modal-actions';
     actions.append(...report.actions);
 
-    root.append(this.title);
-    if (report.body) {
-      const body = document.createElement('p');
-      body.className = 'moss-modal-body moss-text--muted';
-      body.textContent = report.body;
-      root.append(body);
-    }
-    root.append(rows, actions);
+    root.append(this.title, rows, actions);
+    this.retitle(report.title, report.body);
     return root;
+  }
+
+  /** Write the title and the body under it; no body text removes the body. */
+  protected retitle(title: string, body?: string): void {
+    if (!this.title) return;
+    this.title.textContent = title;
+    if (!body) {
+      this.body?.remove();
+      this.body = null;
+      return;
+    }
+    if (!this.body) {
+      this.body = document.createElement('p');
+      this.body.className = 'moss-modal-body moss-text--muted';
+      this.title.after(this.body);
+    }
+    this.body.textContent = body;
   }
 
   protected initialFocus(): HTMLElement | null {
@@ -325,8 +336,7 @@ export class RemovedAddressModal extends PreflightReportModal {
       this.accepting = true;
       accept.disabled = cancel.disabled = true;
       // Only rows still pending are accepted: a redirected address is kept, not lost.
-      const shown = removals.map((r) => r.path).filter((path) => this.stillPending.has(path));
-      void this.options.onAccept(shown).then((accepted) => {
+      void this.options.onAccept(pending().map((r) => r.path)).then((accepted) => {
         this.accepting = false;
         // A failed record leaves the modal up for another try, rather than
         // publishing something the engine will still refuse.
@@ -334,8 +344,23 @@ export class RemovedAddressModal extends PreflightReportModal {
         else accept.disabled = cancel.disabled = false;
       });
     });
+    const pending = () => removals.filter((r) => this.stillPending.has(r.path));
+    // The sections with pages still pending, opened first as in `moss deploy`'s
+    // refusal, each counting only its own: the header at first draw and after
+    // every redirect.
+    const live = () => (['opened', 'lost'] as const).flatMap((section) => {
+      const count = pending().filter((r) => described(r.cause).section === section).length;
+      return count ? [{ section, ...sectionWords(section, count) }] : [];
+    });
     const answered = (fresh: PendingRemovals): void => {
       this.stillPending = new Set(fresh.removals.map((r) => r.path));
+      const [top, next] = live();
+      if (top) this.retitle(top.title, top.body);
+      // A section with no pending pages loses its heading.
+      if (heading) {
+        heading.hidden = !next;
+        if (next) heading.textContent = next.title;
+      }
       // Two redirects in flight may both answer empty; only the first continues.
       if (fresh.removals.length || !this.isOpen()) return;
       this.close();
@@ -345,10 +370,8 @@ export class RemovedAddressModal extends PreflightReportModal {
     const keptBy = new Map(redirects.flatMap((r) => r.paths.map((path) => [path, r] as const)));
     const drawn = new Set<ProposedRedirect>();
     const rows: Record<RemovalSection, HTMLLIElement[]> = { opened: [], lost: [] };
-    const pages: Record<RemovalSection, number> = { opened: 0, lost: 0 };
     for (const removal of removals) {
       const { section, text } = described(removal.cause);
-      pages[section] += 1;
       const redirect = keptBy.get(removal.path);
       if (!redirect) rows[section].push(this.row(`${host}${removal.address}`, text).row);
       else if (!drawn.has(redirect)) {
@@ -356,15 +379,13 @@ export class RemovedAddressModal extends PreflightReportModal {
         rows[section].push(this.redirectRow(redirect, host, answered));
       }
     }
-    // Opened leads, as in `moss deploy`'s refusal; each section counts only its own pages.
-    const [first, second] = (['opened', 'lost'] as const)
-      .filter((section) => rows[section].length)
-      .map((section) => ({ ...sectionWords(section, pages[section]), rows: rows[section] }));
+    const [first, second] = live();
+    const heading = second ? this.heading(second.title) : null;
     return {
       title: first.title,
       body: first.body,
       rowsLabel: second ? `${first.rowsLabel} · ${second.rowsLabel}` : first.rowsLabel,
-      rows: second ? [...first.rows, this.heading(second.title), ...second.rows] : first.rows,
+      rows: [...rows[first.section], ...(second && heading ? [heading, ...rows[second.section]] : [])],
       actions: [cancel, accept],
     };
   }
