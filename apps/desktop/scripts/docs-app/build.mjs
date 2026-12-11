@@ -5,6 +5,7 @@ import { buildSync } from 'esbuild';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lastChange, MANIFEST } from '../../../../packages/moss-ui/scripts/build-demo.mjs';
 import { dividerHtml, extractBalanced, indexHtml, railHtml, SHEET_SOURCES, shellSheets, titlebarHtml } from './shell-parts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -80,5 +81,9 @@ export function buildWindow() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(resolve(REPO, WINDOW_FILE), html);
-  console.log(`wrote ${WINDOW_FILE} (${Math.round((css.length + script.length) / 1024)} KB)`);
+  // check-demo-fresh compares this commit with the window's sources on develop.
+  const manifest = JSON.parse(readFileSync(resolve(REPO, MANIFEST), 'utf8'));
+  manifest.app_window_source = { ...manifest.app_window_source, commit: lastChange('HEAD', buildWindow().sources) };
+  writeFileSync(resolve(REPO, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  console.log(`wrote ${WINDOW_FILE} (${Math.round((css.length + script.length) / 1024)} KB), window last changed in ${manifest.app_window_source.commit.slice(0, 10)}`);
 }
