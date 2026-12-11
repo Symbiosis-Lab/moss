@@ -59,6 +59,7 @@ All notable changes to moss will be documented here.
 - A save made in a folder just opened, while its first pictures are still being made, shows in the preview within the folder check's 20 seconds when the file watcher misses it. It showed only after every picture was done.
 - `moss migrate` on a site with a video says only what it changes. It sometimes printed its scratch build's own summary, and a "1 problem reported above" line with no problem above it.
 - The Publishing tab in Settings no longer shows a check just because the site was published once. It shows a check or an amber mark only while a domain setup is running, where they mean the address is live or a check failed.
+- `moss doctor --surface` and `--simplify` run while a preview is serving the folder, reading the build that preview serves, instead of failing because the folder is already served.
 
 ## [0.15.34] - 2026-12-08
 

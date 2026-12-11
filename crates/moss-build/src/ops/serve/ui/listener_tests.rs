@@ -120,6 +120,32 @@ fn ui_listener_is_separate_and_recorded_and_shuts_down() {
         });
 }
 
+/// `moss doctor` reads the build of the preview serving a folder instead of
+/// being refused by it.
+#[test]
+fn doctor_runs_while_the_folder_is_served() {
+    let _guard = crate::infra::home::MOSS_HOME_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let root = tempfile::tempdir().unwrap();
+            let config = config(root.path());
+            let site = config.site_dir_cell.read().unwrap().dir.clone();
+            let (_preview, _ui, shutdown) = start_server(config).await.unwrap();
+            let args = ["--surface".to_string(), site.to_string_lossy().into_owned()];
+            let code = tokio::task::spawn_blocking(move || crate::cli::doctor::run(&args))
+                .await
+                .unwrap();
+            assert_eq!(code, 0);
+            shutdown.send(()).unwrap();
+        });
+}
+
 /// A request with the `Host` a proxy would forward, which a URL-based client
 /// derives from the address instead.
 fn get_as(port: u16, host: &str, path: &str, cookie: Option<&str>) -> (u16, String) {

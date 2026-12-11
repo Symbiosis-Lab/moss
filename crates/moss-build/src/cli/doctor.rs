@@ -169,8 +169,14 @@ pub fn run(args: &[String]) -> i32 {
         return 1;
     }
 
-    // One build for every check that reads one.
-    let built = if surface || simplify {
+    // One build for every check that reads one. A preview already serving
+    // this folder owns its build, so doctor reads that build instead of
+    // being refused by it.
+    let served = (surface || simplify).then(|| live_preview(&folder)).flatten();
+    if let Some(url) = &served {
+        eprintln!("Reading the build the preview at {url} serves; stop it to check a fresh build.");
+    }
+    let built = if (surface || simplify) && served.is_none() {
         migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
     } else {
         Ok(())
@@ -181,6 +187,15 @@ pub fn run(args: &[String]) -> i32 {
     let (text, problem) = report(&folder, Checks { math, surface: surface && built.is_ok(), simplify: simplify && built.is_ok() }, json);
     print!("{text}");
     i32::from(problem || built.is_err())
+}
+
+/// The URL of the preview another moss process is serving this folder at.
+fn live_preview(folder: &Path) -> Option<String> {
+    let root = crate::vault_root::VaultRoot::resolve(folder);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    runtime
+        .block_on(crate::ops::serve::ownership::find_live_owner(Path::new(root.as_str())))
+        .map(|owner| owner.url)
 }
 
 pub struct Checks {
@@ -299,7 +314,8 @@ fn print_usage() {
     eprintln!("Usage: moss doctor [<folder>] [--math] [--surface] [--simplify] [--json]");
     eprintln!();
     eprintln!("With no check named, all three run. --surface and --simplify read a build,");
-    eprintln!("so doctor builds the site first. It exits 1 when --surface or --simplify");
+    eprintln!("so doctor builds the site first, or reads the build of a preview already");
+    eprintln!("serving the folder. It exits 1 when --surface or --simplify");
     eprintln!("finds anything, and 0 otherwise: --math only reports.");
     eprintln!();
     eprintln!("--surface reports every classed div in a page (a fact a frontmatter field");
