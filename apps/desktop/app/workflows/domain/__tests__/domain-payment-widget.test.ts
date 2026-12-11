@@ -116,6 +116,7 @@ function makeDefaultOptions(overrides: Partial<PaymentWidgetOptions> = {}): Paym
     onSuccess: vi.fn(),
     onCancel: vi.fn(),
     onError: vi.fn(),
+    onProcessing: vi.fn(),
     ...overrides,
   };
 }
@@ -273,7 +274,7 @@ describe('DomainPaymentWidget', () => {
       expect(container.querySelector('.moss-payment-title')).toBeNull();
     });
 
-    it('shows total price only in the Buy button', async () => {
+    it('names the domain being bought, with its price, on the Buy button', async () => {
       widget = new DomainPaymentWidget(container, defaultOptions);
 
       await vi.waitFor(() => {
@@ -282,7 +283,7 @@ describe('DomainPaymentWidget', () => {
 
       const submitBtn = container.querySelector('.moss-payment-submit') as HTMLButtonElement;
       expect(submitBtn).not.toBeNull();
-      expect(submitBtn.textContent).toContain('Buy for $12.99');
+      expect(submitBtn.textContent?.trim()).toBe('Buy example.com for $12.99');
     });
 
     it('disables spellcheck on text inputs (keeps native autofill hints)', async () => {
@@ -787,6 +788,9 @@ describe('DomainPaymentWidget', () => {
       await vi.waitFor(() => {
         expect(container.textContent).toContain('Your card was declined');
       });
+      // The section locks its search from Buy until the charge settles.
+      expect(defaultOptions.onProcessing).toHaveBeenNthCalledWith(1, true);
+      expect(defaultOptions.onProcessing).toHaveBeenLastCalledWith(false);
     });
 
     // Stripe's deferred-payment integration requires elements.submit() to run
@@ -1543,6 +1547,7 @@ describe('Off-session consent disclosure', () => {
       onSuccess: vi.fn(),
       onCancel: vi.fn(),
       onError: vi.fn(),
+      onProcessing: vi.fn(),
     };
     (commands.isStripeConfigured as Mock).mockResolvedValue(true);
     (commands.getStripePublishableKey as Mock).mockResolvedValue({
