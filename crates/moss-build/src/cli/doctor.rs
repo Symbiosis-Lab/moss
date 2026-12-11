@@ -172,14 +172,12 @@ pub fn run(args: &[String]) -> i32 {
     // One build for every check that reads one. A preview already serving
     // this folder owns its build, so doctor reads that build instead of
     // being refused by it.
-    let served = (surface || simplify).then(|| live_preview(&folder)).flatten();
-    if let Some(url) = &served {
-        eprintln!("Reading the build the preview at {url} serves; stop it to check a fresh build.");
-    }
-    let built = if (surface || simplify) && served.is_none() {
-        migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
-    } else {
+    let built = if !(surface || simplify) {
         Ok(())
+    } else if let Some(url) = live_preview(&folder) {
+        read_served_build(&folder, &url)
+    } else {
+        migrate::headless_build_sealed(&crate::vault_root::VaultRoot::resolve(&folder)).map(drop)
     };
     if let Err(e) = &built {
         eprintln!("Error: the build failed, so surface and simplify were not checked: {e}");
@@ -187,6 +185,17 @@ pub fn run(args: &[String]) -> i32 {
     let (text, problem) = report(&folder, Checks { math, surface: surface && built.is_ok(), simplify: simplify && built.is_ok() }, json);
     print!("{text}");
     i32::from(problem || built.is_err())
+}
+
+/// Accept the preview's last sealed build for the checks. Its output is
+/// readable only once a generation is sealed, so a preview that has not
+/// finished its first build is reported rather than read half-written.
+fn read_served_build(folder: &Path, url: &str) -> Result<(), String> {
+    if !crate::moss_paths::MossPaths::new(folder).has_servable_generation() {
+        return Err(format!("the preview at {url} has not finished its first build; run doctor again once it shows the site"));
+    }
+    eprintln!("Reading the last finished build of the preview at {url}. It may be older than the files if that preview does not watch; stop it to check a fresh build.");
+    Ok(())
 }
 
 /// The URL of the preview another moss process is serving this folder at.
@@ -314,8 +323,8 @@ fn print_usage() {
     eprintln!("Usage: moss doctor [<folder>] [--math] [--surface] [--simplify] [--json]");
     eprintln!();
     eprintln!("With no check named, all three run. --surface and --simplify read a build,");
-    eprintln!("so doctor builds the site first, or reads the build of a preview already");
-    eprintln!("serving the folder. It exits 1 when --surface or --simplify");
+    eprintln!("so doctor builds the site first, or reads the last finished build of a");
+    eprintln!("preview already serving the folder. It exits 1 when --surface or --simplify");
     eprintln!("finds anything, and 0 otherwise: --math only reports.");
     eprintln!();
     eprintln!("--surface reports every classed div in a page (a fact a frontmatter field");

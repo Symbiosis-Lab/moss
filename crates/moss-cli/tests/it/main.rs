@@ -5,6 +5,7 @@
 const OWN_PROCESS: &[&str] = &[
     "folder_build_lock_test",
     "folder_owner_record_test",
+    "serve_watches_by_default_test",
     "standby_takeover_test",
     "stdin_stop_test",
     "sweep_reconcile_test",

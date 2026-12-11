@@ -70,7 +70,7 @@ fn og_image(site: &Path, page: &str) -> String {
 
 /// Wait for one complete build: a sealed generation, then quiet.
 fn spawn_and_settle(site: &Path, moss_home: &Path) -> ServedChild {
-    let child = spawn_served_build(site, moss_home, &["--watch", "--no-plugins"]);
+    let child = spawn_served_build(site, moss_home, &["--no-plugins"]);
     child.wait_for_access_line(Duration::from_secs(60));
     wait_for_line(&child.stderr, "seal+persist", Duration::from_secs(60))
         .unwrap_or_else(|| panic!("the first build never sealed; stderr:\n{}", joined(&child.stderr)));

@@ -27,6 +27,7 @@ All notable changes to moss will be documented here.
 - The gap between a blockquote's rule and its text follows the reader's text size, about 20px at the default English reading size.
 - When you publish or schedule a draft moss filled in a network's own editor, in the app's side panel, the copy is recorded as posted (or scheduled) as soon as the network's editor answers the press, on a network whose plugin declares that answer and has recordings that prove it. Elsewhere nothing changes: the channel still offers Send again, and whether to send again is your call.
 - **BREAKING (`moss-build` API):** `PluginManager::pressed` takes a slice of `Seen` answers and is true when any one of them says the draft is out.
+- `moss build --serve` rebuilds on every change and refreshes the preview, as `--serve --watch` did; `--watch` stays accepted. `--no-watch` serves the build as it is. A `--serve` run now stands by while another moss process serves the folder, saying so on stderr, and takes over when that process stops; with `--no-watch` it refuses instead, as before.
 
 ### Fixed
 

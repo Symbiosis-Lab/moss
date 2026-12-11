@@ -58,7 +58,7 @@ Make a folder with a markdown file in it, then build it:
 ```sh
 mkdir ~/blog && printf '# Hello\n\nMy first page.\n' > ~/blog/index.md
 moss build ~/blog/            # build once
-moss build ~/blog/ --serve    # build and serve a local preview; Ctrl-C stops it
+moss build ~/blog/ --serve    # build, serve a local preview and rebuild on every save; Ctrl-C stops it
 moss list ~/blog/             # inventory every page: kind, URL, title, lang
 moss env production ~/blog/  # choose where this folder publishes: mosspub.com
 moss deploy ~/blog/ --site-id=my-blog --email you@example.com   # signs the folder in, then publishes my-blog.mosspub.page

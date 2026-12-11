@@ -28,8 +28,8 @@ pub fn cli_commands() -> Vec<CliCommandInfo> {
     vec![
         CliCommandInfo {
             name: "build",
-            args: "[<folder>] [--serve [--watch]] [--no-plugins] [--allow-plugins] [--wait-plugins] [--strict] [--json] [--site-url=<url>]",
-            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and --watch, which only works with --serve, rebuilds on every file change and refreshes the preview. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
+            args: "[<folder>] [--serve [--no-watch]] [--no-plugins] [--allow-plugins] [--wait-plugins] [--strict] [--json] [--site-url=<url>]",
+            description: "Build the site with plugins. With no folder, builds the site containing the current directory, as `moss versions` finds it. --serve starts a local preview server when the build finishes, on port 8080 or the next free port (there is no --port flag; set MOSS_PREVIEW_PORT_BASE=<port> to start the search elsewhere), and rebuilds on every file change and refreshes the preview, unless --no-watch serves the build as it is. While another moss process serves the folder, --serve stands by and takes over when that process stops; --no-watch refuses instead. Use --no-plugins for fast CI/CD builds. --json ends with one JSON object on stdout whose `output` is the absolute path of the generation the build wrote, the folder to inspect or upload; progress stays on stderr. A plugin that came with the folder and was never allowed in the moss app is refused unless --allow-plugins is passed. --strict exits 1 if the build reported any problems (they are printed to stderr and summarized as `moss: N problems …`); without it a build with warnings still exits 0.",
         },
         CliCommandInfo {
             name: "publish",
@@ -641,13 +641,12 @@ mod tests {
         assert!(text.contains("--strict"), "flags missing from usage: {text}");
     }
 
-    /// `--watch` is refused without `--serve` (the refresh it drives goes out
-    /// through the preview server), so the usage must not offer it alone.
+    /// `--no-watch` only means something with `--serve`, so the usage nests it there.
     #[test]
-    fn build_help_nests_watch_under_serve() {
+    fn build_help_nests_no_watch_under_serve() {
         let text = help_for("build").expect("build is not self-handled");
-        assert!(text.contains("[--serve [--watch]]"), "usage offers --watch on its own: {text}");
-        assert!(text.contains("--watch, which only works with --serve"), "help does not say --watch needs --serve: {text}");
+        assert!(text.contains("[--serve [--no-watch]]"), "usage offers --no-watch on its own: {text}");
+        assert!(text.contains("unless --no-watch serves the build as it is"), "help does not explain --no-watch: {text}");
     }
 
     /// `--serve` has no port flag; the help must say how to move the start.
