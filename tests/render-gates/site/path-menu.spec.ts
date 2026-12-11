@@ -3,14 +3,16 @@
  *
  * Which rows a panel has is asked of the script in path-menu.test.ts and of the
  * build in folder_index_test.rs. This asks a real engine what opening, focus
- * and the plain link do, in both bars.
+ * and the plain link do, in the header at rest and in the row it returns as.
  */
 import { test, expect, type Locator, type Page } from "../../support/browser-test";
 import { gatePort } from "../../../playwright/gate-ports";
 
-type Bar = "header" | "bar";
-const TRAIL: Record<Bar, string> = { header: ".nav-left", bar: ".moss-nav-island-trail" };
-const PANEL: Record<Bar, string> = { header: ".moss-breadcrumb-menu", bar: '[data-island-menu="levels"]' };
+/** The header at rest, or the same header returned as a row on scroll up:
+ *  one trail and one set of panels, in two states. */
+type Bar = "header" | "row";
+const TRAIL: Record<Bar, string> = { header: ".nav-left", row: "body > header .nav-left" };
+const PANEL: Record<Bar, string> = { header: ".moss-breadcrumb-menu", row: ".moss-breadcrumb-menu" };
 
 const word = (page: Page, bar: Bar, name: string): Locator =>
   page.locator(`${TRAIL[bar]} a.breadcrumb-segment`, { hasText: name });
@@ -33,7 +35,7 @@ async function visit(page: Page, path: string, bar: Bar): Promise<void> {
   if (bar === "header") return;
   await scrollTo(page, 900);
   await scrollTo(page, 500);
-  await expect(page.locator(".moss-nav-island")).toHaveAttribute("data-shown", "true");
+  await expect(page.locator("body > header")).toHaveAttribute("data-row", "shown");
 }
 
 /** The site paths a page's listing links to, in order, each once. */
@@ -50,7 +52,7 @@ const hrefs = (rows: Locator): Promise<(string | null)[]> =>
   rows.evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
 
 for (const width of [390, 1280]) {
-  for (const bar of ["header", "bar"] as const) {
+  for (const bar of ["header", "row"] as const) {
     test.describe(`${bar} at ${width}`, () => {
       test.use({ viewport: { width, height: 700 } });
 
@@ -148,9 +150,12 @@ for (const width of [390, 1280]) {
         await visit(page, "/guide/write/forms/request/", bar);
         const menu = panel(page, bar);
         await page.locator(`${TRAIL[bar]} > button`).click();
-        await expect(menu.locator("a").first()).toHaveText("Guide");
+        // In the row the page's word keeps its floor, so the name folds too, as the first row.
+        if (bar === "row") await expect(menu.locator("a").first()).toHaveText("The Harbour Handbook");
+        const guideLink = menu.locator("a", { hasText: /^Guide$/ });
+        await expect(guideLink).toBeVisible();
         await expect(menu.locator("[aria-expanded]")).toHaveCount(0);
-        await menu.locator("a").first().click();
+        await guideLink.click();
         await page.waitForURL("**/guide/");
       });
     });
@@ -188,33 +193,34 @@ test("without scripts a word is its link", async ({ holder, baseURL }) => {
   await context.close();
 });
 
-test("a page with a path has the bar, with no sections button where there is nothing to list", async ({ page }) => {
+test("a page with a path has the row, with no contents button where there is nothing to list", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 });
-  await visit(page, "/guide/hosting/", "bar");
-  const bar = page.locator(".moss-nav-island-bar");
-  await expect(bar).toBeVisible();
-  await expect(bar.locator("[aria-current=page]")).toHaveText("Hosting");
-  await expect(page.locator(".moss-nav-island-sections")).toHaveCount(0);
+  await visit(page, "/guide/hosting/", "row");
+  const row = page.locator("body > header > .main-nav");
+  await expect(row).toBeVisible();
+  await expect(row.locator("[aria-current=page]")).toHaveText("Hosting");
+  await expect(page.locator(".moss-nav-island-sections")).toBeHidden();
   await scrollTo(page, 900);
-  await expect(page.locator(".moss-nav-island")).toHaveAttribute("data-shown", "false");
+  await expect(page.locator("body > header")).toHaveAttribute("data-row", "hidden");
 
-  await visit(page, "/guide/long/", "bar");
+  await visit(page, "/guide/long/", "row");
   await expect(page.locator(".moss-nav-island-sections")).toBeVisible();
 
   await page.goto("/guide/bare/");
   await scrollTo(page, 900);
   await scrollTo(page, 500);
-  await expect(page.locator(".moss-nav-island, header")).toHaveCount(0);
+  await expect(page.locator("header")).toHaveCount(0);
 });
 
-test("the bar stands on the column where margin notes move it", async ({ page }) => {
+test("the row stands on the column where margin notes move it", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
-  await visit(page, "/guide/unlisted/", "bar");
-  const edges = (selector: string) =>
-    page.locator(selector).evaluate((e) => [e.getBoundingClientRect().left, e.getBoundingClientRect().right].map(Math.round));
-  const column = await edges("header .nav-content");
+  await page.goto("/guide/unlisted/");
+  const edges = () =>
+    page.locator("body > header .nav-content").evaluate((e) => [e.getBoundingClientRect().left, e.getBoundingClientRect().right].map(Math.round));
+  const column = await edges();
   expect(column[0] + column[1], "the note moved the column").toBeLessThan(1280 - 20);
-  expect(await edges(".moss-nav-island-bar")).toEqual(column);
+  await visit(page, "/guide/unlisted/", "row");
+  expect(await edges()).toEqual(column);
 });
 
 test("a press waits for the list of folders, and follows the link when it does not come", async ({ page }) => {

@@ -372,8 +372,8 @@ impl<'a> TrailRule<'a> {
         self.enabled(page, force, false)
     }
 
-    /// Whether the floating island draws `page`'s path: `breadcrumb: label`
-    /// swaps only the header's trail for a parent link, so the island keeps it.
+    /// Whether the path menu offers `page`'s path: `breadcrumb: label`
+    /// swaps only the header's trail for a parent link, so the menu keeps it.
     pub fn island_shows<P: SitePage>(&self, page: &P, force: bool) -> bool {
         self.enabled(page, force, true)
     }
@@ -392,11 +392,6 @@ impl<'a> TrailRule<'a> {
     /// [`breadcrumb_segments`] for a caller that asks about many pages.
     pub fn segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
         self.shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
-    }
-
-    /// The path the island draws, by [`Self::island_shows`].
-    pub fn island_segments<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str, force: bool) -> Option<Vec<BreadcrumbSegment>> {
-        self.island_shows(page, force).then(|| self.trail(page, pages, site_title)).flatten()
     }
 
     fn trail<P: SitePage>(&self, page: &P, pages: &[P], site_title: &str) -> Option<Vec<BreadcrumbSegment>> {
@@ -556,13 +551,23 @@ pub fn fold_more_fragment(class: &str, more_label: &str) -> String {
     )
 }
 
+/// Where the trail draws the current page's crumb.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CurrentCrumb {
+    /// Not at all: the page's own `<h1>` says where the reader is.
+    Skipped,
+    /// Only in the returning row, where the page's title has scrolled away.
+    Row,
+    /// Always, for a page whose own title is hidden.
+    Shown,
+}
+
 /// What the masthead's trail is drawn around.
 pub struct TrailMarkup<'a> {
     /// Where the site name links, compared with each segment's address.
     pub home_path: &'a str,
     pub logo_html: &'a str,
-    /// Draw the current page's crumb, for a page whose own title is hidden.
-    pub current_visible: bool,
+    pub current: CurrentCrumb,
     /// Editor preview: name the field that toggles the trail.
     pub source_fm: bool,
     pub lang: Language,
@@ -570,8 +575,8 @@ pub struct TrailMarkup<'a> {
 
 /// The masthead's `.nav-left` for a non-empty trail.
 ///
-/// The current page's crumb is skipped unless `current_visible`: the page's
-/// own `<h1>` already says where the reader is. A folder segment's label is in
+/// The current page's crumb is drawn as `current` says; a row-only crumb
+/// carries `data-row-word`, which the stylesheet hides at the top. A folder segment's label is in
 /// its own `<span>`, which clips with an ellipsis, so the `<a>`'s hint can
 /// paint outside it; its full text is in `data-hint-label`, which the theme
 /// script turns into a tooltip only while the label is cut off. Every crumb
@@ -581,12 +586,15 @@ pub fn trail_html(segments: &[BreadcrumbSegment], m: &TrailMarkup<'_>) -> String
     let mut parts = Vec::new();
     for segment in segments {
         if segment.is_current {
-            if m.current_visible {
-                parts.push(format!(
-                    r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page" data-trail-crumb><span class="breadcrumb-label">{}</span></span>"#,
-                    segment.title
-                ));
-            }
+            let row_word = match m.current {
+                CurrentCrumb::Skipped => continue,
+                CurrentCrumb::Row => " data-row-word",
+                CurrentCrumb::Shown => "",
+            };
+            parts.push(format!(
+                r#"<span class="breadcrumb-segment breadcrumb-current" aria-current="page" data-trail-crumb{row_word}><span class="breadcrumb-label">{}</span></span>"#,
+                segment.title
+            ));
             continue;
         }
         let is_home = segment.url == m.home_path;

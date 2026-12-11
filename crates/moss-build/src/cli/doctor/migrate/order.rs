@@ -123,9 +123,33 @@ pub fn plan_config(config_text: &str) -> Result<Option<String>, String> {
     crate::infra::toml_rewrite::apply_changes(config_text, &table).map(Some)
 }
 
+/// The config text with `[site] header_scroll = "hide"` written as
+/// `floating_nav = true`, the one key for a header that returns on scroll up,
+/// or `None` when it has no such value.
+pub fn plan_header_scroll(config_text: &str) -> Result<Option<String>, String> {
+    let mut table: toml::Table = toml::from_str(config_text).map_err(|e| format!("could not read .moss/config.toml: {e}"))?;
+    let Some(site) = table.get_mut("site").and_then(toml::Value::as_table_mut) else { return Ok(None) };
+    if site.get("header_scroll").and_then(toml::Value::as_str) != Some("hide") {
+        return Ok(None);
+    }
+    site.remove("header_scroll");
+    site.insert("floating_nav".to_string(), toml::Value::Boolean(true));
+    crate::infra::toml_rewrite::apply_changes(config_text, &table).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn header_scroll_hide_becomes_floating_nav_once_and_keeps_comments() {
+        let before = "# my site\n[site]\nname = \"A\" # the name\nheader_scroll = \"hide\"\nfloating_nav = false\n";
+        let after = plan_header_scroll(before).unwrap().expect("a change");
+        assert!(after.contains("# my site") && after.contains("# the name"), "{after}");
+        assert!(!after.contains("header_scroll") && after.contains("floating_nav = true"), "{after}");
+        assert_eq!(plan_header_scroll(&after).unwrap(), None, "a second run changes nothing");
+        assert_eq!(plan_header_scroll("[site]\nheader_scroll = \"sticky\"\n").unwrap(), None);
+    }
 
     fn page(text: &str) -> String {
         rewrite(text).unwrap()

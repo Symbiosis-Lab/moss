@@ -25,7 +25,6 @@ heading-anchor
 footnote-target
 share-card
 notebook-loads
-nav-island
 edge-clamp
 vertical-nav-chrome
 iframe-open-url
@@ -163,3 +162,7 @@ masonry-listing
 touch-targets:footer-listing
 nav-menu-sheet
 touch-targets:nav-theme
+header-scroll:hostile
+header-scroll:en
+header-scroll:de
+header-scroll:zh-hans

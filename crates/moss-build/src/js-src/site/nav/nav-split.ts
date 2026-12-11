@@ -185,6 +185,9 @@ export function initNavSplit(): void {
   const trail = navLeft.querySelector(".breadcrumb-segment") !== null;
 
   function layout(): void {
+    // The row (header-row.ts) lays the header out itself; a split measured
+    // in it would outlive it. The header's return to rest re-runs this.
+    if (navContent!.closest("header[data-row]")) return;
     const vertical = isVertical(navContent!);
     const size = (el: HTMLElement) => inlineSize(el, vertical);
     // Read at each call: tightening the phone gaps changes it.
@@ -249,6 +252,7 @@ export function initNavSplit(): void {
     stack.add(() => ro.disconnect());
   }
   on(window, "resize", () => layout(), { passive: true });
+  on(document, "moss-header-rest", () => layout());
   document.fonts?.ready.then(() => layout()).catch(() => {});
 
   layout();

@@ -56,7 +56,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `hard_line_breaks` | bool | `true` | A single line break in Markdown renders as a line break, as in Obsidian. false restores CommonMark's soft wrap. |
 | `heading_anchors` | bool | `true` | `false` leaves the permalink mark off every heading on every page. By default every section heading carries it; a `:::grid` cell's heading only when its id is named (`### Setup {#setup}`). Heading ids are written either way. |
 | `header` | string | `brand` | Header layout: "brand" shows the site name first; "nav" shows the link list first, opening with a Home link. |
-| `header_scroll` | string | `static` | Whether the header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays; "hide" stays, slides out of view once the reader scrolls down past it and slides back on any scroll up. Without JavaScript or under reduced motion "hide" is "sticky". Ignored when `header` is "none". |
+| `header_scroll` | string | `static` | Whether the whole header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays. For a header that returns as a row on scroll up, set `floating_nav = true`. Ignored when `header` is "none". |
 | `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
 | `lang` | string | unset | Language of the default edition, published at `/`. Unset, it is detected from the pages. |
 | `license` | string | unset | The licence of the edition, stated on every page of an archival copy and in its source README. |

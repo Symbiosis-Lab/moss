@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT = fileURLToPath(new URL('../render-gates.sh', import.meta.url));
 const ROOT = path.dirname(path.dirname(SCRIPT));
 const SERIAL = ['marquee', 'places-explorer-ring', 'browser-editor', 'focus-point', 'address-bar'];
-const SPREAD = ['nav-island', 'edge-clamp', 'comments-cascade', 'map-tiles', 'figure-grid', 'hero-slide'];
+const SPREAD = ['vertical-nav-chrome', 'edge-clamp', 'comments-cascade', 'map-tiles', 'figure-grid', 'hero-slide'];
 
 function setup(red = '', sleep = '0.3') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-gates-jobs-'));
@@ -74,10 +74,10 @@ test('a MOSS_BIN relative to the repository reaches the gates absolute, since th
 });
 
 test('a red gate turns the run red and is named', () => {
-  const { status, stdout } = run(['--jobs', '2', 'nav-island', 'edge-clamp'], {}, 'edge-clamp');
+  const { status, stdout } = run(['--jobs', '2', 'vertical-nav-chrome', 'edge-clamp'], {}, 'edge-clamp');
   assert.equal(status, 1);
   assert.match(stdout, /^RED edge-clamp$/m);
-  assert.doesNotMatch(stdout, /^RED nav-island$/m);
+  assert.doesNotMatch(stdout, /^RED vertical-nav-chrome$/m);
 });
 
 test('inside a slot, --jobs above 1 without a declared grant is refused', () => {
@@ -122,7 +122,7 @@ test('RENDER_GATES_MEM_GB, by default half the machine, caps --jobs N and sizes 
   assert.match(run(['--jobs', 'auto', ...SPREAD], { RENDER_GATES_MEM_GB: '19' }).stdout, /on 6 lanes/);
   const auto = run(['--jobs', 'auto', ...SPREAD], { RENDER_GATES_MEM_GB: '11' });
   assert.match(auto.stdout, /on 2 lanes/);
-  const unset = run(['--jobs', '100000', 'nav-island'], { RENDER_GATES_MEM_GB: '' });
+  const unset = run(['--jobs', '100000', 'vertical-nav-chrome'], { RENDER_GATES_MEM_GB: '' });
   assert.match(unset.stderr, /running \d+$/m, 'with no memory set, half the machine caps --jobs N');
 });
 
@@ -131,50 +131,50 @@ test('--jobs auto takes no more lanes than CPUs', () => {
 });
 
 test('a fractional grant sizes workers like its whole part', () => {
-  const { status, events } = run(['nav-island'], { RENDER_GATES_MEM_GB: '5.5' });
+  const { status, events } = run(['vertical-nav-chrome'], { RENDER_GATES_MEM_GB: '5.5' });
   assert.equal(status, 0);
-  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['nav-island:2']);
+  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['vertical-nav-chrome:2']);
 });
 
 test('one lane runs the gates in order with a capped worker count', () => {
-  const { status, events } = run(['nav-island', 'edge-clamp']);
+  const { status, events } = run(['vertical-nav-chrome', 'edge-clamp']);
   assert.equal(status, 0);
   assert.equal(peak(events), 1);
-  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['nav-island:4', 'edge-clamp:4']);
+  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['vertical-nav-chrome:4', 'edge-clamp:4']);
 });
 
 test('a grant of one lane runs one browser, whatever --jobs asks', () => {
   for (const args of [['--jobs', '4'], []]) {
-    const { status, events } = run([...args, 'nav-island', 'marquee'], { RENDER_GATES_MEM_GB: '2' });
+    const { status, events } = run([...args, 'vertical-nav-chrome', 'marquee'], { RENDER_GATES_MEM_GB: '2' });
     assert.equal(status, 0);
-    assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['nav-island:1', 'marquee:1'], args.join(' '));
+    assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['vertical-nav-chrome:1', 'marquee:1'], args.join(' '));
   }
 });
 
 test('the grant sizes a gate run alone by worker, apart from the lanes', () => {
-  const { status, events } = run(['nav-island'], { RENDER_GATES_MEM_GB: '8' });
+  const { status, events } = run(['vertical-nav-chrome'], { RENDER_GATES_MEM_GB: '8' });
   assert.equal(status, 0);
-  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['nav-island:4']);
+  assert.deepEqual(events.filter(([k]) => k === 'start').map(([, g, w]) => `${g}:${w}`), ['vertical-nav-chrome:4']);
 });
 
 test('the pool starts the gates the last run timed longest first', () => {
   const s = setup();
-  fs.writeFileSync(s.env.RENDER_GATES_TIMES, 'nav-island\t10\nedge-clamp\t50\nmap-tiles\t30\n');
-  const r = spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'nav-island', 'map-tiles', 'figure-grid', 'edge-clamp'], { encoding: 'utf8', env: s.env });
+  fs.writeFileSync(s.env.RENDER_GATES_TIMES, 'vertical-nav-chrome\t10\nedge-clamp\t50\nmap-tiles\t30\n');
+  const r = spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'vertical-nav-chrome', 'map-tiles', 'figure-grid', 'edge-clamp'], { encoding: 'utf8', env: s.env });
   const queue = fs.readFileSync(path.join(r.stdout.match(/logs in (\S+)/)[1], 'queue'), 'utf8').trim().split('\n');
   s.done();
-  assert.deepEqual(queue, ['figure-grid', 'edge-clamp', 'map-tiles', 'nav-island'], 'an untimed gate counts 60 s');
+  assert.deepEqual(queue, ['figure-grid', 'edge-clamp', 'map-tiles', 'vertical-nav-chrome'], 'an untimed gate counts 60 s');
 });
 
 test('a lane killed outright still leaves every gate named and the run summed up', () => {
   const s = setup();
-  const r = spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'nav-island', 'edge-clamp', 'map-tiles', 'figure-grid'], { encoding: 'utf8', env: { ...s.env, KILL_LANE: 'nav-island' } });
+  const r = spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'vertical-nav-chrome', 'edge-clamp', 'map-tiles', 'figure-grid'], { encoding: 'utf8', env: { ...s.env, KILL_LANE: 'vertical-nav-chrome' } });
   const times = fs.existsSync(s.env.RENDER_GATES_TIMES) ? fs.readFileSync(s.env.RENDER_GATES_TIMES, 'utf8') : '';
   s.done();
   assert.equal(r.status, 1);
-  assert.match(r.stdout, /^RED nav-island$/m);
+  assert.match(r.stdout, /^RED vertical-nav-chrome$/m);
   assert.match(r.stdout, /── \d+ ran in/, 'the run printed its summary');
-  assert.doesNotMatch(times, /^nav-island\t/m, 'a gate with no result records no time');
+  assert.doesNotMatch(times, /^vertical-nav-chrome\t/m, 'a gate with no result records no time');
   assert.doesNotMatch(r.stderr, /No such file/);
   for (const g of ['edge-clamp', 'map-tiles', 'figure-grid']) {
     const named = new RegExp(`^RED ${g}$`, 'm').test(r.stdout), timed = new RegExp(`^${g}\t`, 'm').test(times);
@@ -182,7 +182,7 @@ test('a lane killed outright still leaves every gate named and the run summed up
   }
 });
 
-for (const [phase, gates] of [['the pool', ['nav-island', 'edge-clamp']], ['the timing gates', ['marquee']]]) {
+for (const [phase, gates] of [['the pool', ['vertical-nav-chrome', 'edge-clamp']], ['the timing gates', ['marquee']]]) {
   test(`an interrupt during ${phase} ends every Playwright it started`, async () => {
     const s = setup('', '30');
     const child = spawn('/bin/bash', [SCRIPT, '--jobs', '2', ...gates], { env: s.env, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -212,9 +212,9 @@ test('each run keeps its logs in a folder of its own and deletes nothing else', 
   const logs = s.env.RENDER_GATES_LOGS;
   fs.mkdirSync(logs, { recursive: true });
   fs.writeFileSync(path.join(logs, 'keep'), '');
-  const folder = () => spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'nav-island'], { encoding: 'utf8', env: s.env }).stdout.match(/logs in (\S+)/)[1];
+  const folder = () => spawnSync('/bin/bash', [SCRIPT, '--jobs', '2', 'vertical-nav-chrome'], { encoding: 'utf8', env: s.env }).stdout.match(/logs in (\S+)/)[1];
   const [a, b] = [folder(), folder()];
-  const kept = fs.existsSync(path.join(logs, 'keep')) && fs.existsSync(path.join(a, 'nav-island.result'));
+  const kept = fs.existsSync(path.join(logs, 'keep')) && fs.existsSync(path.join(a, 'vertical-nav-chrome.result'));
   s.done();
   assert.notEqual(a, b);
   assert.ok(kept, 'a later run deleted an earlier one, or a file of the caller');
@@ -224,7 +224,7 @@ test('a serial run never asks how much memory the machine has', () => {
   const s = setup();
   const asked = path.join(s.dir, 'asked');
   fs.writeFileSync(path.join(s.dir, 'sysctl'), `#!/bin/sh\ntouch "${asked}"\nexit 1\n`, { mode: 0o755 });
-  const r = spawnSync('/bin/bash', [SCRIPT, 'nav-island'], { encoding: 'utf8', env: { ...s.env, RENDER_GATES_MEM_GB: '' } });
+  const r = spawnSync('/bin/bash', [SCRIPT, 'vertical-nav-chrome'], { encoding: 'utf8', env: { ...s.env, RENDER_GATES_MEM_GB: '' } });
   const wasAsked = fs.existsSync(asked);
   s.done();
   assert.equal(r.status, 0, r.stderr);

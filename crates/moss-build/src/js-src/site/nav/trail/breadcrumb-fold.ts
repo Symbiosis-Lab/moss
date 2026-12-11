@@ -1,21 +1,15 @@
 /**
- * breadcrumb-fold.ts — ONE folding behaviour for both breadcrumb trails.
+ * breadcrumb-fold.ts — how a breadcrumb trail folds.
  *
- * The floating island and the masthead show the same trail and
- * used to shrink it two different ways: the island folded whole ancestors
- * into a `…` button, the masthead ellipsised every middle segment down to an
- * unreadable stub ("獎.. / 寫.. / 第.."). The fold is the better answer —
- * half an ancestor name tells the reader nothing — so the algorithm moved
- * here and both bars consume it. `nav-island.ts` and `masthead-fold.ts` own
- * their trails' wiring (reveal, panels' mutual exclusion, teardown); this
- * module owns the decisions they must not be allowed to make differently:
- * what folds, in what order, at what floor, and where a panel lands.
+ * Middle segments fit whole or fold whole into a `…` button: half an
+ * ancestor name tells the reader nothing. `masthead-fold.ts` owns the
+ * trail's wiring (panels, teardown); this module owns the decisions: what
+ * folds, in what order, at what floor, and where a panel lands.
  *
  * The pure half is {@link foldPlan}, which takes measurements and returns a
- * decision. It is exported so it can be tested without a browser: the
- * *measuring* is the engine's job, the *decision* made from it is ours.
- * The geometry only an engine can answer — that a row never wraps and never
- * overflows — is asserted in tests/render-gates/site/nav-island.spec.ts.
+ * decision, so it can be tested without a browser. The geometry only an
+ * engine can answer — that the row never wraps and never overflows — is
+ * asserted by the header-scroll and path-menu render gates.
  */
 
 import { isVertical } from "../../writing-mode";
@@ -36,8 +30,8 @@ const SLACK = 1;
  * - this one decides **when to fold**. Squeeze the last crumb to seven
  *   characters before dropping an ancestor; below that, drop the ancestor
  *   instead.
- * - the `min-width` CSS puts on that crumb (3em on the island's current
- *   crumb, 5em/3em on the masthead's parent segment) is the **hard clamp**.
+ * - the `min-width` CSS puts on that crumb (5em/3em on the masthead's parent
+ *   segment) is the **hard clamp**.
  *   When every ancestor has already folded there is nothing left to drop, so
  *   the crumb takes whatever room is left, and the clamp is the point at
  *   which it stops shrinking and the row simply cannot get narrower.
@@ -53,9 +47,10 @@ export const FOLD_FLOOR_EM = 7;
  * Decide which ancestors have to fold.
  *
  * `widths` is every crumb's natural width, in trail order. The first entry is
- * the site name and the last is the trail's final crumb (the current page on
- * the island, the parent page on the masthead — which skips the current
- * page); both always survive — they are the two ends of "where am I".
+ * the site name and the last is the trail's final crumb (the parent page on
+ * the masthead, which skips the current page; the page itself in the row);
+ * both survive — they are the two ends of "where am I" — except that in the
+ * row the name folds last.
  * Everything between is foldable, and is sacrificed **left to right**:
  * `第一屆` locates a reader better than `年鑑` does, so the ancestor nearest
  * them is the last to go.
@@ -77,6 +72,7 @@ export const FOLD_FLOOR_EM = 7;
  * @param currentFloor  narrowest the last crumb is still worth showing at —
  *                      see `FOLD_FLOOR_EM`, which is not the same number as
  *                      the CSS clamp that stops it shrinking
+ * @param foldName      the first crumb, the site's name, may fold last
  */
 export function foldPlan(
   widths: number[],
@@ -84,6 +80,7 @@ export function foldPlan(
   more: number,
   available: number,
   currentFloor = 0,
+  foldName = false,
 ): number[] {
   const last = widths.length - 1;
   /** Narrowest the row can be with `hidden` folded and the last crumb squeezed. */
@@ -109,6 +106,9 @@ export function foldPlan(
     hidden.add(i);
     if (rowWidth(hidden) <= available + SLACK) break;
   }
+  // The row's last word is the page itself: below its floor the site's name
+  // goes into the `…` too, as its first row.
+  if (foldName && rowWidth(hidden) > available + SLACK) hidden.add(0);
   return [...hidden].sort((a, b) => a - b);
 }
 
@@ -170,11 +170,9 @@ export function naturalWidth(el: HTMLElement): number {
  *
  * `offsetWidth`/`offsetHeight` stop at the border, so a `/` measured that way
  * reads 4px when it occupies 11 to 14 — `.breadcrumb-separator` carries
- * `margin: 0 0.35em`, dropping to `0.25em` below 32rem, which at the island's
- * 14px is 9.8px or 7px of margin per separator. The fold plan charged none of
- * it, so it concluded a row fit and the row then overflowed by however many
- * separators were on it. Measure, do not restate: the margin changes with the
- * viewport.
+ * `margin: 0 0.35em`, dropping to `0.25em` below 32rem; a plan that charges
+ * none of it overflows by that much per separator. Measure, do not restate:
+ * the margin changes with the viewport.
  */
 export function outerWidth(el: HTMLElement): number {
   return inlineExtent(el) + inlineMarginExtent(el);
@@ -195,10 +193,11 @@ export interface FoldParts {
    * on the masthead, unhiding first changes what the flex line allocates to
    * `.nav-left` (a folded trail can pull `.nav-right` back onto row 1), so a
    * width read after unhiding answers a layout that no longer exists once
-   * the fold is re-applied — which oscillates. The island's bar is fixed
-   * width, so for it the order is merely harmless.
+   * the fold is re-applied — which oscillates.
    */
   available: () => number;
+  /** The site's name may fold too, when the last word is the page's. */
+  foldName?: boolean;
 }
 
 /**
@@ -245,7 +244,7 @@ export function applyFold(parts: FoldParts): void {
     parseFloat(style.minWidth) || 0,
   );
 
-  const folded = foldPlan(widths, separator, moreWidth, available, floor);
+  const folded = foldPlan(widths, separator, moreWidth, available, floor, parts.foldName);
 
   folded.forEach((i) => {
     crumbs[i].hidden = true;
@@ -294,18 +293,16 @@ const PANEL_GAP = 6;
  * whatever opened it, then pulled back so it stays inside that bar's width.
  *
  * Both coordinates are resolved against the panel's CONTAINING BLOCK, which is
- * not the bar: panels are siblings of the trail (on the island because the bar
- * clips its overflow; on the masthead because `.nav-left` does), so their
- * containing block is the wrapper around both. That gap is why BOTH axes are
+ * not the bar: panels are siblings of the trail (because `.nav-left` clips its
+ * overflow), so their containing block is the wrapper around both. That gap is why BOTH axes are
  * measured here rather than left to CSS —
  *
  * - horizontally, offsetting from the bar put the panel nowhere near the
  *   control that opened it on every viewport where the two boxes differ;
  * - vertically, site.css's `top: calc(100% + 6px)` is 100% of the CONTAINING
- *   BLOCK. On the island that is the bar, near enough. On the masthead it is
- *   `.nav-content` — the whole header, both rows — so on a phone the folded
- *   levels opened a row and a half below the `…` that opened them, floating
- *   over the article's cover image.
+ *   BLOCK. On the masthead that is `.nav-content`, the whole header, both
+ *   rows, so on a phone CSS alone opens the folded levels a row and a half
+ *   below the `…` that opened them.
  *
  * The CSS `top` stays as the pre-placement resting value; from the first open
  * onward this is authoritative.

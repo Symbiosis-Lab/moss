@@ -1614,7 +1614,7 @@ fn make_test_vars(has_sidebar_layout: bool) -> ShellVars {
         navigation: "".to_string(),
         has_header: true,
         bare: false,
-        nav_island: String::new(),
+        bare_nav: String::new(),
         homepage_content: "".to_string(),
         latest_list: None,
         latest_sidebar: None,
@@ -1883,30 +1883,13 @@ fn template_marks_series_nav_as_source_none_in_preview_mode() {
 }
 
 #[test]
-fn template_marks_main_nav_and_nav_island_as_source_none_in_preview_mode() {
-    // The floating nav island is emitted before <header> and contains a
-    // <nav> of its own, so it comes first in the document. Both it and the
-    // main nav are chrome; marking whichever <nav> happens to be first left
-    // the main nav unmarked whenever the island was on.
+fn template_marks_main_nav_as_source_none_in_preview_mode() {
     let processor = ShellProcessor::new();
     let mut vars = make_test_vars(false);
     vars.body_attrs = " data-moss-preview".to_string();
     vars.navigation = "<a href=\"/\">Home</a>".to_string();
-    vars.nav_island = concat!(
-        r#"<div class="moss-nav-island"><div class="moss-nav-island-bar">"#,
-        r#"<nav class="moss-nav-island-trail" aria-label="Breadcrumb"></nav>"#,
-        r#"</div></div>"#,
-    )
-    .to_string();
     let result = processor.process(ShellType::Article, vars);
-    assert!(
-        result.contains(r#"<nav data-source-none class="main-nav container">"#),
-        "main nav must carry data-source-none when the nav island is on"
-    );
-    assert!(
-        result.contains(r#"<div class="moss-nav-island" data-source-none>"#),
-        "the nav island must carry data-source-none"
-    );
+    assert!(result.contains(r#"<nav data-source-none class="main-nav container">"#), "{result}");
 }
 
 /// Pagefind indexes the page body, so the skip link's "Skip to content" text
@@ -2943,7 +2926,7 @@ fn test_template_includes_colophon_text_placeholder() {
 #[test]
 fn test_template_skip_link_is_first_in_body_and_localized() {
     // Skip link (WCAG 2.4.1): must be the very first thing after
-    // <body ...>, before {nav_island}, and localized rather than
+    // <body ...>, before {bare_nav}, and localized rather than
     // hardcoded — same reasoning as the colophon text above.
     let body_open = SHELL_TEMPLATE
         .find("<body")

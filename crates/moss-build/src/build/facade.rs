@@ -438,9 +438,8 @@ pub struct PageFingerprints {
     pub plain: bool,
 }
 
-/// What a page's own render takes from a site setting that may change without
-/// a full render (`inputs::FINGERPRINTED_KEYS`), decided for that page. Folded
-/// into its facade, so a toggle re-renders exactly the pages whose answer moved.
+/// What a page's own render takes from site settings, decided for that page
+/// and folded into its facade.
 #[derive(Debug, Clone, Default)]
 pub struct ShellFacts {
     /// `render::page_chrome::has_path_menu`.

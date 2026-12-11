@@ -41,7 +41,7 @@ cd "$(dirname "$0")/.."
 
 # Every gate whose config, spec, helper, or a playwright/vite.*-harness.config.ts
 # named in its `webServer.command` reads MOSS_BIN or calls buildScratchSite.
-# nav-island and edge-clamp build no scratch SITE — they serve a static vite
+# edge-clamp and vertical-nav-chrome build no scratch SITE — they serve a static vite
 # harness — but that harness execs MOSS_BIN itself for its token table
 # (`moss-cli describe --json`), so both belong here rather than in
 # GATES_NOBUILD; same for vertical-nav-chrome, which serves the production
@@ -107,7 +107,6 @@ GATES_BUILD=(
   margin-notes
   share-card
   notebook-loads
-  nav-island
   contents-ruler
   contents-lens
   header-none

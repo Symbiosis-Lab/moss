@@ -2653,238 +2653,6 @@ fn test_search_button_label_is_localized() {
 }
 
 // =========================================================================
-// Floating nav island
-//
-// The island is a SECOND object, not the masthead re-pinned. These tests pin
-// the two properties that make that claim checkable from the emitted text:
-// it reuses the masthead's breadcrumb classes exactly, and it ends where the
-// masthead stops — on the current page. Everything about how it behaves
-// (reveal, folding, panels) is measured, so it is tested in the render gate
-// (tests/render-gates/site/nav-island.spec.ts) and in
-// crates/moss-build/src/js-src/site/__tests__/nav-island.test.ts, not here.
-// =========================================================================
-
-/// Build the island for a page at `posts/hello/index.html` on a 3-level site.
-fn island_for_deep_page() -> String {
-    let documents = vec![
-        make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On)),
-        make_doc_with_breadcrumb("posts/index.html", "Posts", None),
-        make_doc_with_breadcrumb("posts/hello/index.html", "Hello World", None),
-    ];
-    let doc = &documents[2];
-    let segments = breadcrumb_segments(doc, &documents, "My Site", true, false).unwrap();
-    NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some(doc.url_path.as_str()),
-        crate::i18n::Language::En,
-        true,
-    )
-    .with_breadcrumb(segments, false)
-    .generate_nav_island()
-}
-
-#[test]
-fn island_trail_reuses_the_mastheads_breadcrumb_classes() {
-    // "Looks the same as the nav bar" is a property someone has to
-    // maintain by eye if the two are separate markup. Sharing the classes makes
-    // it true by construction.
-    let island = island_for_deep_page();
-    assert!(island.contains(r#"class="site-name""#), "got: {island}");
-    assert!(island.contains(r#"class="breadcrumb-segment""#), "got: {island}");
-    assert!(island.contains(r#"<span class="breadcrumb-label">Posts</span>"#), "got: {island}");
-    assert!(island.contains(r#"<span class="breadcrumb-separator" aria-hidden="true">/</span>"#), "got: {island}");
-}
-
-#[test]
-fn island_appends_the_current_page_the_masthead_skips() {
-    // In the masthead the page title is directly below, on screen;
-    // in the island it is not, so the island supplies it — as the last crumb,
-    // not as a separate bold title field.
-    let island = island_for_deep_page();
-    assert!(
-        island.contains(r#"aria-current="page""#),
-        "the current page must be marked, got: {island}"
-    );
-    assert!(
-        island.contains("Hello World"),
-        "the current page must be the final crumb, got: {island}"
-    );
-    // …and it is not a link: you are already there.
-    let current_start = island.find("aria-current").expect("marked crumb");
-    let before = &island[..current_start];
-    assert!(
-        before.rfind("<span").unwrap() > before.rfind("<a ").unwrap(),
-        "the current crumb must be a <span>, not an <a>, got: {island}"
-    );
-}
-
-#[test]
-fn the_masthead_still_stops_before_the_current_page() {
-    // The island's extra crumb must not leak back into the nav bar.
-    let documents = vec![
-        make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On)),
-        make_doc_with_breadcrumb("posts/index.html", "Posts", None),
-        make_doc_with_breadcrumb("posts/hello/index.html", "Hello World", None),
-    ];
-    let doc = &documents[2];
-    let segments = breadcrumb_segments(doc, &documents, "My Site", true, false).unwrap();
-    let nav_html = NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some(doc.url_path.as_str()),
-        crate::i18n::Language::En,
-        true,
-    )
-    .with_breadcrumb(segments, false)
-    .generate_navigation();
-
-    assert!(!nav_html.contains("Hello World"), "got: {nav_html}");
-    assert!(!nav_html.contains("aria-current"), "got: {nav_html}");
-}
-
-#[test]
-fn island_folds_only_when_there_is_a_middle_to_sacrifice() {
-    // Three crumbs (site / Posts / Hello World) have exactly one foldable
-    // ancestor, so the "…" ships hidden and the script may unhide it.
-    let deep = island_for_deep_page();
-    assert!(deep.contains(r#"class="moss-nav-island-more" hidden"#), "got: {deep}");
-    assert!(deep.contains(r#"aria-expanded="false""#), "got: {deep}");
-
-    // A top-level page has two crumbs — site name and the page — and neither is
-    // ever droppable, so there is no "…" at all. This is the answer to an open
-    // question about top-level pages: the island still ships,
-    // because "back to the site root" is the one route a long page's reader
-    // cannot otherwise take, and an affordance that vanishes at depth 1 reads
-    // as a bug.
-    let documents = vec![
-        make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On)),
-        make_doc_with_breadcrumb("about/index.html", "About Us", None),
-    ];
-    let doc = &documents[1];
-    let segments = breadcrumb_segments(doc, &documents, "My Site", true, false).unwrap();
-    let shallow = NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some(doc.url_path.as_str()),
-        crate::i18n::Language::En,
-        true,
-    )
-    .with_breadcrumb(segments, false)
-    .generate_nav_island();
-
-    assert!(shallow.contains("My Site"), "got: {shallow}");
-    assert!(shallow.contains("About Us"), "got: {shallow}");
-    assert!(!shallow.contains("moss-nav-island-more"), "got: {shallow}");
-    assert_eq!(
-        shallow.matches("breadcrumb-separator").count(),
-        1,
-        "exactly one separator between two crumbs, got: {shallow}"
-    );
-}
-
-#[test]
-fn no_island_without_a_breadcrumb_trail() {
-    // The homepage, and any site that has turned breadcrumbs off. Nowhere to go
-    // "up" to, so no island — and no empty bar hanging over the page.
-    let documents = vec![make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On))];
-    let island = NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some("index.html"),
-        crate::i18n::Language::En,
-        true,
-    )
-    .generate_nav_island();
-    assert_eq!(island, "");
-
-    let empty = NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some("index.html"),
-        crate::i18n::Language::En,
-        true,
-    )
-    .with_breadcrumb(vec![], false)
-    .generate_nav_island();
-    assert_eq!(empty, "");
-}
-
-#[test]
-fn island_buttons_ship_inert_so_a_scriptless_page_shows_no_dead_chrome() {
-    // The base state must work with JavaScript off, and
-    // an inert icon in shipped chrome is worse than no icon.
-    // The `…` is `hidden` in the emitted HTML because the trail may never need
-    // to fold. The sections button is not: with no script the whole island is
-    // `display: none`, and the script hides it where it has nothing to open.
-    let island = island_for_deep_page();
-    assert!(!island.contains(r#"class="moss-nav-island-sections" hidden"#), "got: {island}");
-    assert!(island.contains(r#"class="moss-nav-island-more" hidden"#), "got: {island}");
-    // The sections panel ships empty and hidden; the script makes the trail's.
-    assert!(!island.contains(r#"data-island-menu="levels""#), "got: {island}");
-    assert!(
-        island.contains(r#"data-island-menu="sections" hidden></div>"#),
-        "got: {island}"
-    );
-    // And no search: the masthead has it.
-    assert!(!island.contains("nav-search-btn"), "got: {island}");
-}
-
-#[test]
-fn island_claims_no_interaction_model_it_does_not_implement() {
-    // `role="menu"` / `role="menuitem"` / `aria-haspopup` all
-    // promise arrow-key roving focus. The panels are a popover of plain links
-    // and have no such thing, and a screen-reader user told "menu" will press
-    // ArrowDown and find that nothing moves — worse than never claiming it.
-    // `aria-expanded` on the button already says the true thing.
-    //
-    // Asserted on the emitted HTML rather than left to review, because the
-    // roles were in the first implementation and reading right past them is
-    // exactly what happened the first time.
-    let island = island_for_deep_page();
-    assert!(!island.contains("role=\"menu\""), "got: {island}");
-    assert!(!island.contains("role=\"menuitem\""), "got: {island}");
-    assert!(!island.contains("aria-haspopup"), "got: {island}");
-}
-
-#[test]
-fn island_current_crumb_can_say_what_it_truncated() {
-    // The current page is the ONE crumb the island lets ellipsise, which
-    // makes it the one that needs a way to reveal the rest. `data-hint-label`
-    // is what `breadcrumb-hint.ts` promotes to a real tooltip
-    // while — and only while — the label is genuinely cut off.
-    let island = island_for_deep_page();
-    assert!(
-        island.contains(r#"aria-current="page" data-island-crumb data-hint-label="Hello World""#),
-        "got: {island}"
-    );
-}
-
-#[test]
-fn island_labels_are_localized_and_attribute_safe() {
-    let documents = vec![
-        make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On)),
-        make_doc_with_breadcrumb("posts/index.html", r#"He said "hi""#, None),
-        make_doc_with_breadcrumb("posts/hello/index.html", "Hello", None),
-    ];
-    let doc = &documents[2];
-    let segments = breadcrumb_segments(doc, &documents, "河灣", true, false).unwrap();
-    let island = NavigationBuilder::new(
-        &documents,
-        "河灣",
-        Some(doc.url_path.as_str()),
-        crate::i18n::Language::ZhHant,
-        true,
-    )
-    .with_breadcrumb(segments, false)
-    .generate_nav_island();
-
-    assert!(island.contains(r#"aria-label="本頁章節""#), "got: {island}");
-    assert!(island.contains(r#"aria-label="顯示省略的層級""#), "got: {island}");
-    assert!(island.contains(r#"aria-label="路徑""#), "got: {island}");
-}
-
-// =========================================================================
 // [site].header = "nav" tests
 // =========================================================================
 
@@ -2906,39 +2674,19 @@ fn test_header_mode_from_config_default_and_recognized_values() {
 }
 
 #[test]
-fn none_mode_builds_no_masthead_and_the_island_carries_the_controls() {
-    let documents = nav_mode_documents();
-    let builder = |mode| {
-        NavigationBuilder::new(&documents, "My Site", Some("index.html"), crate::i18n::Language::En, true)
-            .with_search(true)
-            .with_header_mode(mode)
-    };
-    assert_eq!(builder(HeaderMode::None).generate_navigation(), "");
-
-    let island = builder(HeaderMode::None).generate_nav_island();
-    assert!(island.contains(r#"data-header="none""#), "got: {island}");
-    assert!(island.contains("nav-search-btn"), "got: {island}");
-    assert!(island.contains("moss-nav-island-sections"), "got: {island}");
-    assert!(!island.contains("moss-nav-island-trail"), "got: {island}");
-    // The bar names the site, before the section.
-    let name = island.find(r#"<a href="/" class="site-name">My Site</a>"#).expect(&island);
-    assert!(name < island.find("moss-nav-island-sections").unwrap(), "got: {island}");
-    // One set of controls, after the island rather than in it, so hiding the
-    // bar never hides them and the toggle's clip-path id stays unique.
-    assert_eq!(island.matches("nav-theme-btn").count(), 1, "got: {island}");
-    assert_eq!(island.matches(r#"id="theme-toggle__classic__cutout""#).count(), 1);
-    let (bar, controls) = island.split_once(r#"</div><div class="nav-icons">"#).expect(&island);
-    assert!(!bar.contains("nav-search-btn"), "got: {island}");
-    assert!(controls.contains("nav-search-btn") && controls.contains("nav-theme-btn"), "got: {island}");
-    // Without scripting the island shows itself, so the controls stay reachable.
-    assert!(island.contains("<noscript><style>"), "got: {island}");
-    assert!(!builder(HeaderMode::Brand).generate_nav_island().contains("noscript"));
-
-    // A header that is there keeps its controls and its brand-mode island.
-    assert!(builder(HeaderMode::Brand).generate_navigation().contains("nav-theme-btn"));
-    assert!(!builder(HeaderMode::Brand).generate_nav_island().contains("data-header"));
+fn the_row_is_one_request_by_three_keys_and_sticky_keeps_the_header() {
+    use HeaderScroll::{Hide, Static, Sticky};
+    let (brand, none) = (HeaderMode::Brand, HeaderMode::None);
+    // floating_nav, header_scroll, header -> row parts, scroll
+    assert_eq!(resolve_row(false, Static, brand), (false, Static));
+    assert_eq!(resolve_row(false, Sticky, brand), (false, Sticky));
+    assert_eq!(resolve_row(true, Static, brand), (true, Hide));
+    assert_eq!(resolve_row(false, Hide, brand), (true, Hide));
+    assert_eq!(resolve_row(true, Hide, brand), (true, Hide));
+    assert_eq!(resolve_row(true, Sticky, brand), (true, Sticky));
+    assert_eq!(resolve_row(false, Static, none), (true, Hide));
+    assert_eq!(resolve_row(false, Sticky, none), (true, Hide));
 }
-
 
 #[test]
 fn test_header_mode_from_config_unrecognized_falls_back_to_brand() {
@@ -3026,31 +2774,6 @@ fn nav_mode_home_label_is_localized() {
         .with_header_mode(HeaderMode::Nav)
         .generate_navigation();
     assert!(zh_hant.contains(">首頁<"), "got: {zh_hant}");
-}
-
-#[test]
-fn nav_mode_suppresses_the_floating_island() {
-    // The island would otherwise show a breadcrumb trail whose first crumb is
-    // the site name — exactly the brand text nav mode drops from the
-    // masthead. See `HeaderMode::Nav`'s doc.
-    let documents = vec![
-        make_doc_with_breadcrumb("index.html", "Home", Some(BreadcrumbSetting::On)),
-        make_doc_with_breadcrumb("posts/index.html", "Posts", None),
-        make_doc_with_breadcrumb("posts/hello/index.html", "Hello World", None),
-    ];
-    let doc = &documents[2];
-    let segments = breadcrumb_segments(doc, &documents, "My Site", true, false).unwrap();
-    let island = NavigationBuilder::new(
-        &documents,
-        "My Site",
-        Some(doc.url_path.as_str()),
-        crate::i18n::Language::En,
-        true,
-    )
-    .with_breadcrumb(segments, false)
-    .with_header_mode(HeaderMode::Nav)
-    .generate_nav_island();
-    assert_eq!(island, "", "got: {island}");
 }
 
 #[test]

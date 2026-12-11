@@ -37,12 +37,14 @@ function syncMobileMenuInert(navLinks: HTMLElement, open: boolean): void {
 }
 
 /**
- * True while site.css's sheet rules apply to `.nav-links`. They mark it with
- * `--_nav-sheet: on`; `--moss-nav-menu` itself is no answer, since it
- * computes to `sheet` in a browser without style queries too.
+ * True while site.css's sheet rules apply to `.nav-links`: they mark it with
+ * `--_nav-sheet: on` (`--moss-nav-menu` itself is no answer, since it
+ * computes to `sheet` in a browser without style queries too), or the
+ * header's row has folded its words behind the menu button.
  */
 function isMobileMenuActive(navLinks: HTMLElement): boolean {
-  return getComputedStyle(navLinks).getPropertyValue("--_nav-sheet").trim() === "on";
+  return navLinks.closest("header[data-menu-sheet]") !== null
+    || getComputedStyle(navLinks).getPropertyValue("--_nav-sheet").trim() === "on";
 }
 
 /**
@@ -73,10 +75,11 @@ function setMobileMenuOpen(open: boolean, returnFocus = false): void {
   }
 }
 
-/** Top edge of the sheet: the header's bottom edge, never above the viewport. */
+/** Top edge of the sheet: the nav's lower edge, never above the viewport. In
+ *  the returning row the header's own box is out of the window. */
 function placeMobileMenu(navLinks: HTMLElement): void {
-  const header = navLinks.closest("header");
-  if (header) navLinks.style.top = `${Math.max(0, header.getBoundingClientRect().bottom)}px`;
+  const nav = navLinks.closest(".main-nav");
+  if (nav) navLinks.style.top = `${Math.max(0, nav.getBoundingClientRect().bottom)}px`;
 }
 
 function toggleMobileMenu(): void {
@@ -406,18 +409,11 @@ import "./nav/nav-split";
 // references, so it needs no morph re-init.
 import "./nav/hint-place";
 
-// The floating nav island — reveal on scroll-up, measured folding,
-// the two panels, reading progress. Rides this bundle for the same reason the
-// hint above does: theme.js is the nav-chrome runtime and is already on every
-// page. Self-wires on import (DOMContentLoaded + `moss-morph-patched`), and
-// no-ops on a page whose markup carries no island, which is every page without
-// a breadcrumb trail.
-import "./nav/nav-island";
 
 // `[site].header_scroll` — measures the header for anchor clearance and, for
 // `hide`, slides it away while the reader scrolls down. Self-wires on import;
 // no-ops on a page whose <body> carries no `data-header-scroll`.
-import "./nav/header-scroll";
+import "./nav/header-row";
 
 // The blurred placeholder an image is painted with until it loads, and
 // `--moss-hero-image` once the hero's picture has. Their own module so the

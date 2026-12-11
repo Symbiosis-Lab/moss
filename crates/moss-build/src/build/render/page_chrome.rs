@@ -145,20 +145,25 @@ impl PageChromeContext<'_, '_> {
         if let Some(d) = doc {
             if let Some(segments) = self.trail.segments(d, self.documents, &site_title, force_breadcrumb) {
                 nav = nav.with_breadcrumb(segments, force_breadcrumb);
-            } else if path_menu {
-                if let Some(segments) = self.trail.island_segments(d, self.documents, &site_title, force_breadcrumb) {
-                    nav = nav.with_island_trail(segments);
-                }
             }
             let roots = super::lang_roots::site_lang_roots(self.documents, self.site_lang);
             let multi = super::lang_roots::site_publishes_multiple_languages(self.documents, &roots, self.site_lang);
             let links = crate::i18n::site_languages::other_language_links(
                 &page_lang_tag, &d.translations, &roots, multi,
             );
-            if contents_pictures { nav = nav.with_island_only(&d.title); }
             if !contents_list { nav = nav.without_island_sections(); }
             nav = nav.with_translations(ui_lang, &page_lang_tag, links);
         }
+        // The site's row is resolved once (`nav::resolve_row`); a page with
+        // `contents: pictures` asks for it on its own.
+        let headerless = self.layout.header == crate::build::components::nav::HeaderMode::None;
+        let header_scroll = match self.layout.header_scroll {
+            crate::build::components::nav::HeaderScroll::Static if contents_pictures => crate::build::components::nav::HeaderScroll::Hide,
+            scroll => scroll,
+        };
+        let has_header = !bare;
+        let row = has_header && (self.layout.floating_nav || contents_pictures);
+        nav = nav.with_row(row);
         // Gated like the canonical link: a relative hreflang misleads
         // crawlers, so absent is safer than wrong.
         let hreflang_links = doc.filter(|_| site_url.is_deployed()).and_then(|d| {
@@ -189,12 +194,11 @@ impl PageChromeContext<'_, '_> {
         if contents_pictures { body_attrs.push_str(r#" data-contents="pictures""#); }
         if bare { body_attrs.push_str(r#" data-chrome="none""#); }
         if path_menu { body_attrs.push_str(" data-path-menu"); }
-        // The body names the mode only where the header really stays: a site
-        // with no header has nothing to keep, and a header laid over the
-        // page's opening hero or band scrolls away with it, so the island keeps its bar.
+        // The body names the mode only where there is a header. One laid over
+        // the page's opening hero scrolls away with it rather than stay.
         let header_over = doc.is_some_and(|d| d.header_over.is_some());
-        if self.layout.header != crate::build::components::nav::HeaderMode::None && !header_over && !bare {
-            if let Some(value) = self.layout.header_scroll.attr_value() {
+        if has_header && !(header_over && header_scroll == crate::build::components::nav::HeaderScroll::Sticky) {
+            if let Some(value) = header_scroll.attr_value() {
                 body_attrs.push_str(&format!(r#" data-header-scroll="{value}""#));
             }
         }
@@ -217,21 +221,15 @@ impl PageChromeContext<'_, '_> {
             css_path: paths.css_path(), js_path: paths.js_path(),
             lazy_chunk_attrs: self.assets.scripts.lazy_chunk_attrs(&self.layout.assets),
             navigation: nav.generate_navigation(),
-            has_header: !bare && self.layout.header != crate::build::components::nav::HeaderMode::None,
+            has_header,
             bare,
             colophon: self.layout.colophon,
             color_scheme: self.layout.color_scheme,
             theme_color: self.layout.theme_color.clone(),
             colophon_credit: self.layout.colophon_credit.clone(),
             // A bare page keeps only the controls, loose where a headerless
-            // site's island would put them at the top of the page.
-            nav_island: if bare {
-                nav.nav_icons_html("")
-            } else if path_menu || contents_pictures || self.layout.header == crate::build::components::nav::HeaderMode::None {
-                nav.generate_nav_island()
-            } else {
-                String::new()
-            },
+            // site's header puts them at the top of the page.
+            bare_nav: if bare { nav.nav_icons_html("") } else { String::new() },
             footer: (!bare).then(|| nav.generate_footer(self.show_rss_in_footer)),
             favicon: Some(paths.favicon_link()),
             apple_touch_icon: paths.apple_touch_icon_link(),
@@ -262,7 +260,7 @@ impl PageChromeContext<'_, '_> {
             typesetting_attr: resolve_data_attr(doc.and_then(|d| d.typesetting.as_ref()), self.layout.typesetting.as_ref(), "typesetting", Some("horizontal")),
             comments_attr: resolve_comments_attr(doc.and_then(|d| d.comments), self.layout.comments),
             homepage_content: String::new(), latest_list: None, latest_sidebar: None,
-            page_wrapper_class: String::new(), hero_section: None, header_attrs: String::new(),
+            page_wrapper_class: String::new(), hero_section: None, header_attrs: header_none_attr(headerless).to_string(),
             share_cover_attr: String::new(), share_qr_attr: String::new(), main_class: String::new(),
             date: None, formatted_date: None, date_line: None, short_date: None, content: None,
             description: None, og_tags: None, twitter_tags: None, canonical_link: None,
@@ -412,6 +410,12 @@ pub(super) fn render_gated_pages<'d>(
         let html = super::html::render_page(context, Some(&whole), crate::build::render::lang_roots::is_language_root(&doc.url_path), None)?;
         Ok((address.gated(), html))
     }).collect()
+}
+
+/// The header's mark under `[site].header = "none"`: the stylesheet takes it
+/// out of the flow and hides the name at the top.
+pub(crate) fn header_none_attr(headerless: bool) -> &'static str {
+    if headerless { r#" data-header="none""# } else { "" }
 }
 
 #[cfg(test)]

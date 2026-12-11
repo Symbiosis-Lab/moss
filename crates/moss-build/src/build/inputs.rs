@@ -50,10 +50,6 @@ pub struct BuildInputs {
     /// differently, so no page of that seal may be carried.
     #[serde(default)]
     pub media_settled: bool,
-    /// [`config_rest`] as this build measured it. A watch batch that edits
-    /// `.moss/config.toml` reuses the last build's pages only while this holds.
-    #[serde(default)]
-    pub config_rest: Option<String>,
     /// What the publish gate needs to know of this generation, so a build
     /// that ends at its entry can hand it over. `None` when the seal left
     /// something that can clear without the folder changing (a derivation
@@ -123,33 +119,6 @@ impl SealEvidence {
     }
 }
 
-/// `.moss/config.toml` keys whose effect on each page is in that page's own
-/// render fingerprint (`facade::ShellFacts`), so changing one needs no full
-/// render. A key earns its place with a test that flips it and compares every
-/// page against a full build.
-pub(crate) const FINGERPRINTED_KEYS: &[(&str, &str)] = &[("site", "floating_nav")];
-
-/// A digest of `.moss/config.toml` without [`FINGERPRINTED_KEYS`]: equal across
-/// two builds when nothing else in the file changed. `None` when the file
-/// cannot be read or parsed, which proves nothing.
-pub(crate) fn config_rest(folder: &Path) -> Option<String> {
-    let path = crate::moss_paths::MossPaths::new(folder).config();
-    let mut table: toml::Table = match std::fs::read_to_string(&path) {
-        Ok(text) => text.parse().ok()?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => toml::Table::new(),
-        Err(_) => return None,
-    };
-    for (section, key) in FINGERPRINTED_KEYS {
-        if let Some(toml::Value::Table(t)) = table.get_mut(*section) {
-            t.remove(*key);
-            if t.is_empty() {
-                table.remove(*section);
-            }
-        }
-    }
-    Some(value_hash(Some(&serde_json::to_string(&table).ok()?)))
-}
-
 /// Keys of `.moss/state.toml` that a publish rewrites and no page reads, by
 /// table: the DNS it observed and verified, and when, and each target's address. Each
 /// target's `last_deployment_at` counts only as set or unset, which is what the
@@ -160,7 +129,7 @@ const OBSERVED_BOOKKEEPING: &[&str] = &["checked_at", "dns_target", "dns_configu
 const TARGET_BOOKKEEPING: &[&str] = &["last_deployment_url"];
 
 /// A digest of `.moss/state.toml` without the publish's bookkeeping, keyed and
-/// read like [`config_rest`], and the generation each target last published.
+/// read as a table, and the generation each target last published.
 /// Every other key counts, so a key added later reaches the proof until a test
 /// shows no page reads it.
 pub(crate) fn state_rest(folder: &Path) -> Option<(String, BTreeMap<String, String>)> {
@@ -302,7 +271,7 @@ pub(crate) fn measure(folder: &Path, previous: Option<&BuildInputs>, sealed: Opt
     }
     let state_holds = state_rest.is_some() && previous.is_some_and(|p| p.state_rest == state_rest);
     let generations_hold = previous.and_then(|p| p.generations.as_ref()).zip(generations.as_ref()).is_some_and(|(then, now)| generations_hold(then, now, sealed));
-    Measured { holds: unchanged && env_holds && state_holds && generations_hold, record: Some(BuildInputs { moss, env: options, taken_at, config_rest: config_rest(folder), state_rest, generations, ..Default::default() }) }
+    Measured { holds: unchanged && env_holds && state_holds && generations_hold, record: Some(BuildInputs { moss, env: options, taken_at, state_rest, generations, ..Default::default() }) }
 }
 
 /// The build's own options that reach a page, hashed like a variable: the

@@ -1322,6 +1322,15 @@ fn build_inner(
     let site_str =
         |field: &str| cfg.as_ref().and_then(|c| c.site_str(field)).map(str::to_string);
     let site_bool = |field: &str| cfg.as_ref().and_then(|c| c.site_bool(field));
+    let header_scroll = crate::build::components::nav::HeaderScroll::from_config(site_str("header_scroll").as_deref());
+    if header_scroll == crate::build::components::nav::HeaderScroll::Hide {
+        crate::build::cli_output::log_warn_problem!(
+            "[site].header_scroll = \"hide\" is now [site].floating_nav = true; `moss migrate` rewrites it"
+        );
+    }
+    let header = crate::build::components::nav::HeaderMode::from_config(site_str("header").as_deref());
+    let (floating_nav, header_scroll) =
+        crate::build::components::nav::resolve_row(site_bool("floating_nav").unwrap_or(false), header_scroll, header);
 
     // ONE resolve for the whole build, off the ONE config parse above (see
     // `site_comments` just below too) — two ladders that could drift is how
@@ -1498,10 +1507,9 @@ fn build_inner(
         // `[site].link_preview = false` turns it off.
         link_preview: site_bool("link_preview").unwrap_or(true),
         heading_anchors: site_bool("heading_anchors").unwrap_or(true),
-        // Default-OFF by key absence, unlike `math`: extra reading chrome is
-        // asked for, not inherited, so a site that never said anything gets no
-        // floating nav (as amended 2026-08-30).
-        floating_nav: site_bool("floating_nav").unwrap_or(false),
+        // Default-OFF by key absence: extra reading chrome is asked for, not
+        // inherited.
+        floating_nav,
         series_position: site_bool("series_position").unwrap_or(true),
         // Default-OFF, like `floating_nav`.
         selection_tools: site_bool("selection_tools").unwrap_or(false),
@@ -1515,11 +1523,8 @@ fn build_inner(
         colophon,
         color_scheme: crate::build::page::color_scheme::ColorScheme::from_config(site_str("color_scheme").as_deref()),
         colophon_credit: crate::build::render::credits::ColophonCredit::from_site(site_str("credit").as_deref(), colophon),
-        // `[site].header` — "brand" (default), "nav" or "none"; an absent or
-        // unrecognized value resolves to "brand" (`HeaderMode::from_config`
-        // logs a warning on the latter).
-        header: crate::build::components::nav::HeaderMode::from_config(site_str("header").as_deref()),
-        header_scroll: crate::build::components::nav::HeaderScroll::from_config(site_str("header_scroll").as_deref()),
+        header,
+        header_scroll,
         share_cover: crate::build::page::cover::ShareCover::from_config(site_str("share_cover").as_deref(), site_bool("sharing_cards").unwrap_or(true))?,
         site_url_override,
         declared_redirects: cfg.as_ref().map(|c| c.declared_redirects()).unwrap_or_default(),

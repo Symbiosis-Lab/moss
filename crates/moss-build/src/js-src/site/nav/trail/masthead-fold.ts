@@ -1,14 +1,9 @@
 /**
- * masthead-fold.ts — the masthead breadcrumb folds like the island.
+ * masthead-fold.ts — the masthead breadcrumb folds.
  *
- * The two trails used to shrink two different ways: the island folded whole
- * ancestors into a `…`, the masthead ellipsised every middle
- * segment down to an unreadable stub — on a phone a deep trail read as
- * "河灣週刊 / 評.. / 小.. / 第.. / 雨季裡的一封…". Half an ancestor name
- * tells the reader nothing, so the masthead now consumes the same fold
- * (`breadcrumb-fold.ts`): middle segments either fit whole or fold whole into
+ * It uses `breadcrumb-fold.ts`: middle segments either fit whole or fold whole into
  * a `…` button that names them on hover and opens them on click, and only
- * the last segment (the parent page — the masthead skips the current page)
+ * the last segment (the parent page at the top, the current page in the row)
  * is allowed to ellipsise.
  *
  * `nav.rs` emits the `…` button and its separator only
@@ -56,10 +51,16 @@ export function initMastheadFold(): void {
   if (!moreBtn || !moreSep || crumbs.length < 3) return;
   navLeft.setAttribute("data-fold-managed", "");
 
+  // The current page's crumb is the row's alone (`data-row-word`).
+  const header = navLeft.closest("header");
+  const shown = (): HTMLElement[] =>
+    header?.hasAttribute("data-row") ? crumbs : crumbs.filter((c) => !c.hasAttribute("data-row-word"));
+
   function layout(): void {
     applyFold({
       trail: navLeft!,
-      crumbs,
+      crumbs: shown(),
+      foldName: !!header?.hasAttribute("data-row"),
       moreBtn: moreBtn!,
       moreSep: moreSep!,
       // `.nav-left` takes the row's free space (flex-grow 999) and clips its
@@ -83,6 +84,8 @@ export function initMastheadFold(): void {
     stack.add(() => ro.disconnect());
   }
   stack.on(window, "resize", layout, { passive: true });
+  stack.on(document, "moss-header-rest", layout);
+  stack.on(document, "moss-header-row", layout);
 
   layout();
 }

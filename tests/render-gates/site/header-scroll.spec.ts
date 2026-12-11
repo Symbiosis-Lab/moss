@@ -1,197 +1,436 @@
 /**
- * `[site].header_scroll = "hide"`: the header stays at the top, slides out of
- * view while the reader scrolls down past it, returns on any scroll up, and
- * never covers a heading reached by a link.
+ * The header that returns as a row: below the top, the header's own
+ * `.main-nav` turns into a fixed row of 48 px on any scroll up while the
+ * header keeps its height in the flow, so the page never moves.
  *
  * Fixture: playwright/header-scroll.config.ts → tests/e2e/helpers/header-scroll-site.ts
  * Run via: bash scripts/render-gates.sh header-scroll
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { COVER_PATH, LABEL_LONG_PATH, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
+import { PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
 
-async function frames(page: Page, n = 3): Promise<void> {
-  await page.evaluate(
-    (count) =>
-      new Promise<void>((resolve) => {
-        let left = count;
-        const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
-        requestAnimationFrame(step);
-      }),
-    n,
-  );
-}
+const WIDTHS = [390, 768, 1100, 1440];
+const STICKY = `http://localhost:${gatePort('header-scroll:sticky')}`;
+const HOSTILE = `http://localhost:${gatePort('header-scroll:hostile')}`;
 
-async function open(page: Page, path = '/'): Promise<void> {
-  await page.setViewportSize({ width: 1200, height: 800 });
+async function open(page: Page, path: string, width = 1100): Promise<void> {
+  await page.setViewportSize({ width, height: 800 });
   await page.goto(path);
   await page.evaluate(() => document.fonts.ready);
-  await frames(page);
+  await settle(page);
+}
+
+/** Two frames and the 0.2 s slide. */
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.waitForTimeout(300);
 }
 
 async function scrollTo(page: Page, y: number): Promise<void> {
-  await page.evaluate((target) => window.scrollTo(0, target), y);
-  // The transition is 0.2s; wait it out so the box is where it will rest.
-  await page.waitForTimeout(350);
+  await page.evaluate((to) => window.scrollTo(0, to), y);
+  await settle(page);
 }
 
-const header = (page: Page) => page.locator('body > header');
-const hidden = (page: Page) => header(page).evaluate((el) => el.hasAttribute('data-hidden'));
-/** The header's bottom edge in the window: <= 0 once it has slid away. */
-const bottom = (page: Page) => header(page).evaluate((el) => el.getBoundingClientRect().bottom);
-
-test.describe('header_scroll = "hide"', () => {
-  test('is marked, sticky, and measured', async ({ page }) => {
-    await open(page);
-    await expect(page.locator('body')).toHaveAttribute('data-header-scroll', 'hide');
-    expect(await header(page).evaluate((el) => getComputedStyle(el).position)).toBe('sticky');
-    const height = await header(page).evaluate((el) => (el as HTMLElement).offsetHeight);
-    const measured = await page.evaluate(() => document.documentElement.style.getPropertyValue('--moss-header-height'));
-    expect(measured).toBe(`${height}px`);
+const row = (page: Page) => page.evaluate(() => document.querySelector('body > header')?.getAttribute('data-row') ?? null);
+/** The top of `main` in the page, not the window. */
+const mainTop = (page: Page) => page.evaluate(() => document.querySelector('main')!.getBoundingClientRect().top + window.scrollY);
+const navBox = (page: Page) =>
+  page.evaluate(() => {
+    const nav = document.querySelector('body > header > .main-nav')!;
+    const r = nav.getBoundingClientRect();
+    return { top: r.top, height: r.height, bottom: r.bottom, position: getComputedStyle(nav).position };
   });
 
-  test('slides away on scrolling down past it and returns on any scroll up', async ({ page }) => {
-    await open(page);
-    expect(await bottom(page)).toBeGreaterThan(0);
-    await scrollTo(page, 900);
-    expect(await hidden(page)).toBe(true);
-    expect(await bottom(page)).toBeLessThanOrEqual(0);
-    await scrollTo(page, 880);
-    expect(await hidden(page)).toBe(false);
-    expect(await bottom(page)).toBeGreaterThan(0);
-  });
-
-  test('slides rather than jumps', async ({ page }) => {
-    await open(page);
-    await page.mouse.wheel(0, 900);
-    await expect.poll(() => hidden(page)).toBe(true);
-    const sliding = await header(page).evaluate((el) =>
-      el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === 'transform'),
-    );
-    expect(sliding).toBe(true);
-  });
-
-  test('ignores a movement of five pixels or fewer', async ({ page }) => {
-    await open(page);
-    await scrollTo(page, 900);
-    expect(await hidden(page)).toBe(true);
-    await scrollTo(page, 896);
-    expect(await hidden(page)).toBe(true);
-  });
-
-  test('is shown near the top of the page', async ({ page }) => {
-    await open(page);
-    await scrollTo(page, 900);
-    await scrollTo(page, 910);
-    await scrollTo(page, 20);
-    expect(await hidden(page)).toBe(false);
-  });
-
-  test('stays while focus is inside it, and a Tab into it brings it back', async ({ page }) => {
-    await open(page);
-    await scrollTo(page, 900);
-    expect(await hidden(page)).toBe(true);
-    await header(page).locator('a').first().focus();
-    await frames(page);
-    expect(await hidden(page)).toBe(false);
-    await scrollTo(page, 1200);
-    expect(await hidden(page)).toBe(false);
-  });
-
-  test('stays under reduced motion', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await open(page);
-    await scrollTo(page, 900);
-    expect(await hidden(page)).toBe(false);
-    expect(await bottom(page)).toBeGreaterThan(0);
-  });
-
-  test('a heading reached by its link clears the header, hidden or not', async ({ page }) => {
-    await open(page);
-    await page.getByRole('link', { name: 'Jump to salt' }).click();
-    await page.waitForTimeout(400);
-    const { top, height } = await page.evaluate((id) => ({
-      top: document.getElementById(id)!.getBoundingClientRect().top,
-      height: (document.querySelector('body > header') as HTMLElement).offsetHeight,
-    }), TARGET_ID);
-    // The header slid away on the way down, but it returns on the next scroll
-    // up, so the heading is parked below where it would be.
-    expect(top).toBeGreaterThanOrEqual(height);
-  });
-
-  test('the island bar does not repeat the header', async ({ page }) => {
-    await open(page);
-    const bar = page.locator('.moss-nav-island-bar');
-    if ((await bar.count()) > 0) {
-      expect(await bar.evaluate((el) => getComputedStyle(el).display)).toBe('none');
+for (const width of WIDTHS) {
+  test.describe(`at ${width}`, () => {
+    for (const path of ['/', PATH_PAGE]) {
+      test(`${path}: the page doesn't move, and the row is one line of 48 px`, async ({ page }) => {
+        await open(page, path, width);
+        expect(await row(page)).toBeNull();
+        const atTop = await mainTop(page);
+        await scrollTo(page, 1400);
+        expect(await row(page)).toBe('hidden');
+        expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+        await scrollTo(page, 1380);
+        expect(await row(page)).toBe('shown');
+        expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+        const box = await navBox(page);
+        expect(box.position).toBe('fixed');
+        expect(box.top).toBeCloseTo(0, 0);
+        expect(box.height).toBeCloseTo(48, 0);
+        const past = await page.evaluate(() => {
+          const right = document.querySelector('body > header .nav-content')!.getBoundingClientRect().right;
+          return [...document.querySelectorAll('body > header .main-nav :is(a, button)')]
+            .filter((e) => e.getClientRects().length && !e.closest('[hidden], .moss-nav-island-menu, .nav-links.mobile-open'))
+            .some((e) => e.getBoundingClientRect().right > right + 13);
+        });
+        expect(past).toBe(false);
+        await page.setViewportSize({ width: width + 37, height: 760 });
+        await settle(page);
+        expect(await row(page)).toBe('shown');
+        await page.setViewportSize({ width, height: 800 });
+        await settle(page);
+        expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+      });
     }
+
+    test('a theme that fights the row still gets one row of 48 px, fixed, with readable ink; the phone has no menu button', async ({ page }) => {
+      await open(page, `${HOSTILE}/`, width);
+      const atTop = await mainTop(page);
+      await scrollTo(page, 1400);
+      await scrollTo(page, 1380);
+      expect(await row(page)).toBe('shown');
+      const box = await navBox(page);
+      expect(box.position).toBe('fixed');
+      expect(box.top).toBeCloseTo(0, 0);
+      expect(box.height).toBeCloseTo(48, 0);
+      expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+      expect(await page.locator('body > header .mobile-menu-button').count()).toBe(0);
+      await expect(page.locator('body > header .nav-search-btn')).toBeVisible();
+      const ratio = await page.evaluate(() => {
+        const rgb = (c: string) => c.match(/[\d.]+/g)!.slice(0, 3).map(Number);
+        const lum = (c: string) => {
+          const [r, g, b] = rgb(c).map((v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ink = lum(getComputedStyle(document.querySelector('body > header .site-name')!).color);
+        const ground = lum(getComputedStyle(document.querySelector('body > header > .main-nav')!).backgroundColor);
+        return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+      });
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
   });
-});
+}
 
-test.describe('a header laid over the opening hero', () => {
-  test('is not kept, and the island keeps its bar', async ({ page }) => {
-    await open(page, COVER_PATH);
-    await expect(page.locator('body')).not.toHaveAttribute('data-header-scroll', /.*/);
-    expect(await header(page).evaluate((el) => getComputedStyle(el).position)).not.toBe('sticky');
-    await scrollTo(page, 1400);
-    await scrollTo(page, 1300);
-    const bar = page.locator('.moss-nav-island-bar');
-    expect(await bar.count()).toBeGreaterThan(0);
-    expect(await bar.evaluate((el) => getComputedStyle(el).display)).not.toBe('none');
-  });
-});
-
-test.describe('the open phone menu', () => {
-  test('keeps the header in view while the page scrolls down', async ({ page }) => {
-    await page.setViewportSize({ width: 300, height: 700 });
-    await page.goto('/');
-    await page.evaluate(() => document.fonts.ready);
-    await frames(page);
-    await page.locator('.mobile-menu-button').click();
-    await expect(page.locator('.nav-links')).toHaveClass(/mobile-open/);
-    await scrollTo(page, 900);
-    await scrollTo(page, 1300);
-    expect(await hidden(page)).toBe(false);
-    expect(await bottom(page)).toBeGreaterThan(0);
-  });
-});
-
-test.describe('header_scroll = "sticky" (twin site)', () => {
-  test.use({ baseURL: `http://localhost:${gatePort('header-scroll:sticky')}/` });
-
-  test('stays at the top and never slides away', async ({ page }) => {
-    await open(page);
-    await expect(page.locator('body')).toHaveAttribute('data-header-scroll', 'sticky');
-    await scrollTo(page, 900);
-    await scrollTo(page, 1400);
-    expect(await hidden(page)).toBe(false);
-    expect(await bottom(page)).toBeGreaterThan(0);
-  });
-});
-
-test.describe('home `breadcrumb: label` (twin site)', () => {
-  test.use({ baseURL: `http://localhost:${gatePort('header-scroll:label')}/` });
-
-  for (const width of [390, 768, 1100, 1440]) {
-    test(`at ${width}px the header has no trail and the returning island keeps the path`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(LABEL_LONG_PATH);
-      await page.evaluate(() => document.fonts.ready);
-      await frames(page);
-      await expect(page.locator('.moss-parent-label')).toBeVisible();
-      await expect(header(page).locator('.breadcrumb-separator')).toHaveCount(0);
-      await scrollTo(page, 1500);
-      await scrollTo(page, 900);
-      await page.waitForFunction(
-        () => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true',
-      );
-      await expect(page.locator('.moss-nav-island-trail a').first()).toBeVisible();
-      // Wide windows list the sections in the ruler at the left; narrow ones keep the button.
-      if (width >= 1100) {
-        await expect(page.locator('.moss-nav-island')).toHaveAttribute('data-ruler', /^(?!off$)./);
-      } else {
-        await expect(page.locator('.moss-nav-island-sections')).toBeVisible();
+/** Check 2: one row of 48 px for a menu, a path and both, in three languages
+ *  and four widths. Nothing passes the column's end; what leaves, leaves in
+ *  order (languages and theme, then the menu words, then the path's middle);
+ *  search never leaves; the page's word keeps 7em or all it has. The last
+ *  target may reach 12 px past the column, its icon ending with the text. The path
+ *  alone is the path page with its menu cut from the response. */
+for (const lang of SHAPE_LANGS) {
+  const base = `http://localhost:${gatePort(`header-scroll:${lang}`)}`;
+  for (const shape of ['menu', 'path', 'both'] as const) {
+    test(`${lang}, ${shape}: one row at 320, 390, 768 and 1440, folding in order`, async ({ page }) => {
+      if (shape === 'path') {
+        await page.route(`${base}${SHAPE_PAGE}`, async (route) => {
+          const res = await route.fetch();
+          const body = (await res.text()).replace(/<div class="nav-links"[^>]*>[\s\S]*?<\/div>/, '');
+          await route.fulfill({ response: res, body });
+        });
+      }
+      for (const width of [320, 390, 768, 1440]) {
+        await open(page, `${base}${shape === 'menu' ? '/' : SHAPE_PAGE}`, width);
+        await scrollTo(page, 1400);
+        await scrollTo(page, 1380);
+        expect(await row(page), `${width}`).toBe('shown');
+        const box = await navBox(page);
+        expect(box.height, `${width}`).toBeCloseTo(48, 0);
+        const r = await page.evaluate(() => {
+          const header = document.querySelector('body > header')!;
+          const content = header.querySelector<HTMLElement>('.nav-content')!;
+          const end = content.getBoundingClientRect().right;
+          const shown = (e: Element | null) => !!e && e.getClientRects().length > 0;
+          const controls = [...header.querySelectorAll('.main-nav :is(a, button)')].filter((e) => shown(e) && !e.closest('[hidden], .moss-nav-island-menu, .nav-links.mobile-open'));
+          const word = header.querySelector<HTMLElement>('.nav-left [aria-current=page]');
+          const label = word?.querySelector<HTMLElement>('.breadcrumb-label');
+          const em = word ? parseFloat(getComputedStyle(word).fontSize) : 16;
+          return {
+            fold: (header.getAttribute('data-fold') ?? '').split(' ').filter(Boolean),
+            past: controls.some((e) => e.getBoundingClientRect().right > end + 13),
+            overflow: content.scrollWidth > content.clientWidth + 13,
+            more: shown(header.querySelector('.moss-breadcrumb-more')),
+            search: shown(header.querySelector('.nav-search-btn')),
+            menuWords: shown(header.querySelector('.nav-links a')),
+            wordWidth: word ? word.getBoundingClientRect().width : null,
+            wordNeeds: label ? Math.min(label.scrollWidth, 7 * em) : 0,
+            name: shown(header.querySelector('.nav-left > .site-name')),
+          };
+        });
+        const at = `${lang} ${shape} at ${width}`;
+        expect(r.past, at).toBe(false);
+        expect(r.overflow, at).toBe(false);
+        expect(r.search, at).toBe(true);
+        if (r.fold.includes('menu')) expect(r.fold, at).toContain('tools');
+        if (r.more) expect(r.fold, at).toContain(shape === 'path' ? 'tools' : 'menu');
+        if (shape !== 'menu') {
+          expect(r.wordWidth, at).not.toBeNull();
+          if (r.name) expect(r.wordWidth!, at).toBeGreaterThanOrEqual(r.wordNeeds - 1);
+        }
+        if (shape === 'path') expect(r.menuWords, at).toBe(false);
       }
     });
   }
+}
+
+test('a transform around the header holds no row, and the page is whole', async ({ page }) => {
+  await open(page, `${HOSTILE}/`);
+  await page.addStyleTag({ content: 'body { transform: translateZ(0); }' });
+  const atTop = await mainTop(page);
+  await scrollTo(page, 1400);
+  await scrollTo(page, 1380);
+  expect(await row(page)).toBeNull();
+  expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+});
+
+test('a theme with !important on the nav\'s position gets a true row or none', async ({ page }) => {
+  await open(page, `${HOSTILE}/`);
+  await page.addStyleTag({ content: 'header .main-nav { position: relative !important; }' });
+  const atTop = await mainTop(page);
+  await scrollTo(page, 1400);
+  await scrollTo(page, 1380);
+  const state = await row(page);
+  if (state) {
+    const box = await navBox(page);
+    expect([box.position, Math.round(box.top), Math.round(box.height)]).toEqual(['fixed', 0, 48]);
+  }
+  expect(await mainTop(page)).toBeCloseTo(atTop, 1);
+});
+
+test('5 px of scroll does nothing, 6 px up shows it, 6 px down hides it, a reload in the middle starts hidden', async ({ page }) => {
+  await open(page, '/');
+  await scrollTo(page, 1400);
+  expect(await row(page)).toBe('hidden');
+  await scrollTo(page, 1395);
+  expect(await row(page)).toBe('hidden');
+  await scrollTo(page, 1389);
+  expect(await row(page)).toBe('shown');
+  // Measured from the turn at 1389, not from the last position.
+  await scrollTo(page, 1392);
+  await scrollTo(page, 1394);
+  expect(await row(page)).toBe('shown');
+  await scrollTo(page, 1395);
+  expect(await row(page)).toBe('hidden');
+  await page.reload();
+  await settle(page);
+  if ((await page.evaluate(() => window.scrollY)) > 0) expect(await row(page)).toBe('hidden');
+});
+
+test('focus: one search button, the same node across the change; Shift+Tab into the hidden row shows it', async ({ page, browserName }) => {
+  await open(page, '/');
+  expect(await page.locator('.nav-search-btn').count()).toBe(1);
+  await page.locator('.nav-search-btn').focus();
+  await page.evaluate(() => ((document.activeElement as HTMLElement & { mark?: number }).mark = 1));
+  await scrollTo(page, 1400);
+  await scrollTo(page, 1380);
+  expect(await row(page)).toBe('shown');
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement & { mark?: number }).mark)).toBe(1);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await scrollTo(page, 1800);
+  expect(await row(page)).toBe('hidden');
+  // The page's first link, next after the header in the focus order. It
+  // stands at the top of the page: focus it where the reader is.
+  await page.evaluate(() => document.querySelector<HTMLElement>('main a')!.focus({ preventScroll: true }));
+  expect(await row(page)).toBe('hidden');
+  // Safari's Tab reaches only fields; Option+Tab reaches links and buttons.
+  await page.keyboard.press(browserName === 'webkit' ? 'Alt+Shift+Tab' : 'Shift+Tab');
+  await settle(page);
+  expect(await row(page)).toBe('shown');
+  const inView = await page.evaluate(() => {
+    const r = document.activeElement!.getBoundingClientRect();
+    return document.querySelector('body > header')!.contains(document.activeElement) && r.top >= 0 && r.bottom <= 48;
+  });
+  expect(inView).toBe(true);
+});
+
+test('an anchor parks its heading clear of the row, from above and below', async ({ page }) => {
+  await open(page, '/');
+  for (const start of [0, 6000]) {
+    await scrollTo(page, start);
+    await page.evaluate((id) => document.getElementById(id)!.scrollIntoView(), TARGET_ID);
+    await page.evaluate(() => window.scrollBy(0, -10));
+    await settle(page);
+    const { heading, rowBottom } = await page.evaluate((id) => ({
+      heading: document.getElementById(id)!.getBoundingClientRect().top,
+      rowBottom: document.querySelector('body > header > .main-nav')!.getBoundingClientRect().bottom,
+    }), TARGET_ID);
+    expect(heading).toBeGreaterThanOrEqual(Math.min(rowBottom, 48));
+  }
+});
+
+/** Down past the header, then up: the row is shown. */
+async function showRow(page: Page): Promise<void> {
+  await scrollTo(page, 1400);
+  await scrollTo(page, 1380);
+  expect(await row(page)).toBe('shown');
+}
+
+test('the contents panel opens under the row, stays there while the page scrolls, scrolls inside when tall, and Escape gives focus back', async ({ page }) => {
+  await open(page, '/', 390);
+  await showRow(page);
+  const button = page.locator('body > header .moss-nav-island-sections');
+  const panel = page.locator('[data-island-menu="sections"]');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeVisible();
+  const under = () =>
+    page.evaluate(() => {
+      const p = document.querySelector('[data-island-menu="sections"]')!.getBoundingClientRect();
+      const r = document.querySelector('body > header > .main-nav')!.getBoundingClientRect();
+      return { below: p.top >= r.bottom - 0.5, top: Math.round(p.top), inside: p.bottom <= innerHeight + 0.5 };
+    });
+  const first = await under();
+  expect(first).toMatchObject({ below: true, inside: true });
+  await page.evaluate(() => window.scrollBy(0, 400));
+  await settle(page);
+  expect(await row(page), 'an open panel keeps the row').toBe('shown');
+  await expect(panel).toBeVisible();
+  expect(await under()).toEqual(first);
+
+  await page.setViewportSize({ width: 390, height: 150 });
+  await settle(page);
+  if (await panel.isVisible()) {
+    const tall = await panel.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, inside: el.getBoundingClientRect().bottom <= innerHeight + 0.5 }));
+    expect(tall).toEqual({ scrolls: true, inside: true });
+  } else {
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    expect(await panel.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, inside: el.getBoundingClientRect().bottom <= innerHeight + 0.5 }))).toEqual({ scrolls: true, inside: true });
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(button).toBeFocused();
+});
+
+// A themed masthead centres `.nav-links` in its row, which a fixed sheet must not inherit.
+for (const [width, themed] of [[320, false], [768, false], [390, true]] as const) {
+  test(`at ${width}${themed ? ', under a themed masthead,' : ''} the menu's sheet runs from the row's lower edge to the window's once the words fold`, async ({ page }) => {
+    await open(page, '/', width);
+    await showRow(page);
+    await page.locator('body > header').evaluate((h, themed) => {
+      if (themed) h.querySelector('.nav-content')!.setAttribute('data-nav-themed', '');
+      // A menu of many words, so the row must fold them at any width.
+      const links = h.querySelector('.nav-links')!;
+      const word = links.querySelector('a')!;
+      for (let i = 0; i < 12; i++) links.append(word.cloneNode(true));
+      window.dispatchEvent(new Event('resize'));
+    }, themed);
+    await settle(page);
+    await expect(page.locator('body > header')).toHaveAttribute('data-fold', /\bmenu\b/);
+    await page.locator('body > header .mobile-menu-button').click();
+    const sheet = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('body > header .nav-links.mobile-open')!;
+      const s = el.getBoundingClientRect();
+      const r = document.querySelector('body > header > .main-nav')!.getBoundingClientRect();
+      const word = el.querySelector('a')!.getBoundingClientRect();
+      const start = s.left + parseFloat(getComputedStyle(el).paddingInlineStart);
+      return { top: Math.abs(s.top - r.bottom), bottom: Math.abs(s.bottom - innerHeight), wordStart: Math.abs(word.left - start) };
+    });
+    expect(sheet.top).toBeLessThanOrEqual(1);
+    expect(sheet.bottom).toBeLessThanOrEqual(1);
+    expect(sheet.wordStart).toBeLessThanOrEqual(1);
+  });
+}
+
+test('reduced motion: the row comes and goes without the slide', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '/');
+  await showRow(page);
+  const durations = await page.evaluate(() => getComputedStyle(document.querySelector('body > header > .main-nav')!).transitionDuration);
+  expect(durations.split(',').every((d) => parseFloat(d) === 0), durations).toBe(true);
+  await scrollTo(page, 1800);
+  expect(await row(page)).toBe('hidden');
+});
+
+test('without scripting the header scrolls away, the name and every menu word reachable, and no contents button', async ({ holder, baseURL }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false, baseURL, viewport: { width: 1100, height: 800 } });
+  const page = await context.newPage();
+  await page.goto('/');
+  await expect(page.locator('body > header .site-name')).toBeVisible();
+  await expect(page.locator('body > header .nav-links a', { hasText: 'Ledger' })).toBeVisible();
+  await expect(page.locator('.moss-nav-island-sections')).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 1400));
+  expect(await page.evaluate(() => document.querySelector('body > header')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  await context.close();
+});
+
+// The contents button is filled and opened only by script, so without one
+// it would open nothing.
+test('"sticky" without scripting keeps the header and shows no contents button', async ({ holder }) => {
+  const context = await holder.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
+  const page = await context.newPage();
+  await page.goto(`${STICKY}/`);
+  await expect(page.locator('body > header .site-name')).toBeVisible();
+  await expect(page.locator('body > header .moss-nav-island-sections')).toHaveCount(1);
+  await expect(page.locator('body > header .moss-nav-island-sections')).toBeHidden();
+  await context.close();
+});
+
+test('print: the row goes back into the flow and the header gives up its held height', async ({ page }) => {
+  await open(page, '/');
+  await showRow(page);
+  await page.emulateMedia({ media: 'print' });
+  const s = await page.evaluate(() => {
+    const h = document.querySelector('body > header')!.getBoundingClientRect();
+    const nav = document.querySelector('body > header > .main-nav')!;
+    const n = nav.getBoundingClientRect();
+    return { position: getComputedStyle(nav).position, inHeader: n.top >= h.top - 0.5 && n.bottom <= h.bottom + 0.5 };
+  });
+  expect(s).toEqual({ position: 'static', inHeader: true });
+});
+
+test('a vertical page gets no row', async ({ page }) => {
+  await page.route('**/notes/long/', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('<body', '<body style="writing-mode: vertical-rl"');
+    await route.fulfill({ response, body });
+  });
+  await open(page, PATH_PAGE);
+  for (const x of [-3000, -2900, 0]) {
+    await page.evaluate((to) => window.scrollTo(to, 0), x);
+    await settle(page);
+    expect(await row(page)).toBeNull();
+  }
+});
+
+// At 390, where no ruler stands beside the text to take the button's place.
+test('"sticky" keeps the header whole, with the contents button and no row', async ({ page }) => {
+  await open(page, `${STICKY}/`, 390);
+  await scrollTo(page, 1400);
+  await scrollTo(page, 1380);
+  expect(await row(page)).toBeNull();
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('body > header')!).position)).toBe('sticky');
+  await expect(page.locator('body > header .moss-nav-island-sections')).toBeVisible();
+});
+
+// Fonts can finish loading after a morph has let the header go.
+test('a header the script let go of keeps nothing the row wrote, even when the fonts load after', async ({ page }) => {
+  await page.addInitScript(() => {
+    let loaded!: () => void;
+    const ready = new Promise<FontFaceSet>((r) => { loaded = () => r(document.fonts); });
+    Object.defineProperty(document.fonts, 'ready', { get: () => ready });
+    (window as unknown as { fontsLoaded: () => void }).fontsLoaded = loaded;
+  });
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto('/');
+  await settle(page);
+  await showRow(page);
+  const written = () =>
+    page.evaluate(() => {
+      const header = document.querySelector<HTMLElement>('body > header')!;
+      const props = [header.style, document.body.style, document.documentElement.style]
+        .flatMap((style) => [...style])
+        .filter((name) => name.startsWith('--moss-row-') || name.startsWith('--moss-nav-') || name === '--moss-header-height');
+      return { row: header.getAttribute('data-row'), props };
+    });
+  // A morph to a page whose header stays where the build put it.
+  await page.evaluate(() => {
+    delete document.body.dataset.headerScroll;
+    document.dispatchEvent(new CustomEvent('moss-morph-patched'));
+  });
+  expect.soft(await written()).toEqual({ row: null, props: [] });
+  const rests = await page.evaluate(async () => {
+    let count = 0;
+    document.addEventListener('moss-header-rest', () => count++);
+    (window as unknown as { fontsLoaded: () => void }).fontsLoaded();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    return count;
+  });
+  expect.soft(rests).toBe(0);
+  expect(await written()).toEqual({ row: null, props: [] });
 });

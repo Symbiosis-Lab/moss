@@ -518,8 +518,8 @@ mod tests {
             assert!(immersive.contains(&scoped), "immersive-mode.ts must look for `{scoped}`");
         }
         let section = PARENTS[1].replacen("article.container", ":scope", 1);
-        let nav = include_str!("../../js-src/site/nav/nav-island.ts");
-        assert!(nav.contains(&section), "nav-island.ts finds the title through `{section}`");
+        let nav = include_str!("../../js-src/site/nav/header-row.ts");
+        assert!(nav.contains(&section), "header-row.ts finds the title through `{section}`");
     }
 
     #[test]

@@ -569,7 +569,7 @@ h6 {
  * size step at all.
  *
  * Article-scoped (0,0,2) so the shared --moss-size-* scale keeps chrome —
- * nav, cards, breadcrumbs — fixed: the nav island reserves its height against
+ * nav, cards, breadcrumbs — fixed: the header's row reserves its height against
  * --moss-size-lg, so chrome geometry and reading typography are two jobs and
  * only one of them scales with the reader's control. Card titles
  * (.moss-card-title, 0,1,0) and the mastheads outrank these rules, as before. */
@@ -795,55 +795,11 @@ article :where(.moss-card, .date-line, .moss-byline, .moss-embed-more, .moss-sub
 .moss-heading-anchor[data-copied]::after {
   content: "✓";
 }
-/* scroll-padding-top on the root scroll container covers EVERY fragment
-   target in one declaration — headings, footnote markers, footnote endnote
-   items, any future one — instead of a per-selector scroll-margin that has to
-   be remembered for each new focusable/jumpable element. Landing a footnote
-   backlink under the floating island (site.css had no clearance at all for
-   `.moss-footnote-ref`/the endnote `<li>`) is the bug this generalizes.
-
-   The value reserves the floating island's height on top of the ordinary
-   breathing room, UNCONDITIONALLY — whether or not the island happens to be
-   on screen when the jump is taken. That reads as over-reserving, and an
-   earlier version of this fix tried to be clever about it with
-   `html:has(.moss-nav-island[data-shown="true"])`. That rule cannot work, for
-   a timing reason rather than a selector one: the island reveals on UPWARD
-   scroll and on nothing else (`nav-island.ts` writes `data-shown` only from
-   its scroll handler — there is no `hashchange` or `popstate` listener), a
-   backlink jump travels upward, and the UA resolves scroll-padding against
-   the DOM as it stands at click time. So the jump lands with base clearance
-   and the island then appears on top of the marker. The conditional is always
-   evaluated one step too early. Measured at y≈48 under an island whose box
-   ended at y≈62, in both engines.
-
-   62px is the island's real height, and `min-height` is NOT what sets it:
-   `.moss-nav-island-sections` holds a 1em SVG at `--moss-size-lg` plus 6px
-   padding = 32px, which with the bar's 12px padding and 2px borders makes a
-   46px bar, over its 44px `min-height`; the 16px wrapper padding brings it to
-   62. So the reservation is pinned to `--moss-size-lg` — a theme that raises
-   that token grows the island past this value and the bug returns on that
-   site, with the gate still green. If that ever happens, give the sections
-   button an explicit block-size so `min-height` genuinely governs.
-
-   Physical `scroll-padding-top`, not the logical `-block-start`, because the
-   two are identical here and only the physical name is honest about it. A
-   logical property resolves against the element's OWN computed writing mode,
-   and `vertical.css` puts `writing-mode: vertical-rl` on `body`, never on
-   `html` — body-to-viewport propagation does not write back into `html`'s
-   computed style, so the root stays `horizontal-tb` and block-start resolves
-   to the physical top either way. Vertical typesetting therefore has NO
-   fragment clearance today, before or after this rule (verified in both
-   engines: a jump lands at the same x with block-start, top, inline-start, or
-   nothing at all). Fixing that means an inline-axis rule, not a block one —
-   the island is fixed at the physical top, which in `vertical-rl` is the
-   inline-start edge.
-
-   `html`, not `body`: scroll-padding is read off the element that IS the
-   scroll container, and `document.scrollingElement` is `<html>` here (body's
-   `overflow-x: hidden` propagates to the viewport rather than making body a
-   scroll container), so a body-scoped rule silently does nothing. */
+/* One declaration parks every fragment target (headings, footnotes) clear of
+   the returning header row. Physical `top` on `html`: the root scrolls, and
+   it stays horizontal under a vertical body. */
 html {
-  scroll-padding-top: calc(var(--moss-space-xl) + 3.875rem);
+  scroll-padding-top: calc(var(--moss-space-xl) + 3rem);
 }
 
 /* Paragraphs. The measure is an inline-axis limit, so every consumer of
@@ -988,42 +944,180 @@ body > header {
   background: var(--moss-header-bg, transparent);
 }
 
-/* `[site].header_scroll`: the header stays at the top; under "hide" the script
-   (header-scroll.ts) slides it away with `data-hidden` while the reader scrolls
-   down. A page whose header is laid over its hero carries no attribute, so it
-   keeps its own placement and its island bar. The band needs a
-   paint of its own once page content scrolls beneath it. Both motions are off
-   under reduced motion: the header just stays. */
-body[data-header-scroll] > header {
+/* `[site].header_scroll = "sticky"`: the header stays at the top, with a
+   paint of its own once the page scrolls beneath it. */
+body[data-header-scroll="sticky"] > header {
   position: sticky;
   top: 0;
   z-index: 90;
   background: var(--moss-header-bg, var(--moss-color-bg));
 }
 
-html:has(body[data-header-scroll]) {
+html:has(body[data-header-scroll="sticky"]) {
   scroll-padding-top: calc(var(--moss-header-height, 4.5rem) + var(--moss-space-sm));
 }
 
+/* The returning row (header-row.ts). Its parts take no room at the top of the
+   page: the contents button shows there only where the header stays. */
+.moss-nav-island-progress,
+body[data-header-scroll="hide"] > header:not([data-row]) .moss-nav-island-sections,
+header[data-ruler="on"] .moss-nav-island-sections,
+.moss-nav-island-sections[hidden] {
+  display: none;
+}
+header[data-row] .moss-nav-island-progress {
+  display: block;
+  position: absolute;
+  inset: auto 0 0;
+  block-size: 1px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  pointer-events: none;
+}
+.moss-nav-island-progress-fill {
+  display: block;
+  block-size: 100%;
+  inline-size: 0;
+  background: currentColor;
+}
+header[data-row] .nav-left {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: clip;
+  white-space: nowrap;
+}
+/* The path's last word, the current page, is the row's alone: at the top the
+   page's own title says it. It gives way last, down to its first letters. */
+header:not([data-row]) .nav-left > :is([data-row-word], .breadcrumb-separator:has(+ [data-row-word])) {
+  display: none;
+}
+header[data-row] .nav-left > [data-row-word] {
+  flex-shrink: 1;
+}
+/* 600, not 500: a serif with no Medium draws 500 as Regular, and the page's
+   word would lose its weight. */
+header[data-row] .breadcrumb-current {
+  font-weight: 600;
+}
+/* One line, so `align-content` no longer centres the words in the trail's
+   held height: the box takes its words' height and the row centres it. */
+header[data-row] .nav-links:not(.mobile-open) {
+  order: 1;
+  flex: none;
+  flex-wrap: nowrap;
+  min-block-size: 0;
+  white-space: nowrap;
+}
+header[data-row] .nav-icons {
+  order: 2;
+  flex: none;
+  float: none;
+}
+header[data-row] :is(.nav-icons > button, .mobile-menu-button) {
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+header[data-row] .mobile-menu-button {
+  order: 3;
+  display: none;
+}
+header[data-fold~="tools"] :is(.nav-lang-toggle, .nav-theme-btn),
+header[data-fold~="menu"] .nav-links:not(.mobile-open) {
+  display: none;
+}
+header[data-fold~="menu"] .mobile-menu-button {
+  display: grid;
+  place-items: center;
+}
+/* A themed masthead centres `.nav-links` in its row (`align-self`), which
+   Chromium applies to a fixed child too, and a trail centres its lines
+   (`align-content`): the sheet would float mid-screen with its words centred.
+   A margin from the row's rules would stop it short of the window's foot. */
+header[data-menu-sheet] .nav-links.mobile-open {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  margin: 0;
+  padding: var(--moss-space-lg) var(--moss-row-end, var(--moss-container-padding)) var(--moss-space-lg) var(--moss-row-start, var(--moss-container-padding));
+  background: var(--moss-color-bg);
+  overflow: auto;
+  z-index: 89;
+}
+header[data-row] .moss-nav-island-menu {
+  max-block-size: calc(100dvh - 3rem - var(--moss-space-md));
+  overflow: auto;
+}
+header[data-row="hidden"] > .main-nav {
+  transform: translateY(-100%);
+}
 @media (prefers-reduced-motion: no-preference) {
-  /* Outranks the immersive-mode fade on `body:not(.immersive-fs-active) > header`,
-     which would otherwise replace the slide with its own transition; the fade is
-     kept alongside. */
-  body[data-header-scroll="hide"]:not(.immersive-fs-active) > header {
-    transition:
-      transform var(--moss-header-scroll-duration, 0.2s) var(--moss-header-scroll-ease, ease-out),
-      opacity 200ms ease 100ms;
+  header[data-row] > .main-nav {
+    transition: transform var(--moss-header-scroll-duration, 0.2s) var(--moss-header-scroll-ease, ease-out);
   }
-
-  body[data-header-scroll="hide"] > header[data-hidden] {
-    transform: translateY(-100%);
+}
+@media print {
+  header[data-row] {
+    block-size: auto !important;
+  }
+  header[data-row] > .main-nav {
+    position: static !important;
+    transform: none !important;
   }
 }
 
-/* The header is always there, so the island's bar would repeat it. The island
-   stays for its contents ruler. */
-body[data-header-scroll] > .moss-nav-island :is(.moss-nav-island-bar, .moss-nav-island-menu) {
-  display: none;
+/* `[site].header = "none"`: the header is out of the flow and has no height,
+   so the page starts where it would without one. At the top its controls
+   stand on the title's first line, centred on it (header-row.ts writes the
+   centre, from `.nav-content`) and ending at the column's end, and its name is
+   hidden; without scripting the name shows and the controls stand at the
+   top. Below, it is the row.
+   allow:runtime-token --moss-nav-title-line set on the header by header-row.ts;
+   invalid until then. */
+body > header[data-header="none"] {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 0;
+  padding: 0;
+  z-index: 100;
+}
+/* At the top the controls stand beside the title, so they end where its
+   column ends, not at the header's wider frame. */
+header[data-header="none"]:not([data-row]) > .main-nav {
+  max-inline-size: var(--moss-nav-width, var(--moss-content-width));
+}
+header[data-header="none"]:not([data-row]) .nav-content {
+  border: 0;
+  padding: 0;
+}
+header[data-header="none"]:not([data-row]) .nav-icons {
+  position: absolute;
+  inset-block-start: var(--moss-nav-title-line, 1.5rem);
+  inset-inline-end: 0;
+  translate: 0 -50%;
+  margin: 0;
+  display: var(--moss-controls-display, flex);
+}
+@media (scripting: enabled) {
+  header[data-header="none"]:not([data-row]) .nav-left {
+    visibility: hidden;
+  }
+}
+@media (scripting: none) {
+  body > header[data-header="none"] {
+    position: static;
+    block-size: auto;
+  }
+  header[data-header="none"] .nav-content {
+    min-block-size: 3rem;
+  }
+  /* Only script fills the contents panel. */
+  body > header .moss-nav-island-sections {
+    display: none;
+  }
 }
 
 /* Chrome clearance is NOT applied here. The moss app shell insets its
@@ -1068,9 +1162,8 @@ main {
 /* `[site] header = "none"`: with no header band the page's first element would
    sit at the window's top edge. Give it the space the header's own top padding
    would have, below any notch. A page that opens with a hero keeps its picture
-   at the edge. The controls are loose at the top only where there is no
-   header: a headerless site, a `chrome: none` page. */
-body:has(> .nav-icons):not(:has(> .moss-hero)) > main {
+   at the edge. */
+body:is(:has(> .nav-icons), :has(> header[data-header="none"])):not(:has(> .moss-hero)) > main {
   padding-block-start: calc(var(--moss-space-lg) + env(safe-area-inset-top, 0px));
 }
 
@@ -1083,7 +1176,7 @@ main > article.container {
   line-break: strict;
   word-break: normal;
   /* Overflow here is not cosmetic: a phone widens its layout viewport to fit
-     an unbreakable run (a URL in an endnote), and the fixed nav island is then
+     an unbreakable run (a URL in an endnote), and the header's fixed row is then
      sized and folded against a screen wider than the device. `break-word`, not
      `anywhere`, so tables and grids keep their min-content columns. */
   overflow-wrap: break-word;
@@ -2146,7 +2239,7 @@ footer.container hr {
    whole strip and the wording has to arrive along the rotated axis
    (see site/vertical.css). */
 /* Skip link (WCAG 2.4.1): the first focusable element in <body>,
-   before the nav island and header. Off-screen at rest via `top: -100%`
+   before the header. Off-screen at rest via `top: -100%`
    inside a `hidden` overflow context of its own making — `position: fixed`
    plus a large negative offset, not `display: none`/`visibility: hidden`,
    which would also remove it from the tab order and defeat the point. A
@@ -2376,7 +2469,6 @@ footer.container hr {
   }
 }
 
-
 /* ==========================================================================
    5. Navigation
    ========================================================================== */
@@ -2478,7 +2570,13 @@ header[data-header="over"] {
   /* A band holds links under the header: the header takes the pointer only on its own controls. */
   pointer-events: none;
 }
-header[data-header="over"] :where(a, button, input, select, textarea, summary, label, [tabindex], [role], [contenteditable], .nav-links.mobile-open, .moss-nav-sub) {
+/* The row stands on the page's ground, in the page's ink. */
+header[data-header="over"][data-row] {
+  color: var(--moss-color-text);
+  pointer-events: auto;
+  z-index: 90;
+}
+header[data-header="over"]:not([data-row]) :where(a, button, input, select, textarea, summary, label, [tabindex], [role], [contenteditable], .nav-links.mobile-open, .moss-nav-sub) {
   pointer-events: auto;
 }
 
@@ -2491,14 +2589,14 @@ header[data-header="over"] :where(a, button, input, select, textarea, summary, l
    The phone menu's sheet is opaque and not over the photo, so its links keep
    their own colour, as does a submenu panel, which has its own background. The open sheet is excluded by `.mobile-open`, a closing
    one by `inert`, which it carries through the fade after `.mobile-open` goes. */
-header[data-header="over"] :where(a, button, .site-name, .nav-lang-toggle, .nav-lang-current):not(.nav-links:is(.mobile-open, [inert]) *, .moss-nav-sub *) {
+header[data-header="over"]:not([data-row]) :where(a, button, .site-name, .nav-lang-toggle, .nav-lang-current):not(.nav-links:is(.mobile-open, [inert]) *, .moss-nav-sub *) {
   color: inherit;
 }
 
 /* Focus rings sit on the photo, so they take the header's ink rather than the
    accent, which can fall below contrast on an image. The opened mobile sheet
    keeps the accent ring: it is opaque, not over the photo; so does a submenu panel. */
-header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert]) *, .moss-nav-sub *) {
+header[data-header="over"]:not([data-row]) :focus-visible:not(.nav-links:is(.mobile-open, [inert]) *, .moss-nav-sub *) {
   outline-color: var(--_over-ink);
 }
 
@@ -2560,8 +2658,7 @@ header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert
    e.g., when even the site name, shrunk to nothing, leaves the parent-page
    segment no room for its floor.
 
-   `clip` rather than `hidden` for the same reason as
-   `.moss-nav-island-trail`: `hidden` makes a scroll container, and a hover
+   `clip` rather than `hidden`: `hidden` makes a scroll container, and a hover
    hint's `::after` pill extends its scrollable area even while invisible, so
    scrolling a crumb into view could shift the whole trail sideways. `clip`
    clips the same and creates nothing to scroll.
@@ -2626,7 +2723,7 @@ header[data-header="over"] :focus-visible:not(.nav-links:is(.mobile-open, [inert
 }
 
 /* The site name in the header takes the same --moss-header-ink as the links
-   (the floating nav island's trail sits on the page, not the band). */
+   (the row a header returns as stands on the page's ground, not the band). */
 body > header .site-name {
   color: var(--moss-header-ink, var(--moss-color-text));
 }
@@ -2710,15 +2807,7 @@ body > header .site-name {
    counts siblings of the same tag name, so it finds the last `<a>`
    regardless of a trailing `<span>`; a bare `:last-child` would instead
    match that span (or nothing at all), leaving the actual parent-page
-   segment with no legibility floor — the invariant this rule exists for.
-
-   Scoped to `.nav-left` (the masthead trail only): `.breadcrumb-segment`
-   is also the class the island's own trail reuses, and a bare
-   `a.breadcrumb-segment:last-of-type` would newly out-specify that trail's
-   own "ancestors never truncate" rule (`.moss-nav-island-trail
-   .breadcrumb-segment`) for ITS last ancestor `<a>` too — a regression the
-   old `:last-child` form never risked, since the island's last CHILD is
-   always its own current `<span>`, never an ancestor. */
+   segment with no legibility floor — the invariant this rule exists for. */
 .nav-left a.breadcrumb-segment:not(.breadcrumb-current):last-of-type {
   flex-shrink: 1000000;
   min-inline-size: 5em;
@@ -2762,7 +2851,7 @@ body > header .site-name {
 }
 
 /* While masthead-fold.ts manages the trail (`data-fold-managed`, set before
-   its first measurement), the masthead folds like the island instead of
+   its first measurement), the masthead folds instead of
    ellipsising: a middle segment either fits whole or folds whole into the
    `…` levels button — half an ancestor name tells the reader nothing. Only
    the last ANCESTOR segment (the parent page) keeps its ellipsis ladder
@@ -2825,8 +2914,8 @@ body > header .site-name {
    - Nav toggles (search, theme, sections, language) carry NO `data-tooltip`,
      only `aria-label`. They used to: a pill repeating "Toggle theme" over a
      sun/moon was noise, and on touch — where nothing un-hovers — a tapped
-     toggle's hint just hung there (reported on a live site). nav.rs and
-     island.rs no longer emit the attribute on any of them.
+     toggle's hint just hung there (reported on a live site). nav.rs no
+     longer emits the attribute on any of them.
    - Breadcrumb segments get it from `breadcrumb-hint.ts` (bundled into
      theme.js), which copies nav.rs's inert `data-hint-label` onto
      `data-tooltip` only while the label is actually ellipsised, dropping it
@@ -2835,7 +2924,7 @@ body > header .site-name {
      script. Emitting `data-tooltip` unconditionally is what this block used
      to do, and it meant a full, plainly readable breadcrumb still popped a
      hint repeating itself — noise, reported on a live site.
-   - The fold `…` buttons (masthead + island) get it from breadcrumb-fold.ts,
+   - The fold `…` button gets it from breadcrumb-fold.ts,
      naming the levels they folded away, and lose it while their panel is
      open.
 
@@ -2891,7 +2980,7 @@ body > header .site-name {
   font-weight: 500;
   line-height: 1.5;
   /* The pill takes its text's width but never more than the viewport can
-     hold, wrapping past that — a hint can be the island's whole folded trail,
+     hold, wrapping past that — a hint can be the whole folded trail,
      which on a phone is wider than the screen. `nowrap` here was one half of
      the crop bug; the other half (WHERE the pill lands) is solved by
      hint-place.ts below. `normal` must be explicit, not merely the absence of
@@ -3387,7 +3476,6 @@ body > header .site-name {
   inset-block: -4px;
   inset-inline: -2px -4px;
 }
-
 
 /* Theme toggle — "classic" animated SVG (https://toggles.dev/classic) */
 .theme-toggle-icon {
@@ -4178,44 +4266,15 @@ html.scale-xlarge { --moss-reading-step: 1.25; }
 }
 
 /* ==========================================================================
-   5b. Floating nav island
+   5b. The contents button, its panel and the reading line
    --------------------------------------------------------------------------
-   Read a long article and the masthead scrolls away, leaving no way back up
-   the site without scrolling to the top first. Scroll back UP past the
-   masthead and moss reveals this: a rounded, one-line bar carrying the
-   breadcrumb, the page's sections, and a reading-progress rule.
-
-   It is NOT the masthead pinned. It is a second, smaller object with less in
-   it — no nav links, no theme toggle, no language switcher, no search. Those
-   are set-once preferences (or, for search, already in the masthead), and
-   pinning the whole masthead would pin its wrapping problem too.
-
-   Turning it off, site-wide, is one line in .moss/theme/style.css:
-
-       :root { --moss-nav-island-display: none; }
-
-   The bar shares the masthead's width setting.
+   The header carries them; they show while the header's row is on screen
+   (see the row's rules near the header's own).
    ========================================================================== */
 
-/* The fixed wrapper. Full viewport width so its padding can do the column
-   arithmetic; `pointer-events: none` so the strip of page either side of the
-   bar stays clickable.
-
-   `display` is where the site's off-switch lands, and it is also where the
-   JS-off fallback lands: `data-shown` is written by nav-island.ts and is
-   ABSENT in the emitted HTML, so with no script the island never renders and
-   the page behaves exactly as moss does today. Reveal, folding and the two
-   panels are progressive enhancement on top of markup that is already
-   complete — every link in here is one the masthead also carries. */
-/* The island's and the contents ruler's geometry, on `body` so that whatever
-   is placed against them (the headerless controls, the lens's fade) reads the
-   same numbers. */
+/* The contents ruler's geometry, on `body` so that whatever is placed
+   against it (the lens's fade) reads the same numbers. */
 body {
-  --moss-nav-island-edge: 0px;
-  /* Pads the bar to one 48px row around the sections button. */
-  --moss-nav-island-pad-block: calc((3rem - var(--moss-size-lg) - var(--moss-nav-island-control-pad)) / 2);
-  --moss-nav-island-pad-end: 0px;
-  --moss-nav-island-control-pad: 12px;
   --moss-contents-inset: 32px;
   --moss-contents-pad: 8px;
   --moss-contents-dash: 10px;
@@ -4223,169 +4282,10 @@ body {
   --moss-contents-gutter: 24px;
 }
 
-.moss-nav-island {
-  --moss-nav-island-measure: calc(
-    min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width))
-    - 2 * var(--moss-container-padding)
-  );
-  display: none;
-  position: fixed;
-  inset-inline: 0;
-  top: 0;
-  z-index: 100;
-  padding-inline: var(--moss-container-padding);
-  /* Fixed, so outside the body's own inset, which moves the column. */
-  padding-right: calc(var(--moss-container-padding) + var(--moss-sidenote-inset, 0px));
-  pointer-events: none;
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-.moss-nav-island[data-shown] {
-  display: var(--moss-nav-island-display, block);
-}
-
-.moss-nav-island[data-shown="false"] {
-  opacity: 0;
-  transform: translateY(-12px);
-}
-
-.moss-nav-island[data-shown="true"] {
-  opacity: 1;
-  transform: none;
-}
-
-/* Hidden but still rendered, so `focusin` can fire and pull the island back
-   into view — a bar holding focusable controls that the reader cannot see is
-   a keyboard trap. Only the pointer is locked out while it is hidden. */
-.moss-nav-island[data-shown="false"] .moss-nav-island-bar,
-.moss-nav-island[data-shown="false"] .moss-nav-island-menu {
-  pointer-events: none;
-}
-
-/* The price of aligning to the column instead of the window: page content
-   stays visible in the strip above the bar and in the margins either side,
-   and text scrolling through that strip gets cut mid-line by the window edge
-   — which reads as a rendering fault, not as depth. So fade the page out
-   behind the island rather than widening it into a full-bleed bar.
-
-   This assumes the top of the page is a flat --moss-color-bg. On a page whose
-   top band is artwork the scrim would paint background over it; today that
-   cannot happen, because the island only appears once the masthead has left
-   the screen. Anyone who changes WHEN it appears has to revisit this. */
-.moss-nav-island::before {
-  content: "";
-  position: absolute;
-  /* Solid below the rule before it fades, so no foot of a letter shows. */
-  inset: 0 0 -1.75rem;
-  z-index: -1;
-  background: linear-gradient(var(--moss-color-bg) calc(100% - 1.25rem), transparent);
-}
-
-/* The bar is a running head: one row on the page's own ground (the scrim
-   above), standing on the reading line. Its ends are the column's, the
-   `.container` max-width less its padding; below that width the wrapper's
-   `padding-inline` takes over, so no breakpoint. */
-.moss-nav-island-bar {
-  pointer-events: auto;
-  /* Containing block for the progress rule and the two menus. Without it they
-     resolve against the fixed wrapper and span the whole viewport. */
-  position: relative;
-  max-inline-size: var(--moss-nav-island-measure);
-  margin-inline: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--moss-space-sm);
-  min-block-size: 3rem;
-  padding-block: var(--moss-nav-island-pad-block);
-}
-
-/* The trail. Same `.site-name` / `.breadcrumb-segment` / `.breadcrumb-label` /
-   `.breadcrumb-separator` markup as the masthead above, so it inherits the
-   masthead's look instead of copying it; only the size drops, because the
-   island is a smaller object.
-
-   The clip does NOT do the fitting here — `nav-island.ts` measures and folds
-   ancestors into the `…` until the row fits. The clip is a backstop for the
-   frame before the first measurement. Same escape hatch as `.nav-left`: lift
-   it while a hint is hovered, or the `…` button's tooltip gets eaten along
-   with the surplus text.
-
-   `clip`, not `hidden`, and the difference is load-bearing: `hidden` makes a
-   real scroll container, and a hover hint is an absolutely-positioned
-   `::after` that extends its scrollable area by the pill's width even at
-   `opacity: 0`. The row itself fits exactly — measured at 420px, the crumbs
-   sum to the trail's 300px — but `scrollWidth` read 330, so anything that
-   scrolls an element into view (the browser focusing a crumb, a test driver)
-   could shove the whole trail sideways to chase a pill nobody can see.
-   `clip` clips identically and creates no scroll box, so there is nothing to
-   scroll. Do not "simplify" it back to `hidden`. */
-.moss-nav-island-trail {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  flex: 1 1 auto;
-  overflow: clip;
-  /* One step below the masthead's trail. The island is a smaller object, and
-     the drop is also what buys the room the fold needs on a phone. */
-  font-size: var(--moss-size-xs);
-  white-space: nowrap;
-}
-
-.moss-nav-island-trail:has([data-tooltip]:hover, [data-tooltip]:focus-visible) {
-  overflow: visible;
-}
-
-/* Ancestors never truncate. An ancestor either fits whole or folds into the
-   `…`, because half an ancestor name tells the reader nothing — and since the
-   masthead adopted the same fold (masthead-fold.ts), this is now the one rule
-   for both trails; the masthead's CSS ellipsis ladder survives only as its
-   no-script base state. */
-.moss-nav-island-trail .site-name,
-.moss-nav-island-trail .breadcrumb-segment {
-  flex-shrink: 0;
-  min-width: 0;
-  font-size: inherit;
-}
-
-.moss-nav-island-trail .breadcrumb-separator {
-  flex-shrink: 0;
-}
-
-.moss-nav-island-trail [hidden] {
-  display: none;
-}
-
-/* The current page is the last crumb, not a separate bold title field — and
-   the only crumb allowed to give way.
-
-   Same two-element split as the masthead: the crumb sizes and shrinks, the
-   `.breadcrumb-label` inside it does the clipping. Keeping the clip off the
-   crumb itself is also what lets the fold measure honestly — the crumb's
-   `scrollWidth` reports the label's full natural width, so the script knows
-   how wide the trail WOULD be before deciding what to drop.
-
-   Selector depth is load-bearing: the current crumb also carries
-   `.breadcrumb-segment`, so this has to out-specify the rule right above.
-   (It no longer also has to out-specify a masthead rule: the masthead's own
-   last-ancestor legibility rule is scoped to `.nav-left`, which this trail
-   is not inside.) */
-.moss-nav-island-trail .moss-nav-island-current {
-  color: var(--moss-color-text);
-  font-weight: 600;
-  flex: 0 1 auto;
-  min-width: 3em;
-}
-
 /* Not text — a button, because it opens something. It names the folded levels
    on hover (via `data-tooltip`, which the block above renders) and opens them
    on click. Never on hover: a touch device has no hover at all, and narrow is
-   exactly where folding happens.
-
-   One rule for both trails: the masthead's `…` (.moss-breadcrumb-more) is the
-   same control as the island's, one size step up — the masthead is the larger
-   object. Grouped selectors rather than a shared class so the released
-   island class keeps its name (shipped in v0.10.0). */
-.moss-nav-island-more,
+   exactly where folding happens. */
 .moss-breadcrumb-more {
   flex-shrink: 0;
   border: 0;
@@ -4405,31 +4305,20 @@ body {
   font-weight: 300;
 }
 
-.moss-nav-island-more:hover,
-.moss-nav-island-more[aria-expanded="true"],
 .moss-breadcrumb-more:hover,
 .moss-breadcrumb-more[aria-expanded="true"] {
   background: var(--moss-color-surface);
   color: var(--moss-color-text);
 }
 
-.moss-nav-island-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-  /* The last glyph, not its padding, ends where the text ends. */
-  margin-inline-end: calc(var(--moss-nav-island-control-pad) / -2);
-}
-
 .moss-nav-island-sections {
   position: relative;
   box-sizing: border-box;
   /* A 1em glyph plus its padding: sets the bar's height. */
-  block-size: calc(var(--moss-size-lg) + var(--moss-nav-island-control-pad));
+  block-size: calc(var(--moss-size-lg) + 12px);
   background: none;
   border: 0;
-  padding: calc(var(--moss-nav-island-control-pad) / 2);
+  padding: calc(12px / 2);
   cursor: pointer;
   border-radius: 6px;
   color: var(--moss-color-text-secondary);
@@ -4440,57 +4329,21 @@ body {
   font-size: var(--moss-size-lg);
 }
 
-.moss-nav-island-sections[hidden] {
-  display: none;
-}
-
-/* Where the contents ruler is the page's contents list, faded or not, a trail
-   island's bar keeps its trail and drops its sections. */
-.moss-nav-island:not([data-header="none"])[data-ruler]:not([data-ruler="off"]) :is(.moss-nav-island-sections, [data-island-menu="sections"]) {
-  display: none;
-}
-
-/* `[site].header = "none"`: no trail, so the site's name and then the
-   section's take the room the trail would have had, and the bar keeps its end
-   free for the controls (below), as wide as nav-island.ts measures them. */
-.moss-nav-island[data-header="none"] .moss-nav-island-bar {
-  padding-inline-end: calc(var(--moss-nav-island-pad-end) + var(--moss-nav-island-controls, var(--moss-nav-toggle-size)) + 0.25rem);
-}
-
-.moss-nav-island[data-header="none"] .site-name {
-  font-size: var(--moss-size-sm);
-  white-space: nowrap;
-}
-
-/* With no header the controls (`.nav-icons`: search, language, theme) are one
-   element, the island's next sibling, placed by the island's state alone and
-   never moved in the DOM, so keyboard focus survives every move:
-   - at the top of the page (`data-top`, and with scripting off) they are at
-     the end of the bar's place and scroll away with the page's first block;
-   - where the contents ruler is the contents list (`data-ruler` `on` or
-     `away`; the bar never shows), they stand in a column at the foot of the
-     window, starting where the ruler's dashes start, and are hidden whenever
-     the list is faded (`away`): over the opening, a wide block and the
-     closing picture, the top-of-page controls covering the opening;
-   - anywhere else they are fixed in the slot the bar keeps free at its end.
-   Both places are worked out from the bar's and the ruler's own geometry
-   tokens (on `body`), never retyped. A `chrome: none` page, or a headerless
-   home page with no bar, has the controls with no island, so only in the
-   first place. */
+/* On a `chrome: none` page the controls (`.nav-icons`: search, language,
+   theme) stand alone, at the end of the title's first line, and scroll away
+   with it. */
 body > .nav-icons {
   position: absolute;
   z-index: 100;
-  --_top: calc(
-    var(--moss-nav-island-edge) + var(--moss-nav-island-pad-block)
-    + (var(--moss-size-lg) + var(--moss-nav-island-control-pad) - var(--moss-nav-toggle-size)) / 2
-  );
-  --_frame: min(var(--moss-nav-width, var(--moss-site-max-width)), var(--moss-site-max-width));
+  --_top: calc((3rem - var(--moss-nav-toggle-size)) / 2);
+  /* They end where the text column ends. */
+  --_frame: min(var(--moss-content-width), var(--moss-site-max-width));
   --_end: calc(
     max(
       var(--moss-container-padding),
       (100% - var(--moss-sidenote-inset, 0px) - var(--_frame)) / 2 + var(--moss-container-padding)
     )
-    + var(--moss-sidenote-inset, 0px) + var(--moss-nav-island-edge) + var(--moss-nav-island-pad-end)
+    + var(--moss-sidenote-inset, 0px)
   );
   inset-block-start: var(--_top);
   inset-inline-end: var(--_end);
@@ -4501,14 +4354,8 @@ body > .nav-icons {
   display: var(--moss-controls-display, flex);
 }
 
-/* With no island there is no bar to line up with, only the title they stand
-   beside, so they end where the text column ends. */
-body:not(:has(> .moss-nav-island)) > .nav-icons {
-  --_frame: min(var(--moss-content-width), var(--moss-site-max-width));
-}
-
 /* Their place at the top is the end of the page's first line: the article keeps
-   that room free with a float as wide as nav-island.ts measures the controls,
+   that room free with a float as wide as header-row.ts measures the controls,
    so a long title, or a title with a subtitle beside it, wraps before them
    rather than running under them, and the later lines take the whole column.
    A hidden title (a hero page's) opens no such line, so it keeps nothing.
@@ -4518,71 +4365,30 @@ body:not(:has(> .moss-nav-island)) > .nav-icons {
    is more than any of them takes. Once the controls have moved to the bar or
    the list's foot the room is off screen. A vertical page takes it back in
    site/vertical.css. */
-body:has(> .nav-icons) {
-  --moss-nav-island-controls-guess: 3rem;
+body:is(:has(> .nav-icons), :has(> header[data-header="none"])) {
+  --moss-nav-controls-guess: 3rem;
 }
 
-body:has(> .nav-icons > :nth-child(2)) {
-  --moss-nav-island-controls-guess: 6rem;
+body:has(> .nav-icons > :nth-child(2), > header[data-header="none"] .nav-icons > :nth-child(3)) {
+  --moss-nav-controls-guess: 6rem;
 }
 
-body:has(> .nav-icons > :nth-child(3)) {
-  --moss-nav-island-controls-guess: 9rem;
+body:has(> .nav-icons > :nth-child(3), > header[data-header="none"] .nav-icons > :nth-child(4)) {
+  --moss-nav-controls-guess: 9rem;
 }
 
-body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before {
+/* allow:runtime-token --moss-nav-controls set on body by header-row.ts. */
+body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before {
   content: "";
   display: var(--moss-controls-display, block);
   float: inline-end;
   inline-size: calc(
-    var(--moss-nav-island-controls, var(--moss-nav-island-controls-guess)) + var(--moss-nav-island-edge)
-    + var(--moss-nav-island-pad-end) + var(--moss-space-sm)
+    var(--moss-nav-controls, var(--moss-nav-controls-guess)) + var(--moss-space-sm)
   );
   block-size: 1lh;
 }
 
-/* At the top, centred on the title's first line (nav-island.ts measures its
-   centre and the controls' row height) and ending where the text column ends:
-   the fixed slot's end less the bar's own inset. Both are invalid until the
-   centre is written, so a page without a title keeps the bar's place.
-   allow:runtime-token --moss-nav-title-line set on body by nav-island.ts — the
-   custom property is deliberately invalid until then.
-   allow:runtime-token --moss-nav-row set on body by nav-island.ts, with the line. */
-.moss-nav-island[data-header="none"][data-top] + .nav-icons {
-  --_title-top: calc(var(--moss-nav-title-line) - var(--moss-nav-row) / 2);
-  --_title-end: calc(
-    0 * var(--moss-nav-title-line) + max(
-      var(--moss-container-padding),
-      (100% - min(var(--moss-nav-width, var(--moss-content-width)), var(--moss-site-max-width))) / 2 + var(--moss-container-padding)
-    )
-  );
-  inset-block-start: var(--_title-top, var(--_top));
-  inset-inline-end: var(--_title-end, var(--_end));
-}
-
-.moss-nav-island[data-header="none"][data-shown]:not([data-top]) + .nav-icons {
-  position: fixed;
-}
-
-.moss-nav-island[data-header="none"][data-ruler]:not([data-ruler="off"], [data-top]) + .nav-icons {
-  flex-direction: column;
-  align-items: flex-start;
-  inset-block: auto max(var(--moss-space-md), env(safe-area-inset-bottom, 0px));
-  inset-inline-end: auto;
-  left: calc(var(--moss-contents-inset) + var(--moss-contents-pad));
-  transition: opacity 250ms ease, visibility 250ms;
-}
-
-.moss-nav-island[data-header="none"][data-ruler="away"]:not([data-top]) + .nav-icons:not(:focus-within) {
-  opacity: 0;
-  visibility: hidden;
-}
-
-/* Invisible 44px hit area over the 32px icon. .moss-nav-island-actions holds
-   this button alone (no neighbour to split with), and the bar's own
-   min-height: 2.75rem (44px, see .moss-nav-island-bar) plus its 6px/8px
-   padding both measure out to exactly 6px of slack around the icon on every
-   side, so a uniform -6px reaches 44px without crossing the bar's own edge. */
+/* Invisible 44px hit area over the 32px icon: 6px on every side. */
 .moss-nav-island-sections::before {
   inset: -6px;
 }
@@ -4593,7 +4399,7 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
   color: var(--moss-color-ui-accent);
 }
 
-/* One popover shape for the island's two panels AND the masthead's folded
+/* One popover shape for the contents panel AND the masthead's folded
    levels (.moss-breadcrumb-menu — a sibling of .nav-left, positioned against
    .nav-content). Same shape deliberately: it is the same control. */
 .moss-nav-island-menu,
@@ -4648,7 +4454,6 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
    — so a keyboard reader tabbing the panel could not see where they were.
    Same outline the masthead's own controls use, two rules away. */
 .moss-nav-island-menu a:focus-visible,
-.moss-nav-island-more:focus-visible,
 .moss-nav-island-sections:focus-visible,
 .moss-breadcrumb-menu a:focus-visible,
 .moss-breadcrumb-more:focus-visible {
@@ -4707,7 +4512,7 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
 }
 
 .moss-nav-island-menu:has(ul ul) {
-  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-nav-island-measure));
+  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-content-width));
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its
@@ -4759,17 +4564,11 @@ body:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-c
   background: var(--moss-color-text);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .moss-nav-island {
-    transition: none;
-  }
-}
-
 /* The contents ruler: one dash per section, in the left margin, pinned to the
    window and centred on its height, with no background of its own at rest or
-   open. nav-island.ts mounts it only where the margin is wide enough to name a
+   open. contents-ruler.ts mounts it only where the margin is wide enough to name a
    section (contents-ruler.ts: `hidden` otherwise), so the plain `hidden`
-   rule below is the whole "not here" story. Below the island (z-index 100) and
+   rule below is the whole "not here" story. Below the header's row (z-index 100) and
    far below the lightbox and the search overlay.
 
    Every row is 24px tall (WCAG 2.5.8's target minimum), at rest and open;
@@ -4935,7 +4734,7 @@ body[data-contents="pictures"] {
    nested size container (a collage tile, a card listing) inherits that column
    instead of reading `100cqi` against its own container. A custom property
    substitutes `var()` where it is declared, so the formula must be declared on
-   `main`'s children, not on `main`; the footer and the island, outside `main`,
+   `main`'s children, not on `main`; the footer, outside `main`,
    read 100vw. */
 @property --moss-page-inline {
   syntax: '<length>';
@@ -5497,7 +5296,6 @@ html[lang^="zh"] {
   --moss-reading-script-scale: 1.06;
   --moss-read-leading: 1.8;
 }
-
 
 /* Article Metadata */
 .article-meta {
@@ -7446,7 +7244,6 @@ article a:where(:not(.moss-btn)):focus {
   object-fit: var(--moss-card-cover-fit, cover);
 }
 
-
 /* Cover children must not steal pointer events from the parent <a> card link.
    Shared across layouts — applies to grid (full-width 4:3 covers) and
    list (120×90 thumbnails) alike. */
@@ -7522,7 +7319,6 @@ article a:where(:not(.moss-btn)):focus {
      the block-start edge in either writing mode. */
   margin-block-start: -1px;
 }
-
 
 .moss-card-title {
   font-family: var(--moss-font-heading);
@@ -10177,7 +9973,7 @@ a.moss-grid-card:hover {
    above is an AUTHOR rule, and the UA stylesheet's `[hidden] { display: none
    }` is a lower-priority origin, not a losing specificity: an author rule
    with no `!important` still wins over it. Same fix already applied to
-   `.lightbox[hidden]` and the nav-island rules elsewhere in this file. */
+   `.lightbox[hidden]` and the header row rules elsewhere in this file. */
 .moss-scroll-dots[hidden] {
   display: none;
 }
@@ -11630,7 +11426,6 @@ body:not(.immersive-fs-active) :is(main > article.container, :where(main > artic
   }
 }
 
-
 /* ==========================================================================
    Share Card Toast
    ========================================================================== */
@@ -11751,4 +11546,57 @@ body[data-moss-preview] .moss-service-inactive {
    the author sees the flow. Unlayered, so no theme rule outranks the hide. */
 body:not([data-moss-preview]) [data-moss-pending] {
   display: none;
+}
+
+/* The returning row's frame. Unlayered, and one class above a theme's own
+   selectors: browsers ignore `layer` on the theme's <link>, so its rules are
+   unlayered too. A theme's normal rules on its header (padding, flex, a blur
+   or a transform that would hold a fixed row) give way; one that means it
+   says !important, and header-row.ts then leaves the header in the flow.
+   allow:runtime-token --moss-row-flow measured by header-row.ts;
+   allow:runtime-token --moss-row-start measured by header-row.ts;
+   allow:runtime-token --moss-row-end measured by header-row.ts. */
+:root header[data-row] {
+  box-sizing: border-box;
+  block-size: var(--moss-row-flow);
+  z-index: 90;
+  transform: none;
+  filter: none;
+  backdrop-filter: none;
+  contain: none;
+  clip-path: none;
+}
+:root header[data-row] > .main-nav {
+  position: fixed;
+  inset: 0 0 auto;
+  box-sizing: border-box;
+  block-size: 3rem;
+  max-inline-size: none;
+  margin: 0;
+  padding: 0 var(--moss-row-end) 0 var(--moss-row-start);
+  border: 0;
+  background: var(--moss-row-ground, var(--moss-color-bg));
+}
+:root header[data-row] .nav-content {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  block-size: 100%;
+  margin: 0;
+  padding: 0;
+}
+:root header[data-row] .nav-right {
+  display: contents;
+}
+:root header[data-row] :is(.site-name, .breadcrumb-segment) {
+  font-size: 1rem;
+  white-space: nowrap;
+}
+/* The fold keeps the row to one line, so no word holds a floor wider than
+   itself: a short parent's 5em left a gap before the page's word. */
+:root header[data-row] .nav-left > .breadcrumb-segment {
+  min-inline-size: 1.4em;
+}
+:root header[data-row] .site-logo {
+  max-block-size: 2rem;
 }

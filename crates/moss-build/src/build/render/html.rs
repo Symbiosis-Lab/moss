@@ -1195,7 +1195,7 @@ pub(super) fn render_page<'d>(
         page_wrapper_class,
         // Placed outside <main> so a hero spans the full width, on any page.
         hero_section: doc.and_then(|d| d.hero_html.clone()),
-        header_attrs: doc.and_then(|d| d.header_over).map(|h| h.header_attrs()).unwrap_or_default(),
+        header_attrs: doc.and_then(|d| d.header_over).map(|h| h.header_attrs()).unwrap_or_else(|| super::page_chrome::header_none_attr(layout_config.header == crate::build::components::nav::HeaderMode::None).to_string()),
         // The cover and the QR the page itself has, published to the reader
         // runtime on `<article class="container">` so share-card.ts finds
         // neither by guessing at markup. Absent attribute = the card draws

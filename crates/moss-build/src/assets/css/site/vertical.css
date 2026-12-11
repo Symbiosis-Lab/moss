@@ -107,7 +107,6 @@ body[data-typesetting="vertical"] {
 /* body is positioned, so the page-top controls, placed against the window on
    other pages, are fixed here instead: the root never scrolls on a vertical
    page, so the viewport is the same box. */
-body[data-typesetting="vertical"] > .moss-nav-island[data-header="none"] + .nav-icons,
 body[data-typesetting="vertical"][data-chrome="none"] > .nav-icons {
   position: fixed;
 }
@@ -593,7 +592,7 @@ body[data-typesetting="vertical"] .moss-subscribe-status {
   /* Nor does its title keep room for the headerless controls (site.css): its
      first line runs down the page, not toward them. The core selector,
      repeated with the vertical mark, so this one is the more specific. */
-  body[data-typesetting="vertical"]:has(> .nav-icons) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before {
+  body[data-typesetting="vertical"]:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:is(:has(> h1:not(.visually-hidden):first-child), :has(> :is(p, a):first-child + h1:not(.visually-hidden)))::before {
     content: none;
   }
 

@@ -396,8 +396,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
     let mut report = Report { changes, skipped, notes, check, saved: None, applied: false, pack: false, borders: border_files };
     if args.lift.is_none() {
         let landscape_config = landscape::plan(&config_text)?;
-        let order_config = order::plan_config(landscape_config.as_deref().unwrap_or(&config_text))?;
-        let new_config = order_config.or(landscape_config);
+        let order_config = order::plan_config(landscape_config.as_deref().unwrap_or(&config_text))?.or(landscape_config);
+        let new_config = order::plan_header_scroll(order_config.as_deref().unwrap_or(&config_text))?.or(order_config);
         report.pack = landscape::needs_pack(folder, new_config.as_deref().unwrap_or(&config_text));
         if let Some(after) = new_config {
             report.changes.push(FileChange { path: CONFIG.to_string(), before: config_text, after });

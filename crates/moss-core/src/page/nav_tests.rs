@@ -98,11 +98,21 @@ fn a_translated_home_folder_is_where_the_site_name_links() {
 #[test]
 fn a_trail_of_three_crumbs_folds_its_middle() {
     let segment = |title: &str, url: &str| BreadcrumbSegment { title: title.into(), url: url.into(), is_current: url.is_empty() };
-    let markup = TrailMarkup { home_path: "/", logo_html: "", current_visible: false, source_fm: false, lang: Language::En };
+    let markup = TrailMarkup { home_path: "/", logo_html: "", current: CurrentCrumb::Skipped, source_fm: false, lang: Language::En };
     let short = trail_html(&[segment("Site", "/"), segment("Guide", "/guide/"), segment("One", "")], &markup);
     assert!(!short.contains("moss-breadcrumb-more"), "{short}");
     let long = trail_html(&[segment("Site", "/"), segment("Guide", "/guide/"), segment("Part", "/guide/part/"), segment("One", "")], &markup);
     assert!(long.contains("moss-breadcrumb-more") && !long.contains("moss-breadcrumb-menu"), "{long}");
+}
+
+#[test]
+fn the_row_ends_its_trail_with_the_current_page() {
+    let segment = |title: &str, url: &str| BreadcrumbSegment { title: title.into(), url: url.into(), is_current: url.is_empty() };
+    let segments = [segment("Site", "/"), segment("Guide", "/guide/"), segment("One", "")];
+    let draw = |current| trail_html(&segments, &TrailMarkup { home_path: "/", logo_html: "", current, source_fm: false, lang: Language::En });
+    assert!(!draw(CurrentCrumb::Skipped).contains("One"));
+    assert!(draw(CurrentCrumb::Row).contains(r#"aria-current="page" data-trail-crumb data-row-word><span class="breadcrumb-label">One<"#));
+    assert!(!draw(CurrentCrumb::Shown).contains("data-row-word"));
 }
 
 fn bar_labels(site: &[PageFacts]) -> Vec<String> {

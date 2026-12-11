@@ -37,9 +37,8 @@ pub struct LayoutConfig {
     /// navigation, so a tag that came and went per page would turn every such
     /// navigation into a reload.
     pub assets: SiteAssets,
-    /// `[site].floating_nav` — the floating nav island (default OFF
-    /// since 2026-08-30, explicit opt-in). Site-level for the same reason as
-    /// `math`: the island is chrome, present on every breadcrumbed page or none.
+    /// Whether the header returns as a row, resolved once (`nav::resolve_row`).
+    /// Site-level: the row is chrome, on every page or none.
     pub floating_nav: bool,
     /// `[site].series_position` — whether series navigation says "2 of 4".
     pub series_position: bool,

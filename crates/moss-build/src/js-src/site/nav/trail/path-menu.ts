@@ -56,7 +56,7 @@ async function read(): Promise<Folders> {
 function keep(known: Folders): void {
   folders = known;
   // A word says it opens something only once it has rows to show.
-  document.querySelectorAll<HTMLAnchorElement>(`header ${WORD}, .moss-nav-island ${WORD}`).forEach((word) => {
+  document.querySelectorAll<HTMLAnchorElement>(`header ${WORD}`).forEach((word) => {
     if (known[linkPath(word)]) word.setAttribute("aria-expanded", "false");
   });
 }

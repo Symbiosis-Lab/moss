@@ -34,9 +34,9 @@ interface ScratchHttpServer {
   port: number;
 }
 
-/** The shared nav-island/edge-clamp/vertical-nav-chrome vite dev harness. */
+/** The shared edge-clamp/vertical-nav-chrome vite dev harness. */
 interface ViteHarnessServer {
-  /** e.g. 'playwright/vite.nav-island-harness.config.ts' */
+  /** e.g. 'playwright/vite.edge-clamp-harness.config.ts' */
   configFile: string;
   port: number;
 }

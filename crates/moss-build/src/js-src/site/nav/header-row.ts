@@ -1,0 +1,235 @@
+/**
+ * header-row.ts — the header that returns on scroll up (`[site].floating_nav`).
+ *
+ * The build writes one `<header>`. Below the top this script turns its
+ * `.main-nav` into a fixed row of 48 px while the header keeps its measured
+ * height in the flow, so the page never moves, and focus, listeners and an
+ * open panel survive the change: it is the same element. It writes
+ * `data-row="shown"` or `"hidden"` on the header (none at the top) and
+ * `data-fold` for what left the row so it fits one line. `"sticky"` needs only
+ * the stylesheet and the measured height this script writes for anchors.
+ * Under `[site].header = "none"` the header has no height: at the top its
+ * controls stand on the title's first line, and they decide where the top ends.
+ */
+
+import { barPanels } from "./trail/bar-panels";
+import { naturalWidth, outerWidth } from "./trail/breadcrumb-fold";
+import { mountContents } from "./contents";
+import { teardownStack } from "./teardown";
+
+/** Scroll movement of this many pixels or fewer does nothing. */
+const TOLERANCE = 5;
+/** The row's height; a theme rule that changes it means the row is held. */
+const ROW = 48;
+/** Fired on the document, synchronously, when the header goes back to rest;
+ *  nav-split.ts and masthead-fold.ts listen. A literal there too: importing
+ *  this module would run it before them. */
+const HEADER_REST = "moss-header-rest";
+/** Fired when the header has become the row and made its room: the trail
+ *  refolds in it, with its last word. */
+const HEADER_ROW = "moss-header-row";
+
+const stack = teardownStack();
+
+export function initHeaderRow(): void {
+  stack.release();
+  const mode = document.body.dataset.headerScroll;
+  const header = document.querySelector<HTMLElement>("body > header");
+  const nav = header?.querySelector<HTMLElement>(":scope > .main-nav");
+  const content = nav?.querySelector<HTMLElement>(".nav-content");
+  if (!header || !nav || !content) return;
+  mountContents(stack, header, barPanels(stack, content, content));
+  const root = document.documentElement;
+  if (mode === "sticky") {
+    const measure = (): void => root.style.setProperty("--moss-header-height", `${header.offsetHeight}px`);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(header);
+    stack.add(() => {
+      ro.disconnect();
+      root.style.removeProperty("--moss-header-height");
+    });
+    return;
+  }
+  if (mode !== "hide" || getComputedStyle(document.body).writingMode !== "horizontal-tb") return;
+  const left = content.querySelector<HTMLElement>(".nav-left");
+  const fill = header.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
+  const icons = header.dataset.header === "none" ? content.querySelector<HTMLElement>(".nav-icons") : null;
+
+  type State = "rest" | "shown" | "hidden";
+  let state: State = "rest";
+  let held = false;
+  // Where the header's own line of words stands at rest, in page coordinates,
+  // and where the top ends: the header's foot, or the headerless controls'.
+  let wordsCentre = 0;
+  let iconsFoot = 0;
+  const restFoot = (): number => (icons ? iconsFoot - window.scrollY : header!.getBoundingClientRect().bottom);
+
+  /** The headerless controls at the top: the title keeps their width free on
+   *  its first line, and they stand centred on that line, written from their
+   *  containing block. A page without a title keeps them at the top. */
+  function placeAtTitle(box: HTMLElement): void {
+    document.body.style.setProperty("--moss-nav-controls", `${box.getBoundingClientRect().width}px`);
+    // The title is the first or second top-level block (after a kicker), on a
+    // sectioned page inside the lead `section.moss-section`.
+    const article = document.querySelector("main > article");
+    const lead = article?.querySelector(":scope > section.moss-section") ?? article;
+    const title = lead && getComputedStyle(article!).writingMode === "horizontal-tb"
+      ? [...lead.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"))
+      : undefined;
+    const range = document.createRange();
+    if (title) range.selectNodeContents(title);
+    const line = title && range.getClientRects()[0];
+    const parent = box.offsetParent as HTMLElement | null;
+    if (!line || !parent) return header!.style.removeProperty("--moss-nav-title-line");
+    const top = parent.getBoundingClientRect().top + parent.clientTop;
+    header!.style.setProperty("--moss-nav-title-line", `${line.top + line.height / 2 - top}px`);
+  }
+
+  /** At rest: the header's fractional height, which it keeps in the flow,
+   *  and where its words start and end, which become the row's padding. */
+  function measure(): void {
+    if (icons) placeAtTitle(icons);
+    const box = header!.getBoundingClientRect();
+    const words = content!.getBoundingClientRect();
+    header!.style.setProperty("--moss-row-flow", `${box.height}px`);
+    header!.style.setProperty("--moss-row-start", `${words.left}px`);
+    header!.style.setProperty("--moss-row-end", `${root.clientWidth - words.right}px`);
+    const top = icons ? icons.getBoundingClientRect() : words;
+    wordsCentre = top.top + window.scrollY + top.height / 2;
+    iconsFoot = top.bottom + window.scrollY;
+    const ground = getComputedStyle(header!).backgroundColor;
+    const opaque = !/rgba|transparent/.test(ground) || /,\s*1\)$/.test(ground);
+    header!.style.setProperty("--moss-row-ground", opaque ? ground : "var(--moss-color-bg)");
+  }
+
+  const overflows = (el: HTMLElement | null): boolean => !!el && el.scrollWidth > el.clientWidth + 1;
+  /** The path's words shrink rather than overflow, so the room the path
+   *  needs is read from their natural widths. */
+  const pathNeed = (): number =>
+    [...left!.children].reduce((sum, el) => {
+      if (!(el instanceof HTMLElement) || !el.getClientRects().length) return sum;
+      return sum + (el.hasAttribute("data-trail-crumb") ? naturalWidth(el) : outerWidth(el));
+    }, 0);
+
+  /** Languages and theme leave first, then the menu words into the menu
+   *  button; the path folds itself (masthead-fold.ts) in the room left. */
+  function fold(): void {
+    const steps: string[] = [];
+    const write = (): void => {
+      header!.dataset.fold = steps.join(" ");
+      header!.toggleAttribute("data-menu-sheet", steps.includes("menu"));
+    };
+    header!.removeAttribute("data-fold");
+    header!.removeAttribute("data-menu-sheet");
+    const tight = (): boolean => overflows(content!) || (!!left && pathNeed() > left.clientWidth + 1);
+    if (tight()) {
+      steps.push("tools");
+      write();
+    }
+    if (tight() && content!.querySelector(".nav-links a")) {
+      steps.push("menu");
+      write();
+    }
+  }
+
+  /** The row is fixed to the window and 48 px high, or a theme holds it
+   *  (a transform around the header, `!important` on its position). */
+  function rowHolds(): boolean {
+    nav!.style.setProperty("transition", "none");
+    nav!.style.setProperty("transform", "none");
+    const box = nav!.getBoundingClientRect();
+    const fixed = getComputedStyle(nav!).position === "fixed";
+    nav!.style.removeProperty("transform");
+    // Enter without the slide: the row comes in at its state, then slides.
+    void nav!.offsetHeight;
+    requestAnimationFrame(() => nav!.style.removeProperty("transition"));
+    return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - ROW) <= 1;
+  }
+
+  function set(next: State): void {
+    if (next === state || held) return;
+    if (next === "rest") {
+      header!.removeAttribute("data-row");
+      header!.removeAttribute("data-fold");
+      header!.removeAttribute("data-menu-sheet");
+      state = next;
+      // The scripts that lay the header out at rest (nav-split, the trail's
+      // fold) re-measure now, before anything reads the header's height.
+      document.dispatchEvent(new Event(HEADER_REST));
+      return;
+    }
+    if (state === "rest") {
+      measure();
+      header!.dataset.row = next;
+      if (!rowHolds()) {
+        held = true;
+        header!.removeAttribute("data-row");
+        return;
+      }
+      fold();
+      document.dispatchEvent(new Event(HEADER_ROW));
+      // A control that left the row cannot keep focus.
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused && header!.contains(focused) && !focused.getClientRects().length) focused.blur();
+    }
+    header!.dataset.row = next;
+    state = next;
+  }
+
+  /** The row stays while something in it is open or focused by keyboard. */
+  const mustStay = (): boolean => header!.querySelector('[aria-expanded="true"], :focus-visible') !== null;
+
+  const scrollY = (): number => Math.max(0, Math.min(window.scrollY, root.scrollHeight - root.clientHeight));
+  let lastY = scrollY();
+
+  function onScroll(): void {
+    const y = scrollY();
+    if (fill) fill.style.inlineSize = `${(y / Math.max(1, root.scrollHeight - root.clientHeight)) * 100}%`;
+    if (state !== "rest" && y <= wordsCentre - ROW / 2) {
+      set("rest");
+    } else if (state === "rest") {
+      if (restFoot() <= 0) set("hidden");
+    } else if (y < lastY - TOLERANCE) {
+      set("shown");
+    } else if (y > lastY + TOLERANCE) {
+      if (!mustStay()) set("hidden");
+    } else {
+      return;
+    }
+    lastY = y;
+  }
+
+  function relayout(): void {
+    if (state === "rest") return measure();
+    const was = state;
+    set("rest");
+    set(was);
+  }
+
+  measure();
+  onScroll();
+  stack.on(window, "scroll", onScroll, { passive: true });
+  stack.on(window, "resize", relayout, { passive: true });
+  stack.on(header, "focusin", () => {
+    if (state === "hidden") set("shown");
+  });
+  // The promise outlives this wiring: a later morph must not wake it.
+  let live = true;
+  document.fonts?.ready.then(() => live && relayout());
+  stack.add(() => {
+    live = false;
+    for (const name of ["data-row", "data-fold", "data-menu-sheet"]) header.removeAttribute(name);
+    for (const name of ["--moss-row-flow", "--moss-row-start", "--moss-row-end", "--moss-row-ground", "--moss-nav-title-line"]) {
+      header.style.removeProperty(name);
+    }
+    document.body.style.removeProperty("--moss-nav-controls");
+  });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initHeaderRow);
+} else {
+  initHeaderRow();
+}
+document.addEventListener("moss-morph-patched", initHeaderRow);

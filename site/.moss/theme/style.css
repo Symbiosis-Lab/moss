@@ -97,10 +97,10 @@ footer.container .footer-github::before { content: ""; width: 1em; height: 1em; 
 footer.container .footer-github::after { content: ""; position: absolute; inset: -6px; }
 
 @media (min-width: 900px) and (pointer: fine) {
-  body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]) > ul a { padding-block: 5px; }
+  body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu > ul a { padding-block: 5px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  body[data-path*="/docs/"][data-path-menu] :is(.moss-breadcrumb-menu, [data-island-menu="levels"]):has(> ul):not([hidden]) {
+  body[data-path*="/docs/"][data-path-menu] .moss-breadcrumb-menu:has(> ul):not([hidden]) {
     animation: docs-path-unfold 260ms ease-in;
     /* The folders ink in once the pane has landed: the delay equals the unfold. */
     & > ul { animation: docs-path-ink 140ms ease-out 260ms both; }

@@ -140,7 +140,7 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         name: "header_scroll",
         r#type: "string",
         default: Some("static"),
-        description: "Whether the header stays at the top while the reader scrolls: \"static\" scrolls away with the page; \"sticky\" stays; \"hide\" stays, slides out of view once the reader scrolls down past it and slides back on any scroll up. Without JavaScript or under reduced motion \"hide\" is \"sticky\". Ignored when `header` is \"none\".",
+        description: "Whether the whole header stays at the top while the reader scrolls: \"static\" scrolls away with the page; \"sticky\" stays. For a header that returns as a row on scroll up, set `floating_nav = true`. Ignored when `header` is \"none\".",
     },
     SiteSettingInfo {
         name: "implicit_figure",

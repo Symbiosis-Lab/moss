@@ -233,12 +233,6 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "The easing of that motion, any CSS timing function: an expo ease-out by default.",
     },
     CustomProp {
-        name: "--moss-nav-island-display",
-        owner: "moss-nav-island",
-        default: "block",
-        description: "`none` takes the floating nav island away, at some widths only when set inside a media query; the header then scrolls away and nothing replaces it. The island is off unless `[site].floating_nav = true`, so this is for a site that has it on. The island is as wide as the header's row, `--moss-nav-width`.",
-    },
-    CustomProp {
         name: "--moss-controls-display",
         owner: ".nav-icons",
         default: "flex",
@@ -797,34 +791,10 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How much width the page gives up on the right for the sidenote gutter, worked out from `--moss-sidenote-reserve` and applied as `<body>` padding. The places explorer's full-width figure adds it back, so the map still reaches the window's edge. Not a theme hook: set `--moss-sidenote-reserve` instead.",
     },
     CustomProp {
-        name: "--moss-nav-island-edge",
-        owner: "body",
-        default: "0px",
-        description: "The floating nav island bar's border width, 0 since the bar is a borderless row on the page's own ground. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook.",
-    },
-    CustomProp {
-        name: "--moss-nav-island-pad-block",
-        owner: "body",
-        default: "calc((3rem - var(--moss-size-lg) - var(--moss-nav-island-control-pad)) / 2)",
-        description: "The floating nav island bar's padding above and below its controls, which makes the bar one 48px row. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook.",
-    },
-    CustomProp {
-        name: "--moss-nav-island-pad-end",
-        owner: "body",
-        default: "0px",
-        description: "The floating nav island bar's padding at its end edge, before its last control or the headerless controls' slot. Declared on `body`, beside `--moss-nav-island-edge`. Not a theme hook.",
-    },
-    CustomProp {
-        name: "--moss-nav-island-control-pad",
-        owner: "body",
-        default: "12px",
-        description: "The island's sections button padding, both sides together; with its 1em glyph at `--moss-size-lg` it sets the bar's height, and the headerless controls are centred on that. Not a theme hook.",
-    },
-    CustomProp {
-        name: "--moss-nav-island-controls",
+        name: "--moss-nav-controls",
         owner: "body",
         default: "2.25rem",
-        description: "How wide the controls (`.nav-icons`) of a page with no header are in a row: the slot the floating bar keeps free at its end for them, and the room the first line of the page title keeps for them at the top. Measured and set by moss's script. Not a theme hook.",
+        description: "How wide the controls (`.nav-icons`) of a page with no header are in a row: the room the first line of the page title keeps for them at the top. Measured and set by moss's script. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-nav-title-line",
@@ -833,10 +803,28 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "Where the centre of the page title's first line is, in px, on a page with no header: at the top of the page the controls (`.nav-icons`) stand centred on it. Measured and set by moss's script; unset on a page with no title. Not a theme hook.",
     },
     CustomProp {
-        name: "--moss-nav-island-controls-guess",
+        name: "--moss-nav-controls-guess",
         owner: "body",
         default: "3rem",
         description: "The room the page title's first line keeps for the headerless controls before the site runtime has measured them, or without scripting: 3rem for each control (one, two or three), more than any of them takes. Not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-row-start",
+        owner: "body > header",
+        default: "var(--moss-container-padding)",
+        description: "Where the header's words start, in px from the window's left edge, while the header returns as a row on scroll up: the row keeps them where the page had them. Measured and set by moss's script. Not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-row-end",
+        owner: "body > header",
+        default: "var(--moss-container-padding)",
+        description: "How far the header's words end from the window's right edge, in px, while the header returns as a row on scroll up. Measured and set by moss's script. Not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-row-ground",
+        owner: "body > header",
+        default: "var(--moss-color-bg)",
+        description: "The returning row's background: the header's own when it is opaque, else the page's. Read and set by moss's script. Not a theme hook: style the header's background instead.",
     },
     CustomProp {
         name: "--moss-contents-inset",
@@ -962,7 +950,7 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "body",
         name: "data-chrome",
         values: &["none"],
-        description: "The page's `chrome: none`: it is drawn without the site's header, floating nav island, footer and skip link. The controls (search, language, theme) stay at the top of the page and the colophon after it; a theme that wants neither sets `--moss-controls-display: none` on `body[data-chrome=\"none\"]` and hides `body[data-chrome=\"none\"] .moss-colophon`.",
+        description: "The page's `chrome: none`: it is drawn without the site's header, footer and skip link. The controls (search, language, theme) stay at the top of the page and the colophon after it; a theme that wants neither sets `--moss-controls-display: none` on `body[data-chrome=\"none\"]` and hides `body[data-chrome=\"none\"] .moss-colophon`.",
     },
     ScopeAttr {
         selector: "html",
@@ -1010,19 +998,19 @@ pub const SCOPE_ATTRS: &[ScopeAttr] = &[
         selector: "main :is(div, h1, h2, h3, h4, h5, h6)",
         name: "data-contents-end",
         values: &[],
-        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker.",
+        description: "Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The sections panel still lists every heading.",
     },
     ScopeAttr {
         selector: "main :is(h1, h2, h3, h4, h5, h6)",
         name: "data-contents-label",
         values: &[],
-        description: "The section's short name, from `{contents-label=\"Short name\"}` at the end of its heading (with `{#id}` and `contents=end` in any order). The contents ruler, the nav island's section name and its sections panel show it instead of the heading's text; the heading itself is unchanged. A name too long for its row is cut at its end with an ellipsis.",
+        description: "The section's short name, from `{contents-label=\"Short name\"}` at the end of its heading (with `{#id}` and `contents=end` in any order). The contents ruler and the sections panel show it instead of the heading's text; the heading itself is unchanged. A name too long for its row is cut at its end with an ellipsis.",
     },
     ScopeAttr {
         selector: "body",
         name: "data-contents",
         values: &["pictures"],
-        description: "Present as `pictures` when a page asks, with `contents: pictures` in its frontmatter, for pictures in its contents list: on a wide screen the ruler in the left margin stays the ruler of dashes, and hovering it opens the rows around the pointer like a wheel, each section that has an image showing a small picture of it beside its title; the nav island's sections panel carries the same pictures. Absent keeps the plain ruler.",
+        description: "Present as `pictures` when a page asks, with `contents: pictures` in its frontmatter, for pictures in its contents list: on a wide screen the ruler in the left margin stays the ruler of dashes, and hovering it opens the rows around the pointer like a wheel, each section that has an image showing a small picture of it beside its title; the sections panel carries the same pictures. Absent keeps the plain ruler.",
     },
     ScopeAttr {
         selector: ".moss-eyebrow > span, .moss-subtitle, .moss-key-figure, .moss-facts > div, .moss-field-group > [data-field]",

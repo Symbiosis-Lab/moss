@@ -12,10 +12,7 @@ use crate::i18n::link::TranslationLink;
 /// so it can build from `NavigationBuilder`'s private state without widening
 /// any of it.
 mod breadcrumb;
-/// The floating nav island. A child module for the same reason.
-mod island;
-/// The search / language / theme cluster, shared by the masthead and the
-/// island of a site with no header.
+/// The contents / search / language / theme cluster at the header's end.
 mod icons;
 /// `generate_footer`, and `strip_empty_footer`, which settles the footer it
 /// emits once slots are resolved. A child module for the same reason as the
@@ -25,7 +22,7 @@ pub(crate) mod footer;
 /// two above (nothing here reads `NavigationBuilder`'s privates), just a
 /// sibling kept close to its one reader.
 mod header_mode;
-pub use header_mode::{HeaderMode, HeaderScroll};
+pub use header_mode::{resolve_row, HeaderMode, HeaderScroll};
 
 /// Builder for generating navigation components
 pub struct NavigationBuilder<'a> {
@@ -34,10 +31,11 @@ pub struct NavigationBuilder<'a> {
     current_page_url: Option<&'a str>,
     lang: Language,
     breadcrumb_segments: Option<Vec<BreadcrumbSegment>>,
-    /// What the nav island is for this page.
-    island: island::IslandShape,
-    /// Whether the island lists the page's sections.
+    /// Whether the header lists the page's sections.
     island_sections: bool,
+    /// Whether the header returns as a row on scroll up: it carries the
+    /// contents button, its panel and the reading line.
+    row: bool,
     /// Render the trail's own `is_current` segment instead of the ordinary
     /// skip (`breadcrumb.rs`'s `nav_left_html`) — an explorer root's only
     /// use (`render/html.rs`/`render/blocking.rs`, both via `is_explorer_root`).
@@ -103,8 +101,8 @@ impl<'a> NavigationBuilder<'a> {
             current_page_url,
             lang,
             breadcrumb_segments: None,
-            island: island::IslandShape::default(),
             island_sections: true,
+            row: false,
             breadcrumb_current_visible: false,
             translations: Vec::new(),
             current_lang: lang,
@@ -151,9 +149,6 @@ impl<'a> NavigationBuilder<'a> {
     /// Set `[site].header` — see `HeaderMode`.
     pub fn with_header_mode(mut self, header_mode: HeaderMode) -> Self {
         self.header_mode = header_mode;
-        if header_mode == HeaderMode::None {
-            self.island = island::IslandShape::Pinned;
-        }
         self
     }
 
@@ -185,24 +180,16 @@ impl<'a> NavigationBuilder<'a> {
         self
     }
 
-    /// Drop the sections button and its panel from the island, for a page whose
+    /// Drop the contents button and its panel, for a page whose
     /// sections are too short to list.
     pub fn without_island_sections(mut self) -> Self {
         self.island_sections = false;
         self
     }
 
-    /// Give the island a trail the header does not draw.
-    pub fn with_island_trail(mut self, segments: Vec<BreadcrumbSegment>) -> Self {
-        self.island = island::IslandShape::OwnTrail(segments);
-        self
-    }
-
-    /// Give a page with no trail an island whose only crumb is `title`.
-    pub fn with_island_only(mut self, title: &str) -> Self {
-        if self.island == island::IslandShape::Trail {
-            self.island = island::IslandShape::TitleOnly(title.to_string());
-        }
+    /// The header returns as a row on scroll up (see `row`).
+    pub fn with_row(mut self, row: bool) -> Self {
+        self.row = row;
         self
     }
 
@@ -284,13 +271,23 @@ impl<'a> NavigationBuilder<'a> {
     /// If nav items exist: renders hamburger + nav-links + nav-icons.
     /// If no nav items: just site name + nav-icons.
     pub fn generate_navigation(&self) -> String {
-        // No header band under `[site].header = "none"`; the island carries
-        // the controls (`nav/island.rs`).
-        if self.header_mode == HeaderMode::None {
-            return String::new();
-        }
         let home_path = self.home_path();
         let logo_html = self.logo_html();
+        // The row's own parts, which take no room at the top of the page: the
+        // contents panel the button opens and the line that fills as the page
+        // is read.
+        let row_parts = if self.row {
+            let panel = if self.island_sections { r#"<div class="moss-nav-island-menu" data-island-menu="sections" hidden></div>"# } else { "" };
+            format!(r#"{panel}<span class="moss-nav-island-progress" aria-hidden="true"><span class="moss-nav-island-progress-fill"></span></span>"#)
+        } else {
+            String::new()
+        };
+        // `[site].header = "none"`: the name, hidden at the top while the
+        // controls stand on the title's line, and no menu.
+        if self.header_mode == HeaderMode::None {
+            let name = self.site_name_link_html(&home_path, &logo_html);
+            return format!(r#"{}<div class="nav-left">{name}</div>{row_parts}"#, self.nav_icons_html(""));
+        }
         let nav_mode = self.header_mode == HeaderMode::Nav;
 
         // `.nav-left` is the trail or the plain name (nav/breadcrumb.rs), left out
@@ -386,11 +383,11 @@ impl<'a> NavigationBuilder<'a> {
         // masthead keeps the order its stylesheet was written against.
         let nav_icons = self.nav_icons_html(&strut);
         if self.themed {
-            return format!(r#"{}<div class="nav-right">{}{}{}</div>"#, site_name, hamburger, nav_links, nav_icons);
+            return format!(r#"{}<div class="nav-right">{}{}{}</div>{}"#, site_name, hamburger, nav_links, nav_icons, row_parts);
         }
         let nav_right = format!(r#"<div class="nav-right">{}{}</div>"#, hamburger, nav_links);
 
-        format!("{}{}{}", nav_icons, site_name, nav_right)
+        format!("{}{}{}{}", nav_icons, site_name, nav_right, row_parts)
     }
 
 }

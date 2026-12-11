@@ -3,12 +3,11 @@
  *
  * One short dash per section, pinned to the window and centred on its height.
  * Hovering (or focusing) the dashes opens their titles to the right; clicking
- * a dash jumps to that section. It is the wide-screen counterpart of the nav
- * island's sections panel and is owned by the island: `initNavIsland` mounts
- * it with the same headings, tears it down on the same morph, and tells it
- * which section is current. Nothing here scans the page for the current
- * section — there is exactly one scrollspy (`currentSection` in
- * nav-island.ts) and this module only listens to it.
+ * a dash jumps to that section. It is the wide-screen counterpart of the
+ * header's contents panel: `mountContents` (contents.ts) mounts it with the
+ * same headings, tears it down on the same morph, and tells it which section
+ * is current. Nothing here scans the page for the current section — the one
+ * scrollspy is in contents.ts and this module only listens to it.
  *
  * Where the geometry matters, it is measured, not breakpointed:
  *
@@ -17,17 +16,17 @@
  *   `reach - GUTTER - labelLeft`, read from the layout. Titles longer than
  *   that, on either ruler, are one line ended with an ellipsis by CSS.
  * - Under `MIN_LABEL` of room a label names nothing, so the ruler stays away
- *   and the island is all there is.
+ *   and the contents button is all there is.
  * - A `contents: pictures` ruler is up wherever the page reserves its lane:
  *   site.css narrows the column there and sets `--moss-contents-lane` on
  *   `body`, and this module reads only whether that is set, so the media
  *   condition has one owner and nothing here measures the margin.
  * - A site can switch it off with CSS (`display: none`, `visibility: hidden`);
- *   whether it is actually rendered is read on every pass, so the island
- *   comes back however it was hidden.
+ *   whether it is actually rendered is read on every pass, so the contents
+ *   button comes back however it was hidden.
  * - It stays away on a right-to-left page, whose margin is on the other side,
- *   until the ruler mirrors; the island is the contents list there.
- * - It also stays away when the dashes would not fit between the island's bar
+ *   until the ruler mirrors; the contents button is the list there.
+ * - It also stays away when the dashes would not fit between the header's row
  *   and the bottom of the window — the list must not scroll, because scrolling
  *   would clip the labels that hang out of it.
  *
@@ -37,7 +36,7 @@
  * section's picture after its name (contents-lens.ts).
  *
  * Where the page and the window give the ruler room, it is the page's one
- * contents list from top to bottom, wherever the reader is: the island never
+ * contents list from top to bottom, wherever the reader is: the row never
  * takes the sections back on a scroll. It only fades where it would stand over
  * something: the opening above the first section, a wide block, the page's
  * closing picture, and whatever follows the author's `contents=end` marker.
@@ -66,13 +65,13 @@ export interface RulerOptions {
   headings: HTMLElement[];
   /** Each heading's title, without its permalink anchor. */
   titles: string[];
-  /** The nav's accessible name — the island's localized "sections" string. */
+  /** The nav's accessible name — the localized "sections" string. */
   label: string;
-  /** The island: receives `data-ruler` (`on` while the list is on screen,
-   *  `away` while it is the contents list but faded, `off` where the island
-   *  is), and emits `SECTION_SYNC_EVENT`. */
-  island: HTMLElement;
-  /** Space the island's bar occupies at the top of the window. */
+  /** The header: receives `data-ruler` (`on` while the list is on screen,
+   *  `away` while it is the contents list but faded, `off` where the
+   *  contents button is), and emits `SECTION_SYNC_EVENT`. */
+  host: HTMLElement;
+  /** Space the header's row occupies at the top of the window. */
   clearance: () => number;
   /** Set on a page with `contents: pictures`: each entry is a section's
    *  picture, or null for a section with no image. */
@@ -91,7 +90,7 @@ const hasOwnText = (el: Element): boolean =>
 
 /** Mount the ruler. Returns its disposer: removes the node and every listener. */
 export function mountContentsRuler(opts: RulerOptions): () => void {
-  const { headings, titles, island } = opts;
+  const { headings, titles, host } = opts;
   const first = headings[0];
   const article = first.closest("article") ?? first.closest("main") ?? document.body;
   const stack = teardownStack();
@@ -163,11 +162,11 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   let disposed = false;
 
   /**
-   * One frame's reading and writing, run when the island's scrollspy reports.
+   * One frame's reading and writing, run when the scrollspy reports.
    *
    * The ruler is the contents list whenever it is rendered (not `hidden`, and
-   * not hidden by the site's own CSS), faded or not; the island drops its own
-   * sections for exactly that, so the list has one place on a page. Reads
+   * not hidden by the site's own CSS), faded or not; the header drops its contents
+   * button for exactly that, so the list has one place on a page. Reads
    * come first, then the writes.
    */
   function fade(): void {
@@ -208,7 +207,7 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
       labelWidth = width;
       labels.forEach((label) => (label.style.maxWidth = `${width}px`));
     }
-    island.dataset.ruler = !rendered ? "off" : away ? "away" : "on";
+    host.dataset.ruler = !rendered ? "off" : away ? "away" : "on";
   }
 
   function layout(): void {
@@ -278,9 +277,9 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   on(nav, "focusin", fade);
   on(nav, "focusout", () => requestAnimationFrame(fade));
 
-  // The one scrollspy lives in nav-island.ts; this is its output, once a frame.
+  // The one scrollspy lives in contents.ts; this is its output, once a frame.
   let marked = Number.NaN;
-  on(island, SECTION_SYNC_EVENT, (event) => {
+  on(host, SECTION_SYNC_EVENT, (event) => {
     fade();
     const { index } = (event as CustomEvent<SectionSyncDetail>).detail;
     if (index === marked) return;
@@ -305,6 +304,6 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   return () => {
     disposed = true;
     stack.release();
-    delete island.dataset.ruler;
+    delete host.dataset.ruler;
   };
 }

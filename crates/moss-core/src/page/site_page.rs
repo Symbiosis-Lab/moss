@@ -600,7 +600,7 @@ impl SitePages {
         let title = self.site_title(page.lang);
         let left = match nav::breadcrumb_segments(page, &self.pages, &title, self.has_content_folders, false) {
             Some(segments) if !segments.is_empty() => nav::trail_html(&segments, &nav::TrailMarkup {
-                home_path: &home_path, logo_html: "", current_visible: false, source_fm: false, lang: page.lang,
+                home_path: &home_path, logo_html: "", current: nav::CurrentCrumb::Skipped, source_fm: false, lang: page.lang,
             }),
             _ => format!(r#"<div class="nav-left"><a href="{home_path}" class="site-name">{title}</a></div>"#),
         };

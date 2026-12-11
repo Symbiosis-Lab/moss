@@ -92,13 +92,12 @@ pub struct SiteConfig {
     ///
     /// Stored resolved, like `math`, so consumers never re-decide the default.
     pub heading_anchors: bool,
-    /// `[site].floating_nav` — the floating nav island. Default OFF
-    /// since 2026-08-30: an absent key resolves to `false` at the construction
-    /// site, so a site gets no floating nav until it asks for one. Authors who
-    /// want it write `[site].floating_nav = true` (or flip the Services-tab
-    /// toggle, which writes exactly that key).
+    /// Whether the header returns as a row (`nav::resolve_row`): `[site].floating_nav`,
+    /// `header_scroll = "hide"` or `header = "none"`. Default OFF: an absent key
+    /// resolves to `false`. Authors who want it write `[site].floating_nav = true`
+    /// (or flip the Services-tab toggle, which writes exactly that key).
     ///
-    /// Stored resolved, like `math`, so consumers never re-decide the default.
+    /// Stored resolved, so consumers never re-decide it.
     pub floating_nav: bool,
     /// `[site].series_position` — "2 of 4" under a series page's previous
     /// and next. Default ON.
@@ -122,7 +121,7 @@ pub struct SiteConfig {
     /// carries the default and the unrecognized-value fallback), so
     /// consumers never re-decide either.
     pub header: crate::build::components::nav::HeaderMode,
-    /// `[site].header_scroll` — resolved (`HeaderScroll::from_config`).
+    /// `[site].header_scroll` — resolved with the row (`nav::resolve_row`).
     pub header_scroll: crate::build::components::nav::HeaderScroll,
     /// `[site].share_cover` — resolved (`ShareCover::from_config`).
     pub share_cover: crate::build::page::cover::ShareCover,

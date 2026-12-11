@@ -994,12 +994,12 @@ fn long_page(title: &str) -> String {
     format!("---\ntitle: {title}\n---\n\n## Morning\n\n{words}\n\n## Evening\n\n{words}\n")
 }
 
-/// `[site].floating_nav` changes only the pages with a path, so a watch save of
-/// `config.toml` that flips it renders those and carries the rest; any other
-/// change to the file still renders everything. A `contents: pictures` page has
-/// the island either way, and changes only in what its path's words do.
+/// `[site].floating_nav` reaches every page with a header, so a watch save of
+/// `config.toml` that flips it renders every page and serves what a full build
+/// does. `header_scroll = "hide"` is the same key: the two build the same
+/// pages, byte for byte.
 #[test]
-fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
+fn a_floating_nav_toggle_renders_everything_and_hide_is_the_same_key() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let site = Site::new();
     site.write("index.md", "---\ntitle: Home\nbreadcrumb: true\n---\n\nWelcome.\n");
@@ -1015,14 +1015,19 @@ fn a_floating_nav_toggle_renders_only_the_pages_it_changes() {
 
     for flag in ["true", "false"] {
         let record = save(&format!("[site]\ndomain = \"example.com\"\nfloating_nav = {flag}\n"));
-        assert_eq!(count(&record, "pages_rendered"), 5, "floating_nav = {flag}: {record}");
-        assert!(count(&record, "pages_carried") > 0, "floating_nav = {flag}: {record}");
+        assert!(rendered_everything(&record), "floating_nav = {flag}: {record}");
         assert_publishes_a_full_render(&site);
     }
 
-    let record = save("[site]\ndomain = \"example.org\"\nfloating_nav = false\n");
-    assert!(rendered_everything(&record), "{record}");
+    save("[site]\ndomain = \"example.com\"\nfloating_nav = true\n");
+    let keyed = published(site.root());
+    save("[site]\ndomain = \"example.com\"\nheader_scroll = \"hide\"\n");
     assert_publishes_a_full_render(&site);
+    let hide = published(site.root());
+    assert_eq!(keyed.keys().collect::<Vec<_>>(), hide.keys().collect::<Vec<_>>());
+    for (path, bytes) in &keyed {
+        assert!(hide[path] == *bytes, "{path} differs between floating_nav = true and header_scroll = \"hide\"");
+    }
 }
 
 /// The folders' listings are one file every page's path reads, so a new page
