@@ -22,6 +22,7 @@ All notable changes to moss will be documented here.
 - A theme can keep moss's phone menu up to its own breakpoint with one line in its own media query, `@media (max-width: 48rem) { :root { --moss-nav-menu: sheet; } }`, instead of copying the menu's styles. The menu button, the sheet, and the closed links leaving the tab order all follow. Browsers without CSS style queries (Firefox before 151, Safari before 18) keep the links in the header row.
 - `card = "kicker"` on a declared field draws its value as the first child of a grid or summary card's title, inside `.moss-card-kicker`, as a line above the title; a theme sets it in the title's first line with `.moss-card-title > .moss-card-kicker { display: inline; }`. `card = true` still draws it in the meta. The kicker comes before the title link, so the link and the card's name stay the title alone.
 - `::: {center}` centres a section's words and leaves its width alone; a width word beside it (`::: {wide center}`) still sets the width.
+- In the app's editor, a press on a block's `:::` opens its options as one-press choices: columns, widths, a scrolling row and the rest, so none has to be typed. The quote menu names the callout kinds. `moss describe --json` lists the choices each option takes (`range`, `values`, and `group` for words where the last one written wins).
 
 ### Changed
 

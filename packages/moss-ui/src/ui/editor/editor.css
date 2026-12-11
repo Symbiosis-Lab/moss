@@ -1917,3 +1917,20 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 .pc-actions button { min-width: 24px; min-height: 24px; }
 .pc-row.is-hidden .pc-head, .pc-row.is-hidden .pc-text { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .pc-chev { transition: none; } }
+
+/* The options panel a press on a block's `:::` opens: one row of choices per option. */
+.cm-block-options {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.cm-block-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.cm-block-options .moss-segmented__option {
+  height: 26px;
+  padding: 0 10px;
+}

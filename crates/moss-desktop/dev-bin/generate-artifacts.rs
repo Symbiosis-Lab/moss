@@ -656,6 +656,12 @@ fn run_shortcode_catalog() -> Result<(), String> {
     out.push_str("  readonly assetKinds?: readonly string[];\n");
     out.push_str("  /** True for a bare keyword inserted WITHOUT `=` (e.g. `{scroll}`). Omitted (false) is an ordinary `key=value` attr. */\n");
     out.push_str("  readonly flag?: boolean;\n");
+    out.push_str("  /** The whole numbers a `key=value` attr takes, `[min, max]`, when an editor can offer them as choices. */\n");
+    out.push_str("  readonly range?: readonly [number, number];\n");
+    out.push_str("  /** The words a `key=value` attr takes, when they are a closed set. */\n");
+    out.push_str("  readonly values?: readonly string[];\n");
+    out.push_str("  /** Flags in one group exclude each other; the parser keeps the last written. */\n");
+    out.push_str("  readonly group?: string;\n");
     out.push_str("}\n\n");
     out.push_str("export interface ShortcodeInfo {\n");
     out.push_str("  /** Fence name: `:::name`. */\n");
@@ -667,7 +673,21 @@ fn run_shortcode_catalog() -> Result<(), String> {
     out.push_str("  readonly canonicalTemplate: string;\n");
     out.push_str("  /** False = parses and renders but is never offered to authors (e.g. `apply`). */\n");
     out.push_str("  readonly authorable: boolean;\n");
+    out.push_str("  /** How the block reads a column count; absent when it takes none. */\n");
+    out.push_str("  readonly count?: ShortcodeCountInfo;\n");
     out.push_str("}\n\n");
+    out.push_str("export interface ShortcodeCountInfo {\n");
+    out.push_str("  /** A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count. */\n");
+    out.push_str("  readonly ratio: boolean;\n");
+    out.push_str("  /** Words that, written first, give the block its own layout and turn the count off. */\n");
+    out.push_str("  readonly layoutWords: readonly string[];\n");
+    out.push_str("}\n\n");
+    out.push_str("/** Each width word an opening line takes, and the width it sets (`full` is `screen`; `body` is the default). */\n");
+    out.push_str("export const WIDTH_TOKENS: readonly (readonly [string, string])[] = [\n");
+    for (word, width) in moss_core::ast::attrs::WIDTH_TOKENS {
+        out.push_str(&format!("  [{word:?}, {width:?}],\n"));
+    }
+    out.push_str("];\n\n");
     out.push_str("export const SHORTCODES: readonly ShortcodeInfo[] = [\n");
     for e in catalog() {
         out.push_str("  {\n");
@@ -690,6 +710,16 @@ fn run_shortcode_catalog() -> Result<(), String> {
                 if a.flag {
                     fields.push_str(", flag: true");
                 }
+                if let Some((min, max)) = a.range {
+                    fields.push_str(&format!(", range: [{min}, {max}]"));
+                }
+                if !a.values.is_empty() {
+                    let words = a.values.iter().map(|v| format!("{v:?}")).collect::<Vec<_>>().join(", ");
+                    fields.push_str(&format!(", values: [{words}]"));
+                }
+                if let Some(group) = a.group {
+                    fields.push_str(&format!(", group: {group:?}"));
+                }
                 out.push_str(&format!("      {{ {} }},\n", fields));
             }
             out.push_str("    ],\n");
@@ -699,6 +729,10 @@ fn run_shortcode_catalog() -> Result<(), String> {
         }
         out.push_str(&format!("    canonicalTemplate: {:?},\n", e.canonical_template));
         out.push_str(&format!("    authorable: {},\n", e.authorable));
+        if let Some(count) = e.count {
+            let words = count.layout_words.iter().map(|w| format!("{w:?}")).collect::<Vec<_>>().join(", ");
+            out.push_str(&format!("    count: {{ ratio: {}, layoutWords: [{words}] }},\n", count.ratio));
+        }
         out.push_str("  },\n");
     }
     out.push_str("];\n");
@@ -725,6 +759,10 @@ fn run_shortcode_catalog() -> Result<(), String> {
         (
             "crates/moss-core/tests/fixtures/folder-embed-params.vectors.json",
             "packages/moss-syntax/fixtures/folder-embed-params.vectors.json",
+        ),
+        (
+            "crates/moss-core/tests/fixtures/fence-counts.vectors.json",
+            "packages/moss-syntax/fixtures/fence-counts.vectors.json",
         ),
     ];
     let root = workspace_root();

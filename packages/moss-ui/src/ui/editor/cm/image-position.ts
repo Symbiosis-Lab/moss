@@ -10,8 +10,8 @@
  * frame's options; any other segment (a width, a caption) is left alone.
  */
 
+import { scanAttrBlock } from '@symbiosis-lab/moss-syntax';
 import { widthFromPipe } from '@symbiosis-lab/moss-syntax/cm6';
-import { heroAttrs, type HeroAttr } from './hero-opener';
 
 export interface Point { x: number; y: number }
 
@@ -188,4 +188,30 @@ export function imageAttrWithPosition(attr: HeroAttr, word: string): string {
   const [path, ...rest] = attr.value.split('|');
   const value = [path, ...segmentsWithPosition(rest, word)].join('|');
   return BAREWORD.test(value) ? `image=${value}` : `image="${value.replace(/[\\"]/g, '\\$&')}"`;
+}
+
+/** A `:::hero` opening line's `{…}` block: its `key=value` attributes as spans in that line. */
+export interface HeroAttr {
+  key: string;
+  /** The span of `key=value` in the line, quotes included. */
+  from: number;
+  to: number;
+  /** The value, unquoted. */
+  value: string;
+}
+
+export interface HeroAttrs {
+  /** Where `{` and `}` are; null when there is no block, or it does not close and parse on this line. */
+  open: number | null;
+  close: number | null;
+  attrs: HeroAttr[];
+}
+
+export function heroAttrs(line: string): HeroAttrs {
+  const open = line.indexOf('{');
+  if (open < 0) return { open: null, close: null, attrs: [] };
+  const scan = scanAttrBlock(line.slice(open));
+  if (!scan) return { open, close: null, attrs: [] };
+  const attrs = scan.items.flatMap((a) => (a.value === null ? [] : [{ key: a.key, from: open + a.from, to: open + a.to, value: a.value }]));
+  return { open, close: open + scan.close, attrs };
 }

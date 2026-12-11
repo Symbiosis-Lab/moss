@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { heroAttrs, heroLineWithAlign } from '../hero-opener';
+import { heroLineWithAlign } from '../hero-words';
+import { heroAttrs } from '../image-position';
 
 describe('heroLineWithAlign', () => {
   test.each([

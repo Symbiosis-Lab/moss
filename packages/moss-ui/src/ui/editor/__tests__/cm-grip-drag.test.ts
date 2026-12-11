@@ -2,7 +2,7 @@ import { describe, test, expect, afterEach, beforeAll, vi } from 'vitest';
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { EditorState, Transaction } from '@codemirror/state';
-import { history } from '@codemirror/commands';
+import { history, undo } from '@codemirror/commands';
 import { forceParsing } from '@codemirror/language';
 import { MARKDOWN_EXTENSIONS, endsGesture } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
@@ -27,18 +27,18 @@ const row = (pos: number) => view.state.doc.lineAt(pos).number * 10;
 
 let written: Transaction[] = [];
 
-function mount(readOnly = false): void {
+function mount(readOnly = false, doc = SRC): void {
   written = [];
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: SRC,
+      doc,
       extensions: [markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(), EditorState.readOnly.of(readOnly), EditorView.updateListener.of((u) => { written.push(...u.transactions.filter((tr) => tr.docChanged)); })],
     }),
   });
-  forceParsing(view, SRC.length, 1e9);
+  forceParsing(view, doc.length, 1e9);
   view.coordsAtPos = (pos) => ({ left: 0, right: 0, top: row(pos) - 10, bottom: row(pos) }) as DOMRect;
 }
 
@@ -140,6 +140,41 @@ describe('a finger on a grip', () => {
     pointer(grip(), 'pointerdown', 0, 'touch');
     pointer(view.dom, 'pointerup', 2, 'touch');
     expect(view.state.selection.main.to).toBe(SRC.indexOf('\n\nb'));
+  });
+});
+
+describe('a block with options', () => {
+  const GRID = ':::grid {per-line=3 .plate}\nx\n:::\n\nb';
+  const panel = () => document.querySelector<HTMLElement>('.cm-block-options');
+  const choice = (label: string) => [...panel()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
+
+  test('a tap on its grip opens the options, and a choice rewrites the fence line in one undo step', () => {
+    mount(false, GRID);
+    pointer(grip(), 'pointerdown', 0);
+    pointer(view.dom, 'pointerup', 2);
+    expect(panel()).not.toBeNull();
+    expect(choice('Text').getAttribute('aria-checked')).toBe('true');
+
+    choice('Wide').click();
+    expect(view.state.doc.line(1).text).toBe(':::grid {per-line=3 .plate wide}');
+    expect(choice('Wide').getAttribute('aria-checked')).toBe('true');
+    expect(written).toHaveLength(1);
+
+    undo(view);
+    expect(view.state.doc.toString()).toBe(GRID);
+
+    panel()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(panel()).toBeNull();
+  });
+
+  test('a drag moves the block and opens nothing', () => {
+    mount(false, GRID);
+    pointer(grip(), 'pointerdown', 0);
+    pointer(view.dom, 'pointermove', 20);
+    pointer(view.dom, 'pointermove', 55);
+    pointer(view.dom, 'pointerup', 55);
+    expect(panel()).toBeNull();
+    expect(view.state.doc.toString()).toBe('b\n\n:::grid {per-line=3 .plate}\nx\n:::');
   });
 });
 
