@@ -1,8 +1,11 @@
 //! A crawl of a site with dead and looping addresses, then a build of the
 //! imported folder: the build's link audit names every link to a page the
 //! source never served, because the import left no placeholder for it.
+//! Its own binary: `allow_loopback` is process-wide and would let loopback
+//! through for every test that shares the process.
 use moss_build::vault::import::{import_source, ImportOptions};
-use crate::site;
+#[path = "it/site.rs"]
+mod site;
 
 fn page(body: &str) -> String {
     format!("<html><head><title>Page</title></head><body><article><p>{body} Long enough for the content scorer to keep it as the page body.</p></article></body></html>")
