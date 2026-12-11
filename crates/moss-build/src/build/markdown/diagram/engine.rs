@@ -177,12 +177,14 @@ enum Job {
 }
 
 type Answer = Result<String, EngineError>;
+/// A job with the asking build's scope, so a pack the renderer finds missing is noted to that build.
+type Request = (crate::build::phase::Inherited, Job, SyncSender<Answer>);
 
-static WORKER: OnceLock<Sender<(Job, SyncSender<Answer>)>> = OnceLock::new();
+static WORKER: OnceLock<Sender<Request>> = OnceLock::new();
 
 fn ask(job: Job) -> Answer {
     let (reply, answer) = sync_channel(1);
-    WORKER.get_or_init(spawn).send((job, reply)).map_err(|_| EngineError::Engine("renderer thread is gone".into()))?;
+    WORKER.get_or_init(spawn).send((crate::build::phase::beside_scope(), job, reply)).map_err(|_| EngineError::Engine("renderer thread is gone".into()))?;
     answer.recv().map_err(|_| EngineError::Engine("renderer thread is gone".into()))?
 }
 
@@ -201,14 +203,19 @@ pub(crate) fn eval(script: &str) -> Answer {
     ask(Job::Eval(script.to_string()))
 }
 
-fn spawn() -> Sender<(Job, SyncSender<Answer>)> {
-    let (tx, rx) = channel::<(Job, SyncSender<Answer>)>();
+fn spawn() -> Sender<Request> {
+    let (tx, rx) = channel::<Request>();
     let started = std::thread::Builder::new()
         .name("moss-diagrams".into())
         .stack_size(THREAD_STACK)
         .spawn(move || {
             let mut engine = Engine::start();
-            for (job, reply) in rx {
+            for (scope, job, reply) in rx {
+                let _scope = scope.enter();
+                // A start that failed (a pack not there yet) is tried again, so the pack arriving is seen.
+                if engine.is_err() {
+                    engine = Engine::start();
+                }
                 let answer = match &mut engine {
                     Ok(engine) => engine.run(job),
                     Err(e) => Err(e.clone()),

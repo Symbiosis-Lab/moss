@@ -1631,7 +1631,8 @@ pub fn generate_blocking_content_for_build(
         log_warn_problem!("{}", note);
     }
     if site_config.share_cover.draws_cards() {
-        crate::build::page::og_card::inter_faces()?;
+        // A missing pack draws the cards without Inter; a damaged one stops the build.
+        crate::build::page::og_card::inter_faces().or_else(|e| if e.is_missing() { Ok(Default::default()) } else { Err(e) })?;
     }
     // Read when the first page is rendered, so a build that carries every page reads no theme file.
     let card_theme = std::sync::LazyLock::new(|| crate::build::page::og_card::theme::CardTheme::of_site(user_css_content.as_deref(), source_path_buf, &input_evidence));

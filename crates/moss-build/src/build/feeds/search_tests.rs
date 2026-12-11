@@ -2,7 +2,24 @@ use super::*;
 use std::path::Path;
 
 fn segment(html: &str) -> String {
-    segment_html(html).expect("rewrite should succeed")
+    segment_html(words().expect("the segmenter pack loads"), html).expect("rewrite should succeed")
+}
+
+/// The segmenter pack splits Han text exactly where ICU's compiled-in data
+/// did (offsets recorded from it), so moving the data into a pack changes no
+/// site's search index.
+#[test]
+fn the_pack_breaks_han_text_where_the_compiled_in_data_did() {
+    let cases: [(&str, &[usize]); 4] = [
+        ("這是一段用繁體中文寫成的文字", &[0, 6, 12, 15, 21, 27, 33, 36, 42]),
+        ("我们在花园里种了很多植物", &[0, 6, 9, 15, 18, 21, 24, 30, 36]),
+        ("東京都立図書館", &[0, 6, 12, 21]),
+        ("青苔讓網站回到資料夾裡", &[0, 6, 9, 15, 21, 27, 30, 33]),
+    ];
+    let words = words().expect("the segmenter pack loads");
+    for (run, expected) in cases {
+        assert_eq!(words.segment_str(run).collect::<Vec<_>>(), expected, "{run}");
+    }
 }
 
 /// Latin text must survive byte-for-byte: the segmentation pass is a no-op
@@ -497,4 +514,33 @@ fn a_chinese_query_finds_its_page_through_pagefinds_own_search() {
     assert!(out.status.success(), "search failed: {}", String::from_utf8_lossy(&out.stderr));
     let urls: Vec<String> = serde_json::from_slice(&out.stdout).expect("a JSON list of hits");
     assert!(urls.iter().any(|u| u.contains("queer")), "酷兒 did not find the page with 酷兒性: {urls:?}");
+}
+
+/// A damaged segmenter pack fails an index that has Han text to segment, and
+/// a Latin-only site never opens the pack. The pack is kept per process, so
+/// this runs in a child with `MOSS_PACK_DIR` holding the damaged file.
+#[test]
+fn a_damaged_segmenter_pack_fails_only_an_index_with_han_text() {
+    let name = "build::feeds::search::tests::a_damaged_segmenter_pack_fails_only_an_index_with_han_text";
+    let Some(dir) = std::env::var_os("MOSS_PACK_DIR") else {
+        let packs = tempfile::tempdir().unwrap();
+        std::fs::write(packs.path().join(Pack::IcuSegmenter.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        let out = format!("{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        assert!(child.status.success() && out.contains("1 passed"), "{out}");
+        return;
+    };
+    assert!(Path::new(&dir).join(Pack::IcuSegmenter.file_name()).exists());
+    let site = |text: &str| {
+        let site = tempfile::tempdir().unwrap();
+        std::fs::write(site.path().join("index.html"), format!("<html lang=\"en\"><body><main><p>{text}</p></main></body></html>")).unwrap();
+        site
+    };
+    build_search_index(site("Moss builds a website from a folder.").path()).expect("a Latin-only site indexes");
+    let error = build_search_index(site("青苔讓網站回到資料夾裡").path()).expect_err("a damaged segmenter pack fails a site with Han text");
+    assert!(error.contains("word breaks for Chinese and Japanese search need") && error.contains("damaged"), "{error}");
 }

@@ -751,6 +751,9 @@ mod tests {
         };
         let path = std::path::Path::new(&dir).join(Pack::InterRegular.file_name());
         let has_inter = || shared_fontdb().faces().any(|f| f.families.iter().any(|(family, _)| family == "Inter"));
+        // Under test the pack folder is the only source, so the face that is not damaged must be in it too.
+        let bold = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/src/assets/fonts/Inter-Bold.otf.br")).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join(Pack::InterBold.file_name()), bold).unwrap();
         std::fs::write(&path, b"not the pack").unwrap();
         assert!(!has_inter());
         let without = address("graph TD; a-->b", Fonts::Inter);

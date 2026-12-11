@@ -109,6 +109,7 @@ pub struct BuildRecords {
     /// for zero: a placeholder is not something to put on the web.
     pending_derivations: FolderSlot<usize>,
     unverifiable_moderation: FolderSlot<usize>,
+    pack_misses: FolderSlot<Vec<String>>,
     /// How the newest build ended, with its build generation.
     build_end: FolderSlot<Option<(u64, BuildEnd)>>,
     /// What the last seal found going offline, and what the author accepted
@@ -278,6 +279,16 @@ impl BuildRecords {
         self.unverifiable_moderation.get(&Self::key(folder_path))
     }
 
+    /// The data files the last seal went without; always recorded at a seal,
+    /// empty included, so a rebuild that finds them clears the refusal.
+    pub fn record_pack_misses(&self, folder_path: &str, files: Vec<String>) {
+        self.pack_misses.record(Self::key(folder_path), files);
+    }
+
+    pub fn pack_misses(&self, folder_path: &str) -> Vec<String> {
+        self.pack_misses.get(&Self::key(folder_path)).unwrap_or_default()
+    }
+
     /// `build_generation` orders the answers: a failed build can end after the
     /// build that followed it sealed, and must not overwrite that answer.
     pub(crate) fn record_build_end(&self, folder_path: &str, build_generation: u64, end: BuildEnd) {
@@ -413,6 +424,7 @@ impl BuildRecords {
         self.promised_dead_links.forget(&key);
         self.pending_derivations.forget(&key);
         self.unverifiable_moderation.forget(&key);
+        self.pack_misses.forget(&key);
         self.build_end.forget(&key);
         self.removals.forget(&key);
         self.kept.forget(&key);

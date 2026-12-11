@@ -18,6 +18,7 @@ mod booking_offer_test;
 mod build_default_folder_test;
 mod build_json_output_test;
 mod build_summary_line_test;
+mod pack_missing_test;
 mod closed_output_pipe_test;
 mod comment_refresh_test;
 mod command_names_test;
