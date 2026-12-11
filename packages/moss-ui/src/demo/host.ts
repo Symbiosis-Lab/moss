@@ -1,17 +1,25 @@
 /**
  * The docs demo's host record: the editor in a page with no engine behind it,
- * on a folder in memory. It opens the project for `?lang=`, in that language.
+ * on a folder in memory. It opens the project for `?lang=`, in that language,
+ * or with `?seed=parent` the folder the framing page (same origin) holds in `__mossSeed`.
  */
 import { fillHost, inPageBus } from '../ui/host';
 import { demoTransport } from './engine';
-import { openProject } from './fixtures';
+import { folderOf, openProject } from './fixtures';
 
-const lang = new URLSearchParams(location.search).get('lang') ?? 'en';
-const { vault, defaultOpenRel } = openProject(lang);
+/** A folder the framing page gives the editor: its name, its files' texts by path, and the one to open. */
+export interface Seed { name: string; pages: Record<string, string>; open: string }
+
+const params = new URLSearchParams(location.search);
+const lang = params.get('lang') ?? 'en';
+const seed = params.get('seed') === 'parent' ? (window.parent as unknown as { __mossSeed?: Seed }).__mossSeed : undefined;
+const { vault, defaultOpenRel } = seed
+  ? { vault: folderOf(seed.name, seed.pages, lang), defaultOpenRel: seed.open }
+  : openProject(lang);
 
 (window as unknown as { __MOSS_LOCALE__: string }).__MOSS_LOCALE__ = lang;
 // The editor opens the page its address names, and the preview renders the page it names.
-const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ lang, source })}`);
+const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ ...(seed && { seed: 'parent' }), lang, source })}`);
 openAt(defaultOpenRel);
 // The open page moves when it becomes a folder (Create page from `[[`); the address follows it,
 // after the command's own change, so the preview is told again.

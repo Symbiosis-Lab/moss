@@ -86,15 +86,21 @@ const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_H
 /** The project a page in `lang` opens, and the page that opens first, relative to its root. */
 export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
   const { name, pages, open, label, older } = PROJECTS[lang] ?? BLAKE;
-  const vault = new Vault(`/vault/${name}`, name, lang);
-  for (const [path, raw] of Object.entries(pages)) {
-    const { frontmatter, body } = parseFlatFrontmatter(raw);
-    vault.seedFile(path, frontmatter, body);
-  }
+  const vault = folderOf(name, pages, lang);
   const [newer, oldest] = older(parseFlatFrontmatter(pages[open]).body);
   vault.seedVersions(open, [
     { publishedAt: "2026-09-15T09:30:00Z", trigger: "manual", label, body: newer },
     { publishedAt: "2026-09-10T14:00:00Z", trigger: "publish", label: null, body: oldest },
   ]);
   return { vault, defaultOpenRel: open };
+}
+
+/** A folder of the given pages, each a file's text keyed by its path inside the folder. */
+export function folderOf(name: string, pages: Record<string, string>, lang: string): Vault {
+  const vault = new Vault(`/vault/${name}`, name, lang);
+  for (const [path, raw] of Object.entries(pages)) {
+    const { frontmatter, body } = parseFlatFrontmatter(raw);
+    vault.seedFile(path, frontmatter, body);
+  }
+  return vault;
 }
