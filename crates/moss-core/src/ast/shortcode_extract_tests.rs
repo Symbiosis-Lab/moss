@@ -2551,22 +2551,6 @@ fn grid_label_without_scroll_still_parses() {
 }
 
 #[test]
-fn grid_with_summary_class_and_scroll_flag_parses_both() {
-    // Parsing keeps both facts; it is the BUILD-side `.summary` container
-    // swap (`apply_summary_grids`) that discards `scroll` by replacing the
-    // whole container. See `scroll_does_not_survive_the_summary_variant`
-    // in moss-build's grid_cells_tests.rs.
-    let md = ":::grid 3 {.summary scroll}\ncell\n:::\n";
-    match first_extracted(md) {
-        Shortcode::Grid(g) => {
-            assert!(g.scroll);
-            assert_eq!(g.classes, "summary");
-        }
-        other => panic!("expected Grid, got {other:?}"),
-    }
-}
-
-#[test]
 fn scroll_flag_on_gallery_is_recognized_but_inert() {
     // `scroll` is a generic bare flag (attrs.rs), not grid-specific — any
     // shortcode may write it without an `AttrError`. Gallery has no field

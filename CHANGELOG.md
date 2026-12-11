@@ -15,6 +15,7 @@ All notable changes to moss will be documented here.
 
 ### Changed
 
+- A page's card in a `:::grid 1` sets its cover beside its title and description, as a cell's own picture already does. `:::grid {summary}` and `:::grid {.summary}` are now written `:::grid 1`: both still build as the new spelling and the build says so, and `moss migrate --apply` writes it in the pages, with `per-line=` where a grid or gallery still says `cols=`.
 - The bar that brings a `floating_nav` site's path back on a scroll up is now one row on the page's own background, 48 px high, standing on a line that fills with the text's colour as the page is read. It was a rounded card with a border and a shadow. A theme that styled `.moss-nav-island-bar`'s border, corners or shadow keeps its own rules.
 - **BREAKING (`moss-build` API):** `ActionPanelOpened` carries `cover: Option<u32>`. When it is set, a new panel webview waits until the host answers `action_panel_loading_painted` with that number (or 400 ms pass), so a host answers once its loading view is on screen.
 - Pages without an `order:`, or with the same one, that tie now list dated first, newest first, instead of by filename; pages that still tie list by filename.

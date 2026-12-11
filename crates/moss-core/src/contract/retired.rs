@@ -248,6 +248,14 @@ pub const RETIRED: &[Retired] = &[
     property("--moss-size-3xl", "0.12.0", Gone, "nothing read it; --moss-size-2xl is the largest step"),
     property("--moss-scroll-dot-start", "0.15.13", Gone, "nothing read it"),
     renamed(RetiredKind::ShortcodeAttr, "cols", "0.15.1", "per-line", "renamed"),
+    Retired {
+        deprecated_on: Some("2026-12-08"),
+        ..renamed(RetiredKind::ShortcodeAttr, ".summary", "0.15.35", ":::grid 1", "one per row sets a page's picture beside its words")
+    },
+    Retired {
+        deprecated_on: Some("2026-12-08"),
+        ..renamed(RetiredKind::ShortcodeAttr, "summary", "0.15.35", ":::grid 1", "one per row sets a page's picture beside its words")
+    },
     renamed(RetiredKind::Syntax, "---", "0.6.5", "+++", "a `:::grid` cell ends at a `+++` line"),
     renamed(RetiredKind::FrontMatter, "sidebar", "0.6.5", "children", "a folder's pages go in the sidebar with `children_in: sidebar`"),
     renamed(RetiredKind::ConfigKey, "site.domain", "0.15.21", "site.url", "the site's address, path included, is `url`"),

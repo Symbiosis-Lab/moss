@@ -227,39 +227,6 @@ fn no_cards_is_read_from_typed_classes_not_the_serialized_tag() {
 }
 
 #[test]
-fn summary_is_read_from_typed_classes_not_the_serialized_tag() {
-    let hooks = DefaultHooks::new();
-    let doc = parse(":::grid {.summary}\n[A](a/)\n:::\n");
-    let plan = render_segmented(&doc, &hooks);
-    let BodySegment::Grid(grid) = &plan.segments[0] else {
-        panic!("expected a grid segment, got {:?}", plan.segments[0]);
-    };
-    assert!(grid.summary());
-
-    // Token-exact, like `no_cards` — `.summary-cards` is a different class.
-    let doc = parse(":::grid {.summary-cards}\n[A](a/)\n:::\n");
-    let plan = render_segmented(&doc, &hooks);
-    let BodySegment::Grid(grid) = &plan.segments[0] else {
-        panic!("expected a grid segment");
-    };
-    assert!(!grid.summary());
-}
-
-/// The byte-identical-serialization invariant still holds for a `.summary` fence BEFORE the render
-/// pass runs: the class changes what a later phase does with the segment, not
-/// what the serializer emitted.
-#[test]
-fn a_summary_fence_reassembles_byte_identically_before_the_pass() {
-    let hooks = DefaultHooks::new();
-    let md = "Intro.\n\n:::grid 3 {.summary}\n[A](a/)\n+++\n[B](b/)\n:::\n\nTrailing.\n";
-    let doc = parse(md);
-    assert_eq!(
-        render_segmented(&doc, &hooks).to_html(),
-        moss_core::ast::render_document(&doc, &hooks),
-    );
-}
-
-#[test]
 fn map_html_rewrites_every_piece_including_grid_cells() {
     let hooks = DefaultHooks::new();
     let doc = parse("Intro.\n\n:::grid 1\n[A](a/)\n:::\n");

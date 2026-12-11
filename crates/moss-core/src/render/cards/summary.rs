@@ -19,9 +19,7 @@ use crate::page::excerpt::render_description_html_in_link;
 /// `date_display`; Weight and Title omit the meta slot entirely.
 ///
 /// The name says "sort", but every use of it below is about THE META SLOT —
-/// what the card says, not how the list was ordered. A caller with no sort at
-/// all (the hand-picked `:::grid {.summary}` fence) passes `Date` because a
-/// reader picks a piece by its date, and gets the author's cell order.
+/// what the card says, not how the list was ordered.
 pub fn render_with_sort(
     props: &ChildItemProps,
     lang: crate::i18n::Language,

@@ -28,16 +28,10 @@
 //!   own prose. Reading the typed cell fixes that by construction: recognition
 //!   now looks at what emission looked at.
 //!
-//! Pass order: `{.summary}` fences first (they leave no grid behind at all),
-//! then collection cards, then the URLs whose metadata the preview pass wants,
-//! then previews. A cell replaced by an earlier pass has its typed content
+//! Pass order: collection cards, then the URLs whose metadata the preview pass
+//! wants, then previews. A cell replaced by an earlier pass has its typed content
 //! cleared, so no later pass can re-classify generated markup as if it were the
 //! author's.
-//!
-//! A whole FENCE can also change shape: `:::grid {.summary}` becomes the same
-//! `.moss-cards[data-layout="list"]` container a folder listing emits, its
-//! cells rendered by the same summary-card emitter — see
-//! [`apply_summary_grids`].
 
 use std::collections::HashMap;
 
@@ -121,8 +115,7 @@ impl CellLink<'_> {
     /// True when a generated page or collection card must not replace this
     /// cell: it either leaves the site (never a candidate — it names nothing
     /// in this build), or it already carries its own authored content that
-    /// such a card would throw away. The one check both card-generating
-    /// passes ([`card_markup`], [`summary_card_markup`]) share.
+    /// such a card would throw away.
     fn ineligible_for_a_generated_card(&self) -> bool {
         self.kind.opens_new_tab() || self.cover_image.is_some()
     }
@@ -253,8 +246,7 @@ fn inlines_text(inlines: &[Inline]) -> String {
 /// Resolve one page's `:::grid` cells against the whole build, returning its
 /// body with every cell that names something the build knows about replaced.
 ///
-/// The steps in order — `{.summary}` fences (which leave no grid behind),
-/// collection cards, a cache-only metadata read for the outbound links that
+/// The steps in order — collection cards, a cache-only metadata read for the outbound links that
 /// want a fetched title, then previews. Every decision is made on the typed
 /// cells the serializer recorded in `ParsedDocument::body_plan`, never on the
 /// emitted markup.
@@ -287,7 +279,6 @@ pub(crate) fn resolve_page_body(
         typesetting,
         now,
     };
-    apply_summary_grids(&mut plan, &index);
     apply_collection_cards(&mut plan, &index, doc.body_claims_eager);
     apply_cell_cover_colors(&mut plan, &index);
     mark_upright_leads(&mut plan, &index);
@@ -309,100 +300,6 @@ pub(crate) fn resolve_page_body(
 }
 
 // ── the passes ─────────────────────────────────────────────────────────
-
-/// Replace a whole `:::grid {.summary}` fence with the listing container, its
-/// cells rendered as SUMMARY cards.
-///
-/// `{.summary}` REPLACES the grid's container rather than decorating it. Every
-/// summary rule in `site.css` rides on `.moss-cards[data-layout="list"]`, so a
-/// `.moss-grid` merely *containing* `.moss-card` elements would need a second
-/// stylesheet — the parallel renderer this variant exists to avoid. The
-/// segment therefore becomes `BodySegment::Html`, which also takes the grid
-/// out of `grids_mut`: the cover-colour and link-preview passes that follow
-/// cannot then fight the summary cards for the same cell.
-///
-/// A column count (`:::grid 3 {.summary}`) is dropped by construction — the
-/// opener carrying `data-columns` is simply not emitted. A summary card is a
-/// full-measure row; two side by side is a grid card, which is what the author
-/// gets by removing `{.summary}`.
-///
-/// `{.no-cards}` wins over `{.summary}`: "do not convert my cells" is the
-/// stronger statement, and an author who writes both has contradicted
-/// themselves in a direction where doing nothing is safe.
-///
-/// Runs FIRST, before [`apply_collection_cards`].
-pub(crate) fn apply_summary_grids(plan: &mut BodyPlan, index: &BuildIndex<'_>) {
-    for segment in &mut plan.segments {
-        let BodySegment::Grid(grid) = segment else {
-            continue;
-        };
-        if !grid.summary() || grid.no_cards() {
-            continue;
-        }
-        let mut cards: Vec<String> = Vec::with_capacity(grid.cells.len());
-        let mut collections: Vec<bool> = Vec::with_capacity(grid.cells.len());
-        let mut resolved_any = false;
-        for cell in &grid.cells {
-            match summary_card_markup(cell, index) {
-                Some((card, is_collection)) => {
-                    resolved_any = true;
-                    cards.push(card);
-                    collections.push(is_collection);
-                }
-                // The author's own markup, unwrapped, as a flex item in the
-                // list. NOT `parts.to_html()`: that wraps it in
-                // `.moss-grid-card` chrome whose CSS is scoped to `.moss-grid`
-                // and would render unstyled here.
-                None => {
-                    cards.push(cell.inner().to_string());
-                    collections.push(false);
-                }
-            }
-        }
-        // Nothing resolved — a wrong link path shows the author their own
-        // content rather than an empty styled block, the same courtesy
-        // `apply_collection_cards` extends to a grid that resolves to nothing.
-        if !resolved_any {
-            continue;
-        }
-        *segment = BodySegment::Html(format!(
-            "{}\n",
-            crate::build::components::cards_container(
-                "list",
-                crate::build::components::ListVariant::Plain,
-                true,
-                &Default::default(),
-                crate::build::components::ListFacts { axis: PICKED_CARD_AXIS, holds: crate::build::components::ListHolds::of(collections), folder: None, has_covers: false },
-                &cards.join("\n"),
-            )
-        ));
-    }
-}
-
-/// One summary card for a cell that names a page in this build.
-/// The card, and whether it stands for a collection.
-fn summary_card_markup(cell: &GridCellEmission, index: &BuildIndex<'_>) -> Option<(String, bool)> {
-    let GridCell::Link(link) = classify_cell(&cell.blocks) else {
-        return None;
-    };
-    if link.ineligible_for_a_generated_card() {
-        return None;
-    }
-    let props = picked_card_props(&link, index)?;
-    let is_collection = props.is_collection();
-    Some((moss_core::render::cards::summary::render_with_sort(
-            &props,
-            index.lang,
-            index.typesetting,
-            &crate::build::media::cover::BuildPictures { root: None, lookup: index.media_lookup },
-            PICKED_CARD_AXIS,
-        ), is_collection))
-}
-
-/// A hand-picked block has no sort. The axis names what the meta slot says,
-/// not how the list was ordered: `Date` surfaces the page's date, which is the
-/// fact a reader picks a piece by; `Weight`/`Title` would delete it from every card.
-const PICKED_CARD_AXIS: moss_core::sort::SortAxis = moss_core::sort::SortAxis::Date;
 
 /// Replace cells that link to a page in this build with that page's card.
 ///
@@ -426,8 +323,9 @@ pub(crate) fn apply_collection_cards(plan: &mut BodyPlan, index: &BuildIndex<'_>
         // coverless page never got the quote-slot upgrade a mixed listing
         // grid already gives the same case (see `grid_card::render_item`'s
         // `list_has_covers` doc) — it fell straight to the bare
-        // `.moss-card-no-cover` placeholder instead.
-        let list_has_covers = grid.cells.iter().any(|cell| {
+        // `.moss-card-no-cover` placeholder instead. One per row there is no
+        // row to line up with, so the description stays under its title.
+        let list_has_covers = !grid.one_per_row && grid.cells.iter().any(|cell| {
             let GridCell::Link(link) = classify_cell(&cell.blocks) else {
                 return false;
             };
@@ -576,8 +474,8 @@ pub(crate) fn external_urls_needing_fetch(plan: &BodyPlan) -> Vec<String> {
 /// fetch in `build::render::blocking`'s pre-render step.
 ///
 /// Safe to read a document's RAW `body_plan`, before any per-page pass has
-/// run on it: [`apply_collection_cards`] and [`apply_summary_grids`] only
-/// ever replace INTERNAL cells, so which cells are external is fixed at
+/// run on it: [`apply_collection_cards`] only
+/// ever replaces INTERNAL cells, so which cells are external is fixed at
 /// parse time regardless of pipeline order — reading it early costs
 /// nothing and avoids threading per-page `BuildIndex`es through a
 /// whole-build pre-pass that doesn't otherwise need one.
