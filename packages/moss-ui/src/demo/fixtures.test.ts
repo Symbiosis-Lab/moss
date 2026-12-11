@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { folderOf, openProject } from './fixtures';
+import { folderOf, openProject, seedFrom } from './fixtures';
 
 test.each(['en', 'zh-hant', 'zh-hans'])('%s opens a page with two older versions, each with its own text', (lang) => {
   const { vault, defaultOpenRel } = openProject(lang);
@@ -17,4 +17,24 @@ test.each(['en', 'zh-hant', 'zh-hans'])('%s opens a page with two older versions
 test('a folder given as texts gives the same texts back, for the engine beside it to build', () => {
   const pages = { 'index.md': '---\ntitle: "Garden Journal"\n---\n\n# Garden Journal\n', 'posts/a.md': 'Just a body.\n' };
   expect(folderOf('Garden', pages, 'en').texts()).toEqual(pages);
+});
+
+test('a framing page\'s folder opens when it names a page it holds', () => {
+  const seed = { name: 'site', pages: { 'index.md': '# Home\n' }, open: 'index.md' };
+  expect(seedFrom({ __mossSeed: seed })).toEqual(seed);
+});
+
+test.each([
+  ['no seed', {}],
+  ['a seed that is not a folder', { __mossSeed: 'site' }],
+  ['a name that is a path', { __mossSeed: { name: '../x', pages: { 'a.md': '' }, open: 'a.md' } }],
+  ['a page that is not text', { __mossSeed: { name: 'site', pages: { 'a.md': 1 }, open: 'a.md' } }],
+  ['an open page it does not hold', { __mossSeed: { name: 'site', pages: { 'a.md': '' }, open: 'b.md' } }],
+])('%s leaves the editor on its own project', (_, parent) => {
+  expect(seedFrom(parent)).toBeUndefined();
+});
+
+test('a framing page on another origin leaves the editor on its own project', () => {
+  const crossOrigin = new Proxy({}, { get() { throw new DOMException('Blocked a frame', 'SecurityError'); } });
+  expect(seedFrom(crossOrigin)).toBeUndefined();
 });
