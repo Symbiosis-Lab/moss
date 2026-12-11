@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { adoptCopy, buildCopiesRow, copiesHeadline, copyFromSent, fixCopy, type CopyFixContext, type ReceiptCopies } from '../receipt-copies';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
-import { adoptCopyAt, setPostChannel } from '../../../platform/copies';
+import { adoptCopyAt, sendCopies, setPostChannel } from '../../../platform/copies';
 
 vi.mock('../../../platform/copies', () => ({ sendCopies: vi.fn(), adoptCopyAt: vi.fn(), setPostChannel: vi.fn() }));
 
@@ -34,6 +34,21 @@ describe('a copy row fix', () => {
     const row = copyFromSent('mastodon', 'Mastodon', [], 'notes/a.md', 'posted');
     expect(row.state).toBe('posted');
     expect(copiesHeadline({ kind: 'new', post: 'notes/a.md', copies: [row] })).toBe(t('copies.sent_one'));
+  });
+
+  test('Try again on a draft left as it was asks for that channel again, so a draft moss cannot find is filled anew', () => {
+    vi.mocked(sendCopies).mockResolvedValue([]);
+    const ctx = context();
+    ctx.copies = { kind: 'edit', post: 'notes/a.md', copies: [{ channel: 'linkedin', name: 'LinkedIn', state: 'left-as-it-was', url: 'https://www.linkedin.com/article/edit/1/' }] };
+    fixCopy('linkedin', 'retry', ctx);
+    expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'linkedin', retry: ['linkedin'] }, expect.any(Function));
+  });
+
+  test('Check on an uncertain copy looks it up and posts only when the network has none', () => {
+    vi.mocked(sendCopies).mockResolvedValue([]);
+    const ctx = context();
+    fixCopy('mastodon', 'check', ctx);
+    expect(sendCopies).toHaveBeenCalledWith('/site', 'https://example.org', true, { only_source: 'notes/a.md', only_channel: 'mastodon', retry: [] }, expect.any(Function));
   });
 
   test('Skip writes the post, as the channel button does, and the row reads skipped', async () => {

@@ -119,8 +119,8 @@ describe("copyFromSent: one place's row from what its send did", () => {
     expect(copiesHeadline({ kind: "new", copies: [{ channel: "bluesky", name: "Bluesky", state: "posted" }, row] })).toMatch(/ · Scheduled in Matters$/);
   });
 
-  it("a send that failed outright fails every row", () => {
-    expect(copyFromSent("bluesky", "Bluesky", null, POST)).toMatchObject({ state: "failed", cause: "network" });
+  it("a send that failed outright leaves every row uncertain, so it is looked up before anything posts again", () => {
+    expect(copyFromSent("bluesky", "Bluesky", null, POST)).toMatchObject({ state: "uncertain" });
   });
 
   it("a network that cannot edit keeps the first version, with its link", () => {
@@ -411,7 +411,7 @@ describe("a Copies row's fix", () => {
     openSheet([{ channel: "bluesky", name: "Bluesky", state: "failed", cause: "network" }]);
     answers([sent("bluesky", { outcome: "sending" })], [sent("bluesky", { outcome: "posted", url: "https://bsky.app/p/1" })]);
     click("copy-bluesky", "retry");
-    expect(sendCopies).toHaveBeenCalledWith("/site", "https://tides.mosspub.com", true, { only_source: POST, only_channel: "bluesky", retry: [] }, expect.any(Function));
+    expect(sendCopies).toHaveBeenCalledWith("/site", "https://tides.mosspub.com", true, { only_source: POST, only_channel: "bluesky", retry: ["bluesky"] }, expect.any(Function));
     await vi.waitFor(() => { expect(rowText("copy-bluesky")).toContain("bsky.app"); });
   });
 
