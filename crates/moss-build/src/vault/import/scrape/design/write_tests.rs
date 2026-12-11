@@ -179,7 +179,7 @@ async fn a_logo_or_icon_on_loopback_is_never_requested() {
 #[tokio::test]
 async fn a_logo_is_fetched_from_the_own_site_and_not_from_another_private_address() {
     let mut p = private_pair().await;
-    let own = p.own.mock("GET", "/logo.png").with_header("content-type", "image/png").with_body("png").expect(1).create_async().await;
+    let own = p.own.mock("GET", "/logo.png").with_header("content-type", "image/png").with_body([0x89, b'P', b'N', b'G', 13]).expect(1).create_async().await;
     let other = p.other.mock("GET", "/logo.png").with_header("content-type", "image/png").with_body("png").expect(0).create_async().await;
     let (tmp, written) = folder();
     let mut f = facts();
@@ -257,8 +257,8 @@ fn rasters() -> [Vec<u8>; 3] {
 
 #[test]
 fn a_webp_jpeg_or_gif_icon_is_sniffed_as_a_raster() {
-    for bytes in rasters() {
-        assert_eq!(sniff(&bytes), Some(Sniffed::Raster));
+    for (bytes, ext) in rasters().iter().zip(["webp", "jpg", "gif"]) {
+        assert_eq!(sniff(bytes), Some(Sniffed::Raster(ext)));
     }
 }
 

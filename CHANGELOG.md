@@ -12,6 +12,7 @@ All notable changes to moss will be documented here.
 - `block_width` (same three places) sets the width a page's top-level grids and fenced-div bands take when they carry no width word: `body`, `wide`, `page` or `screen`. The text column and its margin notes stay as they are, and the pictures in a widened block are fetched for its width. `content_width: screen` is now shorthand for `content_width: full` with `block_width: screen` and builds as before.
 - A callout title written as a heading (`> [!faq]- ### What is it?`) is that heading: it shows inside the callout's summary in the callout's own type size, takes an id from the page's heading ids like any other heading, and is listed in the page's contents.
 - In the app, the publish check's "old link has no redirect" row for a moved page has a Redirect button. It writes the `[redirects]` line moss proposes (one per folder moved together, one per other move), rebuilds, and the publish carries on once nothing is left. Before, the only ways out were Cancel and Publish anyway.
+- A theme can give a page's running text a face of its own with `--moss-font-reading`, for example a serif text under a sans interface. The date line, byline, cards, buttons, forms and a stream's rows keep the body face; a page drawn whole in a stream reads in the reading face. `moss import` sets it when a site sets its article text in a face apart from the rest, as Ghost's Casper theme does. Unset, everything keeps the face the theme gives the page.
 
 ### Changed
 

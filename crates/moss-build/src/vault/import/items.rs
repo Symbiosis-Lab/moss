@@ -1,7 +1,7 @@
 //! The one write path for a source of items (a Ghost bundle, a WordPress
 //! export): which pages the folder already has, the pages' final paths and
 //! files, old addresses as redirects, and the import report.
-use std::{collections::HashMap, path::Path};
+use std::{collections::{HashMap, HashSet}, path::Path};
 use crate::{build::feeds::redirect_table::{Addr, Target}, vault::config::{load_managed_toml, subtable, write_managed_toml}};
 use super::source::ImportResult;
 use super::scrape::{run::{ScrapeProgress, ScrapeResult}, scope::UrlScope, writer::{origin_key, OutputPaths, PendingPage}};
@@ -18,8 +18,6 @@ pub(crate) fn base_of(site: Option<&url::Url>) -> url::Url {
 /// A page of the folder an import names by its address.
 pub(crate) struct HeldPage {
     pub path: String,
-    /// A failed fetch's stub, which the page replaces once it imports.
-    pub placeholder: bool,
     pub state: PageState,
 }
 
@@ -39,9 +37,17 @@ pub(crate) enum PageState {
 /// by the `external_url` it failed on). Read once per import from each file's
 /// frontmatter and kept current as pages land; never stored, so a page whose
 /// `origin:` the author removed, or one still in the cloud, is not recognised.
+///
+/// The placeholder pages earlier imports wrote for a failed fetch are told
+/// apart by whether anyone has touched them: an untouched one is the import's
+/// own, to clear; an edited one is the person's, held like any page.
 #[derive(Default)]
 pub(crate) struct ImportedPages {
     pages: HashMap<String, HeldPage>,
+    /// Untouched placeholders, as `(address, path)`.
+    stubs: Vec<(String, String)>,
+    /// Placeholders the person has edited, by path.
+    edited_stubs: Vec<String>,
 }
 
 impl ImportedPages {
@@ -54,16 +60,25 @@ impl ImportedPages {
             if !entry.file_type().is_file() || path.extension().is_none_or(|e| e != "md") || crate::build::icloud::is_evicted(path) { continue; }
             let (Ok(fields), Ok(relative)) = (crate::editor::filesystem::read_frontmatter_only(path), path.strip_prefix(folder)) else { continue };
             let field = |key: &str| fields.get(key).and_then(moss_core::frontmatter::value_as_string);
-            let (address, placeholder) = match (field("origin"), fields.contains_key("scrape_error")) {
-                (Some(origin), _) => (origin, false),
-                (None, true) => match field("external_url") { Some(url) => (url, true), None => continue },
+            let relative = moss_core::slug::slashed(relative);
+            let address = match (field("origin"), fields.contains_key("scrape_error")) {
+                (Some(origin), _) => origin,
+                (None, true) => {
+                    let Some(address) = field("external_url") else { continue };
+                    let text = crate::build::cloud_readiness::read_input_if_present(path).ok().flatten();
+                    if text.is_some_and(|text| super::earlier_stub::is_untouched(&text)) {
+                        held.stubs.push((address, relative));
+                        continue;
+                    }
+                    held.edited_stubs.push(relative.clone());
+                    address
+                }
                 _ => continue,
             };
             let Some(key) = origin_key(&address) else { continue };
-            let relative = moss_core::slug::slashed(relative);
             // Of two pages from one address (copies an older import made), the shorter name.
             if held.pages.get(&key).is_none_or(|p| p.path.len() > relative.len()) {
-                held.pages.insert(key, HeldPage { path: relative, placeholder, state: PageState::Earlier });
+                held.pages.insert(key, HeldPage { path: relative, state: PageState::Earlier });
             }
         }
         held
@@ -75,12 +90,12 @@ impl ImportedPages {
 
     /// The file holding the page imported from `address`, if the folder has one.
     pub fn path_of(&self, address: &str) -> Option<&str> {
-        self.pages.get(&origin_key(address)?).filter(|p| !p.placeholder).map(|p| p.path.as_str())
+        self.pages.get(&origin_key(address)?).map(|p| p.path.as_str())
     }
 
     /// The imported pages whose address key starts with `prefix`, as `(key, path)`.
     pub fn under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
-        self.pages.iter().filter(move |(key, page)| key.starts_with(prefix) && !page.placeholder).map(|(key, page)| (key.as_str(), page.path.as_str()))
+        self.pages.iter().filter(move |(key, page)| key.starts_with(prefix)).map(|(key, page)| (key.as_str(), page.path.as_str()))
     }
 
     /// Record the pages placed this run; return how many of the folder's earlier pages they are the first to reach.
@@ -89,8 +104,8 @@ impl ImportedPages {
         for page in pages {
             let (Some(key), Some(path)) = (page.identity(), paths.get(&page.source)) else { continue };
             if !paths.kept(path) {
-                self.pages.insert(key, HeldPage { path: path.clone(), placeholder: !page.imported, state: PageState::Written });
-            } else if let Some(held) = self.pages.get_mut(&key).filter(|held| page.imported && held.state == PageState::Earlier) {
+                self.pages.insert(key, HeldPage { path: path.clone(), state: PageState::Written });
+            } else if let Some(held) = self.pages.get_mut(&key).filter(|held| held.state == PageState::Earlier) {
                 held.state = PageState::Reached;
                 reached += 1;
             }
@@ -98,14 +113,20 @@ impl ImportedPages {
         reached
     }
 
-    /// Remove the failed fetches' stubs this run wrote, for a source that is
-    /// written from elsewhere when its site cannot be reached.
-    pub fn remove_stubs_of_this_run(&mut self, folder: &Path) {
-        self.pages.retain(|_, page| {
-            let stub = page.placeholder && page.state == PageState::Written;
-            if stub { let _ = std::fs::remove_file(folder.join(&page.path)); }
-            !stub
+    /// Remove the untouched placeholders of the addresses in `reached`: a page
+    /// that loads now is written in their place, and one that fails again has
+    /// no page to stand for.
+    pub fn clear_earlier_stubs(&mut self, folder: &Path, reached: &HashSet<String>) {
+        self.stubs.retain(|(address, path)| {
+            let reached = origin_key(address).is_some_and(|key| reached.contains(&key));
+            if reached { let _ = std::fs::remove_file(folder.join(path)); }
+            !reached
         });
+    }
+
+    /// The placeholders an earlier import wrote that the person has since edited.
+    pub fn edited_stubs(&self) -> Vec<String> {
+        self.edited_stubs.clone()
     }
 }
 
@@ -121,12 +142,25 @@ pub(crate) fn write_items(
     scrape.kept_pages += held.note(pages, &paths);
     scrape.total_pages += written.len();
     add_redirects(folder, site, &paths, redirects, &mut report)?;
-    report.push(format!("Pages written: {}; pages the folder already had, their text kept: {}.", scrape.total_pages, scrape.kept_pages));
-    let lines: Vec<_> = report.iter().map(|s| format!("- {s}")).collect();
-    super::page::write_note(folder, ".moss/data/import/report.md", &format!("# Import report\n\n{}\n", lines.join("\n")))?;
+    report.push(pages_line(&scrape));
+    write_report(folder, &report, &scrape)?;
     scrape.success = true;
-    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, current_url: None, complete: true });
+    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true });
     Ok((ImportResult { scrape, report, subscribers: None }, paths))
+}
+
+/// The report's closing line: what the import wrote and what it left.
+pub(crate) fn pages_line(scrape: &ScrapeResult) -> String {
+    format!("Pages written: {}; pages the folder already had, their text kept: {}.", scrape.total_pages, scrape.kept_pages)
+}
+
+/// Write `report` to the folder, with the pages the crawl could not import after it.
+pub(crate) fn write_report(folder: &Path, report: &[String], scrape: &ScrapeResult) -> Result<(), String> {
+    let lines: Vec<_> = report.iter().map(|s| format!("- {s}")).collect();
+    let mut text = format!("# Import report\n\n{}\n", lines.join("\n"));
+    let sections = super::scrape::failures::report_sections(&scrape.failures, &scrape.edited_stubs);
+    if !sections.is_empty() { text.push_str(&format!("\n{}\n", sections.trim_end())); }
+    super::page::write_note(folder, ".moss/data/import/report.md", &text)
 }
 
 /// Add `(from, to)` rows to `[redirects]`: `from` an exact path on the old

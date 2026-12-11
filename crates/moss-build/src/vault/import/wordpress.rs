@@ -55,7 +55,6 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             match scrape_into(config, held, &quiet).await {
                 Ok(crawl) if crawl.fetched > 0 => Some(crawl),
                 _ => {
-                    held.remove_stubs_of_this_run(folder);
                     report.push(format!("{} could not be reached; every page was written from the export.", host(site)));
                     None
                 }
@@ -109,8 +108,8 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             rows.extend(item.meta.iter().filter(|(k, v)| k == "_wp_old_slug" && !v.is_empty()).map(|(_, slug)| (former(source, slug), source.to_string())));
             rows.push((source.path().to_string(), source.to_string()));
         }
-        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, current_url: Some(place.link.to_string()), complete: false });
-        pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html), true)?);
+        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false });
+        pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html))?);
     }
 
     let kinds: Vec<String> = types.iter().map(|(kind, n)| format!("{kind} {n}")).collect();

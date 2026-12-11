@@ -8,6 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::vault::import::{import_source_in, ImportOptions, ImportSession};
+use crate::vault::import::scrape::design::written_as_headings;
 use crate::vault::import::scrape::run::{dropped_widgets, PageGap, ScrapeProgress, ScrapeResult};
 use crate::vault::import::scrape::service::DEFAULT_MAX_PAGES;
 use crate::vault::import::source::is_remote_url;
@@ -83,9 +84,12 @@ pub fn run(args: &[String]) -> i32 {
         match result {
             Ok(res) => {
                 eprintln!(
-                    "  ✓ {} page(s) imported{}, {} failed, {} skipped (non-HTML), {} duplicate(s) skipped",
-                    res.total_pages, noted(res.kept_pages, "already in the folder"), res.failed_pages, res.skipped_pages, res.duplicate_pages
+                    "  ✓ {} page(s) imported{}, {} not imported, {} broken on the source site, {} skipped (non-HTML), {} duplicate(s) skipped",
+                    res.total_pages, noted(res.kept_pages, "already in the folder"), res.failed_pages, res.broken_pages, res.skipped_pages, res.duplicate_pages
                 );
+                for line in failure_lines(&res, &folder) {
+                    eprintln!("{line}");
+                }
                 // A failed fetch of a query-string variant of a page already
                 // imported is neither `failed_pages` (the content isn't
                 // missing) nor `duplicate_pages` (it was never confirmed a
@@ -137,6 +141,10 @@ pub fn run(args: &[String]) -> i32 {
                         "  ↳ {} widget(s) carried to their hosted page, {} with no static form",
                         res.widgets_carried, dropped
                     );
+                }
+                let sized = sized_heading_count(&res.sized_headings);
+                if sized > 0 {
+                    eprintln!("  ↳ {sized} block(s) read as headings by size");
                 }
                 if let Some(line) = res.chrome.line() {
                     eprintln!("  ↳ {line}");
@@ -205,12 +213,18 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("{line}");
     }
 
+    // One line per page with a block read by its size, those left as text too.
+    for gap in &totals.sized_headings {
+        eprintln!("  ↳ {}: {}", gap.page, gap.kinds.join("; "));
+    }
+
     eprintln!(
-        "Done: {} page(s) imported into {}{} ({} failed, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{})",
+        "Done: {} page(s) imported into {}{} ({} not imported, {} broken on the source site, {} skipped as non-HTML, {} duplicate(s) skipped{}{}{}{}{}{}{}{})",
         totals.pages,
         folder.display(),
         noted(totals.kept_pages, "already in the folder"),
         totals.failed_pages,
+        totals.broken_pages,
         totals.skipped_pages,
         totals.duplicate_pages,
         noted(totals.unreachable_variants, "variant(s) unreachable"),
@@ -227,10 +241,39 @@ pub fn run(args: &[String]) -> i32 {
         } else {
             String::new()
         },
+        noted(sized_heading_count(&totals.sized_headings), "block(s) read as headings by size"),
         noted(totals.capped_leftovers, "left unimported by the page cap"),
     );
 
     totals.exit_code()
+}
+
+/// How many addresses of each kind the summary names before pointing at the report.
+const NAMED_FAILURES: usize = 5;
+
+/// The addresses that did not import, a few of each kind, then where the
+/// report lists them all with the pages that link to them.
+fn failure_lines(res: &ScrapeResult, folder: &std::path::Path) -> Vec<String> {
+    use crate::vault::import::scrape::failures::FailureKind;
+    let mut lines = Vec::new();
+    for (kind, what) in [(FailureKind::SourceBroken, "broken on the source site"), (FailureKind::Incomplete, "not imported, try again")] {
+        let of_kind: Vec<_> = res.failures.iter().filter(|f| f.kind == kind).collect();
+        for failure in of_kind.iter().take(NAMED_FAILURES) {
+            lines.push(format!("  ↳ {what}: {}", failure.url));
+        }
+        if of_kind.len() > NAMED_FAILURES {
+            lines.push(format!("  ↳ and {} more {what}", of_kind.len() - NAMED_FAILURES));
+        }
+    }
+    if !res.failures.is_empty() || !res.edited_stubs.is_empty() {
+        lines.push(format!("  ↳ report: {}", folder.join(".moss/data/import/report.md").display()));
+    }
+    lines
+}
+
+/// Blocks across `gaps` that were written as headings.
+fn sized_heading_count(gaps: &[PageGap]) -> usize {
+    gaps.iter().map(|g| written_as_headings(&g.kinds)).sum()
 }
 
 /// A count for a summary line, left out when it is zero.
@@ -263,6 +306,7 @@ struct ImportTotals {
     pages: usize,
     kept_pages: usize,
     failed_pages: usize,
+    broken_pages: usize,
     skipped_pages: usize,
     duplicate_pages: usize,
     unreachable_variants: usize,
@@ -273,6 +317,8 @@ struct ImportTotals {
     widgets_carried: usize,
     /// Pages that lost widgets with no static form, across every URL.
     widget_gaps: Vec<PageGap>,
+    /// Pages with blocks read as headings by font size, across every URL.
+    sized_headings: Vec<PageGap>,
     capped_leftovers: usize,
     hard_errors: usize,
 }
@@ -282,6 +328,7 @@ impl ImportTotals {
         self.pages += res.total_pages;
         self.kept_pages += res.kept_pages;
         self.failed_pages += res.failed_pages;
+        self.broken_pages += res.broken_pages;
         self.skipped_pages += res.skipped_pages;
         self.duplicate_pages += res.duplicate_pages;
         self.unreachable_variants += res.unreachable_variants;
@@ -291,6 +338,7 @@ impl ImportTotals {
         self.oversized_files += res.oversized_files;
         self.widgets_carried += res.widgets_carried;
         self.widget_gaps.extend(res.widget_gaps.iter().cloned());
+        self.sized_headings.extend(res.sized_headings.iter().cloned());
         if res.capped {
             self.capped_leftovers += res.remaining_urls;
         }
@@ -300,8 +348,11 @@ impl ImportTotals {
         dropped_widgets(&self.widget_gaps)
     }
 
+    /// Pages the source serves broken do not make an import partial, unless
+    /// they are all it found.
     fn any_failed(&self) -> bool {
-        self.failed_pages > 0 || self.capped_leftovers > 0 || self.hard_errors > 0
+        let nothing_imported = self.pages + self.kept_pages == 0;
+        self.failed_pages > 0 || self.capped_leftovers > 0 || self.hard_errors > 0 || (nothing_imported && self.broken_pages > 0)
     }
 
     fn exit_code(&self) -> i32 {
@@ -457,7 +508,7 @@ fn print_progress(p: ScrapeProgress) {
         let _ = writeln!(
             io::stderr(),
             "    [{}] {}",
-            p.pages_scraped + p.pages_failed + 1,
+            p.pages_scraped + p.pages_failed + p.pages_broken + 1,
             redact_query(url)
         );
     }
@@ -527,11 +578,18 @@ fn print_usage() {
     eprintln!("backoff — for a bounded number of attempts before giving up. If the URL");
     eprintln!("that never came back is a variant of a page already imported (same path,");
     eprintln!("different query string), it is counted as \"variant(s) unreachable\"");
-    eprintln!("instead of getting a failure stub; a genuinely new page that never came");
-    eprintln!("back still gets one — unless its own extension already names a non-HTML");
-    eprintln!("file (a PDF, an image, ...), in which case it is counted as \"linked");
-    eprintln!("file(s) unreachable\" instead, same as a non-HTML response that was");
-    eprintln!("actually fetched.");
+    eprintln!("instead of being reported; a genuinely new page that never came back is");
+    eprintln!("listed as \"not imported\" — unless its own extension already names a");
+    eprintln!("non-HTML file (a PDF, an image, ...), in which case it is counted as");
+    eprintln!("\"linked file(s) unreachable\" instead, same as a non-HTML response that");
+    eprintln!("was actually fetched.");
+    eprintln!();
+    eprintln!("No page is written for an address that did not import. One the source");
+    eprintln!("site itself serves broken (404, 410, a redirect loop) is listed in the");
+    eprintln!("report, `.moss/data/import/report.md`, with the pages that link to it, and");
+    eprintln!("links to it stay pointing where the source pointed. One the import could");
+    eprintln!("not finish (still refused after retries, a failed connection, a page with");
+    eprintln!("no content found) is listed there to try again.");
     eprintln!();
     eprintln!("{}", super::import_folder::USAGE);
     eprintln!();
@@ -539,9 +597,11 @@ fn print_usage() {
     eprintln!("frontmatter as provenance, not as a claim that the content also lives");
     eprintln!("there. Import is for content you have the right to republish.");
     eprintln!();
-    eprintln!("Exit codes: 0 every page imported cleanly; 1 nothing was imported at all;");
-    eprintln!("2 partial — some pages failed, or a recursive crawl was stopped early by");
-    eprintln!("the page cap (a skipped non-HTML response alone does not cause exit 2).");
+    eprintln!("Exit codes: 0 every page the site serves was imported (addresses the site");
+    eprintln!("itself serves broken are reported and do not change it); 1 nothing was");
+    eprintln!("imported at all; 2 partial — some pages could not be imported, or a");
+    eprintln!("recursive crawl was stopped early by the page cap (a skipped non-HTML");
+    eprintln!("response alone does not cause exit 2).");
 }
 
 #[cfg(test)]
@@ -614,6 +674,30 @@ mod tests {
         assert_eq!(totals.exit_code(), 2);
         assert_eq!(noted(totals.kept_pages, "already in the folder"), ", 3 already in the folder");
         assert_eq!(noted(0, "already in the folder"), "");
+    }
+
+    #[test]
+    fn pages_the_source_serves_broken_leave_the_exit_code_alone_unless_they_are_all_there_was() {
+        let mut totals = ImportTotals::default();
+        totals.record(&ScrapeResult { success: true, total_pages: 4, broken_pages: 2, ..Default::default() });
+        assert_eq!(totals.exit_code(), 0);
+        let mut nothing = ImportTotals::default();
+        nothing.record(&ScrapeResult { success: true, broken_pages: 1, ..Default::default() });
+        assert_eq!(nothing.exit_code(), 1);
+    }
+
+    #[test]
+    fn the_summary_names_a_few_addresses_of_each_kind_and_the_report() {
+        use crate::vault::import::scrape::failures::{FailureKind, PageFailure};
+        let failure = |n: usize, kind| PageFailure { url: format!("https://a.test/{n}/"), kind, reason: "x".into(), linked_from: Vec::new(), in_sitemap: false, no_content: false };
+        let mut res = ScrapeResult::default();
+        res.failures = (0..7).map(|n| failure(n, FailureKind::SourceBroken)).chain([failure(9, FailureKind::Incomplete)]).collect();
+        let lines = failure_lines(&res, std::path::Path::new("/site"));
+        assert_eq!(lines.iter().filter(|l| l.contains("broken on the source site: ")).count(), NAMED_FAILURES);
+        assert!(lines.contains(&"  ↳ and 2 more broken on the source site".to_string()), "{lines:?}");
+        assert!(lines.contains(&"  ↳ not imported, try again: https://a.test/9/".to_string()), "{lines:?}");
+        assert_eq!(lines.last().unwrap(), "  ↳ report: /site/.moss/data/import/report.md");
+        assert!(failure_lines(&ScrapeResult::default(), std::path::Path::new("/site")).is_empty());
     }
 
     #[test]

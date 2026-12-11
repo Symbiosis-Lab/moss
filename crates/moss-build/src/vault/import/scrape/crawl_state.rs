@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 
 use super::crawler::{host_of, path_identity};
 use super::sitemap::{block_if_locale_alternate, SitemapDiscovery};
+use super::failures::{FailureKind, PageFailure, REPORTED_REFERRERS};
 use super::run::PageGap;
 use super::writer::origin_key;
+use super::design::SizedHeading;
 use crate::vault::import::widgets::WidgetCount;
 
 /// The crawl's frontier (cap bookkeeping), duplicate detection, the asset
@@ -80,6 +82,8 @@ impl CrawlState {
 pub(crate) struct Frontier {
     queue: VecDeque<String>,
     visited: HashSet<String>,
+    /// Pages that linked to an address, the first few, in the order found.
+    referrers: HashMap<String, Vec<String>>,
 }
 
 impl Frontier {
@@ -87,7 +91,7 @@ impl Frontier {
         let mut queue = VecDeque::new();
         queue.push_back(start_url);
         queue.extend(sitemap_urls.iter().filter(|u| is_page_candidate(u)).cloned());
-        Self { queue, visited: HashSet::new() }
+        Self { queue, visited: HashSet::new(), referrers: HashMap::new() }
     }
 
     /// Next URL to process, or `None` once the queue is empty.
@@ -121,6 +125,22 @@ impl Frontier {
         if is_page_candidate(&url) && !self.visited.contains(&url) {
             self.queue.push_back(url);
         }
+    }
+
+    /// [`enqueue_if_unvisited`](Self::enqueue_if_unvisited) for a link found
+    /// on the page `from`, remembered so a failure can say who linked to it.
+    pub(crate) fn enqueue_linked_from(&mut self, from: &str, url: String) {
+        if is_page_candidate(&url) {
+            let seen = self.referrers.entry(url.clone()).or_default();
+            if seen.len() < REPORTED_REFERRERS && !seen.iter().any(|f| f == from) {
+                seen.push(from.to_string());
+            }
+        }
+        self.enqueue_if_unvisited(url);
+    }
+
+    pub(crate) fn referrers_of(&self, url: &str) -> Vec<String> {
+        self.referrers.get(url).cloned().unwrap_or_default()
     }
 
     /// Discovered, in-scope URLs left behind when the cap stopped the
@@ -231,7 +251,7 @@ impl Dedupe {
     /// gone missing. Deliberately narrower than "any path that has
     /// produced a written page": an old-CMS site that routes distinct
     /// posts through the same path (`?p=1`, `?p=2`, each self-canonical)
-    /// must not lose a later sibling's failure stub just because an
+    /// must not lose a later sibling's failure report just because an
     /// earlier sibling at that path happened to import first.
     pub(crate) fn is_known_variant(&self, url: &str) -> bool {
         path_identity(url).is_some_and(|id| self.known_duplicate_paths.contains(&id))
@@ -555,7 +575,11 @@ impl HostPacer {
 #[derive(Default)]
 pub(crate) struct Tally {
     scraped: usize,
+    /// Pages the import did not finish: the ones a re-run may bring in.
     failed: usize,
+    /// Pages the source site itself serves broken.
+    broken: usize,
+    failures: Vec<PageFailure>,
     skipped: usize,
     duplicate: usize,
     unreachable_variants: usize,
@@ -565,6 +589,8 @@ pub(crate) struct Tally {
     widgets_carried: usize,
     /// Per page that lost widgets: its path and what each lost widget was.
     widget_gaps: Vec<PageGap>,
+    /// Per page with blocks read as headings by size: its path and each block.
+    sized_headings: Vec<PageGap>,
 }
 
 impl Tally {
@@ -592,6 +618,14 @@ impl Tally {
         self.failed
     }
 
+    pub(crate) fn broken(&self) -> usize {
+        self.broken
+    }
+
+    pub(crate) fn failures(&self) -> Vec<PageFailure> {
+        self.failures.clone()
+    }
+
     pub(crate) fn skipped(&self) -> usize {
         self.skipped
     }
@@ -616,12 +650,20 @@ impl Tally {
         self.widget_gaps.clone()
     }
 
+    pub(crate) fn sized_headings(&self) -> Vec<PageGap> {
+        self.sized_headings.clone()
+    }
+
     pub(crate) fn record_scraped(&mut self) {
         self.scraped += 1;
     }
 
-    pub(crate) fn record_failed(&mut self) {
-        self.failed += 1;
+    pub(crate) fn record_failure(&mut self, failure: PageFailure) {
+        match failure.kind {
+            FailureKind::SourceBroken => self.broken += 1,
+            FailureKind::Incomplete => self.failed += 1,
+        }
+        self.failures.push(failure);
     }
 
     pub(crate) fn record_skipped(&mut self) {
@@ -638,6 +680,12 @@ impl Tally {
 
     pub(crate) fn record_unreachable_file(&mut self) {
         self.unreachable_files += 1;
+    }
+
+    pub(crate) fn record_sized_headings(&mut self, page: &str, found: &[SizedHeading]) {
+        if !found.is_empty() {
+            self.sized_headings.push(PageGap { page: page.to_string(), kinds: found.iter().map(ToString::to_string).collect() });
+        }
     }
 
     pub(crate) fn record_widgets(&mut self, page: &str, found: &WidgetCount) {
@@ -1054,14 +1102,15 @@ mod tests {
     fn tally_counts_each_outcome_independently() {
         let mut tally = Tally::default();
         tally.record_scraped();
-        tally.record_failed();
-        tally.record_failed();
+        for kind in [FailureKind::Incomplete, FailureKind::Incomplete, FailureKind::SourceBroken] {
+            tally.record_failure(PageFailure { url: "https://example.test/x".into(), kind, reason: "r".into(), linked_from: Vec::new(), in_sitemap: false, no_content: false });
+        }
         tally.record_skipped();
         tally.record_duplicate();
         tally.record_unreachable_variant();
         tally.record_unreachable_file();
         assert_eq!(tally.scraped(), 1);
-        assert_eq!(tally.failed(), 2);
+        assert_eq!((tally.failed(), tally.broken()), (2, 1));
         assert_eq!(tally.skipped(), 1);
         assert_eq!(tally.duplicate(), 1);
         assert_eq!(tally.unreachable_variants(), 1);

@@ -72,7 +72,7 @@ fn parse_retry_after_rejects_a_past_http_date() {
 fn observe_pace_passes_the_typed_status_through_to_the_pacer() {
     let mut pacer = HostPacer::default();
     let err: Result<(), FetchError> =
-        Err(FetchError { status: Some(429), message: "429 Too Many Requests".to_string() });
+        Err(FetchError { status: Some(429), message: "429 Too Many Requests".to_string(), kind: FailureKind::Incomplete });
     observe_pace(&mut pacer, "example.test", &err);
     assert!(pacer.current_interval("example.test") > std::time::Duration::ZERO);
 }
@@ -89,6 +89,7 @@ fn observe_pace_matches_by_typed_status_not_message_wording() {
     let err: Result<(), FetchError> = Err(FetchError {
         status: Some(429),
         message: "fetch failed, server said: too many requests".to_string(),
+        kind: FailureKind::Incomplete,
     });
     observe_pace(&mut pacer, "example.test", &err);
     assert!(
@@ -219,9 +220,9 @@ fn no_redirect_test_agent(url: &str) -> ureq::Agent {
 /// `Display` only ever prints `"{url}: status code {code}"` (see
 /// `ureq::error::Error`'s impl), so a test asserting on the human-
 /// readable reason must read it off the wrapped `Response` directly.
-fn refusal_detail(err: &ureq::Error) -> String {
+fn refusal_detail(err: &crate::system::redirects::RedirectError) -> String {
     match err {
-        ureq::Error::Status(_, resp) => resp.status_text().to_string(),
+        crate::system::redirects::RedirectError::Http(ureq::Error::Status(_, resp)) => resp.status_text().to_string(),
         other => other.to_string(),
     }
 }
@@ -1083,7 +1084,8 @@ async fn behind_a_proxy_the_proxy_does_the_lookup() {
 
     let unproxied = agent_for(proxied_builder(None), &client);
     let err = fetch_with_validated_redirects(&unproxied, &url, &client, None, None, None).expect_err("the same name, looked up here");
-    assert!(refusal_in(&err).is_some(), "{err}");
+    let crate::system::redirects::RedirectError::Http(inner) = &err else { panic!("{err}") };
+    assert!(refusal_in(inner).is_some(), "{err}");
     via_proxy.assert_async().await;
     direct.assert_async().await;
 }

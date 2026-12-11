@@ -12,6 +12,8 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::crawl_state::HostPacer;
+use super::failures::FailureKind;
+use crate::system::redirects::RedirectError;
 use super::scope::UrlScope;
 
 /// Strip query + fragment from a URL, leaving a clean canonical form for the
@@ -188,7 +190,7 @@ fn fetch_with_validated_redirects(
     accept: Option<&str>,
     referer: Option<&str>,
     scope: Option<&UrlScope>,
-) -> Result<ureq::Response, ureq::Error> {
+) -> Result<ureq::Response, RedirectError> {
     fetch_following_redirects(agent, start_url, client.user_agent(), accept, referer, |url| client.check(url), |next| {
         scope.is_some_and(|scope| leaves_site(scope, next))
     })
@@ -576,7 +578,7 @@ fn fetch_following_redirects(
     referer: Option<&str>,
     validate: impl Fn(&str) -> Result<(), String>,
     reports: impl Fn(&str) -> bool,
-) -> Result<ureq::Response, ureq::Error> {
+) -> Result<ureq::Response, RedirectError> {
     // A redirect can land on a ruled CDN host carrying a query the table never
     // produced, so asset hops are re-canonicalized; a page fetch has no media
     // URL to canonicalize and must not have one invented for it.
@@ -605,11 +607,22 @@ fn fetch_following_redirects(
 pub(crate) struct FetchError {
     status: Option<u16>,
     message: String,
+    kind: FailureKind,
 }
 
 impl FetchError {
     pub(crate) fn message(message: String) -> Self {
-        Self { status: None, message }
+        Self { status: None, message, kind: FailureKind::Incomplete }
+    }
+
+    /// An answer the site gives: the address is gone (404, 410) or the walk
+    /// of its redirects can never end. Anything else a re-run could change.
+    fn broken_on_the_source(message: String, status: Option<u16>) -> Self {
+        Self { status, message, kind: FailureKind::SourceBroken }
+    }
+
+    pub(crate) fn kind(&self) -> FailureKind {
+        self.kind
     }
 }
 
@@ -671,19 +684,27 @@ fn call_with_retry_n(
         let agent = agent_for(agent_builder(url, timeout), client);
         match fetch_with_validated_redirects(&agent, url, client, accept, referer, scope) {
             Ok(resp) => return Ok(resp),
-            Err(ureq::Error::Status(code, resp)) => {
-                let err = FetchError { status: Some(code), message: format!("{} {}", code, resp.status_text()) };
+            Err(e @ (RedirectError::Loop | RedirectError::TooManyHops)) => {
+                return Err(FetchError::broken_on_the_source(e.to_string(), None));
+            }
+            Err(RedirectError::Http(ureq::Error::Status(code, resp))) => {
+                let message = format!("{} {}", code, resp.status_text());
+                let err = if matches!(code, 404 | 410) {
+                    FetchError::broken_on_the_source(message, Some(code))
+                } else {
+                    FetchError { status: Some(code), message, kind: FailureKind::Incomplete }
+                };
                 if !should_retry_status(Some(code)) {
                     return Err(err);
                 }
                 retry_after = resp.header("Retry-After").and_then(parse_retry_after);
                 last_err = err;
             }
-            Err(e) => {
+            Err(RedirectError::Http(e)) => {
                 if let Some(refusal) = refusal_in(&e) {
                     let at = if let ureq::Error::Transport(t) = &e { t.url().map(|u| u.as_str()) } else { None };
                     client.record_refused(at.unwrap_or(url));
-                    return Err(FetchError { status: Some(400), message: format!("400 disallowed URL: {refusal}") });
+                    return Err(FetchError { status: Some(400), message: format!("400 disallowed URL: {refusal}"), kind: FailureKind::Incomplete });
                 }
                 // Transport-level error (timeout, connection reset, TLS...)
                 // — no response at all, so no status code either.
@@ -791,7 +812,7 @@ pub(crate) async fn fetch_page(
 /// every other fetch in this file for free. A hostile or misconfigured
 /// sitemap is refused the same way an oversized ordinary page response
 /// already is, rather than buffered without limit.
-const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_RAW_FETCH_BYTES: usize = 10 * 1024 * 1024;
 
 /// A URL's raw response bytes, in a single attempt — the primitive
 /// [`fetch_raw`] wraps with a lossy UTF-8 decode, and that a sitemap

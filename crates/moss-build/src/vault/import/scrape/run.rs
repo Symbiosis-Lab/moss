@@ -25,10 +25,12 @@ use super::crawler::{
 };
 use super::fetch::{fetch_page, observe_pace, Downloaded, FileProgress};
 use super::scope::{is_within_scope, left_site_by_redirect, UrlScope};
-use super::service::{imported_frontmatter, render_error_markdown, strip_outbound_ref, ScrapeConfig};
-use super::writer::{OutputPaths, PendingPage};
+use super::failures::{FailureKind, PageFailure};
+use super::service::{imported_frontmatter, strip_outbound_ref, ScrapeConfig};
+use super::writer::{origin_key, OutputPaths, PendingPage};
 use super::crawl_state::{AssetMap, HostPacer};
 use crate::vault::import::items::{ImportedPages, Progress};
+use super::design::SizedHeading;
 use crate::vault::import::widgets::WidgetCount;
 use crate::vault::import::page::{ImportedPage, PageStyle, media::{MediaWriter, Picture}};
 
@@ -54,7 +56,11 @@ static SCRAPE_SEMAPHORE: LazyLock<Semaphore> =
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct ScrapeProgress {
     pub pages_scraped: usize,
+    /// Pages the import did not finish, which a re-run may bring in.
     pub pages_failed: usize,
+    /// Pages the source site itself serves broken.
+    #[serde(default)]
+    pub pages_broken: usize,
     pub current_url: Option<String>,
     pub complete: bool,
 }
@@ -83,7 +89,22 @@ pub struct ScrapeResult {
     /// Pages this import reached that the folder already had, left as they were.
     #[serde(default)]
     pub kept_pages: usize,
+    /// Pages the import did not finish (still refused after retries, a
+    /// failed connection, a page with no content found): the ones that make
+    /// the import partial. Nothing is written for them.
     pub failed_pages: usize,
+    /// Pages the source site serves broken (404, 410, a redirect loop): not the
+    /// import's to finish, so they do not make it partial. Nothing is written
+    /// for them, and links to them stay as written.
+    #[serde(default)]
+    pub broken_pages: usize,
+    /// Every page that did not import, with why and who linked to it.
+    #[serde(default)]
+    pub failures: Vec<PageFailure>,
+    /// Pages an earlier import left as placeholders that were edited since:
+    /// kept, by their path in the folder.
+    #[serde(default)]
+    pub edited_stubs: Vec<String>,
     /// Fetched responses whose Content-Type (declared, or sniffed when
     /// missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
     /// file, an RSS feed, and the like. Never written as a `.md` page.
@@ -107,12 +128,11 @@ pub struct ScrapeResult {
     /// on disk, not a page gone missing. Deliberately narrower than "any
     /// page already written at that path": an old-CMS site that routes
     /// distinct posts through the same path (`?p=1`, `?p=2`, each with its
-    /// own self-canonical) must not lose a later sibling's stub just
-    /// because an earlier sibling at the same path happened to import
+    /// own self-canonical) must still report a later sibling that fails
+    /// just because an earlier sibling at the same path happened to import
     /// first — only a path with a CONFIRMED duplicate on it is treated as
-    /// one that fails closed. Never written as the `scrape_error` stub
-    /// `failed_pages` gets, and — like `duplicate_pages` — never counted
-    /// against `max_pages`.
+    /// one that fails closed. Not counted in `failed_pages`, and — like
+    /// `duplicate_pages` — never counted against `max_pages`.
     pub unreachable_variants: usize,
     /// A URL whose fetch failed outright but whose own path extension
     /// already names a file that is never a page (a PDF, an image, an
@@ -122,8 +142,8 @@ pub struct ScrapeResult {
     /// successful fetch of the same URL would have been skipped by
     /// `skipped_pages` once its response came back; this is that same
     /// verdict reached from the URL alone, for a fetch that never got that
-    /// far. Never written as the `scrape_error` stub `failed_pages` gets,
-    /// and — like `skipped_pages` — never counted against `max_pages`: the
+    /// far. Not counted in `failed_pages`, and — like `skipped_pages` —
+    /// never counted against `max_pages`: the
     /// URL was never a page candidate to begin with, fetch or no fetch.
     pub unreachable_files: usize,
     /// Discovered links whose fetch redirected to another site. Not written
@@ -144,6 +164,10 @@ pub struct ScrapeResult {
     /// with no static form is removed or left as markup, and listed here by
     /// kind instead of being marked in the page.
     pub widget_gaps: Vec<PageGap>,
+    /// Pages with blocks drawn as headings by font size alone, each block as
+    /// `h2: text`, or `left as text, …: text` when its size differs by width
+    /// and it stayed a paragraph.
+    pub sized_headings: Vec<PageGap>,
     /// True when `max_pages` stopped a recursive crawl before every
     /// discovered in-scope URL had been visited — distinct from a crawl that
     /// finished because its queue simply ran out.
@@ -190,11 +214,10 @@ pub struct RateLimitedHost {
 enum PageOutcome {
     /// Composed into a note; the full markdown ready to write.
     /// The note, its widgets, and whether the page declares itself a listing.
-    Written(String, WidgetCount, bool),
-    /// Fetched (or attempted) but refused with a reason — written as the
-    /// error placeholder, so an in-scope link elsewhere that points at it
-    /// still resolves to a real file on disk.
-    Failed(String),
+    Written(String, WidgetCount, Vec<SizedHeading>, bool),
+    /// Fetched (or attempted) but not imported, with a reason. Nothing is
+    /// written for it; it is listed in the report.
+    Failed { kind: FailureKind, reason: String, no_content: bool },
     /// The response was not an HTML/XHTML page. Never written as a `.md`
     /// file, and — because this is decided before any link discovery or
     /// asset download runs — its own body is never treated as a source of
@@ -212,18 +235,17 @@ enum PageOutcome {
     /// already names a path this crawl has already CONFIRMED produces
     /// duplicates (see `unreachable_variants`) — a query-string variant
     /// (`?itemId=…`) of a page already safely on disk, not a page gone
-    /// missing. Unlike `Failed`, this never reaches disk as a
-    /// `scrape_error` stub: the content it would have pointed at is already
-    /// imported under its own URL, so a stub here would be a confusing,
-    /// redundant duplicate of a real page. Counted on its own rather than
+    /// missing. Unlike `Failed`, it is not reported as a page lost: the
+    /// content it would have pointed at is already imported under its own
+    /// URL. Counted on its own rather than
     /// folded into either `Failed` or `Duplicate`, since it is neither — a
     /// duplicate that could not be confirmed.
     VariantFetchFailed,
     /// The fetch itself failed, but the URL's own path extension already
     /// names a file that is never a page (see [`is_non_page_file_url`]) — a
     /// successful fetch of the same URL would have been [`Skipped`](Self::Skipped)
-    /// once its Content-Type came back, so a failed one must not become a
-    /// `scrape_error` stub just because it never got that far. Counted on
+    /// once its Content-Type came back, so a failed one is not reported as a
+    /// page lost just because it never got that far. Counted on
     /// its own (`unreachable_files`) rather than folded into `Skipped`,
     /// since unlike a real `Skipped` outcome nothing was actually fetched or
     /// sniffed here — the verdict comes from the URL alone.
@@ -324,7 +346,10 @@ where
     F: Fn(ScrapeProgress) + Send + Sync + 'static,
 {
     let mut held = ImportedPages::scan(&config.output_dir);
-    scrape_into(config, &mut held, &on_progress).await.map(|crawl| crawl.result)
+    let folder = config.output_dir.clone();
+    let result = scrape_into(config, &mut held, &on_progress).await?.result;
+    crate::vault::import::items::write_report(&folder, &[crate::vault::import::items::pages_line(&result)], &result)?;
+    Ok(result)
 }
 
 /// What a crawl leaves for a source read after it: the result, and the
@@ -400,6 +425,7 @@ pub(crate) async fn scrape_into(
         on_progress(ScrapeProgress {
             pages_scraped: state.tally.scraped(),
             pages_failed: state.tally.failed(),
+            pages_broken: state.tally.broken(),
             current_url: Some(url.clone()),
             complete: false,
         });
@@ -423,15 +449,15 @@ pub(crate) async fn scrape_into(
                 // A URL whose own path extension already names a file that
                 // is never a page (a PDF, an image, …) would have been
                 // skipped once its Content-Type came back — see
-                // `is_non_page_file_url`. A failed fetch of it must not
-                // become a `scrape_error` stub just because it never got
-                // far enough to prove that itself. Checked first: this URL
+                // `is_non_page_file_url`. A failed fetch of it is not a
+                // page lost just because it never got far enough to prove
+                // that itself. Checked first: this URL
                 // was never a page candidate regardless of the dedupe state
                 // the check below reads.
                 if is_non_page_file_url(&url) {
                     log::warn!(
                         "import: fetch failed for a URL whose extension already names a \
-                         non-page file, skipping the stub: {url}: {e}"
+                         non-page file, not reported as a page: {url}: {e}"
                     );
                     break 'page PageOutcome::UnreachableFile;
                 }
@@ -440,16 +466,15 @@ pub(crate) async fn scrape_into(
                 // that couldn't be reconfirmed, not a page gone missing —
                 // see `Dedupe::is_known_variant` and
                 // `PageOutcome::VariantFetchFailed`. A genuinely new URL
-                // that fails still gets `Failed`'s stub below, exactly as
-                // before this check existed.
+                // that fails is reported as `Failed` below.
                 if state.dedupe.is_known_variant(&url) {
                     log::warn!(
                         "import: fetch failed for a query-string variant of an \
-                         already-imported page, skipping the stub: {url}: {e}"
+                         already-imported page, not reported as a page: {url}: {e}"
                     );
                     break 'page PageOutcome::VariantFetchFailed;
                 }
-                break 'page PageOutcome::Failed(e.into());
+                break 'page PageOutcome::Failed { kind: e.kind(), reason: e.into(), no_content: false };
             }
         };
 
@@ -492,7 +517,7 @@ pub(crate) async fn scrape_into(
                     continue;
                 }
                 if is_within_scope(&scope, &link) {
-                    state.frontier.enqueue_if_unvisited(link);
+                    state.frontier.enqueue_linked_from(&url, link);
                 }
             }
             // Manifest-declared pages (client-rendered viewers have no
@@ -502,7 +527,7 @@ pub(crate) async fn scrape_into(
                     continue;
                 }
                 if is_within_scope(&scope, &page) {
-                    state.frontier.enqueue_if_unvisited(page);
+                    state.frontier.enqueue_linked_from(&url, page);
                 }
             }
         }
@@ -609,33 +634,40 @@ pub(crate) async fn scrape_into(
                 // by canonical (rule 1) or by same-path body (rule 2) — is
                 // caught. See `Dedupe::record_written`.
                 state.dedupe.record_written(&url, canonical.as_deref(), body_hash);
-                PageOutcome::Written(note, article.widgets, article.metadata.listing)
+                PageOutcome::Written(note, article.widgets, article.sized_headings, article.metadata.listing)
             }
-            None => PageOutcome::Failed(
-                "no article content found (unsupported page or empty body)".to_string(),
-            ),
+            None => PageOutcome::Failed {
+                kind: FailureKind::Incomplete,
+                reason: "no article content found (unsupported page or empty body)".to_string(),
+                no_content: true,
+            },
         }
         };
 
         match outcome {
-            PageOutcome::Written(note, widgets, listing) => {
+            PageOutcome::Written(note, widgets, sized, listing) => {
                 if let Some(key) = norm_url(&url) {
                     if listing {
                         listing_urls.insert(key);
                     }
                 }
-                pending.push(PendingPage::new(&url, &note, true)?);
+                pending.push(PendingPage::new(&url, &note)?);
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());
                 state.tally.record_widgets(&page, &widgets);
+                state.tally.record_sized_headings(&page, &sized);
                 state.cap.record_progress(is_declared);
             }
-            PageOutcome::Failed(reason) => {
-                pending.push(PendingPage::new(&url, &render_error_markdown(&url, &reason), false)?);
-                state.tally.record_failed();
+            PageOutcome::Failed { kind, reason, no_content } => {
+                log::warn!("import: not imported ({kind:?}): {url}: {reason}");
+                state.tally.record_failure(PageFailure {
+                    url: url.clone(), kind, reason, no_content,
+                    linked_from: state.frontier.referrers_of(&url),
+                    in_sitemap: is_declared,
+                });
                 state.cap.record_progress(is_declared);
             }
-            // Never written as a `.md` file at all — that is the whole fix.
+            // Never written as a `.md` file at all.
             PageOutcome::Skipped => {
                 state.tally.record_skipped();
                 state.cap.record_progress(is_declared);
@@ -646,14 +678,14 @@ pub(crate) async fn scrape_into(
             PageOutcome::Duplicate => {
                 state.tally.record_duplicate();
             }
-            // Never written as a `.md` stub — the content it would have
+            // Not reported as a lost page — the content it would have
             // pointed at is already on disk under its own path. Not counted
             // against the cap, same as `Duplicate`: this URL was never a
             // real additional page to begin with.
             PageOutcome::VariantFetchFailed => {
                 state.tally.record_unreachable_variant();
             }
-            // Never written as a `.md` stub — the fetch never even reached
+            // Not reported as a lost page — the fetch never even reached
             // the point of proving the URL wasn't a page; the extension
             // already did. Not counted against the cap, same as
             // `VariantFetchFailed`: this URL was never a real additional
@@ -665,12 +697,19 @@ pub(crate) async fn scrape_into(
         }
     }
 
+    // An earlier import's untouched placeholder gives way to the page its
+    // address now serves, or to nothing if it fails again.
+    let failures = state.tally.failures();
+    let reached: std::collections::HashSet<String> = pending.iter().filter_map(PendingPage::identity)
+        .chain(failures.iter().filter_map(|f| origin_key(&f.url))).collect();
+    held.clear_earlier_stubs(out_dir, &reached);
+    let redirects = link_rewrites(left_site.clone(), &failures, &scope);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
-    let written = paths.write(out_dir, &pending, &left_site, config.recursive)?;
+    let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     let kept_pages = held.note(&pending, &paths);
     // Only the pages this run wrote: a page the folder already had keeps its chrome.
     let fresh: std::collections::HashSet<&String> = written.iter().collect();
-    let written_urls: HashMap<String, String> = pending.iter().filter(|page| page.imported)
+    let written_urls: HashMap<String, String> = pending.iter()
         .filter_map(|page| Some((norm_url(&page.source)?, paths.get(&page.source)?.clone())))
         .filter(|(_, path)| fresh.contains(path))
         .collect();
@@ -703,6 +742,7 @@ pub(crate) async fn scrape_into(
     on_progress(ScrapeProgress {
         pages_scraped: written.len() + kept_pages,
         pages_failed: state.tally.failed(),
+        pages_broken: state.tally.broken(),
         current_url: None,
         complete: true,
     });
@@ -725,6 +765,9 @@ pub(crate) async fn scrape_into(
         total_pages: written.len(),
         kept_pages,
         failed_pages: state.tally.failed(),
+        broken_pages: state.tally.broken(),
+        failures,
+        edited_stubs: held.edited_stubs(),
         skipped_pages: state.tally.skipped(),
         duplicate_pages: state.tally.duplicate(),
         unreachable_variants: state.tally.unreachable_variants(),
@@ -734,6 +777,7 @@ pub(crate) async fn scrape_into(
         oversized_files: state.tally.oversized_files(),
         widgets_carried: state.tally.widgets_carried(),
         widget_gaps: state.tally.widget_gaps(),
+        sized_headings: state.tally.sized_headings(),
         capped: state.cap.capped(),
         remaining_urls,
         sitemap_urls: sitemap.urls.len(),
@@ -743,6 +787,24 @@ pub(crate) async fn scrape_into(
         error: None,
     };
     Ok(Crawl { result, fetched: state.tally.scraped(), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+}
+
+/// Links the writer rewrites besides the pages it wrote: those that left the
+/// site, and those to a page the source never served, which keep pointing
+/// where the source pointed as a path on this site, so the build names them.
+fn link_rewrites(mut left_site: HashMap<String, String>, failures: &[PageFailure], scope: &UrlScope) -> HashMap<String, String> {
+    let broken = failures.iter().filter(|f| f.kind == FailureKind::SourceBroken);
+    left_site.extend(broken.filter_map(|f| Some((norm_url(&f.url)?, path_on_site(scope, &f.url)?))));
+    left_site
+}
+
+/// `url` as a path on the imported site: the scope's own prefix is the folder's root.
+fn path_on_site(scope: &UrlScope, url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let prefix = scope.path_prefix().trim_end_matches('/');
+    let path = url.path().strip_prefix(prefix).filter(|rest| rest.is_empty() || rest.starts_with('/')).unwrap_or(url.path());
+    let path = if path.is_empty() { "/" } else { path };
+    Some(format!("{path}{}", url.query().map(|q| format!("?{q}")).unwrap_or_default()))
 }
 
 /// The page's pictures in document order with their alt text, then the
@@ -764,3 +826,7 @@ fn pictures_in_order(markdown: &str, media_urls: &std::collections::HashSet<Stri
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "failure_tests.rs"]
+mod failure_tests;

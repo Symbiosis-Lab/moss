@@ -9,6 +9,7 @@ use url::Url;
 
 use super::super::crawler::host_of;
 use super::super::extractor::LAZY_SRC_ATTRS;
+use crate::vault::import::media;
 use super::super::metadata::{entry_string, has_type, parse_schema_org, read_meta_map, SEPARATOR};
 
 /// Default-icon URLs a site builder serves when its owner never uploaded one.
@@ -224,35 +225,42 @@ fn read_logo(doc: &Html, base: &Url) -> Option<String> {
                     .any(|w| w.eq_ignore_ascii_case("logo"))
             })
     };
-    let mut candidates: Vec<String> = Vec::new();
-    for img in doc.select(&sel("header img")) {
-        let chain: Vec<ElementRef> = std::iter::once(img)
-            .chain(img.ancestors().filter_map(ElementRef::wrap))
-            .collect();
-        let matches = chain.iter().any(|e| {
-            is_logo_marker(*e) || (e.value().name() == "a" && links_home(*e))
-        });
-        let src = std::iter::once(&"src")
-            .chain(LAZY_SRC_ATTRS)
-            .filter_map(|k| img.value().attr(k))
-            .map(str::trim)
-            .find(|s| !s.is_empty() && !s.starts_with("data:"));
-        if let (true, Some(src)) = (matches, src) {
-            if let Ok(url) = base.join(src) {
-                candidates.push(url.to_string());
-            }
-        }
+    // Header candidates rank before nav-only ones: a nav outside the header
+    // can hold a language switcher whose flag links home.
+    let mut tiers: [Vec<String>; 2] = Default::default();
+    for e in doc.select(&sel("header *, nav *")) {
+        let url = if e.value().name() == "img" {
+            let chain_matches = std::iter::once(e)
+                .chain(e.ancestors().filter_map(ElementRef::wrap))
+                .any(|a| is_logo_marker(a) || (a.value().name() == "a" && links_home(a)));
+            // `data:` on an img src is a lazy loader's placeholder, never the logo.
+            let src = std::iter::once(&"src")
+                .chain(LAZY_SRC_ATTRS)
+                .filter_map(|k| e.value().attr(k))
+                .map(str::trim)
+                .find(|s| !s.is_empty() && !s.starts_with("data:"));
+            src.filter(|_| chain_matches).and_then(|s| base.join(s).ok()).map(String::from)
+        } else if is_logo_marker(e) || (e.value().name() == "a" && links_home(e)) {
+            media::background_image_url(e).and_then(|u| {
+                if u.starts_with("data:") { Some(u) } else { base.join(&u).ok().map(String::from) }
+            })
+        } else {
+            None
+        };
+        let in_header = e.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "header");
+        tiers[usize::from(!in_header)].extend(url.filter(|u| !is_platform_default(u)));
     }
-    if candidates.is_empty() {
-        candidates.extend(schema_logo(doc, base));
-    }
-    candidates.retain(|u| !is_platform_default(u));
-    let is_svg = |u: &String| Url::parse(u).is_ok_and(|u| u.path().to_lowercase().ends_with(".svg"));
-    candidates
-        .iter()
-        .find(|u| is_svg(u))
-        .or_else(|| candidates.first())
-        .cloned()
+    let candidates = match tiers.into_iter().find(|t| !t.is_empty()) {
+        Some(tier) => tier,
+        None => schema_logo(doc, base).into_iter().filter(|u| !is_platform_default(u)).collect(),
+    };
+    candidates.iter().find(|u| is_svg(u)).or_else(|| candidates.first()).cloned()
+}
+
+/// An SVG by its path or by a `data:image/svg+xml` header.
+fn is_svg(u: &str) -> bool {
+    u.get(..18).is_some_and(|h| h.eq_ignore_ascii_case("data:image/svg+xml"))
+        || Url::parse(u).is_ok_and(|u| u.path().to_lowercase().ends_with(".svg"))
 }
 
 fn schema_logo(doc: &Html, base: &Url) -> Option<String> {

@@ -456,7 +456,7 @@ fn picture_block(el: ElementRef) -> Option<Block> {
             img.value().attr("src")?.to_string(),
             img.value().attr("alt").unwrap_or("").to_string(),
         ),
-        None => (background_image_url(el)?, String::new()),
+        None => (media::background_image_url(el)?, String::new()),
     };
     if let Some(watch) = media::youtube_watch_from_thumb(&src) {
         return Some(Block::Video { url: watch });
@@ -494,7 +494,7 @@ fn iframe_block(el: ElementRef) -> Option<Block> {
 fn background_block(el: ElementRef) -> Option<Block> {
     let slide_sel = Selector::parse(".slideshow-image").expect("static selector");
     if let Some(slide) = el.select(&slide_sel).next() {
-        let src = background_image_url(slide)?;
+        let src = media::background_image_url(slide)?;
         log::warn!(
             "readymag import: slideshow background — only the first slide exists in the static \
              snapshot; remaining slides are not importable"
@@ -504,22 +504,10 @@ fn background_block(el: ElementRef) -> Option<Block> {
             alt: String::new(),
         });
     }
-    background_image_url(el).map(|src| Block::Image {
+    media::background_image_url(el).map(|src| Block::Image {
         src,
         alt: String::new(),
     })
-}
-
-/// `background-image: url("…")` out of an element's inline style.
-fn background_image_url(el: ElementRef) -> Option<String> {
-    let style = el.value().attr("style")?;
-    let (_, after_prop) = style.split_once("background-image")?;
-    let (_, after_open) = after_prop.split_once("url(")?;
-    let (inner, _) = after_open.split_once(')')?;
-    let url = inner
-        .trim_matches(|c| c == '"' || c == '\'' || c == ' ')
-        .replace("&quot;", "");
-    (!url.is_empty()).then_some(url)
 }
 
 #[cfg(test)]

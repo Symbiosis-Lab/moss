@@ -5014,9 +5014,69 @@ https://example.org/a/very/long/address/with/no/break/points/at/all/that/runs/pa
 
 - [![](../t1.svg) An item with a picture in a link](/mixed/)
 `,
-    // A theme that sets only the phone gutter and gives the section headings a face.
+    // A theme that sets only the phone gutter, gives the section headings a face
+    // and gives one page's running text a reading face apart from the body's.
     ".moss/theme/style.css": `:root:has(body[data-path="/narrow-note/"]) { --moss-container-padding-narrow: 1rem; }
 body[data-path="/narrow-note/"] { --moss-font-section: ui-monospace, monospace; }
+body[data-path="/reading-face/"] { --moss-font-reading: ui-monospace, monospace; }
+body[data-path="/body-face/"] { font-family: "Body Probe", fantasy; }
+body[data-path="/reading-stream/"] { --moss-font-reading: ui-monospace, monospace; }
+body[data-path="/body-stream/"] { font-family: "Body Probe", fantasy; }
+`,
+    // A stream of one page drawn whole and one row (a page that lists a folder).
+    "reading-stream.md": `---
+title: Reading Stream
+uid: "clg00167"
+---
+
+![[stream-face/|style:stream]]
+`,
+    "body-stream.md": `---
+title: Body Stream
+uid: "clg00168"
+---
+
+![[stream-face/|style:stream]]
+`,
+    "stream-face/2026-01-02 0910.md": `The tide turns at noon.
+`,
+    "stream-face/2026-01-03 0910.md": `Lists the mixed notes.
+
+![[mixed/]]
+`,
+    // A theme that sets the body's face directly rather than through a token.
+    "body-face.md": `---
+title: Body Face
+uid: "clg00166"
+date: 2026-01-02
+---
+
+The river bends twice.
+
+:::grid 2
+[[narrow-note]]
++++
+[[mixed/index]]
+:::
+`,
+    "reading-face.md": `---
+title: Reading Face
+uid: "clg00165"
+date: 2026-01-02
+byline: "Field notes"
+---
+
+The path climbs through birch.
+
+:::grid 2
+[[narrow-note]]
++++
+[[mixed/index]]
+:::
+
+:::buttons
+[Read the notes](/narrow-note/)
+:::
 `,
     "narrow-note.md": `---
 title: Narrow
