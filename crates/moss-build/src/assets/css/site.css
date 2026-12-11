@@ -2406,10 +2406,13 @@ footer.container hr {
   color: var(--moss-color-ui-accent);
 }
 
+/* The margin gives back the rule's 4px, so the current link takes the room any
+   link does and the toggles stay on the links' line. */
 .main-nav a.active {
   color: var(--moss-color-ui-accent);
   border-block-end: 2px solid var(--moss-color-ui-accent);
   padding-block-end: 2px;
+  margin-block-end: -4px;
 }
 
 .main-nav a.active:hover {
@@ -3073,11 +3076,12 @@ body > header .site-name {
   box-shadow: var(--moss-elevation-2);
 }
 
-/* Beats `.main-nav a.active`'s underline and padding by coming later. */
+/* Beats `.main-nav a.active`'s underline, padding and margin by coming later. */
 .main-nav .moss-nav-sub a {
   display: block;
   padding: 0.4rem 1rem;
   border-block-end: none;
+  margin-block-end: 0;
 }
 
 /* The links already carry their own touch padding. */
@@ -6785,8 +6789,13 @@ article a:where(:not(.moss-btn)):focus {
     --_nav-link-gap: 19px;
   }
 
+  /* The link stays its area's containing block under any `position` a theme
+     gives it. A filter makes it one without a transform, which Chromium
+     counts as a layout shift each time the nav script re-lays the row, and
+     without `contain: layout`, which lifts the link off the row's baseline. */
   .nav-links a {
     position: relative;
+    filter: opacity(1);
   }
 
   .nav-links a::after {
@@ -6906,6 +6915,7 @@ article a:where(:not(.moss-btn)):focus {
     align-self: flex-start;
     padding: 0.55rem 0;
     border: 0;
+    margin-block-end: 0;
     border-radius: 2px;
     color: var(--moss-menu-ink, var(--moss-header-ink, var(--moss-color-text)));
     font: 400 var(--moss-menu-link-size, 1.875rem) / 1.15 var(--moss-font-heading, var(--moss-font-body));

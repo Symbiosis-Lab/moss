@@ -3402,6 +3402,86 @@ footer: true
   },
 };
 
+// A theme that takes two nav links out of moss's positioning, the way a booking
+// bar does: one is pinned to the foot of the window, the last is put back into
+// the flow.
+export const TOUCH_TARGETS_NAV_THEME_GATE: ScratchSiteSpec = {
+  name: "touch-targets-nav-theme-gate",
+  files: {
+    "index.md": `---
+title: Nav Theme Touch Targets
+uid: "ttn00300"
+---
+
+# Nav Theme Touch Targets
+`,
+    "Neighbourhood-Programmes.md": `---
+title: Neighbourhood Programmes
+uid: "ttn00301"
+nav: true
+order: 1
+---
+
+# Neighbourhood Programmes
+`,
+    "Community-Workshops.md": `---
+title: Community Workshops
+uid: "ttn00302"
+nav: true
+order: 2
+---
+
+# Community Workshops
+`,
+    "Volunteer-Opportunities.md": `---
+title: Volunteer Opportunities
+uid: "ttn00303"
+nav: true
+order: 3
+---
+
+# Volunteer Opportunities
+`,
+    "Annual-Reports-Archive.md": `---
+title: Annual Reports Archive
+uid: "ttn00304"
+nav: true
+order: 4
+---
+
+# Annual Reports Archive
+`,
+    "Visit-the-Garden.md": `---
+title: Visit the Garden
+uid: "ttn00305"
+nav: true
+order: 5
+---
+
+# Visit the Garden
+`,
+    "Book-a-Tour.md": `---
+title: Book a Tour
+uid: "ttn00306"
+nav: true
+order: 6
+---
+
+# Book a Tour
+`,
+    ".moss/config.toml": CONFIG_TOML,
+    ".moss/theme/style.css": `.nav-links a:nth-last-child(2) {
+  position: fixed;
+  inset: auto 12px 12px;
+}
+
+.nav-links a:last-child {
+  position: static;
+}
+`,
+  },
+};
+
 // ── Places explorer ───────────────────────────────────────────────────────
 // Twelve located works spread across three countries, including one
 // coincident pair (two real points in the same small area, ~1km apart) that

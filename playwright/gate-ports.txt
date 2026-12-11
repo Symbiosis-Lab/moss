@@ -162,3 +162,4 @@ header-none:bare
 masonry-listing
 touch-targets:footer-listing
 nav-menu-sheet
+touch-targets:nav-theme

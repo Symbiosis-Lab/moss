@@ -426,3 +426,34 @@ test.describe('the generated fallback footer (no footer.md)', () => {
     expect(ext.right - ext.left).toBeCloseTo(real!.width, 0);
   });
 });
+
+// ── A theme that changes a nav link's `position` ──
+
+const NAV_THEME_BASE = `http://localhost:${gatePort('touch-targets:nav-theme')}/`;
+
+for (const { width, hasTouch, menu } of [
+  { width: 320, hasTouch: true, menu: true },
+  { width: 390, hasTouch: true, menu: false },
+  { width: 1280, hasTouch: true, menu: false },
+]) {
+  test.describe(`a theme's static and fixed nav links at ${width}px`, () => {
+    test.use({ viewport: { width, height: 844 }, hasTouch });
+
+    test('a tap at the centre of each link lands on that link', async ({ page }) => {
+      await page.goto(NAV_THEME_BASE);
+      if (menu) {
+        await page.locator('.mobile-menu-button').click();
+        await expect.poll(() => page.locator('.nav-links.mobile-open').evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
+      }
+      const links = await page.locator('.nav-links a').evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('a');
+          return { label: el.textContent!.trim(), position: getComputedStyle(el).position, hit: hit?.textContent!.trim() ?? null };
+        }),
+      );
+      expect(links.map((l) => l.position)).toEqual(['relative', 'relative', 'relative', 'relative', 'fixed', 'static']);
+      expect(links.map((l) => l.hit)).toEqual(links.map((l) => l.label));
+    });
+  });
+}
