@@ -1,6 +1,7 @@
 //! A site whose place kind says `landscape = "detail"` draws from the pack in
 //! `.moss/maps/`: a replaced pack re-renders every place page, and a pack that
-//! fails its check fails `--strict` on every build and stops a publish.
+//! fails its check fails `--strict` on every build and stops a publish. A
+//! damaged pele pack stops a build with a diagram the same way.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -172,5 +173,28 @@ fn a_damaged_pack_in_the_pack_dir_is_read_first_and_stops_the_build() {
     let root = dir.path().canonicalize().unwrap();
     fs::write(root.join(".moss/config.toml"), CONFIG.replace("landscape = \"detail\"\n", "")).unwrap();
     let error = try_build(&root, BuildTrigger::Full).expect_err("a damaged pack stops the build");
-    assert!(error.contains("places pages need their maps") && error.contains("damaged"), "{error}");
+    assert!(error.contains("maps of places need") && error.contains("damaged"), "{error}");
+}
+
+/// A damaged pele pack stops the build of a page with a diagram, as a damaged
+/// map pack does, so the site never publishes with its diagrams left out.
+#[test]
+fn a_damaged_pele_pack_stops_a_build_with_a_diagram() {
+    let name = "a_damaged_pele_pack_stops_a_build_with_a_diagram";
+    if std::env::var_os("MOSS_PACK_DIR").is_none() {
+        let packs = tempfile::tempdir().unwrap();
+        fs::write(packs.path().join(moss_build::infra::packs::Pack::Pele.file_name()), b"not the pack").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture", "--test-threads=1"])
+            .env("MOSS_PACK_DIR", packs.path())
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{}{}", String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    fs::write(root.join("index.md"), "# Notes\n\n```mermaid\nflowchart TD\n  A --> B\n```\n").unwrap();
+    let error = try_build(&root, BuildTrigger::Full).expect_err("a damaged pele pack stops the build");
+    assert!(error.contains("diagrams need") && error.contains("damaged"), "{error}");
 }

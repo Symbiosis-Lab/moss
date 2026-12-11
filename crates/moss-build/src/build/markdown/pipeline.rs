@@ -485,7 +485,7 @@ pub fn process_markdown_file(
     // Project shape and per-file identity — see `PageContext`'s own field
     // docs for each fact folded in here.
     page: PageContext<'_>,
-) -> Result<ParsedDocument, String> {
+) -> Result<ParsedDocument, crate::infra::packs::PackError> {
     // Check if using simplified frontmatter syntax
     // `frontmatter_line_count`: how many leading lines of `content` the
     // frontmatter block (incl. its closing delimiter) occupies. Computed
@@ -1388,6 +1388,8 @@ pub fn process_markdown_file(
         fallback_image_url: hero_image_url.clone(),
         fallback_overlay_text: hero_overlay_text.clone(),
     });
+
+    pipeline_hooks.diagrams.take_pack_error().map_or(Ok(()), Err)?;
 
     let lists_folders = lists_folders || hero_from.is_some() || hero_html.as_deref().is_some_and(super::body_plan::is_folder_embed);
 

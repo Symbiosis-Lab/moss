@@ -1428,8 +1428,7 @@ fn build_inner(
                         .with_map_assets_hash(map_assets_hash),
                     )
                 }),
-                // Building without maps would publish the pages changed, so a bad pack stops the build.
-                Err(crate::build::place_map::DecodeError::Pack(error)) => Err(BuildStopped::from(format!("the {namespace} pages need their maps: {error}"))),
+                Err(crate::build::place_map::DecodeError::Pack(error)) => Err(BuildStopped::from(error)),
                 Err(error) => {
                     log::info!("bundled place-map data could not be decoded ({error:?}); omitting maps");
                     Ok(None)

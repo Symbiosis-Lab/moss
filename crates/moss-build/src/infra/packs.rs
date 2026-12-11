@@ -18,17 +18,20 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pack {
     PlaceMap,
+    Pele,
 }
 
 // `static`, not `const`: a constant is copied into every codegen unit that reads it.
 static PLACE_MAP: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/place-map/place-map-v1.bin.br"));
+static PELE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/data/pele/pele.global.js.br"));
 
 impl Pack {
-    pub const ALL: [Pack; 1] = [Pack::PlaceMap];
+    pub const ALL: [Pack; 2] = [Pack::PlaceMap, Pack::Pele];
 
     pub fn name(self) -> &'static str {
         match self {
             Pack::PlaceMap => "place-map",
+            Pack::Pele => "pele",
         }
     }
 
@@ -36,6 +39,7 @@ impl Pack {
     pub fn feature(self) -> &'static str {
         match self {
             Pack::PlaceMap => "maps of places",
+            Pack::Pele => "diagrams",
         }
     }
 
@@ -43,6 +47,7 @@ impl Pack {
     pub fn sha256(self) -> &'static str {
         match self {
             Pack::PlaceMap => "68ae96a84bc9c703e302d325e28f0cf0300ac77285fce60219cc92d7aa159442",
+            Pack::Pele => "49801d014ee6af50f60e634fa1328bc2ad4f55e9edce753775a573ab04856cc1",
         }
     }
 
@@ -55,12 +60,14 @@ impl Pack {
     fn source(self) -> &'static str {
         match self {
             Pack::PlaceMap => "data/place-map/place-map-v1.bin.br",
+            Pack::Pele => "data/pele/pele.global.js.br",
         }
     }
 
     fn embedded(self) -> &'static [u8] {
         match self {
             Pack::PlaceMap => PLACE_MAP,
+            Pack::Pele => PELE,
         }
     }
 }
@@ -79,8 +86,8 @@ impl std::fmt::Display for PackError {
                 let files: Vec<String> = searched.iter().map(|d| d.display().to_string()).collect();
                 write!(f, "{} need the data file {}, which is at none of: {} (set MOSS_PACK_DIR to the folder that holds it)", pack.feature(), pack.file_name(), files.join(", "))
             }
-            PackError::Mismatch { pack, path } => write!(f, "{} is damaged: its sha256 is not {}; delete it so moss reads a good copy", path.display(), pack.sha256()),
-            PackError::Unreadable { path, error, .. } => write!(f, "{} could not be read: {error}", path.display()),
+            PackError::Mismatch { pack, path } => write!(f, "{} need {}, which is damaged: its sha256 is not {}; delete it so moss reads a good copy", pack.feature(), path.display(), pack.sha256()),
+            PackError::Unreadable { pack, path, error } => write!(f, "{} need {}, which could not be read: {error}", pack.feature(), path.display()),
         }
     }
 }
