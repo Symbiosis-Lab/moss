@@ -7,9 +7,13 @@ does for Node, so what the browser loads through it is part of the gate's inputs
 It exits when the process that started it is gone: a server orphaned by a killed
 Playwright would hold its gate port, and the next run on that port fails to start.
 """
+import os
+
+# Read before anything slow: a starter that dies during startup leaves this process to pid 1.
+PARENT = os.getppid()
+
 import contextlib
 import http.server
-import os
 import socket
 import sys
 import threading
@@ -40,10 +44,11 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def exit_with_parent(parent):
-    while os.getppid() == parent:
+    # A parent of 1 is the reaper, so the starter is already gone.
+    while parent != 1 and os.getppid() == parent:
         time.sleep(1)
     os._exit(0)
 
 
-threading.Thread(target=exit_with_parent, args=(os.getppid(),), daemon=True).start()
+threading.Thread(target=exit_with_parent, args=(PARENT,), daemon=True).start()
 http.server.test(HandlerClass=Handler, ServerClass=Server, port=int(sys.argv[1]))

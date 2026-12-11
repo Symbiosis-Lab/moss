@@ -486,6 +486,9 @@ jobs:
       - name: Render gate selection tests
         run: node --test scripts/__tests__/render-gate-select.test.mjs
 
+      - name: Render gate static server exits with its starter
+        run: node --test scripts/__tests__/static-server.test.mjs
+
       - name: Render gate sharding tests
         run: node --test scripts/__tests__/render-gates-jobs.test.mjs
 
