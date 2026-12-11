@@ -6,6 +6,7 @@ use serde_json::{json, Value};
 use super::rename_undo::RenameUndoStore;
 use super::*;
 use crate::editor::rename_plan::RenameApplyResult;
+use crate::editor::ref_scan::ReferenceScan;
 
 /// A representative body for each command, in the shape moss's UI sends.
 /// Each is parsed with the command's own argument type, so a renamed or
@@ -597,10 +598,22 @@ async fn a_host_with_no_folder_runs_only_the_file_reads() {
 async fn the_delete_scan_counts_each_reference_once_and_none_in_a_loose_document() {
     let (_d, root) = pages();
     let args = json!({ "paths": ["a.md", "a.md", "gone.md"] });
-    let site: Vec<Value> = ok(write::dispatch(&TestHost::site(&root), "scan_references_for_delete", args.clone()).await).await;
-    assert_eq!(site.len(), 1, "{site:?}");
-    let loose: Vec<Value> = ok(write::dispatch(&TestHost::loose(&root), "scan_references_for_delete", args).await).await;
-    assert!(loose.is_empty(), "{loose:?}");
+    let site: ReferenceScan = ok(write::dispatch(&TestHost::site(&root), "scan_references_for_delete", args.clone()).await).await;
+    assert_eq!(site.hits.len(), 1, "{site:?}");
+    let loose: ReferenceScan = ok(write::dispatch(&TestHost::loose(&root), "scan_references_for_delete", args).await).await;
+    assert!(loose.hits.is_empty() && loose.in_cloud.is_empty(), "{loose:?}");
+}
+
+#[tokio::test]
+async fn the_delete_scan_names_a_page_in_the_cloud_once_for_several_files() {
+    let (_d, root) = pages();
+    // allow:raw_write test fixture pages in a temp folder
+    std::fs::write(root.join("c.md"), "# C").unwrap();
+    let _away = crate::build::icloud::pretend::evicted(&root.join("b.md"));
+    let args = json!({ "paths": ["a.md", "c.md"] });
+    let scan: ReferenceScan = ok(write::dispatch(&TestHost::site(&root), "scan_references_for_delete", args).await).await;
+    assert_eq!(scan.in_cloud, vec![root.join("b.md").to_string_lossy().into_owned()], "{scan:?}");
+    assert!(scan.hits.is_empty(), "{scan:?}");
 }
 
 #[tokio::test]

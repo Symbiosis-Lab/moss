@@ -48,7 +48,7 @@ function deferredDelete(): { fn: ReturnType<typeof vi.fn>; d: Deferred } {
 function makeOps(deleteEntries: ReturnType<typeof vi.fn>) {
   const commands = {
     deleteEntries,
-    scanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
+    scanReferencesForDelete: vi.fn().mockResolvedValue({ status: 'ok', data: { hits: [], in_cloud: [] } }),
   } as unknown as OpsCommands;
   const host = {
     projectRoot: () => PROJECT_ROOT,

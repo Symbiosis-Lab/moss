@@ -176,13 +176,13 @@ fn rename_scan_and_delete_see_the_same_references() {
     assert_eq!(build_pick("[t](dup.md)\n", "top.md", &g).as_deref(), Some("x/dup.md"));
 
     let plan = plan_moves(&root, &[(abs("x/dup.md"), abs("x/renamed.md"))]).expect("plan");
-    let scan = scan_project_references_to(&root.join("x/dup.md"), &root).expect("scan");
+    let scan = scan_project_references_to(&root.join("x/dup.md"), &root).expect("scan").hits;
     assert_eq!(plan.edits.len(), 2, "rename plan");
     assert_eq!(scan.len(), 2, "reference scan");
 
     // The other copy is referenced by nothing, by every tool.
     let plan_y = plan_moves(&root, &[(abs("y/dup.md"), abs("y/renamed.md"))]).expect("plan y");
-    let scan_y = scan_project_references_to(&root.join("y/dup.md"), &root).expect("scan y");
+    let scan_y = scan_project_references_to(&root.join("y/dup.md"), &root).expect("scan y").hits;
     assert_eq!(plan_y.edits.len(), 0, "rename plan, other copy");
     assert_eq!(scan_y.len(), 0, "reference scan, other copy");
 

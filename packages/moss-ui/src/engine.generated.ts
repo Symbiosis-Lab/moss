@@ -1185,12 +1185,7 @@ ref_text: string;
 /**
  * 1-based line number of the reference in the referencing file.
  */
-line: number; 
-/**
- * The file is still in the cloud, so it was not read: it may hold a
- * reference, and `ref_text` is empty and `line` 0.
- */
-in_cloud: boolean }
+line: number }
 
 export type FolderArgs = { 
 /**
@@ -2343,6 +2338,19 @@ reference: string;
  * or transclusion coordinate.
  */
 source_span: SourceSpan }
+
+/**
+ * What a scan for references to a file found.
+ */
+export type ReferenceScan = { 
+/**
+ * Each reference found in a page that was read.
+ */
+hits: FileReferenceHit[]; 
+/**
+ * Absolute paths of pages still in the cloud, so not read: each may hold a reference.
+ */
+in_cloud: string[] }
 
 /**
  * Where the reference goes in the page the person is on: a byte range of the
@@ -3535,7 +3543,7 @@ export type EngineCommands = {
 	rename_entry_with_refs: { args: RenameArgs; out: RenameRefsSummary };
 	create_for_page: { args: CreateForPageArgs; out: CreatedPage };
 	move_entries: { args: MoveEntriesArgs; out: RenameRefsSummary };
-	scan_references_for_delete: { args: PathsArgs; out: FileReferenceHit[] };
+	scan_references_for_delete: { args: PathsArgs; out: ReferenceScan };
 	clean_references_and_delete: { args: PathsArgs; out: null };
 	undo_rename: { args: UndoRenameArgs; out: UndoResult };
 	save_editor_content: { args: SaveEditorContentArgs; out: SaveResult };
