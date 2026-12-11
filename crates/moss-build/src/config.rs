@@ -37,6 +37,7 @@
 
 pub mod deployment;
 pub mod environment;
+pub mod forms;
 pub mod map_layers;
 pub mod migrations;
 pub mod plugin_view;
@@ -366,6 +367,12 @@ impl ConfigFile {
             None => Vec::new(),
         };
         map_layers::parse_layers(self.root.get("map"), |name| order.iter().position(|key| *key == name).unwrap_or(usize::MAX))
+    }
+
+    /// The `[forms.<name>]` tables in written order. A table that is not a
+    /// table, or a key of the wrong type, is skipped.
+    pub fn forms(&self) -> Vec<forms::FormDecl> {
+        forms::parse_forms(self.root.get("forms"))
     }
 
     /// The `[redirects]` table: old address, new address, as the author wrote

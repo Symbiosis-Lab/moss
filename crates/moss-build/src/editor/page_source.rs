@@ -154,7 +154,7 @@ fn page_on_disk(
         return Ok(None);
     }
     let served_at = |rel: &str| expected_url(rel, root_name, dir_overrides).map(|at| at.trim_matches('/').to_string());
-    let layer_sources = crate::config::map_layers::declared_sources(folder_path);
+    let unpublished = crate::config::forms::unpublished_folders(folder_path);
     // Only a file named on its own matters to a page path, and those roots come from the config alone.
     let passthrough = crate::build::site_config::get_build_passthrough(&folder_path.to_string_lossy()).unwrap_or_default();
     let roots = moss_core::source_edit::policy::compute_passthrough_roots(&[], &passthrough);
@@ -174,7 +174,7 @@ fn page_on_disk(
             let rel = if folder.is_empty() { name.clone() } else { format!("{folder}/{name}") };
             let path = dir.join(&name);
             let is_dir = path.is_dir();
-            if crate::build::scan::classify::left_out(&path, is_dir, depth).is_some() || (is_dir && layer_sources.contains(&logical_path(&rel))) {
+            if crate::build::scan::classify::left_out(&path, is_dir, depth).is_some() || (is_dir && unpublished.iter().any(|(folder, _)| *folder == logical_path(&rel))) {
                 continue;
             }
             if !is_dir {
@@ -399,6 +399,15 @@ mod tests {
         let dir = vault(&[], &[], &["maps/atlas/notes.md"]);
         std::fs::write(dir.path().join(".moss/config.toml"), "[map.layers.atlas]\nkind = \"streets\"\nsource = \"maps/atlas\"\n").unwrap();
         assert_eq!(resolve_page_source("/maps/atlas/notes/", dir.path()).unwrap().source_path, None);
+    }
+
+    #[test]
+    fn a_form_inbox_page_backs_no_address_but_stays_a_file_to_open() {
+        let dir = vault(&[], &[], &["Eingang/x.md", "Archiv/x.md"]);
+        std::fs::write(dir.path().join(".moss/config.toml"), "[forms.melden]\ninbox = \"Eingang\"\n").unwrap();
+        assert_eq!(resolve_page_source("/eingang/x/", dir.path()).unwrap().source_path, None);
+        assert!(dir.path().join("Eingang/x.md").is_file(), "the editor still opens it by path");
+        assert!(resolve_page_source("/archiv/x/", dir.path()).unwrap().source_path.is_some(), "an undeclared folder of any name is published");
     }
 
     #[test]

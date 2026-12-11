@@ -3246,6 +3246,29 @@ fn a_decomposed_map_layer_source_is_left_out() {
     assert_eq!(pages, ["index.md"]);
 }
 
+/// A request form's inbox folder is left out of the site; a folder of the same
+/// name with no form declaring it is published.
+#[test]
+fn a_form_inbox_is_left_out_and_an_undeclared_folder_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join(".moss")).unwrap();
+    fs::write(dir.path().join(".moss/config.toml"), "schema_version = 6\n\n[forms.melden]\ninbox = \"Eingang\"\n").unwrap();
+    fs::write(dir.path().join("index.md"), "# Home\n").unwrap();
+    fs::create_dir_all(dir.path().join("Eingang")).unwrap();
+    fs::write(dir.path().join("Eingang/x.md"), "# Request\n").unwrap();
+    fs::create_dir_all(dir.path().join("Archiv")).unwrap();
+    fs::write(dir.path().join("Archiv/y.md"), "# Kept\n").unwrap();
+    let found = crate::build::scan_folder(dir.path().to_str().unwrap()).unwrap();
+    let mut pages: Vec<&str> = found.markdown_files.iter().map(|f| f.path.as_str()).collect();
+    pages.sort();
+    assert_eq!(pages, ["Archiv/y.md", "index.md"]);
+    let plain = moss_core::frontmatter::plain_folders::PlainFolders::default();
+    let walk = crate::build::scan::classify::SiteWalk::new(dir.path(), &plain);
+    let verdict = |name: &str| walk.left_out(&walkdir::WalkDir::new(dir.path().join(name)).into_iter().next().unwrap().unwrap());
+    assert_eq!(verdict("Eingang"), Some(moss_core::source_edit::policy::LeftOut::FormInbox));
+    assert_eq!(verdict("Archiv"), None);
+}
+
 const HEIC_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/images/heic");
 
 #[test]
