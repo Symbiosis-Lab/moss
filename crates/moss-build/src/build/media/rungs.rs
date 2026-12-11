@@ -367,9 +367,7 @@ pub(crate) fn encode_rungs(
         let resized = super::scale::scale_exact(img, rung, target_h);
         // No alpha flatten: `encode_webp` encodes alpha directly (`from_rgba`);
         // see `image.rs::flatten_alpha_to_white`'s doc comment for why this
-        // rung pass never needed it. `params` above is `config.to_params()`,
-        // whose cache-key rename (`alpha_preserved`) also forces a cached
-        // pre-fix (flattened) rung blob to re-encode rather than be reused.
+        // rung pass never needed it.
         let webp_bytes = match encode_webp(&resized, config.quality, None) {
             Ok(b) => b,
             Err(e) => {
