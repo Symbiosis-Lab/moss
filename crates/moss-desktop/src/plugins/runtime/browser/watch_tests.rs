@@ -163,3 +163,21 @@ fn a_press_is_logged_once_without_its_ids_address_or_text() {
     press.add(&[line("/voyager/api/graphql", "My title")]);
     assert!(press.to_string().contains(" state=* "), "a state that is not a fixed word is not logged");
 }
+
+/// The watch ends a copy when `look` says the author's press did: its answer is
+/// what the loop breaks on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_look_that_reads_the_press_ends_the_copy_and_posts_it() {
+    use moss_build::syndication::send::fixtures::LinkedinSend;
+    let send = LinkedinSend::start().await;
+    let answer = json!({});
+    assert!(!look(&send.manager, send.channel, Some(send.draft), &[]), "a page with no press leaves the copy");
+    assert!(!ends(&answer, look(&send.manager, send.channel, Some(send.draft), &[])));
+    let pressed = look(&send.manager, send.channel, Some(send.draft), &send.publish);
+    assert!(pressed, "the publish answers end the copy");
+    assert!(ends(&answer, pressed));
+    let live = send.live;
+    let (record, source) = send.finish().await;
+    assert_eq!((record.state, record.remote.unwrap().url), (moss_build::syndication::record::State::Posted, live.to_string()));
+    assert!(source.contains(live));
+}
