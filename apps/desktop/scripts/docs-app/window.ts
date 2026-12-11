@@ -2,10 +2,10 @@
 // demo editor page) left of the divider and the page preview right of it. In the app the divider
 // moves two native webviews; here `set_divider_position` is answered with the shell's own CSS
 // inset, so the shipped drag code runs unchanged. Every other command is refused (answers.ts), and a
-// refusal, here or posted by a pane, says beside the control just pressed what it needs.
-import { answer, invoke, onRefusal, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+// refusal, here or posted by a pane, says beside the control just pressed what it needs (refusal.ts).
+import { answer, invoke } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import './answers';
-import { postedKind, showRefusal } from './refusal';
+import { noteRefusals } from './refusal';
 import {
   applyPreviewTiling,
   getDividerPosition,
@@ -71,20 +71,8 @@ function layout(): void {
 addEventListener('resize', layout);
 layout();
 
-let pressed: Element | null = null;
-let refusal: HTMLElement | null = null;
-
-/** Every press or key, in the shell and in either pane, ends the last note and is where the next goes. */
-function watchInput(doc: Document | null): void {
-  const input = (event: Event): void => {
-    refusal?.remove();
-    refusal = null;
-    pressed = event.target as Element;
-  };
-  doc?.addEventListener('pointerdown', input, { capture: true });
-  doc?.addEventListener('keydown', input, { capture: true });
-}
-watchInput(document);
+// Every press or key, in the shell and in either pane, ends the last note and is where the next goes.
+const watchInput = noteRefusals(lang);
 for (const frame of [editorFrame, previewFrame]) frame.addEventListener('load', () => watchInput(frame.contentDocument));
 
 // Each app control asks for what the app does on its press. The window answers none of them, so
@@ -106,18 +94,6 @@ for (const [selector, command] of IN_APP) {
     invoke(command).catch(() => {});
   });
 }
-
-function noteRefusal(kind: RefusalKind): void {
-  if (!pressed?.isConnected) return;
-  refusal?.remove();
-  refusal = showRefusal(kind, pressed, lang);
-}
-onRefusal((r) => noteRefusal(r.kind));
-// A pane has its own stub, so it posts its refusals here.
-addEventListener('message', (event) => {
-  const kind = event.origin === location.origin ? postedKind(event.data) : null;
-  if (kind) noteRefusal(kind);
-});
 
 // The page that shows this window loads both panes, so a replay can reload the editor alone.
 previewFrame.removeAttribute('src');

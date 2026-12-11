@@ -1,7 +1,7 @@
 // The note a docs surface shows when the reader presses something only the app can do. It sits
 // beside the pressed control, in whichever frame that control is, says what the press needs in the
 // reader's language, and stays until the reader's next input.
-import { REFUSAL_KINDS, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import { onRefusal, REFUSAL_KINDS, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import { string } from '../../../../site/home/ui/demo/strings.js';
 
 const KEY: Record<RefusalKind, string> = {
@@ -14,7 +14,7 @@ const KEY: Record<RefusalKind, string> = {
 };
 
 /** A refusal posted by a surface in a frame, which has its own stub: `{ mossRefusal: { cmd, kind } }`. */
-export function postedKind(data: unknown): RefusalKind | null {
+function postedKind(data: unknown): RefusalKind | null {
   const kind = (data as { mossRefusal?: { kind?: unknown } } | null)?.mossRefusal?.kind;
   if (kind === undefined) return null;
   return REFUSAL_KINDS.includes(kind as RefusalKind) ? (kind as RefusalKind) : 'in-app';
@@ -52,4 +52,32 @@ export function showRefusal(kind: RefusalKind, pressed: Element, lang: string): 
   const below = box.bottom + 6;
   note.style.top = `${below + note.offsetHeight <= innerHeight ? below : box.top - 6 - note.offsetHeight}px`;
   return note;
+}
+
+/** Shows each refusal, this page's own or one a pane posts, beside the control last pressed, and
+ *  ends it on the next press or key. Returns `watch`, for each pane document to add once loaded. */
+export function noteRefusals(lang: string): (doc: Document | null) => void {
+  let pressed: Element | null = null;
+  let note: HTMLElement | null = null;
+  const watch = (doc: Document | null): void => {
+    const input = (event: Event): void => {
+      note?.remove();
+      note = null;
+      pressed = event.target as Element;
+    };
+    doc?.addEventListener('pointerdown', input, { capture: true });
+    doc?.addEventListener('keydown', input, { capture: true });
+  };
+  const show = (kind: RefusalKind): void => {
+    if (!pressed?.isConnected) return;
+    note?.remove();
+    note = showRefusal(kind, pressed, lang);
+  };
+  watch(document);
+  onRefusal((r) => show(r.kind));
+  addEventListener('message', (event) => {
+    const kind = event.origin === location.origin ? postedKind(event.data) : null;
+    if (kind) show(kind);
+  });
+  return watch;
 }

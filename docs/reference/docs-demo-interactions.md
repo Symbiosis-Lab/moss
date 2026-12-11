@@ -52,3 +52,11 @@ The window replaced two films on this page: `Intro to moss.mp4`, and the earlier
 | Choosing a starter site and starting from it | The `from-template` demo on The editor shows starting a page from a template. Picking a whole starter site is dropped: it needs the app's start screen |
 | Editing a starter's title and text and seeing the site change | The live window, with the reader's own typing |
 | Publishing the site | The `first time publish` film on Hosting, kept because the email and name steps are system UI
+
+## The email composer on Subscribers
+
+Subscribers, under Send a post, carries the app's email composer (`site/home/ui/app-composer.html`, built by `apps/desktop/scripts/docs-app/build.mjs`): a post's letter to a made-up list of 248 subscribers. The list, the draft and the sender are canned in `answers.ts`; Send test and Send now are refused as sends.
+
+| id | The reader | Expected |
+| --- | --- | --- |
+| `composer-send` | Presses ▶ after the paragraph, waits for the scene, presses Send now → in the recap, then Go back and Send test, then types in the letter; in English and 简体, at 1280 and 390, light and dark | The scene types a line at the end of the letter and presses Send → 248, which opens the recap; the composer stays inside the text column with no sideways scrolling and follows the page's theme. Each send is refused: "Sending needs the moss app" (the `refusedSend` string) shows beside the button, no command name shows, and the reader's typing still lands in the letter |

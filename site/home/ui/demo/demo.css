@@ -4,7 +4,8 @@
    and inline) lives in ../../.moss/theme/style.css, keyed on `article:has(> moss-editor-demo)`;
    this file never places the frame, only what is inside or beside it. */
 
-moss-editor-demo {
+moss-editor-demo,
+moss-composer-demo {
   display: block;
   font: 400 14px/1.5 var(--moss-font-body, system-ui, sans-serif);
   color: var(--moss-color-text);
@@ -125,6 +126,11 @@ moss-window-demo .moss-demo__still {
 
 moss-window-demo[data-live] .moss-demo__still {
   display: none;
+}
+
+moss-composer-demo .moss-demo__frame-wrap {
+  height: 480px;
+  min-height: 0;
 }
 
 /* Stacked, both panes fit on a phone's screen together. */
