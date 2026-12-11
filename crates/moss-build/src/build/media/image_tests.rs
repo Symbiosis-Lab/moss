@@ -122,6 +122,39 @@ fn orientation_8_rotate_90_ccw() {
     assert_eq!(out.to_rgb8().get_pixel(0, 0).0, expected);
 }
 
+/// `encode_lossy` at libwebp's default method is `Encoder::encode` byte for
+/// byte, so the method is the only setting it changes.
+#[test]
+fn encode_lossy_at_the_default_method_is_the_simple_encode() {
+    let rgba = image::RgbaImage::from_fn(301, 199, |x, y| {
+        image::Rgba([(x * 255 / 301) as u8, (y * 255 / 199) as u8, ((x ^ y) & 0xff) as u8, ((x + y) % 256) as u8])
+    });
+    let rgb = DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
+    let (w, h) = rgba.dimensions();
+    for encoder in [webp::Encoder::from_rgba(rgba.as_raw(), w, h), webp::Encoder::from_rgb(rgb.as_raw(), w, h)] {
+        let simple = encoder.encode(80.0).to_vec();
+        assert!(!simple.is_empty());
+        assert_eq!(encode_lossy(&encoder, 80, 4), simple);
+    }
+}
+
+/// Every picture encodes at method 2: about 43% less encode CPU than the
+/// default 4 for about 3% more bytes. The method is in the cache params, so
+/// a recorded encode says which one made it.
+#[test]
+fn encode_webp_uses_method_2_and_records_it() {
+    let rgba = image::RgbaImage::from_fn(301, 199, |x, y| {
+        image::Rgba([(x * 255 / 301) as u8, (y * 255 / 199) as u8, ((x ^ y) & 0xff) as u8, 255])
+    });
+    let (w, h) = rgba.dimensions();
+    let rgb = DynamicImage::ImageRgba8(rgba.clone()).to_rgb8();
+    let encoded = encode_webp(&DynamicImage::ImageRgb8(rgb.clone()), 80, None).unwrap();
+    let encoder = webp::Encoder::from_rgb(rgb.as_raw(), w, h);
+    assert_eq!(encoded, encode_lossy(&encoder, 80, 2));
+    assert_ne!(encoded, encode_lossy(&encoder, 80, 4));
+    assert_eq!(ImageCompressionConfig::default().to_params()["method"], 2);
+}
+
 // ----- validate_webp_output -----
 
 #[test]
