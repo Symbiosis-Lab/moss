@@ -8,8 +8,9 @@
 //! plugin draws is the host's to add, since the preview runs no plugins.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::inherit::CascadeStep;
 use super::card::{CardAction, CardHost, SectionAccent, TermCardFacts};
 use super::card_pictures::{card_pictures_after_cover, PagePictures};
 use super::site_page::{PageFacts, SitePage, SitePages};
@@ -17,7 +18,8 @@ use super::SiteInputs;
 use crate::content_graph::ContentGraph;
 use crate::fields::card::{card_slots, meta_after_credits, CardSlots};
 use crate::fields::text::decimal_mark;
-use crate::fields::{declare_one, PageFormat};
+use crate::fields::cascade::{cascade_declared, PageDeclared};
+use crate::fields::{declare_one, FieldDecl, PageFormat, TypedValue};
 use crate::frontmatter_union::ChildrenCount;
 use crate::render::cards::{listing, stream};
 
@@ -28,6 +30,9 @@ struct PreviewCards<'a> {
     graph: ContentGraph,
     typesetting: Option<&'a str>,
     pages: &'a [PageFacts],
+    site_pages: &'a SitePages,
+    /// The folders' cascades in application order, planned once for the listing.
+    plan: Vec<CascadeStep>,
     terms: &'a crate::terms::index::TermIndex,
     /// Each listed page's pictures and listing cover, once read.
     pictures: RefCell<HashMap<String, (PagePictures, Option<String>)>>,
@@ -38,6 +43,10 @@ struct PreviewCards<'a> {
 }
 
 impl PreviewCards<'_> {
+    fn index_of(&self, page: &PageFacts) -> Option<usize> {
+        self.pages.iter().position(|p| p.url_path == page.url_path)
+    }
+
     fn text(&self, page: &PageFacts) -> Option<&str> {
         page.source_path.as_deref().and_then(|p| self.texts.get(p)).map(String::as_str)
     }
@@ -74,11 +83,7 @@ impl PreviewCards<'_> {
         let path = page.source_path.as_deref()?;
         let mut cache = self.card_slots.borrow_mut();
         if !cache.contains_key(path) {
-            let frontmatter = crate::frontmatter::frontmatter_map(self.texts.get(path)?);
-            let format = PageFormat { lang: page.lang.as_bcp47_attr(), decimal: decimal_mark(page.lang) };
-            let declared = self.site.field_decls.iter()
-                .filter_map(|d| Some((d.name.clone(), declare_one(d, path, frontmatter.get(&d.name), format)?.ok()?)))
-                .collect();
+            let declared = self.site_pages.declared_with(self.index_of(page)?, self.texts.get(path)?, &self.site.field_decls, &self.plan);
             cache.insert(path.to_string(), card_slots(&self.site.field_decls, &declared, page.lang, self.typesetting));
         }
         cache.get(path).map(read)
@@ -134,11 +139,42 @@ impl CardHost<PageFacts> for PreviewCards<'_> {
 }
 
 impl SitePages {
+    /// The page at `path`'s declared fields as its card reads them; `None` for a path that is no page.
+    pub fn declared_fields(&self, path: &str, texts: &HashMap<String, String>, decls: &[FieldDecl]) -> Option<BTreeMap<String, TypedValue>> {
+        let index = self.paths.iter().position(|p| p == path)?;
+        Some(self.declared_with(index, texts.get(path)?, decls, &self.cascade_plan()))
+    }
+
+    fn cascade_plan(&self) -> Vec<CascadeStep> {
+        super::inherit::cascade_plan(self.pages.iter().zip(&self.cascades).map(|(p, c)| (p.url_path.as_str(), c.is_some())))
+    }
+
+    /// The page's own fields, then each folder's cascade onto what it leaves unstated.
+    fn declared_with(&self, index: usize, text: &str, decls: &[FieldDecl], plan: &[CascadeStep]) -> BTreeMap<String, TypedValue> {
+        let page = &self.pages[index];
+        let path = page.source_path.as_deref().unwrap_or_default();
+        let frontmatter = crate::frontmatter::frontmatter_map(text);
+        let format = PageFormat { lang: page.lang.as_bcp47_attr(), decimal: decimal_mark(page.lang) };
+        let (mut values, mut errors, mut written) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
+        for decl in decls {
+            if frontmatter.contains_key(&decl.name) {
+                written.insert(decl.name.clone());
+            }
+            match declare_one(decl, path, frontmatter.get(&decl.name), format) {
+                Some(Ok(value)) => { values.insert(decl.name.clone(), value); }
+                Some(Err(reason)) => { errors.insert(decl.name.clone(), reason); }
+                None => {}
+            }
+        }
+        cascade_declared(decls, path, format, index, plan, &self.cascades, &mut PageDeclared { values: &mut values, errors: &mut errors, written: &written });
+        values
+    }
+
     /// The listing the page at `path` ends in, drawn from `texts`, every
     /// page's source by path; `None` when it ends in none.
     pub fn own_listing(&self, path: &str, texts: &HashMap<String, String>, site: &SiteInputs, typesetting: Option<&str>) -> Option<String> {
         let host = &self.pages[self.paths.iter().position(|p| p == path)?];
-        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, terms: &self.terms, pictures: RefCell::default(), card_slots: RefCell::default(), term_cards: RefCell::default() };
+        let cards = PreviewCards { texts, site, graph: super::graph(site), typesetting, pages: &self.pages, site_pages: self, plan: self.cascade_plan(), terms: &self.terms, pictures: RefCell::default(), card_slots: RefCell::default(), term_cards: RefCell::default() };
         let ordered = super::listing::host_listing(
             host,
             &self.pages,
