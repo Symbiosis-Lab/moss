@@ -417,7 +417,7 @@ pub async fn build_folder(
                     log::debug!(target: "dns", "Domain orchestrator result: {:?}", result);
                 }
                 Err(e) => {
-                    // "already in progress" is expected when build triggers while polling
+                    // "already in progress" is expected when another check is running
                     log::debug!(target: "dns", "Domain orchestrator: {}", e);
                 }
             }

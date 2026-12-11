@@ -485,7 +485,9 @@ pub async fn complete_domain_purchase(
         let app_bg = app.clone();
         let folder_orch = folder.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = crate::domain::orchestrator::ensure_domain_fully_ready(&app_bg, &folder_orch, crate::domain::orchestrator::DomainCheckTrigger::Deploy).await;
+            if let Err(e) = crate::domain::orchestrator::ensure_domain_fully_ready(&app_bg, &folder_orch, crate::domain::orchestrator::DomainCheckTrigger::Deploy).await {
+                log::warn!(target: "dns", "Domain check after purchase failed: {}", e);
+            }
         });
 
         // Spawn the deployment-setup runtime so the panel can track progress.
