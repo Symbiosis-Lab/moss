@@ -107,15 +107,19 @@ for (const [selector, command] of IN_APP) {
   });
 }
 
+// A press earns one note, so a background command refused later (a poll, a pane's startup call)
+// never lands beside a control that did not cause it.
 function noteRefusal(kind: RefusalKind): void {
   if (!pressed?.isConnected) return;
   refusal?.remove();
   refusal = showRefusal(kind, pressed, lang);
+  pressed = null;
 }
 onRefusal((r) => noteRefusal(r.kind));
 // A pane has its own stub, so it posts its refusals here.
 addEventListener('message', (event) => {
-  const kind = event.origin === location.origin ? postedKind(event.data) : null;
+  const fromPane = event.origin === location.origin && (event.source === editorFrame.contentWindow || event.source === previewFrame.contentWindow);
+  const kind = fromPane ? postedKind(event.data) : null;
   if (kind) noteRefusal(kind);
 });
 

@@ -1207,10 +1207,35 @@ const WINDOW_TESTS = {
       const want = string('en', 'refusedPublish');
       const seen = await note();
       assert(seen && seen.text === want && seen.inside && seen.gap <= 12, `[${engine}] pressing Publish: ${JSON.stringify(seen)}`);
+      // A refusal no press caused, as a pane's background call posts it, earns no note of its own.
+      await editorBody(page).evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'poll', kind: 'in-app' } }, location.origin));
+      await page.waitForTimeout(300);
+      const notes = await inWindow(page, ({ shellDoc }) => shellDoc.querySelectorAll('.docs-window-refusal').length);
+      assert(notes === 1 && (await note())?.text === want, `[${engine}] a background refusal after the press: ${notes} notes, ${JSON.stringify(await note())}`);
       await page.waitForTimeout(3000);
       assert((await note())?.text === want, `[${engine}] the note went before the reader's next input`);
       await editorBody(page).click();
       assert(!(await note()), `[${engine}] the note stayed after a click in the editor`);
+    });
+  },
+
+  // A pane posts its refusal to the window, which shows the note beside the control inside the pane.
+  async 'window-refusal-pane'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const line = editorFrame(page).locator('.cm-line').first();
+      await line.click();
+      await line.evaluate((el) => el.ownerDocument.defaultView.parent.postMessage({ mossRefusal: { cmd: 'pick_files', kind: 'dialog' } }, location.origin));
+      const seen = await waitWindow(page, ({ shellDoc, editor }) => {
+        const shown = shellDoc.querySelector('.docs-window-refusal');
+        if (!shown) return null;
+        const frame = editor.getBoundingClientRect();
+        const c = editor.contentDocument.querySelector('.cm-line').getBoundingClientRect();
+        const r = shown.getBoundingClientRect();
+        const top = frame.top + c.top;
+        return { text: shown.textContent, gap: Math.max(r.top - (top + c.height), top - r.bottom) };
+      }, undefined, 5000);
+      assert(seen.text === string('en', 'refusedDialog') && seen.gap <= 12, `[${engine}] a refusal from the editor pane: ${JSON.stringify(seen)}`);
     });
   },
 

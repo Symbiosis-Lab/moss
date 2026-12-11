@@ -13,11 +13,13 @@ const KEY: Record<RefusalKind, string> = {
   'open-external': 'refusedOpenExternal',
 };
 
-/** A refusal posted by a surface in a frame, which has its own stub: `{ mossRefusal: { cmd, kind } }`. */
+const isKind = (kind: unknown): kind is RefusalKind => typeof kind === 'string' && (REFUSAL_KINDS as readonly string[]).includes(kind);
+
+/** A refusal posted by a surface in a frame: `{ mossRefusal: { cmd, kind } }`. Anything else is null. */
 export function postedKind(data: unknown): RefusalKind | null {
-  const kind = (data as { mossRefusal?: { kind?: unknown } } | null)?.mossRefusal?.kind;
-  if (kind === undefined) return null;
-  return REFUSAL_KINDS.includes(kind as RefusalKind) ? (kind as RefusalKind) : 'in-app';
+  const posted = typeof data === 'object' && data !== null && 'mossRefusal' in data ? data.mossRefusal : null;
+  const kind = typeof posted === 'object' && posted !== null && 'kind' in posted ? posted.kind : null;
+  return isKind(kind) ? kind : null;
 }
 
 /** The control's box in this document's coordinates, adding each pane between it and this document. */
