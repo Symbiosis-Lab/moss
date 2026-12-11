@@ -232,6 +232,7 @@ export class PluginSection implements SettingsSection {
     };
     /** Opened with its text selected, so typing replaces a saved or failed answer rather than adding to it. */
     const askAgain = () => {
+      if (!asks.length) return;
       ask(true);
       asks[0].focus();
       asks[0].select();
@@ -332,7 +333,7 @@ export class PluginSection implements SettingsSection {
             offer("sign-in");
             btn.textContent = t("copies.action.retry");
             failure.textContent = reason;
-            if (asks.length) askAgain();
+            askAgain();
           } else {
             const pressed = document.activeElement === btn;
             offer(offered);
