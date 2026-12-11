@@ -235,6 +235,58 @@ describe('RemovedAddressModal', () => {
       await vi.waitFor(() => expect(onAccept).toHaveBeenCalledWith(['essay/index.html']));
     });
 
+    it('counts only the pages still going offline once a row is redirected', async () => {
+      open([generated, moved], 'www.example.com', async () => true, async () => pendingOf([generated]));
+      expect(document.querySelector('.moss-modal-title')?.textContent).toBe('2 pages will go offline');
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(document.querySelector('.moss-modal-title')?.textContent).toBe('1 page will go offline'));
+    });
+
+    it('recounts the lost heading under the opened title', async () => {
+      open([opened, generated, moved], 'www.example.com', async () => true, async () => pendingOf([opened, generated]));
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(redirectButtons()).toHaveLength(0));
+      const items = [...document.querySelectorAll('.moss-publish-preflight-rows > li')];
+      expect(items[1]!.textContent).toBe('1 page will go offline');
+      expect(document.querySelector('.moss-modal-title')?.textContent)
+        .toBe('After this publish, 1 address for members only will be open to everyone.');
+    });
+
+    const shownHeadings = () => [...document.querySelectorAll<HTMLLIElement>('.moss-publish-preflight-rows > li:not(.moss-publish-preflight-row)')]
+      .filter((li) => !li.hidden).map((li) => li.textContent);
+    const openedB: PendingRemoval = { path: 'letters/b/index.html', address: '/letters/b/', cause: { kind: 'opened' } };
+    const keepOpened = (removal: PendingRemoval): ProposedRedirect => ({ from: removal.address, to: '/kept/', paths: [removal.path] });
+
+    it('drops the offline heading, never counting zero, once every offline row is redirected', async () => {
+      open([opened, moved], 'www.example.com', async () => true, async () => pendingOf([opened]));
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(redirectButtons()).toHaveLength(0));
+      expect(shownHeadings()).toEqual([]);
+      expect(document.body.textContent).not.toContain('0 pages');
+      expect(document.querySelector('.moss-modal-title')?.textContent)
+        .toBe('After this publish, 1 address for members only will be open to everyone.');
+      expect(text(rows()[1]!, '.moss-publish-preflight-cause')).toBe('Redirects to /new/');
+    });
+
+    it('titles the modal as the remaining section alone once the first section empties', async () => {
+      open(pendingOf([opened, generated], [keepOpened(opened)]), 'www.example.com', async () => true, async () => pendingOf([generated]));
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(redirectButtons()).toHaveLength(0));
+      expect(document.querySelector('.moss-modal-title')?.textContent).toBe('1 page will go offline');
+      expect(document.querySelector('.moss-modal-body')).toBeNull();
+      expect(shownHeadings()).toEqual([]);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('rewrites the body in the singular when two opened addresses become one', async () => {
+      open(pendingOf([opened, openedB], [keepOpened(openedB)]), 'www.example.com', async () => true, async () => pendingOf([opened]));
+      expect(document.querySelector('.moss-modal-body')?.textContent)
+        .toBe('To keep them for members, set members on each page, or under cascade on their folder home page.');
+      redirectButtons()[0]!.click();
+      await vi.waitFor(() => expect(document.querySelector('.moss-modal-body')?.textContent)
+        .toBe('To keep it for members, set members on the page, or under cascade on its folder home page.'));
+    });
+
     it.each([
       ['still pending', pendingOf([moved])],
       ['not written', null],
