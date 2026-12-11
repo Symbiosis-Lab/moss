@@ -579,9 +579,9 @@ fn unavailable_edit_cancels_stale_work(posted: bool) {
     let mut before = records.all().pop().unwrap();
     if posted {
         let map = moss_build::build::scan::article_map::ArticleMap::load(&s.root.join(".moss")).unwrap();
-        let mut queued = map.articles[&before.url_path].clone();
+        let mut queued = moss_build::syndication::record::PublishedPost::new(&map.articles[&before.url_path], &map).unwrap();
         queued.content = "Queued stale update".into();
-        before.post = Some(Box::new(moss_build::syndication::record::PublishedPost::new(&queued, &map)));
+        before.post = Some(Box::new(queued));
         before.update_due = true;
         records.save(&before).unwrap();
     }
