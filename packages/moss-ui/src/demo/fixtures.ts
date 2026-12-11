@@ -86,15 +86,36 @@ const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_H
 /** The project a page in `lang` opens, and the page that opens first, relative to its root. */
 export function openProject(lang: string): { vault: Vault; defaultOpenRel: string } {
   const { name, pages, open, label, older } = PROJECTS[lang] ?? BLAKE;
-  const vault = new Vault(`/vault/${name}`, name, lang);
-  for (const [path, raw] of Object.entries(pages)) {
-    const { frontmatter, body } = parseFlatFrontmatter(raw);
-    vault.seedFile(path, frontmatter, body);
-  }
+  const vault = folderOf(name, pages, lang);
   const [newer, oldest] = older(parseFlatFrontmatter(pages[open]).body);
   vault.seedVersions(open, [
     { publishedAt: "2026-09-15T09:30:00Z", trigger: "manual", label, body: newer },
     { publishedAt: "2026-09-10T14:00:00Z", trigger: "publish", label: null, body: oldest },
   ]);
   return { vault, defaultOpenRel: open };
+}
+
+/** A folder a framing page gives the editor: its name, its files' texts by path, and the one to open. */
+export interface Seed { name: string; pages: Record<string, string>; open: string }
+
+/** The folder the framing page holds in `__mossSeed`, or undefined when there is none the editor can open. */
+export function seedFrom(parent: unknown): Seed | undefined {
+  let seed: unknown;
+  try { seed = (parent as { __mossSeed?: unknown }).__mossSeed; } catch { return undefined; } // another origin
+  if (!seed || typeof seed !== 'object') return undefined;
+  const { name, pages, open } = seed as Record<string, unknown>;
+  if (typeof name !== 'string' || !/^[^/\\]+$/.test(name) || name === '..' || !pages || typeof pages !== 'object') return undefined;
+  if (!Object.values(pages).every((text) => typeof text === 'string')) return undefined;
+  if (typeof open !== 'string' || !Object.hasOwn(pages, open)) return undefined;
+  return { name, pages: pages as Record<string, string>, open };
+}
+
+/** A folder of the given pages, each a file's text keyed by its path inside the folder. */
+export function folderOf(name: string, pages: Record<string, string>, lang: string): Vault {
+  const vault = new Vault(`/vault/${name}`, name, lang);
+  for (const [path, raw] of Object.entries(pages)) {
+    const { frontmatter, body } = parseFlatFrontmatter(raw);
+    vault.seedFile(path, frontmatter, body);
+  }
+  return vault;
 }

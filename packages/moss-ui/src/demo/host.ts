@@ -1,24 +1,33 @@
 /**
  * The docs demo's host record: the editor in a page with no engine behind it,
- * on a folder in memory. It opens the project for `?lang=`, in that language.
+ * on a folder in memory. It opens the project for `?lang=`, in that language,
+ * or with `?seed=parent` the folder the framing page holds in `__mossSeed`.
  */
 import { fillHost, inPageBus } from '../ui/host';
 import { demoTransport } from './engine';
-import { openProject } from './fixtures';
+import { folderOf, openProject, seedFrom } from './fixtures';
 
-const lang = new URLSearchParams(location.search).get('lang') ?? 'en';
-const { vault, defaultOpenRel } = openProject(lang);
+const params = new URLSearchParams(location.search);
+const lang = params.get('lang') ?? 'en';
+const seed = params.get('seed') === 'parent' ? seedFrom(window.parent) : undefined;
+// Without this, a broken seed opens the built-in project and looks like it worked.
+if (params.get('seed') === 'parent' && !seed) console.warn('moss demo: ?seed=parent, but the framing page has no usable __mossSeed (missing, malformed, or on another origin); opening the built-in project');
+const { vault, defaultOpenRel } = seed
+  ? { vault: folderOf(seed.name, seed.pages, lang), defaultOpenRel: seed.open }
+  : openProject(lang);
 
 (window as unknown as { __MOSS_LOCALE__: string }).__MOSS_LOCALE__ = lang;
 // The editor opens the page its address names, and the preview renders the page it names.
-const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ lang, source })}`);
+const openAt = (source: string) => history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ ...(seed && { seed: 'parent' }), lang, source })}`);
 openAt(defaultOpenRel);
-// The open page moves when it becomes a folder (Create page from `[[`); the address follows it,
-// after the command's own change, so the preview is told again.
-document.addEventListener('editor:file-renamed', ((e: CustomEvent<{ newPath: string }>) => {
-  openAt(e.detail.newPath.replace(/^\/vault\/[^/]+\//, ''));
+// The address follows the open page: one picked from the files or a link, and one that moves when
+// it becomes a folder (Create page from `[[`), after the command's own change; the preview is told again.
+const follow = (path: string) => {
+  openAt(path.replace(/^\/vault\/[^/]+\//, ''));
   window.dispatchEvent(new Event('moss-demo-change'));
-}) as EventListener);
+};
+document.addEventListener('editor:file-selected', (e) => follow((e as CustomEvent<{ filePath: string }>).detail.filePath));
+document.addEventListener('editor:file-renamed', (e) => follow((e as CustomEvent<{ newPath: string }>).detail.newPath));
 
 // A focus inside the frame must not scroll the docs page around it.
 const focus = HTMLElement.prototype.focus;
