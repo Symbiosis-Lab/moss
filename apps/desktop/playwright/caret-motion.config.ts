@@ -10,9 +10,19 @@
 import './localhost-no-proxy';
 import { defineConfig, devices } from '@playwright/test';
 
+const SPECS = [
+  'caret-motion',
+  'source-colours',
+  'link-hit-range',
+  'block-move',
+  'format-keys',
+  'first-line-delete',
+  'expand-derived',
+];
+const specMatch = (names: string[]) => new RegExp(`(${names.join('|')})\\.spec\\.ts$`);
+
 export default defineConfig({
   testDir: '../tests/render-gates/editor',
-  testMatch: /(caret-motion|source-colours|link-hit-range|block-move|format-keys|first-line-delete|expand-derived)\.spec\.ts$/,
   fullyParallel: true,
   // Serial: with four workers on a CI runner, link-hit-range's right-to-left
   // pointer probe reads no hand cursor; at one worker it has always passed.
@@ -20,7 +30,14 @@ export default defineConfig({
   reporter: 'list',
   outputDir: '../../../target/test-tmp/playwright-caret-motion',
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'chromium', testMatch: specMatch(SPECS), use: { ...devices['Desktop Chrome'] } },
+    // One WebKit browser process stops loading pages at its 120th routed
+    // navigation, so each spec gets its own project, hence its own worker and
+    // browser. Keep every spec file under 120 tests (one mount each).
+    ...SPECS.map((spec) => ({
+      name: 'webkit',
+      testMatch: specMatch([spec]),
+      use: { ...devices['Desktop Safari'] },
+    })),
   ],
 });
