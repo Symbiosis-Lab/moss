@@ -140,9 +140,9 @@ function caretAtEnd(el) {
   select(el, range);
 }
 
-// The first paste replaces what the editor already holds, as a retry over an
-// earlier draft must. The range runs over the editor's own text nodes, as
-// caretAtEnd's does; an editor with no text yet just gets the caret.
+// Selects what the editor holds, for `cleared`'s delete and for a paste over a
+// draft that already holds the article. The range runs over the editor's own
+// text nodes, as caretAtEnd's does; an editor with no text yet gets the caret.
 function selectAll(el) {
   var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   var first = null, last = null;

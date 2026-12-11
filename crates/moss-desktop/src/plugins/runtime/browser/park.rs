@@ -83,7 +83,7 @@ impl Line {
     pub(super) fn fill_end(answer: &Result<serde_json::Value, String>, at: &'static str) -> Self {
         let Ok(a) = answer else { return Self::FillEnd { result: "failed", placed: 0, missing: 0, at, why: "" } };
         let result = ["filled", "refused", "no-editor"].into_iter().find(|r| a["result"] == *r).unwrap_or("other");
-        let why = ["no-upload", "no-body", "no-change", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
+        let why = ["no-upload", "no-body", "no-change", "not-cleared", "threw"].into_iter().find(|w| a["why"] == *w).unwrap_or("");
         Self::FillEnd { result, placed: a["placed"].as_u64().unwrap_or(0), missing: a["missing"].as_array().map_or(0, Vec::len), at, why }
     }
 
