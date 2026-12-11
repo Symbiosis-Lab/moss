@@ -28,7 +28,25 @@ export interface ShortcodeInfo {
   readonly canonicalTemplate: string;
   /** False = parses and renders but is never offered to authors (e.g. `apply`). */
   readonly authorable: boolean;
+  /** How the block reads a column count; absent when it takes none. */
+  readonly count?: ShortcodeCountInfo;
 }
+
+export interface ShortcodeCountInfo {
+  /** A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count. */
+  readonly ratio: boolean;
+  /** Words that, written first, give the block its own layout and turn the count off. */
+  readonly layoutWords: readonly string[];
+}
+
+/** Each width word an opening line takes, and the width it sets (`full` is `screen`; `body` is the default). */
+export const WIDTH_TOKENS: readonly (readonly [string, string])[] = [
+  ["body", "body"],
+  ["wide", "wide"],
+  ["page", "page"],
+  ["screen", "screen"],
+  ["full", "screen"],
+];
 
 export const SHORTCODES: readonly ShortcodeInfo[] = [
   {
@@ -56,6 +74,7 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
     ],
     canonicalTemplate: "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
     authorable: true,
+    count: { ratio: false, layoutWords: ["rows", "marquee"] },
   },
   {
     name: "hero",
@@ -93,6 +112,7 @@ export const SHORTCODES: readonly ShortcodeInfo[] = [
     ],
     canonicalTemplate: "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",
     authorable: true,
+    count: { ratio: true, layoutWords: [] },
   },
   {
     name: "recent",

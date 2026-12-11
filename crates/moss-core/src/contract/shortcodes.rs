@@ -63,6 +63,20 @@ const WIDTHS: [ShortcodeAttrSpec; 3] =
     [ShortcodeAttrSpec::width("wide"), ShortcodeAttrSpec::width("page"), ShortcodeAttrSpec::width("screen")];
 const PER_LINE: ShortcodeAttrSpec = ShortcodeAttrSpec { range: Some((1, 6)), ..ShortcodeAttrSpec::value("per-line") };
 
+/// How a block reads the column count written first on its fence line (`:::grid 3`) or as
+/// `per-line=`. `tests/fixtures/fence-counts.vectors.json` holds the lines and counts the
+/// parser reads, so an editor that reads them from this spec can be checked against it.
+#[derive(serde::Serialize, Clone, Copy)]
+pub struct CountSpec {
+    /// A ratio (`1:2`) counts as its parts; otherwise only a whole number is a count.
+    pub ratio: bool,
+    /// Words that, written first, give the block its own layout and turn the count off.
+    pub layout_words: &'static [&'static str],
+}
+
+const GRID_COUNT: CountSpec = CountSpec { ratio: true, layout_words: &[] };
+const GALLERY_COUNT: CountSpec = CountSpec { ratio: false, layout_words: &["rows", "marquee"] };
+
 const SUBSCRIBE: &[ShortcodeAttrSpec] = &[ShortcodeAttrSpec::value("button"), ShortcodeAttrSpec::value("placeholder")];
 const GALLERY: &[ShortcodeAttrSpec] = &[PER_LINE, WIDTHS[0], WIDTHS[1], WIDTHS[2]];
 const HERO: &[ShortcodeAttrSpec] = &[
@@ -114,6 +128,8 @@ pub struct ShortcodeCatalogEntry {
     pub authorable: bool,
     /// What the block is, in a few English words, for a completion list.
     pub summary: &'static str,
+    /// How the block reads a column count; `None` when it takes none.
+    pub count: Option<CountSpec>,
 }
 
 /// The catalog, in [`ShortcodeKind::all`] order (stable, deterministic).
@@ -147,6 +163,11 @@ fn entry(kind: ShortcodeKind) -> ShortcodeCatalogEntry {
         canonical_template,
         authorable: true,
         summary: summary(kind),
+        count: match kind {
+            ShortcodeKind::Grid => Some(GRID_COUNT),
+            ShortcodeKind::Gallery => Some(GALLERY_COUNT),
+            _ => None,
+        },
     }
 }
 

@@ -1,4 +1,4 @@
-import { _ as shortcodeAssetRef, a as isNamedColour, d as SHORTCODE_OPEN_RE, h as parseAttrKvSpans, m as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex } from "../colour-C6vL2WiW.mjs";
+import { S as WIDTH_TOKENS, _ as parseAttrKvSpans, a as isNamedColour, d as SHORTCODE_OPEN_RE, g as isOpenMatch, n as contrastRatio, r as formatColour, s as parseColour, t as COLOUR_FUNCTIONS, u as toHex, y as shortcodeAssetRef } from "../colour-Dl5Ta7kf.mjs";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, WidgetType, runScopeHandlers } from "@codemirror/view";
 import { EditorSelection, EditorState, Facet, RangeSetBuilder, StateField } from "@codemirror/state";
@@ -103,13 +103,8 @@ function extractLinkTargets(state) {
 function isEmbedNode(name) {
 	return name === "Image" || name === "WikilinkEmbed";
 }
-const NAMED_WIDTHS = new Set([
-	"body",
-	"wide",
-	"page",
-	"screen",
-	"full"
-]);
+/** Each word the build reads as a width, and the width it sets (`full` is `screen`). */
+const NAMED_WIDTH = new Map(WIDTH_TOKENS);
 /**
 * Recognize one width segment (named or percent) → canonical string.
 * MIRROR of moss-core `media::parse_image_width` — agrees for every
@@ -121,7 +116,8 @@ const NAMED_WIDTHS = new Set([
 */
 function parseImageWidth(seg) {
 	const s = seg.trim();
-	if (NAMED_WIDTHS.has(s)) return s === "full" ? "screen" : s;
+	const named = NAMED_WIDTH.get(s);
+	if (named) return named;
 	const m = /^(\d+(?:\.\d+)?)%$/.exec(s);
 	if (m) {
 		const v = Math.min(parseFloat(m[1]), 100);

@@ -16,7 +16,7 @@
  */
 
 import type { MarkdownConfig, BlockContext, Line } from '@lezer/markdown';
-import { SHORTCODES } from './contract/shortcodes.generated.js';
+import { SHORTCODES, WIDTH_TOKENS } from './contract/shortcodes.generated.js';
 
 // Opener: optional indent, >=3 colons, a name of letters, digits, `_` and `-` (the build's grammar), rest = attrs.
 // The name is OPTIONAL — `:::{.class}` ("Pure-CSS region") has none, only
@@ -155,11 +155,11 @@ const isKeyContinue = (c: string): boolean => /[A-Za-z0-9_-]/.test(c);
 const isBareword = (c: string): boolean => /[:/._-]/.test(c) || /[\p{Alphabetic}\p{N}]/u.test(c);
 
 /**
- * MIRROR of the bare-keyword match in `attrs.rs`: the width words
- * (`attrs::WIDTH_TOKENS`) and the flags `scroll`, `collage`, `accordion` and
- * the old `summary`. Any other bare keyword is an error.
+ * The bare keywords `attrs.rs` takes: the width words (generated from `attrs::WIDTH_TOKENS`) and,
+ * MIRRORED by hand, the flags `scroll`, `collage`, `accordion` and the old `summary`. Any other
+ * bare keyword is an error.
  */
-const BARE_KEYWORDS = new Set(['body', 'wide', 'page', 'screen', 'full', 'scroll', 'collage', 'accordion', 'summary']);
+const BARE_KEYWORDS = new Set([...WIDTH_TOKENS.map(([word]) => word), 'scroll', 'collage', 'accordion', 'summary']);
 
 /** One `key=value` pair or bare flag in an attribute block, with the span of the whole item. */
 export interface AttrItem {
@@ -294,6 +294,50 @@ export function fenceLineWith(line: string, edit: { remove: readonly string[]; a
   const head = line.slice(0, open);
   const tail = line.slice(open + scan.close + 1);
   return inner ? `${head}{${inner}}${tail}` : head.trimEnd() + tail;
+}
+
+/** Where a fence line's column count is written, and the count the build reads from it. */
+export interface FenceCount {
+  /** Null when what is written is not a count this block reads (a ratio on a gallery). */
+  count: number | null;
+  /** A count written before `{` (`:::grid 3`): its word and offset in the line. */
+  positional: { word: string; from: number } | null;
+  /** The count is the `per-line=` setting, which wins over a word before `{`. */
+  keyed: boolean;
+}
+
+const FENCE_NAME = /^\s*:{3,}\s*([A-Za-z][\w-]*)/;
+
+/**
+ * The column count `line`, a fence's opening line, sets, read by the catalog's count spec as
+ * the parser reads it; `fixtures/fence-counts.vectors.json` is the table both sides run. Null
+ * when the block takes no count here: it has none, a layout word gives it its own layout
+ * (`:::gallery rows`), or its settings do not close on this line.
+ */
+export function fenceCount(line: string): FenceCount | null {
+  const name = FENCE_NAME.exec(line);
+  const spec = name ? SHORTCODES.find((s) => s.name === name[1])?.count : undefined;
+  if (!name || !spec) return null;
+  const open = line.indexOf('{');
+  const scan = open < 0 ? { items: [] as AttrItem[] } : scanAttrBlock(line.slice(open));
+  if (!scan) return null;
+  // Only the first word after the name is read, as a layout word or a count.
+  const first = /\S+/.exec((open < 0 ? line : line.slice(0, open)).slice(name[0].length));
+  if (first && spec.layoutWords.includes(first[0])) return null;
+  const read = (word: string): number | null =>
+    spec.ratio && word.includes(':') ? word.split(':').length : /^\d+$/.test(word) ? Number(word) : null;
+  const positional = first && read(first[0]) !== null ? { word: first[0], from: name[0].length + first.index } : null;
+  const keyed = scan.items.filter((it) => it.key === 'per-line').pop()?.value;
+  if (keyed != null) return { count: read(keyed), positional, keyed: true };
+  return { count: positional && read(positional.word), positional, keyed: false };
+}
+
+/** `line` with a column count of `n`, written where the count is read from; else in its settings. */
+export function fenceLineWithCount(line: string, n: number): string {
+  const at = fenceCount(line);
+  const word = at && !at.keyed ? at.positional : null;
+  if (word) return line.slice(0, word.from) + n + line.slice(word.from + word.word.length);
+  return fenceLineWith(line, { remove: ['per-line'], add: `per-line=${n}` });
 }
 
 /**

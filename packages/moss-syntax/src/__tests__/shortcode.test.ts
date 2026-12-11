@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, test, expect } from 'vitest';
 import { markdown } from '@codemirror/lang-markdown';
-import { shortcodeBlockConfig, parseAttrKvSpans, shortcodeAssetRef, fenceLineWith, scanAttrBlock } from '../shortcode.js';
+import { shortcodeBlockConfig, parseAttrKvSpans, shortcodeAssetRef, fenceLineWith, fenceCount, fenceLineWithCount, scanAttrBlock } from '../shortcode.js';
 import { SHORTCODES } from '../contract/shortcodes.generated.js';
 
 function nodes(doc: string) {
@@ -265,5 +265,35 @@ describe('scanAttrBlock', () => {
       ['collage', null],
       ['rows', 'equal'],
     ]);
+  });
+});
+
+describe('fenceCount', () => {
+  // The parser's side of this table is `fence_counts_are_the_counts_the_parser_reads` in moss-core.
+  const cases: { line: string; count: number | null }[] = JSON.parse(
+    readFileSync(new URL('../../fixtures/fence-counts.vectors.json', import.meta.url), 'utf8'),
+  );
+  test.each(cases)('$line reads as the build reads it', ({ line, count }) => {
+    expect(fenceCount(line)?.count ?? null).toBe(count);
+  });
+
+  test('a layout word, a block without a count, or an unclosed setting takes none', () => {
+    expect(fenceCount(':::gallery rows 3')).toBeNull();
+    expect(fenceCount(':::hero')).toBeNull();
+    expect(fenceCount(':::grid {per-line=3')).toBeNull();
+  });
+});
+
+describe('fenceLineWithCount', () => {
+  test('a count is written where it is read from', () => {
+    expect(fenceLineWithCount(':::grid 3 {wide}', 4)).toBe(':::grid 4 {wide}');
+    expect(fenceLineWithCount(':::grid 1:2:1 {wide}', 2)).toBe(':::grid 2 {wide}');
+    expect(fenceLineWithCount(':::grid {per-line=2}', 5)).toBe(':::grid {per-line=5}');
+    expect(fenceLineWithCount(':::grid 2 {per-line=5}', 3)).toBe(':::grid 2 {per-line=3}');
+  });
+
+  test('a new count goes in the settings, beside what is there', () => {
+    expect(fenceLineWithCount(':::grid', 2)).toBe(':::grid {per-line=2}');
+    expect(fenceLineWithCount(':::gallery 1:2 {wide}', 3)).toBe(':::gallery 1:2 {wide per-line=3}');
   });
 });

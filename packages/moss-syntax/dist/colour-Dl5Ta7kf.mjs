@@ -1,4 +1,12 @@
 //#region src/contract/shortcodes.generated.ts
+/** Each width word an opening line takes, and the width it sets (`full` is `screen`; `body` is the default). */
+const WIDTH_TOKENS = [
+	["body", "body"],
+	["wide", "wide"],
+	["page", "page"],
+	["screen", "screen"],
+	["full", "screen"]
+];
 const SHORTCODES = [
 	{
 		name: "subscribe",
@@ -36,7 +44,11 @@ const SHORTCODES = [
 			}
 		],
 		canonicalTemplate: "gallery ${1:3}\n![](${2:photo.jpg})\n:::",
-		authorable: true
+		authorable: true,
+		count: {
+			ratio: false,
+			layoutWords: ["rows", "marquee"]
+		}
 	},
 	{
 		name: "hero",
@@ -112,7 +124,11 @@ const SHORTCODES = [
 			{ name: "label" }
 		],
 		canonicalTemplate: "grid ${1:2}\n${2:cell one}\n+++\n${3:cell two}\n:::",
-		authorable: true
+		authorable: true,
+		count: {
+			ratio: true,
+			layoutWords: []
+		}
 	},
 	{
 		name: "recent",
@@ -201,16 +217,12 @@ const isKeyContinue = (c) => /[A-Za-z0-9_-]/.test(c);
 */
 const isBareword = (c) => /[:/._-]/.test(c) || /[\p{Alphabetic}\p{N}]/u.test(c);
 /**
-* MIRROR of the bare-keyword match in `attrs.rs`: the width words
-* (`attrs::WIDTH_TOKENS`) and the flags `scroll`, `collage`, `accordion` and
-* the old `summary`. Any other bare keyword is an error.
+* The bare keywords `attrs.rs` takes: the width words (generated from `attrs::WIDTH_TOKENS`) and,
+* MIRRORED by hand, the flags `scroll`, `collage`, `accordion` and the old `summary`. Any other
+* bare keyword is an error.
 */
 const BARE_KEYWORDS = new Set([
-	"body",
-	"wide",
-	"page",
-	"screen",
-	"full",
+	...WIDTH_TOKENS.map(([word]) => word),
 	"scroll",
 	"collage",
 	"accordion",
@@ -354,6 +366,49 @@ function fenceLineWith(line, edit) {
 	const head = line.slice(0, open);
 	const tail = line.slice(open + scan.close + 1);
 	return inner ? `${head}{${inner}}${tail}` : head.trimEnd() + tail;
+}
+const FENCE_NAME = /^\s*:{3,}\s*([A-Za-z][\w-]*)/;
+/**
+* The column count `line`, a fence's opening line, sets, read by the catalog's count spec as
+* the parser reads it; `fixtures/fence-counts.vectors.json` is the table both sides run. Null
+* when the block takes no count here: it has none, a layout word gives it its own layout
+* (`:::gallery rows`), or its settings do not close on this line.
+*/
+function fenceCount(line) {
+	const name = FENCE_NAME.exec(line);
+	const spec = name ? SHORTCODES.find((s) => s.name === name[1])?.count : void 0;
+	if (!name || !spec) return null;
+	const open = line.indexOf("{");
+	const scan = open < 0 ? { items: [] } : scanAttrBlock(line.slice(open));
+	if (!scan) return null;
+	const first = /\S+/.exec((open < 0 ? line : line.slice(0, open)).slice(name[0].length));
+	if (first && spec.layoutWords.includes(first[0])) return null;
+	const read = (word) => spec.ratio && word.includes(":") ? word.split(":").length : /^\d+$/.test(word) ? Number(word) : null;
+	const positional = first && read(first[0]) !== null ? {
+		word: first[0],
+		from: name[0].length + first.index
+	} : null;
+	const keyed = scan.items.filter((it) => it.key === "per-line").pop()?.value;
+	if (keyed != null) return {
+		count: read(keyed),
+		positional,
+		keyed: true
+	};
+	return {
+		count: positional && read(positional.word),
+		positional,
+		keyed: false
+	};
+}
+/** `line` with a column count of `n`, written where the count is read from; else in its settings. */
+function fenceLineWithCount(line, n) {
+	const at = fenceCount(line);
+	const word = at && !at.keyed ? at.positional : null;
+	if (word) return line.slice(0, word.from) + n + line.slice(word.from + word.word.length);
+	return fenceLineWith(line, {
+		remove: ["per-line"],
+		add: `per-line=${n}`
+	});
 }
 /**
 * The attribute each shortcode names an asset in, read off the generated
@@ -749,4 +804,4 @@ function contrastRatio(text, background) {
 }
 
 //#endregion
-export { shortcodeAssetRef as _, isNamedColour as a, relativeLuminance as c, SHORTCODE_OPEN_RE as d, fenceLineWith as f, scanAttrBlock as g, parseAttrKvSpans as h, inSrgbGamut as i, rgbToOklch as l, isOpenMatch as m, contrastRatio as n, oklchToRgb as o, isCloseFence as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u, shortcodeBlockConfig as v, SHORTCODES as y };
+export { WIDTH_TOKENS as S, parseAttrKvSpans as _, isNamedColour as a, shortcodeBlockConfig as b, relativeLuminance as c, SHORTCODE_OPEN_RE as d, fenceCount as f, isOpenMatch as g, isCloseFence as h, inSrgbGamut as i, rgbToOklch as l, fenceLineWithCount as m, contrastRatio as n, oklchToRgb as o, fenceLineWith as p, formatColour as r, parseColour as s, COLOUR_FUNCTIONS as t, toHex as u, scanAttrBlock as v, SHORTCODES as x, shortcodeAssetRef as y };

@@ -20,6 +20,7 @@
 import type { EditorState } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import { shortcodeAssetRef } from '../shortcode.js';
+import { WIDTH_TOKENS } from '../contract/shortcodes.generated.js';
 
 /**
  * True for the Lezer node names that mean "an asset embed": a standard
@@ -56,7 +57,8 @@ export interface ImageTarget {
   attr?: boolean;
 }
 
-const NAMED_WIDTHS = new Set(['body', 'wide', 'page', 'screen', 'full']);
+/** Each word the build reads as a width, and the width it sets (`full` is `screen`). */
+const NAMED_WIDTH: ReadonlyMap<string, string> = new Map(WIDTH_TOKENS);
 
 /**
  * Recognize one width segment (named or percent) → canonical string.
@@ -69,7 +71,8 @@ const NAMED_WIDTHS = new Set(['body', 'wide', 'page', 'screen', 'full']);
  */
 function parseImageWidth(seg: string): string | undefined {
   const s = seg.trim();
-  if (NAMED_WIDTHS.has(s)) return s === 'full' ? 'screen' : s;
+  const named = NAMED_WIDTH.get(s);
+  if (named) return named;
   const m = /^(\d+(?:\.\d+)?)%$/.exec(s);
   if (m) {
     const v = Math.min(parseFloat(m[1]), 100);

@@ -104,6 +104,8 @@ const EVENTS: Record<string, string> = {
 const BLOCKS = '---\ntitle: Blocks\n---\nIntro paragraph.\n\n:::callout\nFirst inside.\n\nSecond inside.\n:::\n\nAfter the block.\n';
 
 const FENCES = '---\ntitle: Fences\n---\n# Heading\n\n:::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::\n\nA paragraph.\n\n:::note\n';
+// The same blocks with an outer block that has no options, so a click on its fence selects it instead of opening the panel.
+const PLAIN_FENCES = FENCES.replace(':::grid', ':::callout');
 
 // Three blocks deep, with the marks the margin holds: a heading, a quote, a run of three pictures, a PDF, a missing file.
 const MARGIN = '---\ntitle: Margin\n---\nPlain line.\n\n:::grid\n## Inner heading\n\n> Inner quote\n\n![[s-1.png]]\n![[s-2.png]]\n![[s-3.png]]\n\n> [!tip]\n> Called out.\n\n::::buttons\n[Go](about.md)\n\n:::::callout\nDeep text.\n:::::\n::::\n:::\n\n![[doc.pdf]]\n\n![[nowhere.png]]\n';
@@ -298,6 +300,7 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
   }
   writeFileSync(join(site, 'blocks.md'), BLOCKS);
   writeFileSync(join(site, 'fences.md'), FENCES);
+  writeFileSync(join(site, 'plain-fences.md'), PLAIN_FENCES);
   writeFileSync(join(site, 'cells.md'), CELLS);
   writeFileSync(join(site, 'margin.md'), MARGIN);
   for (const n of [1, 2, 3]) writeFileSync(join(site, `s-${n}.png`), png(60, 60, [90 + 20 * n, 120, 150]));
@@ -801,9 +804,17 @@ test('paired ::: fences hang in the margin, each block a lane in, an unpaired on
   await expect(editor.locator('[role="menu"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await line(':::grid').locator('.cm-hang').click();
-  await page.waitForTimeout(300);
+  const options = editor.locator('.cm-block-options');
+  await expect(options, "a press on a block's ::: opens its options").toBeVisible();
   expect(await editor.locator('[role="menu"]').count(), 'a fence marker opens no line-type menu').toBe(0);
   expect(file(), 'a press on a fence marker writes nothing').toBe(FENCES);
+  await options.getByRole('radio', { name: 'Wide' }).click();
+  await expect.poll(file, { timeout: 15_000, message: 'choosing Wide writes it on the fence line' })
+    .toBe(FENCES.replace(':::grid\n', ':::grid {wide}\n'));
+  await page.keyboard.press('Escape');
+  await expect(options, 'Escape closes the options').toHaveCount(0);
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+  await expect.poll(file, { timeout: 15_000, message: 'one undo takes the choice back' }).toBe(FENCES);
 
   // The press moved nothing; the caret goes to the start of the fence's text, where Backspace unwraps.
   await line(':::grid').click();
@@ -992,35 +1003,35 @@ for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin,
   expect(readFileSync(join(serve.site, 'margin.md'), 'utf8')).toBe(before);
 });
 
-for (const width of [420, 1280]) test(`a click on a ::: fence selects its block at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
+for (const width of [420, 1280]) test(`a click on the ::: of a block without options selects it at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   const { editor } = await openEditor(page);
   await editor.waitForSelector('.cm-content', { timeout: 30_000 });
   await openTreeRoot(editor);
-  await editor.click('.seg[data-path="fences.md"]');
+  await editor.click('.seg[data-path="plain-fences.md"]');
   await expect(editor.locator('.cm-content')).toContainText('A paragraph.', { timeout: 15_000 });
-  const file = () => readFileSync(join(serve.site, 'fences.md'), 'utf8');
+  const file = () => readFileSync(join(serve.site, 'plain-fences.md'), 'utf8');
   const line = (text: string | RegExp) => editor.locator('.cm-line', { hasText: text });
   const undo = () => page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
   const selected = () => editor.evaluate(() => getSelection()?.toString().replace(/\n+/g, '\n'));
-  const BLOCK = ':::grid\nOne.\n::::buttons\n[Go](about.md)\n::::\n:::';
-  const NO_BLOCK = FENCES.replace(':::grid\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::', '');
+  const BLOCK = ':::callout\nOne.\n::::buttons\n[Go](about.md)\n::::\n:::';
+  const NO_BLOCK = PLAIN_FENCES.replace(':::callout\nOne.\n\n::::buttons\n[Go](about.md)\n::::\n:::', '');
 
-  await line(':::grid').locator('.cm-hang').click();
+  await line(':::callout').locator('.cm-hang').click();
   expect(await selected(), 'the opening fence selects the whole block').toBe(BLOCK);
   await page.waitForTimeout(300);
   expect(await editor.locator('[role="menu"]').count(), 'no menu').toBe(0);
-  expect(file(), 'a click writes nothing').toBe(FENCES);
+  expect(file(), 'a click writes nothing').toBe(PLAIN_FENCES);
   await line('A paragraph.').click();
   await line(/^:::$/).locator('.cm-hang').click();
   expect(await selected(), 'the closing fence selects the same block').toBe(BLOCK);
   await line('::::buttons').locator('.cm-hang').click();
   expect(await selected(), 'a nested fence selects its own block').toBe('::::buttons\n[Go](about.md)\n::::');
-  await line(':::grid').locator('.cm-hang').click();
+  await line(':::callout').locator('.cm-hang').click();
   await page.keyboard.press('Backspace');
   await expect.poll(file, { timeout: 15_000, message: 'Backspace on the selected block' }).toBe(NO_BLOCK);
   await undo();
-  await expect.poll(file, { timeout: 15_000, message: 'one undo returns the block' }).toBe(FENCES);
+  await expect.poll(file, { timeout: 15_000, message: 'one undo returns the block' }).toBe(PLAIN_FENCES);
   // An unpaired fence is plain text: a click puts a caret and selects nothing.
   await line(':::note').click();
   expect(await selected(), 'an unpaired fence selects nothing').toBe('');
@@ -1060,9 +1071,10 @@ test.describe('a phone', () => {
     await editor.evaluate(() => document.documentElement.style.removeProperty('--moss-editor-font-scale'));
     expect(readFileSync(join(serve.site, 'margin.md'), 'utf8'), 'a tap on a tile writes nothing').toBe(before);
     expect(await editor.locator('[role="menu"]').count()).toBe(0);
-    await line(':::grid').locator('.cm-hang').tap();
+    // A block without options: a tap selects it (a grid's ::: opens its options instead).
+    await line('::::buttons').locator('.cm-hang').tap();
     expect(await editor.evaluate(() => getSelection()?.toString()), 'a tap on the opening fence selects the block').toContain('Deep text.');
-    expect(await editor.evaluate(() => getSelection()?.toString().startsWith(':::grid'))).toBe(true);
+    expect(await editor.evaluate(() => getSelection()?.toString().startsWith('::::buttons'))).toBe(true);
     expect(await editor.evaluate(() => document.querySelector('.cm-scroller')!.scrollWidth <= document.querySelector('.cm-scroller')!.clientWidth + 1), 'no horizontal scroll').toBe(true);
   });
   test('the insert menu is a sheet along the bottom, its line above it, and a tapped row writes its block', async ({ page }) => {
