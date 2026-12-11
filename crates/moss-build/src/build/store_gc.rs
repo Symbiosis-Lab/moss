@@ -175,8 +175,7 @@ pub struct GenerationWriteLock {
     handle: same_file::Handle,
     path: PathBuf,
     /// This lock created its file, so no earlier copy of this id was left
-    /// unfinished. False when a file was found left behind, or when the
-    /// filesystem cannot lock and nothing can be concluded.
+    /// unfinished. False when a file was found left behind.
     fresh: bool,
 }
 
@@ -186,9 +185,9 @@ enum Take {
     Locked(GenerationWriteLock),
     /// Another handle holds the lock.
     Busy,
-    /// The file exists but this filesystem cannot lock at all; `true` when
-    /// this call created it.
-    Unlockable(GenerationWriteLock, bool),
+    /// The file exists but this filesystem cannot lock at all; the lock is
+    /// `fresh` when this call created it.
+    Unlockable(GenerationWriteLock),
 }
 
 impl GenerationWriteLock {
@@ -196,19 +195,24 @@ impl GenerationWriteLock {
         match Self::take(generations_dir, gen_id, false)? {
             Take::Locked(lock) => Ok(Some(lock)),
             Take::Busy => Ok(None),
-            Take::Unlockable(_, _) => Err(std::io::Error::other("generation identities require a lock")),
+            Take::Unlockable(lock) => {
+                if lock.fresh() {
+                    lock.finish();
+                }
+                Err(std::io::Error::other("generation identities require a lock"))
+            }
         }
     }
 
     /// Take `gen_id`'s write lock for a copy, waiting while anyone else holds
     /// it. If the filesystem cannot lock at all, the file is still created
-    /// and the copy proceeds: GC cannot lock there either, so it keeps the
-    /// directory. Any other lock failure is returned, failing the copy
+    /// and the copy proceeds: GC keeps a directory whose lock file it did not
+    /// create. Any other lock failure is returned, failing the copy
     /// before it starts and leaving `current` where it was.
     pub fn acquire(generations_dir: &Path, gen_id: &str) -> std::io::Result<Self> {
         crate::build::io_utils::create_output_dir_all(generations_dir)?;
         match Self::take(generations_dir, gen_id, true)? {
-            Take::Locked(lock) | Take::Unlockable(lock, _) => Ok(lock),
+            Take::Locked(lock) | Take::Unlockable(lock) => Ok(lock),
             Take::Busy => Err(std::io::Error::other("generation lock reported busy on a blocking lock")),
         }
     }
@@ -235,7 +239,7 @@ impl GenerationWriteLock {
             let handle = same_file::Handle::from_file(file)?;
             let attempt = || if wait { handle.as_file().lock() } else { handle.as_file().try_lock().map_err(std::io::Error::from) };
             #[cfg(test)]
-            let attempt = || INJECTED_LOCK_ERRORS.with(|q| q.borrow_mut().pop_front()).map_or_else(attempt, Err);
+            let attempt = || crate::infra::folder_lock::injected_lock_error().map_or_else(attempt, Err);
             let locked = loop {
                 match attempt() {
                     // A signal cut a blocking lock short: nothing is held yet.
@@ -246,10 +250,10 @@ impl GenerationWriteLock {
             match locked {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(Take::Busy),
-                Err(e) if wait && !cannot_lock_here(&e) => return Err(e),
+                Err(e) if wait && !crate::infra::folder_lock::cannot_lock_here(&e) => return Err(e),
                 Err(e) => {
                     log::info!("generation {gen_id}: cannot lock {}: {e}", path.display());
-                    return Ok(Take::Unlockable(Self { handle, path, fresh: false }, created));
+                    return Ok(Take::Unlockable(Self { handle, path, fresh: created }));
                 }
             }
             if same_file::Handle::from_path(&path).is_ok_and(|at_path| at_path == handle) {
@@ -306,7 +310,7 @@ impl GenerationWriteLock {
         let lock = match Self::take(generations_dir, &base.id, false) {
             Ok(Take::Locked(lock)) if lock.fresh() => lock,
             // Left behind, a file this call made would mark the base abandoned.
-            Ok(Take::Unlockable(lock, true)) => {
+            Ok(Take::Unlockable(lock)) if lock.fresh() => {
                 lock.finish();
                 return false;
             }
@@ -544,25 +548,8 @@ fn prune_dir(
     Ok(empty)
 }
 
-/// Whether `e` means this filesystem has no working locks at all (a network
-/// share without a lock manager), as opposed to one lock attempt failing.
-/// Only then may a copy run unlocked, because every GC there fails the same
-/// way and keeps the directory. Raw errnos as well as the kind: macOS's
-/// `ENOTSUP` and `ENOLCK` map to no specific `ErrorKind`.
-fn cannot_lock_here(e: &std::io::Error) -> bool {
-    #[cfg(unix)]
-    if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::ENOLCK)) {
-        return true;
-    }
-    e.kind() == std::io::ErrorKind::Unsupported
-}
-
 #[cfg(test)]
 thread_local! {
-    /// Test-only: errors the next lock attempts on this thread return
-    /// instead of locking, in order.
-    pub(crate) static INJECTED_LOCK_ERRORS: std::cell::RefCell<std::collections::VecDeque<std::io::Error>> =
-        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
     /// Test-only: called by [`gc_old_generations`] just before it removes a
     /// directory, with that directory's lock held.
     pub(crate) static BEFORE_GENERATION_REMOVAL: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> =
@@ -636,12 +623,15 @@ pub fn gc_old_generations(
         }
         let lock = match GenerationWriteLock::take(generations_dir, name, false) {
             // Its copy finished between the check above and the lock.
-            Ok(Take::Locked(lock)) if retained && lock.fresh() => {
+            Ok(Take::Locked(lock) | Take::Unlockable(lock)) if retained && lock.fresh() => {
                 lock.finish();
                 continue;
             }
             Ok(Take::Locked(lock)) => lock,
-            Ok(Take::Busy | Take::Unlockable(..)) | Err(_) => continue, // copying, or cannot tell
+            // No lock file was there, so the copy was sealed.
+            // A writer starting this id now races the removal; accepted.
+            Ok(Take::Unlockable(lock)) if lock.fresh() => lock,
+            Ok(Take::Busy | Take::Unlockable(_)) | Err(_) => continue, // copying, or cannot tell
         };
         // Under the lock no copy of this id is running and none can start.
         match std::fs::read_to_string(current_marker) {

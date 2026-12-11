@@ -163,7 +163,7 @@ fn a_generation_promoted_by_another_process_is_kept() {
 }
 
 fn inject_lock_errors(errors: Vec<std::io::Error>) {
-    INJECTED_LOCK_ERRORS.with(|q| *q.borrow_mut() = errors.into());
+    crate::infra::folder_lock::INJECTED_LOCK_ERRORS.with(|q| *q.borrow_mut() = errors.into());
 }
 
 /// A signal interrupting the blocking lock must not let a copy run
@@ -205,6 +205,50 @@ fn a_lock_error_fails_the_copy_unless_the_filesystem_cannot_lock() {
         inject_lock_errors(vec![]);
         assert!(proceeded.is_ok(), "ENOTSUP must count as a filesystem without locks");
     }
+}
+
+/// A filesystem without locks still loses its old generations: a sealed one
+/// has no lock file, so GC knows no copy is running into it.
+#[test]
+fn a_filesystem_without_locks_still_removes_old_generations() {
+    let (_tmp, gens) = make_generations(&["a", "b", "c", "d", "e"]);
+    inject_lock_errors((0..3).map(|_| std::io::Error::from(std::io::ErrorKind::Unsupported)).collect());
+    let result = gc(&gens, &roots_of(&["e"]), 2);
+    inject_lock_errors(vec![]);
+    result.unwrap();
+
+    assert_eq!(surviving(&gens), vec!["d", "e"]);
+    for name in ["a", "b", "c", "d", "e"] {
+        assert!(std::fs::symlink_metadata(write_lock_path(&gens, name)).is_err(), "{name} must be left without a lock file");
+    }
+}
+
+/// Without locks, a generation whose lock file was already there is one a
+/// copy is writing (or abandoned): GC cannot tell which, so it stays.
+#[test]
+fn a_filesystem_without_locks_keeps_a_generation_being_copied() {
+    let (_tmp, gens) = make_generations(&["a", "b"]);
+    std::fs::write(write_lock_path(&gens, "a"), b"").unwrap();
+    inject_lock_errors((0..2).map(|_| std::io::Error::from(std::io::ErrorKind::Unsupported)).collect());
+    let result = gc(&gens, &HashSet::new(), 0);
+    inject_lock_errors(vec![]);
+    result.unwrap();
+
+    assert_eq!(surviving(&gens), vec!["a"]);
+    assert!(write_lock_path(&gens, "a").exists(), "the copy's own lock file must stay");
+}
+
+/// Refusing a generation identity where nothing can lock leaves no lock
+/// file behind, which would mark the generation as being copied.
+#[test]
+fn try_acquire_without_locks_leaves_no_lock_file() {
+    let (_tmp, gens) = make_generations(&["g"]);
+    inject_lock_errors(vec![std::io::Error::from(std::io::ErrorKind::Unsupported)]);
+    let result = GenerationWriteLock::try_acquire(&gens, "g");
+    inject_lock_errors(vec![]);
+
+    assert!(result.is_err());
+    assert!(std::fs::symlink_metadata(write_lock_path(&gens, "g")).is_err());
 }
 
 #[test]
