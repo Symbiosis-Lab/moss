@@ -443,7 +443,7 @@ pub fn site_pages(texts: &HashMap<String, String>, bundle: &super::SiteBundle, r
     let has_language_trees = content_files().any(|f| crate::home::lang_tree_prefix(f).is_some());
     let home = pages.iter().find(|p| p.url_path == "index.html");
     let site_name = crate::home::site_name(home.and_then(|p| p.source_path.as_deref()), home.map(|p| p.label.as_str()), root_name);
-    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
+    SitePages { paths: paths.into_iter().map(str::to_string).collect(), pages, cascades, site_lang, has_content_folders, has_language_trees, site_name, terms: derived.index, series_position: bundle.series_position.unwrap_or(true) }
 }
 
 /// Each page's section accent from the `color:` each page declares.
@@ -559,6 +559,8 @@ fn term_facts(fm: &FrontMatter, text: &str, kinds: &[crate::terms::kinds::TermKi
 pub struct SitePages {
     pub paths: Vec<String>,
     pub pages: Vec<PageFacts>,
+    /// Each page's own `cascade:` at the same index, which a preview applies to declared fields.
+    pub cascades: Vec<Option<HashMap<String, serde_yaml::Value>>>,
     pub site_lang: Language,
     pub has_content_folders: bool,
     pub has_language_trees: bool,

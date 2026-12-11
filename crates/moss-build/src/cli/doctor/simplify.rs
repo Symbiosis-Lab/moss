@@ -199,7 +199,7 @@ fn restated_defaults(config: &ConfigFile) -> Vec<Finding> {
 fn repeated_values(pages: &[Page], declared: &[moss_core::fields::FieldDecl]) -> Vec<Finding> {
     use moss_core::schema::PagePosition;
     let cascades = |key: &str| {
-        crate::build::scan::cascade::CASCADE_KEYS.contains(&key) || declared.iter().any(|d| d.name == key && d.kind != moss_core::fields::FieldKind::Group)
+        moss_core::fields::cascade::CASCADE_KEYS.contains(&key) || declared.iter().any(|d| d.name == key && d.kind != moss_core::fields::FieldKind::Group)
     };
     let mut keys: Vec<&String> = pages.iter().flat_map(|p| p.front.keys()).filter(|k| cascades(k)).collect();
     keys.sort();

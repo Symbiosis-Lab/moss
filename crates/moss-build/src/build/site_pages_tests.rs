@@ -25,6 +25,8 @@ pub(crate) struct Captured {
     pub term_cards: TermCards,
     /// Each page's card extras, kicker and field actions by source path.
     pub card_fields: BTreeMap<String, CardFields>,
+    /// Each page's declared fields by source path, after the folders' cascades.
+    pub declared: BTreeMap<String, BTreeMap<String, moss_core::fields::TypedValue>>,
 }
 
 pub(crate) type CardFields = (Option<String>, Option<String>, Vec<(moss_core::page::card::CardAction, Option<String>)>);
@@ -93,7 +95,8 @@ pub(crate) fn record(
         covers,
     };
     let card_fields = docs.iter().filter_map(|d| Some((d.source_path.clone()?, (d.card_extras.clone(), d.card_kicker.clone(), d.card_actions.clone())))).collect();
-    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines, term_cards, card_fields };
+    let declared = docs.iter().filter_map(|d| Some((d.source_path.clone()?, d.declared.clone()))).collect();
+    let captured = Captured { root_name: root.name().to_string(), pages, listings, cards, has_language_trees: project.has_language_trees, kinds: terms.kinds().to_vec(), lines, term_cards, card_fields, declared };
     if let Ok(mut all) = CAPTURED.lock() {
         all.push((root.path().to_path_buf(), captured));
     }
@@ -440,5 +443,40 @@ fn core_draws_a_pages_card_fields_as_the_build_does() {
     assert!(html.contains(&format!("href=\"{}\"", action.href)) && html.contains("Tickets"), "no action link: {html}");
     assert_eq!(until.as_deref(), Some("2026-12-01"));
     assert_eq!(captured.card_fields["projects/b.md"].1, None);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A page's declared fields, with every folder's cascade applied, are the same in the build and in the preview.
+#[test]
+fn core_gives_a_page_the_declared_fields_the_build_does_through_nested_cascades() {
+    let folder = std::env::temp_dir().join(format!("moss_site_pages_declared_cascade_{}", std::process::id()));
+    let write = |rel: &str, text: &str| {
+        let path = folder.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\n\n[fields.kind]\ntype = \"choice\"\nof = { Study = \"A study\", Essay = \"An essay\" }\n\n[fields.holder]\ntype = \"text\"\n\n[fields.size]\ntype = \"number\"\n");
+    write("index.md", "---\ntitle: Home\ncascade:\n  holder: Root Archive\n---\n");
+    write("projects/index.md", "---\ntitle: Projects\ncascade:\n  kind: Study\n  size: wide\n---\n");
+    write("projects/deep/index.md", "---\ntitle: Deep\ncascade:\n  kind: Essay\n  size: 4\n---\n");
+    write("projects/a.md", "---\ntitle: A\ndate: 2026-01-05\n---\nBody.\n");
+    write("projects/e.md", "---\ntitle: E\ndate: 2026-01-04\nholder:\n---\nBody.\n");
+    write("projects/deep/b.md", "---\ntitle: B\ndate: 2026-01-03\n---\nBody.\n");
+    write("projects/deep/c.md", "---\ntitle: C\ndate: 2026-01-02\nkind: Study\n---\nBody.\n");
+    write("projects/deep/d.md", "---\ntitle: D\ndate: 2026-01-01\nkind:\n---\nBody.\n");
+    build(&folder);
+    let root = crate::vault_root::VaultRoot::resolve(&folder);
+    let captured = take(root.path()).expect("the build captured the site");
+    let (texts, bundle) = core_bundle(&folder);
+    let site = moss_core::page::site_page::site_pages(&texts, &bundle, &captured.root_name);
+    let decls = bundle.inputs().field_decls;
+    for (path, built) in &captured.declared {
+        let previewed = site.declared_fields(path, &texts, &decls).expect("a page the preview knows");
+        assert_eq!(&previewed, built, "{path}: the preview's declared fields differ from the build's");
+    }
+    let kind = |path: &str| captured.declared[path].get("kind").map(|v| format!("{v:?}"));
+    assert!(kind("projects/a.md").is_some_and(|k| k.contains("Study")) && kind("projects/deep/b.md").is_some_and(|k| k.contains("Essay")), "the fixture must cascade: {:?}", captured.declared);
+    assert!(kind("projects/deep/c.md").is_some_and(|k| k.contains("Study")) && kind("projects/deep/d.md").is_none(), "own value and written blank win");
+    assert!(!captured.declared["projects/a.md"].contains_key("size") && !captured.declared["projects/e.md"].contains_key("holder"), "a bad cascaded value and a blank are not declared");
     let _ = std::fs::remove_dir_all(&folder);
 }
