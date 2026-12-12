@@ -75,11 +75,11 @@ function setMobileMenuOpen(open: boolean, returnFocus = false): void {
   }
 }
 
-/** Top edge of the sheet: the nav's lower edge, never above the viewport. In
- *  the returning row the header's own box is out of the window. */
+/** Top edge of the sheet, never above the viewport: the header's foot, or the
+ *  row's once it returns, since the header's own box is then out of the window. */
 function placeMobileMenu(navLinks: HTMLElement): void {
-  const nav = navLinks.closest(".main-nav");
-  if (nav) navLinks.style.top = `${Math.max(0, nav.getBoundingClientRect().bottom)}px`;
+  const edge = navLinks.closest("header[data-row]") ? navLinks.closest(".main-nav") : navLinks.closest("header");
+  if (edge) navLinks.style.top = `${Math.max(0, edge.getBoundingClientRect().bottom)}px`;
 }
 
 function toggleMobileMenu(): void {

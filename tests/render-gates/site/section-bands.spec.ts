@@ -210,7 +210,7 @@ test('the endnotes after three sections are not a section a theme paints', async
 const PINNED = `http://localhost:${gatePort('section-bands:pinned')}`;
 test('1280px: the controls stand on the title line of a sectioned page as on the plain one', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const titleLine = () => page.evaluate(() => document.body.style.getPropertyValue('--moss-nav-title-line'));
+  const titleLine = () => page.evaluate(() => document.querySelector<HTMLElement>('body > header')!.style.getPropertyValue('--moss-nav-title-line'));
   await page.goto(`${PINNED}/plain/`);
   await expect.poll(titleLine, { message: 'the plain page places its controls on the title line' }).not.toBe('');
   const plain = parseFloat(await titleLine());
