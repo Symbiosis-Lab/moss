@@ -222,6 +222,22 @@ describe("the contents button while the ruler is up", () => {
   });
 });
 
+test("a morph to a header that stays leaves no progress written on the fill", () => {
+  header().insertAdjacentHTML(
+    "beforeend",
+    `<div class="moss-nav-island-progress"><div class="moss-nav-island-progress-fill"></div></div>`,
+  );
+  const fill = header().querySelector<HTMLElement>(".moss-nav-island-progress-fill")!;
+  document.body.style.writingMode = "horizontal-tb";
+  document.body.dataset.headerScroll = "hide";
+  initHeaderRow();
+  expect(fill.style.inlineSize).not.toBe("");
+
+  delete document.body.dataset.headerScroll;
+  initHeaderRow();
+  expect(fill.style.inlineSize).toBe("");
+});
+
 describe("one pass per frame", () => {
   afterEach(() => vi.restoreAllMocks());
 

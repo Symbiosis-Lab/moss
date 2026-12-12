@@ -224,6 +224,7 @@ export function initHeaderRow(): void {
       header.style.removeProperty(name);
     }
     document.body.style.removeProperty("--moss-nav-controls");
+    fill?.style.removeProperty("inline-size");
   });
 }
 
