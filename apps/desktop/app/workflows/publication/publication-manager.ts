@@ -651,6 +651,8 @@ export class PublicationManager {
       return;
     }
     const { ask, second } = this.markOf(platform);
+    // Only a channel that is on wears this mark, so the click is a turn-off, which never asks.
+    if (ask?.about === 'signed-out' && !ask.failed) return this.turn(platform, false);
     if (ask) {
       void this.ask(platform, ask);
     } else if (second && platform === 'website') {
@@ -663,6 +665,14 @@ export class PublicationManager {
     } else {
       this.turn(platform, !this.state[platform]);
     }
+  }
+
+  /** Turning a channel on while nobody is signed in to it asks to sign in, the one moment the sign-in matters. */
+  private async askToSignIn(platform: string, source: string | null): Promise<void> {
+    if (!this.rows.get(platform)?.login_capable || !(await this.accountOut(platform))) return;
+    if (source !== this.currentSourcePath || !this.isEnabled(platform)) return;
+    this.signedOut.set(platform, true);
+    await this.ask(platform, { about: 'signed-out', failed: false });
   }
 
   /** Signing in can finish after an OFF click or a page switch. Only this enable
@@ -730,6 +740,7 @@ export class PublicationManager {
   private turn(platform: string, newState: boolean): void {
     if (this.isCopyChannel(platform)) {
       void this.choices.toggle(platform, newState);
+      if (newState) void this.askToSignIn(platform, this.currentSourcePath);
       return;
     }
     this.state[platform] = newState;
@@ -840,15 +851,9 @@ export class PublicationManager {
   private async armEmailIconForCurrentArticle(value: boolean): Promise<void> {
     if (!this.folderPath || !this.currentSourcePath) return;
     try {
-      const res = await commands.getArticleEmailDefaults(
-        this.folderPath,
-        this.currentSourcePath,
-      );
-      if (res.status === 'ok' && res.data.article_path) {
-        setEmailIconState(res.data.article_path, value);
-      }
+      const res = await commands.getArticleEmailDefaults(this.folderPath, this.currentSourcePath);
+      if (res.status === 'ok' && res.data.article_path) setEmailIconState(res.data.article_path, value);
     } catch (e) {
-      /* non-fatal — leave the per-article map untouched */
       console.warn(`[publication] armEmailIconForCurrentArticle failed (non-fatal): ${e}`);
     }
   }
@@ -1295,13 +1300,6 @@ export class PublicationManager {
     this.unsubscribeEmailSubscribersChanged = null;
     this.unsubscribeEmailSendResult?.();
     this.unsubscribeEmailSendResult = null;
-  }
-
-  /**
-   * Check if currently viewing an article that can be syndicated
-   */
-  isViewingArticle(): boolean {
-    return this.isOnArticle;
   }
 
 }

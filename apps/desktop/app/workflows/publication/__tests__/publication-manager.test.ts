@@ -968,16 +968,45 @@ describe("PublicationManager", () => {
         await shows(undefined);
       });
 
-      test("signed out, a copy that is due turns amber, and green after the sign-in, sending nothing", async () => {
+      test("signed out, a copy that is due turns amber; turning it off never asks, turning it on asks to sign in, sending nothing", async () => {
         account = { state: 'signed-out', name: null };
         state.rest = { at: 'goes', second: false };
         onPost();
         await shows('bang');
         expect(sent.at(-1)).toMatchObject({ enabledPlatforms: ['website'], byName: true });
         button().click();
+        await vi.waitFor(() => expect(state.on).toBe(false));
+        await shows(undefined);
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        button().click();
         await pick('Sign in');
         await shows('dot');
+        expect(state.on).toBe(true);
         expect(now.sendOnly).not.toHaveBeenCalled();
+      });
+
+      test.each(['matters', 'substack', 'xcom', 'bluesky', 'threads', 'mastodon'])("%s, signed out: turning it off never asks, turning it on asks to sign in", async (channel) => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { at: 'goes', second: false };
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+          if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: channel, login_capable: true }]);
+          if (cmd === 'read_post_channels') return Promise.resolve([{ channel, origin: 'post', ...state }]);
+          if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return Promise.resolve([{ channel, origin: 'post', ...state }]); }
+          return base(cmd, args);
+        });
+        await manager.reloadPlugins();
+        onPost();
+        const own = () => document.querySelector<HTMLButtonElement>(`.moss-syndication-button[data-platform="${channel}"]`)!;
+        await vi.waitFor(() => expect(own().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape).toBe('bang'));
+        own().click();
+        await vi.waitFor(() => expect(state.on).toBe(false));
+        await new Promise((done) => setTimeout(done));
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+        own().click();
+        await pick('Sign in');
+        await vi.waitFor(() => expect(callsOf('connect_account')).toHaveLength(1));
+        expect(state.on).toBe(true);
       });
 
       test("a copy refused for want of the sign-in goes out after it", async () => {
