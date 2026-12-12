@@ -64,10 +64,6 @@ permissions:
 
 env:
   APP: crates/moss-desktop
-  # The updater key installed apps trust, which must sign this release
-  # (scripts/sign-update.sh checks). It is the previous release's
-  # plugins.updater.pubkey, not necessarily the one in tauri.conf.json now.
-  UPDATER_KEY_ID: 78A8A7FB6895BF72
 
 jobs:
   # Decides once what this run is, so a bad version or tag fails in seconds
@@ -84,6 +80,10 @@ jobs:
       prerelease: ${{ steps.kind.outputs.prerelease }}
       dry_run: ${{ steps.kind.outputs.dry_run }}
       tauri_cli: ${{ steps.kind.outputs.tauri_cli }}
+      last_release: ${{ steps.keys.outputs.last_release }}
+      trusted_pubkey: ${{ steps.keys.outputs.trusted_pubkey }}
+      trusted_key_id: ${{ steps.keys.outputs.trusted_key_id }}
+      next_key_id: ${{ steps.keys.outputs.next_key_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -122,6 +122,39 @@ jobs:
             echo "prerelease=$PRERELEASE"
             echo "dry_run=${DRY_RUN:-false}"
             echo "tauri_cli=$TAURI_CLI"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # Installed apps accept only updates signed with the key in the
+      # tauri.conf.json they shipped with: the last published release's, not
+      # necessarily the one here (the key the release after this signs with).
+      - name: The updater key installed apps trust
+        id: keys
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The one published release whose tag has no desktop config, and the
+          # key its apps trust (78A8A7FB6895BF72). Delete once a release with
+          # the config is published.
+          UNTRACKED_RELEASE: v0.15.32
+          UNTRACKED_RELEASE_PUBKEY: dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK
+        run: |
+          set -euo pipefail
+          # The id minisign prints: bytes 2-9 of the key line as a little-endian u64.
+          key_id() { printf '%s' "$1" | base64 -d | sed -n 2p | base64 -d | od -An -v -tx8 -j2 -N8 | tr -d ' \n' | tr a-f A-F; }
+          LAST=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          CONF="$LAST:$APP/tauri.conf.json"
+          if git cat-file -e "$CONF" 2>/dev/null; then
+            TRUSTED=$(git show "$CONF" | jq -er .plugins.updater.pubkey)
+          elif [ "$LAST" = "$UNTRACKED_RELEASE" ]; then
+            TRUSTED=$UNTRACKED_RELEASE_PUBKEY
+          else
+            echo "::error::$CONF is missing: cannot tell which updater key installed apps trust"; exit 1
+          fi
+          NEXT=$(jq -er .plugins.updater.pubkey "$APP/tauri.conf.json")
+          {
+            echo "last_release=$LAST"
+            echo "trusted_pubkey=$TRUSTED"
+            echo "trusted_key_id=$(key_id "$TRUSTED")"
+            echo "next_key_id=$(key_id "$NEXT")"
           } | tee -a "$GITHUB_OUTPUT"
 
       # Every route this release newly calls must already answer on production.
@@ -404,6 +437,7 @@ jobs:
       - name: Make and sign the update bundles
         env:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: |
           set -euo pipefail
           APP_PATH=$(find "$APP_DIR" -maxdepth 1 -name "*.app" -type d | head -1)
@@ -539,15 +573,17 @@ jobs:
       - name: Sign the update artifacts
         env:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: bash scripts/sign-update.sh target/release-optimized/bundle/deb/moss_*_amd64.deb target/release-optimized/bundle/appimage/moss_*_amd64.AppImage
 
       # tauri.conf.json's pubkey is the key the next releases sign with, and an
       # app built from this one trusts only it. Proves its secret signs before
-      # any app ships trusting it. Goes when UPDATER_KEY_ID becomes that key.
+      # any app ships trusting it; runs only while that key is not yet trusted.
       - name: Prove the next updater key signs
+        if: needs.prepare.outputs.next_key_id != needs.prepare.outputs.trusted_key_id
         env:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_NEXT_KEY_BASE64 }}
-          UPDATER_KEY_ID: 5951B58424939C3D
+          UPDATER_KEY_ID: ${{ needs.prepare.outputs.next_key_id }}
         run: |
           printf 'next updater key probe\n' > "$RUNNER_TEMP/next-key-probe"
           bash scripts/sign-update.sh "$RUNNER_TEMP/next-key-probe"
@@ -683,6 +719,7 @@ jobs:
         shell: bash
         env:
           TAURI_SIGNING_PRIVATE_KEY_BASE64: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_BASE64 }}
+          UPDATER_KEY_ID: ${{ needs.prepare.outputs.trusted_key_id }}
         run: bash scripts/sign-update.sh target/release-optimized/bundle/nsis/moss_*_x64-setup.exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -796,10 +833,6 @@ jobs:
                 "linux-x86_64-deb": {signature: $sig_deb, url: $url_deb},
                 "linux-x86_64-appimage": {signature: $sig_appimage, url: $url_appimage}
               }}' > "$RUNNER_TEMP/latest.json"
-          # Every URL must name a staged file, or an app is offered a 404.
-          jq -r '.platforms[].url' "$RUNNER_TEMP/latest.json" | while read -r URL; do
-            [ -f "release/${URL##*/}" ] || { echo "::error::latest.json names ${URL##*/}, which is not staged"; exit 1; }
-          done
           cat "$RUNNER_TEMP/latest.json"
           # A candidate's manifest proves its signatures but is never
           # published: installed apps must not be offered it.
@@ -808,6 +841,18 @@ jobs:
           else
             cp "$RUNNER_TEMP/latest.json" release/latest.json
           fi
+
+      # Also fails on a URL naming an unstaged file or a version not above the
+      # last release.
+      - name: Check the update files against the key installed apps trust
+        env:
+          TRUSTED_PUBKEY: ${{ needs.prepare.outputs.trusted_pubkey }}
+          LAST_RELEASE: ${{ needs.prepare.outputs.last_release }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/latest.json" ]; then echo "unsigned dry run: nothing to check"; exit 0; fi
+          command -v minisign >/dev/null || { sudo apt-get update -q && sudo apt-get install -y minisign; }
+          scripts/verify-update-manifest.sh "$RUNNER_TEMP/latest.json" release "$TRUSTED_PUBKEY" "$LAST_RELEASE"
 
       # Over the files a person or script downloads, by bare name, so
       # `shasum -a 256 -c SHA256SUMS` works from any folder holding them. The CLI
