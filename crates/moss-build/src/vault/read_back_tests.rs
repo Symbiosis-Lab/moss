@@ -493,6 +493,23 @@ async fn a_second_entry_with_the_same_key_gets_no_page() {
 }
 
 #[tokio::test]
+async fn a_key_written_as_its_question_names_the_page_and_refuses_the_same_entry() {
+    let dir = melden_site("[forms.melden]\nkey = [\"Organisation\", \"Quelle *\"]\n");
+    pull_melden(&dir, vec![melden_entry(1, "Haus A", "example.org/a", "x"), melden_entry(2, "Haus A", "example.org/a", "again")]).await;
+    assert_eq!(md_files(&dir.path().join("Inbox")), ["2023-11-14-haus-a-example.org-a.md"]);
+}
+
+/// A question with a letter outside ASCII has no ASCII name that matches its stored one.
+#[tokio::test]
+async fn a_key_written_as_a_question_outside_ascii_refuses_the_same_entry() {
+    let dir = melden_site("[forms.melden]\nkey = [\"Straße *\"]\n");
+    fs::write(dir.path().join("index.md"), ":::form {#melden}\n- Straße *\n- Was\n:::\n").unwrap();
+    let entry = |seq: u64, was: &str| json!({"seq": seq, "form": "melden", "page": "/", "receivedAt": 1700000000, "fields": ["straße", "was"], "answers": {"straße": "Hauptstraße 1", "was": was}});
+    pull_melden(&dir, vec![entry(1, "x"), entry(2, "again")]).await;
+    assert_eq!(md_files(&dir.path().join("Inbox")).len(), 1);
+}
+
+#[tokio::test]
 async fn the_first_pull_declares_the_inbox_and_makes_its_folders() {
     let dir = melden_site(TITLED);
     pull_melden(&dir, vec![melden_entry(1, "Haus A", "a", "x")]).await;

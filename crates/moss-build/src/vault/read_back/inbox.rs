@@ -50,23 +50,27 @@ pub(super) fn file_entries(root: &Path) -> Result<(), String> {
 }
 
 fn file_past(root: &Path, records: &[Value], filed: u64, done: &mut u64) -> Result<(), String> {
+    if !records.iter().any(|r| key_of(r, "seq").is_some_and(|seq| seq > filed)) {
+        return Ok(());
+    }
     let mut decls = declared(root);
-    let mut forms: Option<Vec<(String, FormShortcode)>> = None;
+    let forms = declared_request_forms(root);
     let mut keys: BTreeMap<&str, BTreeSet<Vec<String>>> = BTreeMap::new();
     let mut folders: BTreeMap<&str, Folders> = BTreeMap::new();
     for record in records {
         let (Some(form), Some(seq)) = (record["form"].as_str(), key_of(record, "seq")) else { continue };
         let decl = decls.iter().find(|d| d.name == form).cloned().unwrap_or_else(|| FormDecl { name: form.to_string(), ..FormDecl::default() });
-        let key: Vec<String> = decl.key.iter().map(|f| normalized(&picks(answer(&record["answers"], f)).join(" "))).collect();
+        let shortcode = forms.iter().find(|(name, _)| name == form).map(|(_, s)| s);
+        let column = |w: &'_ str| shortcode.and_then(|s| s.field(w)).map_or(w.to_string(), |f| f.name.clone());
+        let key: Vec<String> = decl.key.iter().map(|w| normalized(&picks(answer(&record["answers"], &column(w))).join(" "))).collect();
         let refused = key.iter().any(|k| !k.is_empty()) && !keys.entry(form).or_default().insert(key);
         if seq <= filed {
             continue;
         }
-        let forms = forms.get_or_insert_with(|| declared_request_forms(root));
-        match forms.iter().find(|(name, _)| name == form) {
+        match shortcode {
             _ if refused => {}
             None => log::warn!(target: "deploy", "form entry {seq}: no `:::form {{#{form}}}` in the site's pages, so it has no page; it stays in the log"),
-            Some((_, shortcode)) => {
+            Some(shortcode) => {
                 if !folders.contains_key(form) {
                     let made = ensure_folders(root, &decl, &mut decls)?;
                     folders.insert(form, made);
@@ -149,7 +153,7 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
     let areas: Vec<&FormField> = form.fields.iter().filter(|f| f.kind == FieldKind::Textarea).collect();
     let body_field = if let [only] = areas[..] { Some(only.name.as_str()) } else { None };
     // Contact details never name or title the page: a published page's address and heading would carry them.
-    let nameable = |name: &&str| form.fields.iter().any(|f| f.name == *name && !matches!(f.kind, FieldKind::Email | FieldKind::Tel));
+    let named = |written: &str| form.field(written).filter(|f| !matches!(f.kind, FieldKind::Email | FieldKind::Tel)).map(|f| f.name.as_str());
     let mut page = String::from("---\n");
     for field in &form.fields {
         // These keys are the page's own.
@@ -166,7 +170,7 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
         page.push_str(&format!("{}: {shown}\n", field.name));
     }
     // The field that names the file titles the page too, unless the form has its own `title`.
-    let titled = decl.title.as_deref().filter(|f| nameable(f) && !form.fields.iter().any(|x| x.name == "title"));
+    let titled = decl.title.as_deref().and_then(named).filter(|_| !form.fields.iter().any(|x| x.name == "title"));
     if let Some(text) = titled.map(value).filter(|v| !v.trim().is_empty()) {
         page.push_str(&format!("title: {}\n", serde_json::to_string(&text_safe(&text)).unwrap_or_default()));
     }
@@ -185,7 +189,7 @@ fn render(form: &FormShortcode, decl: &FormDecl, record: &Value, seq: u64, held:
         None => decl.key.iter().map(String::as_str).collect(),
     }
     .into_iter()
-    .filter(nameable)
+    .filter_map(named)
     .collect();
     let from = wanted.iter().map(|f| value(f)).collect::<Vec<_>>().join(" ");
     let slug = if from.chars().any(char::is_alphanumeric) { moss_core::slug::generate_slug(&from).chars().take(60).collect::<String>().trim_end_matches('-').to_string() } else { format!("entry-{seq}") };

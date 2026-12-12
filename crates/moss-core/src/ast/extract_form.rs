@@ -111,6 +111,12 @@ impl FormShortcode {
             FormAction::Subscribe { .. } => None,
         }
     }
+
+    /// The field a site's settings mean by `written`: its name, or the question it was written as.
+    pub fn field(&self, written: &str) -> Option<&FormField> {
+        let derived = derive_name(written);
+        self.fields.iter().find(|f| f.name == written).or_else(|| self.fields.iter().find(|f| f.name == derived))
+    }
 }
 
 /// A lowercase letter of any script, then up to 39 lowercase letters, digits
