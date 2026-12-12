@@ -271,7 +271,10 @@ fn generation(dir: &std::path::Path, files: &[(&str, &[u8])], links: &[(&str, &s
     for (p, target) in links {
         pending.register_hashed(&ServedPath::from_source(p).unwrap(), &crate::types::content::symlink_entry(target), HashBucket::Files);
     }
+    pending.record_gates(files.iter().filter(|(p, _)| p.starts_with("_gated/")).map(|(p, _)| (p.to_string(), "subscribers".to_string())).collect());
     let sealed = pending.seal();
+    std::fs::create_dir_all(MossPaths::new(dir).generations_dir()).unwrap();
+    sealed.write_publish_view(&MossPaths::new(dir).generations_dir()).unwrap();
     let gen_dir = MossPaths::new(dir).generation_dir(sealed.generation_id());
     for (p, bytes) in files {
         let at = gen_dir.join(p);
@@ -378,7 +381,7 @@ async fn the_manifest_names_each_gated_file_with_its_policy_and_the_gated_bytes_
     assert_published(&result, &seen);
     let manifest = manifest_part(seen.iter().find(|r| is_open(r)).unwrap());
     let files: std::collections::HashMap<String, String> = serde_json::from_value(manifest["files"].clone()).unwrap();
-    assert_eq!(manifest["gated"], serde_json::json!(crate::build::emit::members::gated_entries(&files, &Default::default())));
+    assert_eq!(manifest["gated"], serde_json::json!({ "_gated/map/rows.csv": { "access": "subscribers", "fallback": "unauthorized" } }));
     assert!(manifest["gated"].to_string().contains("_gated/map/rows.csv"), "got {manifest}");
 }
 

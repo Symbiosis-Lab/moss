@@ -2583,9 +2583,7 @@ pub fn generate_blocking_content_for_build(
         gates.extend(gate.map(|gate| (path.as_str().to_string(), gate.to_string())));
         pending.register_unwritten_page(&path, html);
     }
-    if !gates.is_empty() {
-        pending.extend_service_files(crate::build::emit::members::GATES_KEY, serde_json::json!(gates));
-    }
+    pending.record_gates(gates);
 
     // All asset copying (images, other files, static dirs, colocated assets) is
     // deferred to the background phase. The guiding principle: "every source file

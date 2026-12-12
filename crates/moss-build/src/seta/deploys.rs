@@ -93,7 +93,7 @@ fn multipart(parts: &[(&str, &str, &[u8])]) -> (String, Vec<u8>) {
 fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, allow_removal: bool, base: Option<&PublishedSnapshot>, embeddable_on: &[String], gates: &crate::build::emit::members::Gates) -> Result<Vec<u8>, SetaError> {
     let by_entry: HashMap<&str, u64> = files.iter().filter_map(|(path, entry)| Some((entry.as_str(), *sizes.get(path)?))).collect();
     let mut json = serde_json::json!({ "files": files, "sizes": by_entry, "embeddable_on": embeddable_on });
-    let gated = crate::build::emit::members::gated_entries(files, gates);
+    let gated = crate::build::emit::members::gated_entries(files, gates).map_err(SetaError::Io)?;
     if !gated.is_empty() {
         json["gated"] = serde_json::json!(gated);
     }

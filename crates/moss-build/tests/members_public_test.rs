@@ -67,7 +67,7 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
     assert!(site.html("_gated/no-preview/index.html").contains(SECRET));
     assert!(!site.output("_gated/paid").exists());
     let manifest = manifest_of(&site);
-    let gated = moss_build::build::emit::members::gated_entries(&manifest, &Default::default());
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &gates_of(&site)).unwrap();
     assert_eq!(
         serde_json::to_value(gated.get("_gated/members/index.html")).unwrap(),
         serde_json::json!({ "access": "subscribers", "fallback": "projection" })
@@ -437,6 +437,11 @@ fn manifest_of(site: &site::Site) -> std::collections::HashMap<String, String> {
     hashes["files"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect()
 }
 
+fn gates_of(site: &site::Site) -> moss_build::build::emit::members::Gates {
+    let mp = MossPaths::new(&site.root);
+    moss_build::build::manifest::gates(&mp.generations_dir(), &mp.current_generation_id().unwrap()).unwrap()
+}
+
 const MAP_SITE: &[(&str, &str)] = &[
     (".moss/config.toml", CONFIG),
     ("index.md", "---\ntitle: Harbour watch\n---\nWelcome.\n"),
@@ -474,7 +479,7 @@ fn a_data_file_under_a_members_cascade_is_published_only_under_the_gated_prefix(
 
     let manifest = manifest_of(&site);
     assert!(!manifest.contains_key("maps/incidents/incidents.csv"));
-    let gated = moss_build::build::emit::members::gated_entries(&manifest, &Default::default());
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &gates_of(&site)).unwrap();
     assert_eq!(
         serde_json::to_value(&gated).unwrap(),
         serde_json::json!({

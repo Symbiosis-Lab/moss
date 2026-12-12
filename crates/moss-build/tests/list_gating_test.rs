@@ -70,6 +70,20 @@ fn service(c: &Cleanup) -> moss_build::build::manifest::ServiceFiles {
     moss_build::build::manifest::service_files(&mp.generations_dir(), &mp.current_generation_id().unwrap())
 }
 
+fn gates_of(c: &Cleanup) -> Result<moss_build::build::emit::members::Gates, String> {
+    let mp = MossPaths::new(&c.0);
+    moss_build::build::manifest::gates(&mp.generations_dir(), &mp.current_generation_id().unwrap())
+}
+
+fn manifest_of(stage: &Path) -> std::collections::HashMap<String, String> {
+    everything_under(stage).into_iter().map(|(p, _)| (p.strip_prefix(stage).unwrap().to_string_lossy().into_owned(), String::new())).collect()
+}
+
+fn gates_record(c: &Cleanup) -> PathBuf {
+    let mp = MossPaths::new(&c.0);
+    mp.generations_dir().join(format!(".{}.gates.json", mp.current_generation_id().unwrap()))
+}
+
 fn everything_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| (e.path().to_path_buf(), fs::read(e.path()).unwrap())).collect()
 }
@@ -91,11 +105,9 @@ fn a_page_for_a_list_publishes_its_rule_its_form_and_its_addresses() {
     let commerce: serde_json::Value = serde_json::from_slice(&fs::read(stage.join("_moss/commerce.json")).unwrap()).unwrap();
     assert_eq!(commerce["forms"]["apply"]["access"], "list:applicants");
     let service = service(&c);
-    assert_eq!(service[".moss-gates.json"]["_gated/apply/index.html"], "list:applicants");
+    assert!(!service.contains_key(".moss-gates.json"), "a gate is not a file sent to the host");
     assert_eq!(service[".moss-lists/applicants.json"], serde_json::json!(["a@example.org", "b@example.org"]));
-    let gated = moss_build::build::emit::members::split_gates(service).1;
-    let manifest: std::collections::HashMap<String, String> = everything_under(&stage).into_iter().map(|(p, _)| (p.strip_prefix(&stage).unwrap().to_string_lossy().into_owned(), String::new())).collect();
-    let entries = serde_json::to_value(moss_build::build::emit::members::gated_entries(&manifest, &gated)).unwrap();
+    let entries = serde_json::to_value(moss_build::build::emit::members::gated_entries(&manifest_of(&stage), &gates_of(&c).unwrap()).unwrap()).unwrap();
     assert_eq!(entries["_gated/apply/index.html"]["access"], "list:applicants");
 }
 
@@ -120,4 +132,15 @@ fn a_page_for_a_list_with_no_file_stops_the_build() {
     let (_c, _stage, result) = build(&[("apply.md", APPLY)], HOSTED);
     let error = result.unwrap_err();
     assert!(error.contains("applicants"), "{error}");
+}
+
+#[test]
+fn a_gated_file_whose_gate_is_lost_is_refused_not_sent_to_subscribers() {
+    let (c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("apply.md", APPLY)], HOSTED);
+    result.unwrap();
+    let manifest = manifest_of(&stage);
+    let lost = moss_build::build::emit::members::gated_entries(&manifest, &Default::default()).unwrap_err();
+    assert!(lost.contains("_gated/apply/index.html"), "{lost}");
+    fs::write(gates_record(&c), "not json").unwrap();
+    assert!(gates_of(&c).is_err(), "a record that will not parse stops the publish");
 }

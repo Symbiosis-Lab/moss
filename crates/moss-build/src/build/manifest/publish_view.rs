@@ -1,7 +1,7 @@
 //! The publish view of a sealed manifest, and three records kept beside each
 //! generation, like the original-identities receipt: which of its files are
 //! built for preview only, the article map of the render that built it, and
-//! what only moss's service is sent.
+//! what only moss's service is sent, and the gate of each gated file.
 //!
 //! The generation directory holds draft pages so the preview can serve them,
 //! so anything that lists or reads that directory directly (a deploy plugin,
@@ -57,6 +57,22 @@ pub type ServiceFiles = std::collections::BTreeMap<String, serde_json::Value>;
 pub fn service_files(generations: &Path, generation: &str) -> ServiceFiles {
     // allow:raw_read regenerable build output under `.moss/build.nosync/`
     std::fs::read(service_path(generations, generation)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
+}
+
+pub(crate) fn gates_path(generations: &Path, generation: &str) -> PathBuf {
+    generations.join(format!(".{generation}.gates.json"))
+}
+
+/// The gate of each gated file `generation` holds. A generation with no gated
+/// file has no record; one that will not read is an error, never "no gates".
+pub fn gates(generations: &Path, generation: &str) -> Result<crate::build::emit::members::Gates, String> {
+    let path = gates_path(generations, generation);
+    // allow:raw_read regenerable build output under `.moss/build.nosync/`
+    match std::fs::read(&path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("The gates of {generation} will not read: {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
+        Err(e) => Err(format!("The gates of {generation} will not read: {e}")),
+    }
 }
 
 impl SiteHashes {
@@ -144,6 +160,11 @@ impl SealedManifest {
         if let Some(service) = &self.service {
             let json = serde_json::to_string(service.as_ref()).map_err(std::io::Error::other)?;
             crate::infra::atomic_write::write_atomic(&service_path(generations, self.generation_id()), &json)
+                .map_err(std::io::Error::other)?;
+        }
+        if !self.gates.is_empty() {
+            let json = serde_json::to_string(&self.gates).map_err(std::io::Error::other)?;
+            crate::infra::atomic_write::write_atomic(&gates_path(generations, self.generation_id()), &json)
                 .map_err(std::io::Error::other)?;
         }
         let Some(articles) = &self.articles else { return Ok(()) };

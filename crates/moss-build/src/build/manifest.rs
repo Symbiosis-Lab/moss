@@ -75,7 +75,7 @@ use std::path::Path;
 
 pub(crate) mod preview_originals;
 pub(crate) mod publish_view;
-pub use publish_view::{last_publish_state, published_article, published_pages, service_files, PublishState, PublishedPages, ServiceFiles};
+pub use publish_view::{last_publish_state, published_article, published_pages, gates, service_files, PublishState, PublishedPages, ServiceFiles};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use publish_view::{hold_back_for_tests, keep_articles_for_tests};
 
@@ -256,6 +256,9 @@ pub struct PendingManifest {
     /// What only moss's service is sent, kept beside the generation and never
     /// in it (`publish_view::service_files`). `None` leaves the record as it is.
     service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
+    /// The gate of each gated file, kept beside the generation like `service`
+    /// (`publish_view::gates`).
+    gates: crate::build::emit::members::Gates,
     /// Output path → how `ship_phase` should resolve these staged bytes, for
     /// entries where a producer already knows more than "read `stage_dir`".
     /// Every entry inserted here is immutable, a [`ShipSource::Cas`] or a
@@ -439,6 +442,7 @@ impl PendingManifest {
             articles: None,
             articles_link: None,
             service: None,
+            gates: Default::default(),
             ship_sources: HashMap::new(),
             unwritten_pages: std::collections::BTreeMap::new(),
             carried_pages: Default::default(),
@@ -502,9 +506,9 @@ impl PendingManifest {
         self.articles_link = link;
     }
 
-    /// Add one more file to the service record `record_service_files` set.
-    pub(crate) fn extend_service_files(&mut self, path: &str, json: serde_json::Value) {
-        std::sync::Arc::make_mut(self.service.get_or_insert_with(Default::default)).insert(path.to_string(), json);
+    /// Record the gate of each gated file, which a publish declares to the host.
+    pub(crate) fn record_gates(&mut self, gates: crate::build::emit::members::Gates) {
+        self.gates = gates;
     }
 
     pub(crate) fn record_service_files(&mut self, files: publish_view::ServiceFiles) {
@@ -1157,6 +1161,7 @@ impl PendingManifest {
             articles: self.articles,
             articles_link: self.articles_link,
             service: self.service,
+            gates: self.gates,
             removed: HashSet::new(),
             ship_sources,
             late: self.late,
@@ -1200,6 +1205,7 @@ pub struct SealedManifest {
     articles: Option<std::sync::Arc<crate::build::scan::article_map::ArticleMap>>,
     articles_link: Option<std::path::PathBuf>,
     service: Option<std::sync::Arc<publish_view::ServiceFiles>>,
+    gates: crate::build::emit::members::Gates,
     /// Output path → how `ship_phase` resolves this entry's bytes. An entry
     /// carries a `Cas` source or a `Fingerprint`, never both — that is a
     /// property of the map itself now, rather than two same-keyed maps kept
@@ -1546,6 +1552,7 @@ impl SealedManifest {
             articles: None,
             articles_link: None,
             service: None,
+            gates: Default::default(),
             removed: HashSet::new(),
             ship_sources: Default::default(),
             late: None,

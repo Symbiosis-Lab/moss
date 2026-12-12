@@ -59,10 +59,6 @@ pub struct GatedEntry {
     pub fallback: Fallback,
 }
 
-/// The service-record key holding each gated file's gate (output path to gate).
-/// It is read by the upload and is never sent as a file.
-pub const GATES_KEY: &str = ".moss-gates.json";
-
 /// The whole source of a members page for `gate`: a page for a list ends with
 /// a small sign-out button, since its readers signed in to see it.
 pub fn with_sign_out<'a>(source: &'a str, gate: moss_core::frontmatter::members::Gate, lang: crate::i18n::Language) -> std::borrow::Cow<'a, str> {
@@ -77,13 +73,6 @@ pub fn with_sign_out<'a>(source: &'a str, gate: moss_core::frontmatter::members:
 
 /// The gate of every gated file, by its output path.
 pub type Gates = BTreeMap<String, String>;
-
-/// `service` with the gates taken out of it: what the upload sends as files,
-/// and the gates the manifest declares.
-pub fn split_gates(mut service: crate::build::manifest::ServiceFiles) -> (crate::build::manifest::ServiceFiles, Gates) {
-    let gates = service.remove(GATES_KEY).and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
-    (service, gates)
-}
 
 /// The gates of the data files `files` holds that sit under a rule, by output
 /// path: the same address the file is written at.
@@ -107,13 +96,13 @@ pub fn gated_address(path: &str) -> Option<&str> {
 
 /// The policy of every gated file in `files` (output path to manifest entry),
 /// keyed by the file's own path. The fallback is read from the files: a gated
-/// file whose address also holds a public file falls back to it.
-pub fn gated_entries(files: &HashMap<String, String>, gates: &Gates) -> BTreeMap<String, GatedEntry> {
-    files.keys().filter_map(|path| {
-        let address = gated_address(path)?;
+/// file whose address also holds a public file falls back to it. A gated file
+/// with no gate is an error: guessing one could widen its audience.
+pub fn gated_entries(files: &HashMap<String, String>, gates: &Gates) -> Result<BTreeMap<String, GatedEntry>, String> {
+    files.keys().filter_map(|path| Some((path, gated_address(path)?))).map(|(path, address)| {
         let fallback = if files.contains_key(address) { Fallback::Projection } else { Fallback::Unauthorized };
-        let access = gates.get(path).cloned().unwrap_or_else(|| "subscribers".to_string());
-        Some((path.clone(), GatedEntry { access, fallback }))
+        let access = gates.get(path).cloned().ok_or_else(|| format!("{path} is members-only but no record says for whom, so it was not published"))?;
+        Ok((path.clone(), GatedEntry { access, fallback }))
     }).collect()
 }
 
@@ -147,7 +136,8 @@ mod tests {
     #[test]
     fn the_upload_manifest_names_each_gated_file_with_its_access_and_fallback() {
         let files = files(&["index.html", "post/index.html", "_gated/post/index.html", "_gated/map/detail/incidents.csv"]);
-        let gated = gated_entries(&files, &Gates::new());
+        let gates = Gates::from(["_gated/post/index.html", "_gated/map/detail/incidents.csv"].map(|p| (p.to_string(), "subscribers".to_string())));
+        let gated = gated_entries(&files, &gates).unwrap();
         assert_eq!(
             serde_json::to_value(&gated).unwrap(),
             serde_json::json!({
@@ -158,10 +148,12 @@ mod tests {
     }
 
     #[test]
-    fn a_gate_names_a_list_for_its_file_and_the_rest_default_to_subscribers() {
+    fn a_gate_names_a_list_for_its_file_and_a_file_without_one_is_refused() {
         let files = files(&["_gated/a/index.html", "_gated/b/index.html"]);
-        let gates = Gates::from([("_gated/a/index.html".to_string(), "list:applicants".to_string())]);
-        let gated = serde_json::to_value(gated_entries(&files, &gates)).unwrap();
+        let mut gates = Gates::from([("_gated/a/index.html".to_string(), "list:applicants".to_string())]);
+        assert!(gated_entries(&files, &gates).unwrap_err().contains("_gated/b/index.html"));
+        gates.insert("_gated/b/index.html".to_string(), "subscribers".to_string());
+        let gated = serde_json::to_value(gated_entries(&files, &gates).unwrap()).unwrap();
         assert_eq!(gated["_gated/a/index.html"]["access"], "list:applicants");
         assert_eq!(gated["_gated/b/index.html"]["access"], "subscribers");
     }
@@ -172,7 +164,7 @@ mod tests {
         let mut public: Vec<_> = without_gated(&files).into_keys().collect();
         public.sort();
         assert_eq!(public, ["index.html", "post/index.html"]);
-        assert!(gated_entries(&without_gated(&files), &Gates::new()).is_empty());
+        assert!(gated_entries(&without_gated(&files), &Gates::new()).unwrap().is_empty());
     }
 
     #[test]
