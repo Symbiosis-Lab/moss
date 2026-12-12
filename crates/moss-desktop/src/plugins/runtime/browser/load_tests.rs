@@ -56,8 +56,9 @@ fn each_stand_in_page_is_left_or_filled_as_its_network_answered() {
     assert_eq!(after("published", false), Next::Leave(published), "a live article may open no editor");
     assert_eq!(after("scheduled", true), Next::Leave(Standing::Scheduled));
     assert_eq!(after("draft", true), Next::Fill);
-    let Next::Leave(unread) = after("unread", true) else { panic!("an answer moss can't read is not a draft") };
-    assert_eq!(Line::Load(unread).to_string(), "load not-seen read=1 named=0 missing=id");
+    let Next::Leave(unread) = after("unread", true) else { panic!("an answer that does not name the draft is not a draft") };
+    assert_eq!(unread, Standing::Gone, "the editor opened this draft and no answer names it");
+    assert_eq!(Line::Load(unread).to_string(), "load gone");
 }
 
 /// LinkedIn's declared load, a list of records: what the page reports of it
