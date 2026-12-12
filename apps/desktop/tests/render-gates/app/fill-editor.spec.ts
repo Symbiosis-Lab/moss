@@ -221,6 +221,25 @@ test('a draft that loads after its editor appears is waited for, then replaced',
   expect(html).not.toContain('First send');
 });
 
+test('a saved draft that arrives after the paste is cleared and the article pasted once more, so it stands once', async ({ page }) => {
+  await editor(page, { files: true });
+  // The draft is added to what the paste put in, as an editor that hydrates late does.
+  await page.evaluate(() => setTimeout(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<p>Second send.</p>'), 2600));
+  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
+  expect((await body(page)).split('Second send').length - 1).toBe(1);
+});
+
+test('a fill that keeps adding the article is refused as repeated, not left doubled', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    const ed = document.getElementById('ed')!;
+    new MutationObserver(() => {
+      if (ed.textContent!.split('Second send').length === 2) setTimeout(() => ed.insertAdjacentHTML('beforeend', '<p>Second send.</p>'), 300);
+    }).observe(ed, { childList: true, subtree: true, characterData: true });
+  });
+  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'refused', why: 'repeated' });
+});
+
 test('a draft moss cannot empty is refused as not cleared, with nothing pasted on top', async ({ page }) => {
   const draft = '<p>The old article.</p>';
   await editor(page, { files: true, draft });
@@ -413,7 +432,7 @@ test('an editor that ignores a pasted picture costs about 3 s, not the picture w
   });
   const started = Date.now();
   const answer = await fill(page, { editor: target, parts: [article[0], picture('a.png'), picture('b.png'), picture('c.png')] });
-  expect(Date.now() - started).toBeLessThan(6000);
+  expect(Date.now() - started).toBeLessThan(7500);
   expect(answer).toMatchObject({ result: 'filled', placed: 0, missing: ['https://site.example/a.png', 'https://site.example/b.png', 'https://site.example/c.png'] });
   expect(await page.evaluate(() => (window as unknown as { filePastes: number }).filePastes)).toBe(1);
   expect(await body(page)).not.toContain(MARK);
@@ -490,7 +509,7 @@ test.describe('pictures in the pasted HTML', () => {
   test('an editor that takes none ends in 5 s naming all', async ({ page }) => {
     const began = Date.now();
     expect(await given(page, [[0, [null, null]]])).toMatchObject({ result: 'filled', placed: 0, missing: [`${SITE}a.png`, `${SITE}b.png`] });
-    expect(Date.now() - began).toBeLessThan(6000);
+    expect(Date.now() - began).toBeLessThan(7500);
   });
 
   test('an editor the page draws anew after the paste is the one checked', async ({ page }) => {
@@ -511,7 +530,7 @@ test.describe('pictures in the pasted HTML', () => {
   test('text alone waits for no picture', async ({ page }) => {
     const began = Date.now();
     expect(await given(page, [], '<p>One</p>')).toMatchObject({ result: 'filled', placed: 0, missing: [] });
-    expect(Date.now() - began).toBeLessThan(3000);
+    expect(Date.now() - began).toBeLessThan(4500);
   });
 
   test('the caret and an autosave changing the body do not hold the check open', async ({ page }) => {
@@ -526,7 +545,7 @@ test.describe('pictures in the pasted HTML', () => {
     }, HOSTED);
     const began = Date.now();
     expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ placed: 2, missing: [] });
-    expect(Date.now() - began).toBeLessThan(6000);
+    expect(Date.now() - began).toBeLessThan(7500);
   });
 });
 
