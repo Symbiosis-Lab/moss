@@ -526,6 +526,15 @@ impl AppState {
         }
     }
 
+    /// [`Self::active_environment`] without waiting on a download: `None` when
+    /// the open folder's config is still in the cloud.
+    pub fn active_environment_no_wait(&self) -> Option<crate::domain::types::HostingEnvironment> {
+        match self.project_path() {
+            Some(p) => moss_build::build::site_config::resolve_environment_no_wait(&p.to_string_lossy()),
+            None => Some(crate::domain::types::HostingEnvironment::Production),
+        }
+    }
+
     /// Get the current project path, returning an error if none is set.
     ///
     /// # Errors

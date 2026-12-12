@@ -499,9 +499,20 @@ impl SetaSite {
 /// 3. `.moss/config.toml` top-level `environment` field.
 /// 4. Default: Production.
 pub fn resolve_environment(project_path: &str) -> HostingEnvironment {
+    resolve_environment_with(project_path, read_managed_toml).unwrap_or(HostingEnvironment::Production)
+}
+
+/// [`resolve_environment`] for a caller that must not wait on a download:
+/// `None` when the answer lives in a config that is still in the cloud.
+pub fn resolve_environment_no_wait(project_path: &str) -> Option<HostingEnvironment> {
+    resolve_environment_with(project_path, read_managed_toml_no_wait)
+}
+
+/// `None` when the config could not be read and nothing above it decided.
+fn resolve_environment_with(project_path: &str, read: TomlReader) -> Option<HostingEnvironment> {
     if let Some(name) = crate::build::inputs::env("MOSS_ENV") {
         if let Some(env) = parse_env_name(name.trim()) {
-            return env;
+            return Some(env);
         }
         log::info!("MOSS_ENV='{}' is not one of staging|local|production; ignoring", name);
     }
@@ -511,20 +522,18 @@ pub fn resolve_environment(project_path: &str) -> HostingEnvironment {
         // Production (the client uses the raw URL directly via get_seta_url()/
         // for_environment()). String-contains matches the localhost style above.
         let is_localhost = url.contains("localhost") || url.contains("127.0.0.1");
-        return if is_localhost {
+        return Some(if is_localhost {
             HostingEnvironment::Local
         } else if url.contains("staging.mosspub.com") {
             HostingEnvironment::Staging
         } else {
             HostingEnvironment::Production
-        };
+        });
     }
-    if let Ok(Some(name)) = get_environment_field(project_path) {
-        if let Some(env) = parse_env_name(name.trim()) {
-            return env;
-        }
+    match project_config_read_with(project_path, read) {
+        Ok(config) => Some(config.environment().and_then(|name| parse_env_name(name.trim())).unwrap_or(HostingEnvironment::Production)),
+        Err(_) => None,
     }
-    HostingEnvironment::Production
 }
 
 /// Get the persisted site language from .moss/config.toml [site] section
@@ -945,5 +954,28 @@ mod embeddable_on_tests {
         assert!(read(r#"embeddable_on = "https://a.de""#).is_err());
         let many: Vec<String> = (0..11).map(|i| format!("\"https://a{i}.de\"")).collect();
         assert!(read(&format!("embeddable_on = [{}]", many.join(", "))).unwrap_err().contains("at most 10"));
+    }
+}
+
+#[cfg(test)]
+mod environment_no_wait_tests {
+    use super::*;
+
+    #[test]
+    fn a_config_still_in_the_cloud_is_not_waited_for_and_not_guessed() {
+        if crate::build::inputs::env("MOSS_ENV").is_some() || crate::build::inputs::env("MOSS_SETA_URL").is_some() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        let config = dir.path().join(".moss/config.toml");
+        std::fs::write(&config, "environment = \"staging\"\n").unwrap();
+        let path = dir.path().to_str().unwrap();
+        assert_eq!(resolve_environment_no_wait(path), Some(HostingEnvironment::Staging));
+
+        let _cloud = crate::build::icloud::pretend::evicted(&config);
+        let started = std::time::Instant::now();
+        assert_eq!(resolve_environment_no_wait(path), None);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }
