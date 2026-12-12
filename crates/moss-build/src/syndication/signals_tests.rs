@@ -100,6 +100,27 @@ fn a_load_is_read_from_one_answer_whole() {
     assert_eq!(standing(&[load("draft", None), live]), "not-seen read=2 named=2 missing=agreement");
 }
 
+/// A network that names the draft in the answer's body, not in the path it was asked at.
+#[test]
+fn a_draft_the_network_answers_without_naming_is_gone() {
+    let signals: Signals = serde_json::from_value(serde_json::json!({
+        "address": "https://{host}/edit/{id}",
+        "answers": [{ "on": "load", "method": "GET", "path": "/api/articles", "id": "article.id", "state": "article.state" }],
+        "states": { "draft": ["draft"], "published": ["live"], "scheduled": ["timed"] }
+    })).unwrap();
+    let read = |status: u16, id: Option<&str>| Seen { method: "GET".into(), path: "/api/articles".into(), status, id: id.map(Into::into), draft: None, state: None, url: None };
+    let standing = |seen: &[Seen]| signals.standing(On::Load, seen, "77", &["social.example".into()]).to_string();
+    for status in [200, 404, 410] {
+        assert_eq!(standing(&[read(status, None)]), "gone", "{status}");
+    }
+    assert_eq!(standing(&[read(200, Some("78"))]), "gone", "an answer that names another draft");
+    for status in [401, 403, 429, 500, 503] {
+        assert_eq!(standing(&[read(status, None)]), "not-seen read=1 named=0 missing=id", "{status}");
+    }
+    assert_eq!(standing(&[]), "not-seen read=0 named=0 missing=answer", "no answer at all says nothing");
+    assert_eq!(standing(&[read(200, None), read(200, Some("77"))]), "not-seen read=2 named=1 missing=state", "one answer names it");
+}
+
 #[test]
 fn the_editor_is_known_by_its_host_and_the_drafts_id() {
     let signals = in_force(&recorded(), Some(HOST)).unwrap();
@@ -133,10 +154,10 @@ fn an_answer_that_lists_records_is_read_by_the_drafts_own() {
     let other = record("urn:article:78", "LIVE", "another-x2");
     assert_eq!(said(&[other.clone(), record("urn:article:77", "DRAFT", "")]), Standing::Draft);
     assert_eq!(said(&[record("urn:article:77", "LIVE", "a-title-x1"), other.clone()]), Standing::Published { url: "https://social.example/p/a-title-x1/".into() });
+    for seen in [vec![other], vec![record("77", "DRAFT", "")], vec![record("urn:author:77", "DRAFT", "")]] {
+        assert_eq!(said(&seen), Standing::Gone, "the editor opened this draft and no answer names it: {seen:?}");
+    }
     for seen in [
-        vec![other],
-        vec![record("77", "DRAFT", "")],
-        vec![record("urn:author:77", "DRAFT", "")],
         vec![record("urn:article:77", "DRAFT", ""), record("urn:article:77", "LIVE", "a-title-x1")],
         vec![record("urn:article:77", "LIVE", "")],
         vec![record("urn:article:77", "LIVE", "../../elsewhere")],

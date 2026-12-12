@@ -329,6 +329,11 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     }
     if let (Some(me), Err(FillError::Found(found))) = (&me, &answer) {
         copies.found_standing(me, found.clone());
+        if *found == crate::syndication::signals::Standing::Gone {
+            // Told to the plugin as an editor that is not there, which a draft's own plugin reads as gone.
+            let url = copies.waiting_draft(me).map(|d| d.url.clone());
+            return reply_json(&serde_json::json!({ "result": "no-editor", "placed": 0, "missing": [], "url": url }));
+        }
         if !found.is_out() {
             // The draft is open as it was: the plugin waits for the author, as after a fill.
             let url = copies.waiting_draft(me).map(|d| d.url.clone());

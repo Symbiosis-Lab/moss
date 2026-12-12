@@ -16,7 +16,7 @@ use lines::{job_summary, outcome_summary};
 use page::Pages;
 use super::shape::{idempotency_key, page_url, shape_record, ShapeOptions};
 use super::sign_ins::SignIns;
-use super::signals::{DraftCheck, PressCheck, ResumeDraft, StillDraft};
+use super::signals::{DraftCheck, PressCheck, ResumeDraft, Standing, StillDraft};
 use crate::build::scan::article_bodies::BodiedArticle;
 use crate::build::scan::article_map::{ArticleInfo, ArticleMap};
 use crate::build::scan::path_collision::{logical_path, on_disk};
@@ -760,11 +760,12 @@ async fn send_one(
     };
     let facts = copying.facts();
     copying.missing_into(&mut record);
+    // The editor was asked for the recorded draft and the network did not name it:
+    // that draft is gone, so this send makes a new one.
+    if copying.found() == Some(Standing::Gone) { return again(before); }
     if let Some(standing) = copying.found() {
         let mut found = if facts.filled { CopyRecord { post: kept(), ..record } } else { before };
-        if copying.filled_draft().is_some() {
-            found.handoff = Some(copying.name_draft(found.handoff.take().unwrap_or_default()));
-        }
+        if copying.filled_draft().is_some() { found.handoff = Some(copying.name_draft(found.handoff.take().unwrap_or_default())); }
         // The author may publish a draft that stays open unread.
         let left = (facts.shown && !standing.is_out()).then(|| super::found::Left::of(&found)).flatten();
         return Step::Done(Some(Sent { left, ..super::signals::settle_found(folder, records, &channel.spec, found, standing, facts.filled) }));

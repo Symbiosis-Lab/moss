@@ -58,6 +58,12 @@ impl crate::engine::app_host::AppHost for PanelDesk {
     /// the editor page got as it loaded: keys only these tests send.
     async fn fill_browser_panel(&self, plugin: &str, folder: &str, fill: serde_json::Value) -> Result<serde_json::Value, crate::engine::app_host::FillError> {
         self.log.lock().unwrap().push(format!("fill {plugin}"));
+        // The editor's answers said the draft is gone, as `Standing::Gone` reads them.
+        if fill["loaded"] == "gone" {
+            let me = crate::engine::app_host::Holder { folder: folder.to_string(), plugin: plugin.to_string() };
+            self.hooks.copies.waiting_draft(&me).expect("a draft waits here");
+            return Err(crate::engine::app_host::FillError::Found(crate::syndication::signals::Standing::Gone));
+        }
         if !fill["loaded"].is_null() {
             let seen: Vec<crate::syndication::signals::Seen> = serde_json::from_value(fill["loaded"].clone()).unwrap();
             let me = crate::engine::app_host::Holder { folder: folder.to_string(), plugin: plugin.to_string() };

@@ -109,7 +109,7 @@ fn next(answer: &Value, standing: Standing) -> Next {
         Standing::Published { .. } | Standing::Scheduled => Next::Leave(standing),
         _ if answer["editor"] != true => Next::NoEditor(super::no_editor_at(answer["url"].as_str().unwrap_or_default())),
         Standing::Draft => Next::Fill,
-        Standing::NotSeen { .. } => Next::Leave(standing),
+        Standing::NotSeen { .. } | Standing::Gone => Next::Leave(standing),
     }
 }
 

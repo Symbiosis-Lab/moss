@@ -27,7 +27,8 @@ impl Site {
         let js = format!("({{ update_copy: async function () {{ const invoke = globalThis.__TAURI__.core.invoke; \
             await invoke('set_action_panel_html', {{ html: '<p>editor</p>' }}); \
             let filled; try {{ filled = await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled' }}, loaded: {loaded} }} }}); }} catch (e) {{ return {{ success: false, message: String(e) }}; }} {then} \
-            return {{ success: true, copy: {{ handoff: {{ text: '', open_url: filled.url || 'refilled', id: '77' }} }} }}; }} }})");
+            return {{ success: true, copy: {{ handoff: {{ text: '', open_url: filled.url || 'refilled', id: '77' }} }} }}; }}, \
+            publish_copy: async function () {{ return {{ success: true, copy: {{ handoff: {{ text: '', open_url: 'https://ada.social.example/edit/99', id: '99' }} }} }}; }} }})");
         super::super::test_channel(root, "social", &js);
         let plugin = root.join(".moss/plugins/social");
         let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(plugin.join("manifest.json")).unwrap()).unwrap();
@@ -191,6 +192,18 @@ async fn a_draft_moss_cannot_place_is_left_as_it_was() {
         assert!(matches!(&site.send(&["social".into()]).await[0].outcome, Outcome::HandedOff { .. }), "{loaded}");
         assert!(site.filled(), "{loaded}");
     }
+}
+
+/// The network has no such draft any more: the run makes a new one, with no press to retry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_the_network_no_longer_has_is_made_again_in_the_same_run() {
+    let site = Site::new(serde_json::json!("gone"), Some(recorded()));
+    let sent = site.publish().await;
+    let social: Vec<_> = sent.iter().filter(|s| s.channel == "social").map(|s| &s.outcome).collect();
+    assert!(matches!(social.last(), Some(Outcome::HandedOff { open_url: Some(url), .. }) if url.ends_with("/edit/99")), "{sent:?}");
+    let draft = site.record().handoff.unwrap();
+    assert_eq!(draft.id.as_deref(), Some("99"), "the stale id is replaced");
+    assert!(!site.filled());
 }
 
 /// The editor opened the draft and heard no answer about it, so nothing went in: the

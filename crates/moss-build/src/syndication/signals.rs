@@ -130,6 +130,9 @@ pub enum Standing {
     Draft,
     Scheduled,
     Published { url: String },
+    /// The editor asked its network for the draft and every answer to that was
+    /// well-formed and did not name it: the draft no longer exists there.
+    Gone,
     /// Never "not published": how many answers were read, how many named the
     /// draft, and what the nearest one lacked.
     NotSeen { read: usize, named: usize, missing: &'static str },
@@ -150,6 +153,7 @@ impl std::fmt::Display for Standing {
             Self::Draft => write!(f, "draft"),
             Self::Scheduled => write!(f, "scheduled"),
             Self::Published { .. } => write!(f, "published"),
+            Self::Gone => write!(f, "gone"),
             Self::NotSeen { read, named, missing } => write!(f, "not-seen read={read} named={named} missing={missing}"),
         }
     }
@@ -206,6 +210,8 @@ impl Signals {
     /// whole; two answers that disagree say nothing.
     fn standing(&self, on: On, seen: &[Seen], id: &str, domains: &[String]) -> Standing {
         let (mut read, mut named, mut lacks) = (0, 0, 0);
+        // Reads that asked for this draft and got a clean answer that left it out.
+        let mut left_out = 0;
         let mut said: Option<Standing> = None;
         for s in seen {
             let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
@@ -217,6 +223,8 @@ impl Signals {
             };
             if !answer.names(names, id) {
                 lacks = lacks.max(1);
+                // A 5xx or an auth refusal says nothing of the draft; a read of another draft's address is not about this one.
+                left_out += usize::from((in_path.is_empty() || in_path == id) && matches!(s.status, 200..=299 | 404 | 410));
                 continue;
             }
             named += 1;
@@ -225,6 +233,9 @@ impl Signals {
                 Ok(standing) if said.as_ref().is_some_and(|was| *was != standing) => return Standing::NotSeen { read, named, missing: "agreement" },
                 Ok(standing) => said = Some(standing),
             }
+        }
+        if on == On::Load && said.is_none() && read > 0 && left_out == read {
+            return Standing::Gone;
         }
         said.unwrap_or(Standing::NotSeen { read, named, missing: LACKS[lacks] })
     }
@@ -400,7 +411,7 @@ pub(super) fn settle_found(folder: &Path, records: &Records, channel: &ChannelSp
             record.update_due = false;
         }
         Standing::Draft => record.handoff.get_or_insert_default().unread = false,
-        Standing::NotSeen { .. } => {
+        Standing::NotSeen { .. } | Standing::Gone => {
             let outcome = Outcome::left_unread(&mut record, filled);
             return settle(records, record, outcome);
         }
