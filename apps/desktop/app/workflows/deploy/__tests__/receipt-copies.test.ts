@@ -157,7 +157,7 @@ describe('copyFromSent outcomes', () => {
     const c = one({ outcome: 'left_as_it_was', open_url: 'https://social.example/edit/7' });
     expect(c.state).toBe('left-as-it-was');
     const row = buildCopiesRow({ kind: 'new', post: 'notes/a.md', copies: [c] }, { openUrl: () => {} }, true);
-    expect(row.textContent).toContain('Draft in Bluesky left as it was');
+    expect(row.textContent).toContain('Draft in Bluesky left as it was: Bluesky did not say it is still a draft, so nothing was put in');
     expect(row.textContent).not.toContain('Draft saved');
     expect(row.querySelector('[data-action="open-draft"]')).not.toBeNull();
     expect(row.querySelector('[data-action="retry"]')).not.toBeNull();

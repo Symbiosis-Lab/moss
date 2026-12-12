@@ -348,12 +348,19 @@ pub(super) async fn fill(app: &tauri::AppHandle, fill: &EditorFill, timeout: Dur
         Ok(Some(answer)) => Ok(answer),
         Err(e) => Err(e),
     };
-    park::fill_ended(app, match &answer {
-        Ok(a) => fill.more && a["result"] == "filled",
-        Err(FillError::Found(standing)) => standing.is_out(),
-        Err(_) => false,
-    });
+    park::fill_ended(app, another_follows(&answer, fill.more));
     answer
+}
+
+/// Whether the page is held for another step instead of shown: a fill that put the
+/// article in and more follows, a draft that is out (the engine closes it), or a
+/// draft that is gone, whose editor is bare and which the send replaces.
+fn another_follows(answer: &Result<serde_json::Value, FillError>, more: bool) -> bool {
+    match answer {
+        Ok(a) => more && a["result"] == "filled",
+        Err(FillError::Found(standing)) => standing.is_out() || *standing == moss_build::syndication::signals::Standing::Gone,
+        Err(_) => false,
+    }
 }
 
 /// Run `attempt`, and once more after `settle` when its script was cut off: a
@@ -581,6 +588,15 @@ mod tests {
         assert_eq!(word(&named, "https://x.com/compose/articles/edit/7"), "yes");
         assert_eq!(word(&named, "https://x.com/someone/article/7"), "no");
         assert_eq!(word(&unset, "https://x.com/compose/articles/edit/7"), "unset");
+    }
+
+    #[test]
+    fn a_gone_drafts_bare_editor_is_never_shown() {
+        use moss_build::syndication::signals::Standing;
+        let found = |s| another_follows(&Err(FillError::Found(s)), false);
+        assert!(found(Standing::Gone));
+        assert!(found(Standing::Scheduled));
+        assert!(!found(Standing::NotSeen { read: 0, named: 0, missing: "answer" }), "an unread draft is shown as it is");
     }
 
     #[tokio::test]
