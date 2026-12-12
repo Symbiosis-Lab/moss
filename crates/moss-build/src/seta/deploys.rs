@@ -109,6 +109,7 @@ fn manifest_gz(files: &HashMap<String, String>, sizes: &HashMap<String, u64>, al
 
 impl MossSetaClient {
     /// Opens the deploy `files` names. Opening it again is the resume.
+    #[allow(clippy::too_many_arguments)]
     pub async fn open_deploy(
         &self,
         site_id: &str,
