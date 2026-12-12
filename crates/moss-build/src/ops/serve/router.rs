@@ -526,7 +526,7 @@ pub async fn start_server(
                         .map(|s| s.into_owned())
                         .unwrap_or_else(|_| encoded.to_string());
                     // Service directories hold what only the host reads, such as a list's addresses.
-                    if normalized.split('/').next().is_some_and(|first| first.starts_with(".moss-")) {
+                    if crate::build::emit::members::is_service_path(&normalized) {
                         return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
                     }
                     // While `current` serves an older page, a missing image is

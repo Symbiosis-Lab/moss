@@ -31,6 +31,12 @@ pub const EMAIL_DIR: &str = ".moss-email/";
 /// Where moss's service reads the addresses of each hand-written list from.
 pub const LISTS_DIR: &str = ".moss-lists/";
 
+/// Whether `path` (no leading slash) is in a service directory: what only the
+/// host reads, never part of the site a reader or the preview is served.
+pub fn is_service_path(path: &str) -> bool {
+    path.starts_with(".moss-")
+}
+
 /// The site's Reply-to at `.moss-email/sender.json` in the service record.
 /// Unset adds nothing, and moss's service replies to the owner's login email.
 pub fn emit_sender(config: &MembersConfig, service: &mut crate::build::manifest::ServiceFiles) {
@@ -165,6 +171,12 @@ mod tests {
         public.sort();
         assert_eq!(public, ["index.html", "post/index.html"]);
         assert!(gated_entries(&without_gated(&files), &Gates::new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_service_directory_is_a_service_path() {
+        assert!(is_service_path(EMAIL_DIR) && is_service_path(LISTS_DIR));
+        assert!(is_service_path(".moss-lists/a.json") && !is_service_path("blog/.moss-lists/a.json") && !is_service_path("index.html"));
     }
 
     #[test]

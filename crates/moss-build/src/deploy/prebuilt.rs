@@ -65,7 +65,7 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
         // server-side path joins.
         let rel_str = moss_core::slug::slashed(rel);
         // A folder another tool built names no reader and no letter of its own.
-        if crate::build::emit::members::gated_address(&rel_str).is_some() || rel_str.starts_with(crate::build::emit::members::EMAIL_DIR) || rel_str.starts_with(crate::build::emit::members::LISTS_DIR) {
+        if crate::build::emit::members::gated_address(&rel_str).is_some() || crate::build::emit::members::is_service_path(&rel_str) {
             continue;
         }
         // The same streaming xxh3_64 the normal build seals into its manifest,
