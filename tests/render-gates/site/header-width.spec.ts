@@ -33,7 +33,7 @@ async function reveal(page: Page): Promise<void> {
     await page.evaluate((top) => window.scrollTo(0, top), y);
     await frames(page);
   }
-  await page.waitForFunction(() => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true');
+  await page.waitForFunction(() => document.querySelector('body > header')?.getAttribute('data-row') === 'shown');
 }
 
 type Box = { left: number; right: number; width: number };
@@ -44,6 +44,8 @@ const box = (page: Page, selector: string): Promise<Box | null> => page.evaluate
   return { left, right, width };
 }, selector);
 
+/** The header's row while it is back on screen after a scroll up. */
+const BAR = 'body > header[data-row="shown"] .nav-content';
 const NOTES = `http://localhost:${gatePort('header-width:notes')}`;
 
 for (const width of [1280, 390]) {
@@ -51,14 +53,14 @@ for (const width of [1280, 390]) {
     await open(page, '/text/', width);
     const nav = await box(page, '.nav-content');
     await reveal(page);
-    const bar = await box(page, '.moss-nav-island-bar');
+    const bar = await box(page, BAR);
     expect(nav).not.toBeNull();
     expect(bar).not.toBeNull();
     for (const path of ['/wide/', '/full/']) {
       await open(page, path, width);
       expect(await box(page, '.nav-content'), `${path} header`).toEqual(nav);
       await reveal(page);
-      expect(await box(page, '.moss-nav-island-bar'), `${path} bar`).toEqual(bar);
+      expect(await box(page, BAR), `${path} bar`).toEqual(bar);
     }
   });
 
@@ -66,12 +68,12 @@ for (const width of [1280, 390]) {
     await open(page, `${NOTES}/text/`, width);
     const nav = await box(page, '.nav-content');
     await reveal(page);
-    const bar = await box(page, '.moss-nav-island-bar');
+    const bar = await box(page, BAR);
     await open(page, `${NOTES}/notes/`, width);
     expect(await page.locator('aside.moss-sidenote').count() > 0 || width < 1100).toBe(true);
     expect(await box(page, '.nav-content')).toEqual(nav);
     await reveal(page);
-    expect(await box(page, '.moss-nav-island-bar')).toEqual(bar);
+    expect(await box(page, BAR)).toEqual(bar);
   });
 }
 
@@ -91,10 +93,10 @@ test('the floating bar stays clear of the contents ruler at 1280', async ({ page
     await open(page, path, 1280);
     await reveal(page);
     await page.waitForSelector('.moss-contents-ruler', { state: 'attached' });
-    const bar = await page.evaluate(() => {
-      const r = document.querySelector('.moss-nav-island-bar')!.getBoundingClientRect();
+    const bar = await page.evaluate((sel) => {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
-    });
+    }, BAR);
     const ruler = await page.evaluate(() => {
       const r = document.querySelector('.moss-contents-ruler')!.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };

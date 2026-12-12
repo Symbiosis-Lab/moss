@@ -55,14 +55,14 @@ test.describe("footnote :target landing", () => {
       await page.evaluate(() => document.body.scrollHeight),
     );
 
-    // Precondition: the island must actually be hidden here, or the jump
+    // Precondition: the row must actually be hidden here, or the jump
     // below would prove nothing about the reported bug.
     await expect(
-      page.locator('.moss-nav-island[data-shown="true"]'),
-      "setup failed to hide the island via downward scroll",
+      page.locator('body > header[data-row="shown"]'),
+      "setup failed to hide the row via downward scroll",
     ).toHaveCount(0);
     await expect(
-      page.locator('.moss-nav-island[data-ruler="on"]'),
+      page.locator('body > header[data-ruler="on"]'),
       "the contents ruler is up at this width",
     ).toHaveCount(0);
 
@@ -118,20 +118,20 @@ test.describe("footnote :target landing", () => {
     await scrollAndSettle(page, await page.evaluate(() => window.scrollY));
 
     // Asserted, not guarded: the whole point is that the backward hop DOES
-    // reveal the island. An `if (count === 0) return` here would turn the one
+    // reveal the row. An `if (count === 0) return` here would turn the one
     // test that reproduces the bug into a no-op the moment it regressed.
-    const island = page.locator('.moss-nav-island[data-shown="true"]');
+    const island = page.locator('body > header[data-row="shown"] > .main-nav');
     await expect(
       island,
-      "the backward jump did not reveal the island — this test no longer reproduces the reported sequence",
+      "the backward jump did not reveal the row — this test no longer reproduces the reported sequence",
     ).toHaveCount(1);
 
-    // Both boxes read AFTER that retrying assertion settles. The island
-    // transitions in from translateY(-12px) over 0.16s, so a box captured
-    // before the reveal completes sits 12px high — which can only ever make
-    // this assertion pass when it should fail.
+    // Both boxes read AFTER that retrying assertion settles. The row slides
+    // down from translateY(-100%), so a box captured before the reveal
+    // completes sits high, which can only ever make this assertion pass when
+    // it should fail.
     await page.waitForFunction(() => {
-      const el = document.querySelector('.moss-nav-island[data-shown="true"]');
+      const el = document.querySelector('body > header[data-row="shown"] > .main-nav');
       return !!el && getComputedStyle(el).transform === "none";
     });
     const markerBox = await marker.boundingBox();

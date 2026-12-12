@@ -537,7 +537,7 @@ test.describe('contents: pictures', () => {
     await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
     await frames(page, 4);
     expect(await page.locator('.moss-contents-ruler').evaluate((el) => (el as HTMLElement).hidden)).toBe(true);
-    expect(await page.locator('.moss-nav-island').evaluate((el) => (el as HTMLElement).dataset.ruler)).toBe('off');
+    expect(await page.locator('body > header').evaluate((el) => (el as HTMLElement).dataset.ruler)).toBe('off');
   });
 
   test('moving off the list closes it', async ({ page }) => {
@@ -675,7 +675,7 @@ test.describe('the sections panel at 768px', () => {
     await frames(page);
     await page.evaluate(() => window.scrollBy(0, -80));
     await frames(page);
-    await page.waitForFunction(() => document.querySelector('.moss-nav-island')?.getAttribute('data-shown') === 'true');
+    await page.waitForFunction(() => document.querySelector('body > header')?.getAttribute('data-row') === 'shown');
     // The thumbnail is lazy: it fails once the panel first opens. Reopened,
     // the row has given up its picture.
     const button = page.locator('.moss-nav-island-sections');
