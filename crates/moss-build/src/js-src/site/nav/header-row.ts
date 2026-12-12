@@ -19,8 +19,6 @@ import { teardownStack } from "./teardown";
 
 /** Scroll movement of this many pixels or fewer does nothing. */
 const TOLERANCE = 5;
-/** The row's height; a theme rule that changes it means the row is held. */
-const ROW = 48;
 /** Fired on the document, synchronously, when the header goes back to rest;
  *  nav-split.ts and masthead-fold.ts listen. A literal there too: importing
  *  this module would run it before them. */
@@ -56,9 +54,11 @@ export function initHeaderRow(): void {
   const fill = header.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const icons = header.dataset.header === "none" ? content.querySelector<HTMLElement>(".nav-icons") : null;
 
-  type State = "rest" | "shown" | "hidden";
+  /** `held`: a theme holds the header where it is, so it never becomes the row. */
+  type State = "rest" | "shown" | "hidden" | "held";
   let state: State = "rest";
-  let held = false;
+  /** The row's height once it stands, half of which is where it gives way to the header. */
+  let row = 0;
   // Where the header's own line of words stands at rest, in page coordinates,
   // and where the top ends: the header's foot, or the headerless controls'.
   let wordsCentre = 0;
@@ -133,7 +133,7 @@ export function initHeaderRow(): void {
     }
   }
 
-  /** The row is fixed to the window and 48 px high, or a theme holds it
+  /** The row is fixed to the window at its own height, or a theme holds it
    *  (a transform around the header, `!important` on its position). */
   function rowHolds(): boolean {
     nav!.style.setProperty("transition", "none");
@@ -144,11 +144,12 @@ export function initHeaderRow(): void {
     // Enter without the slide: the row comes in at its state, then slides.
     void nav!.offsetHeight;
     requestAnimationFrame(() => nav!.style.removeProperty("transition"));
-    return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - ROW) <= 1;
+    row = parseFloat(getComputedStyle(nav!).blockSize);
+    return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - row) <= 1;
   }
 
   function set(next: State): void {
-    if (next === state || held) return;
+    if (next === state || state === "held") return;
     if (next === "rest") {
       header!.removeAttribute("data-row");
       header!.removeAttribute("data-fold");
@@ -163,7 +164,7 @@ export function initHeaderRow(): void {
       measure();
       header!.dataset.row = next;
       if (!rowHolds()) {
-        held = true;
+        state = "held";
         header!.removeAttribute("data-row");
         return;
       }
@@ -186,7 +187,7 @@ export function initHeaderRow(): void {
   function onScroll(): void {
     const y = scrollY();
     if (fill) fill.style.inlineSize = `${(y / Math.max(1, root.scrollHeight - root.clientHeight)) * 100}%`;
-    if (state !== "rest" && y <= wordsCentre - ROW / 2) {
+    if (state !== "rest" && y <= wordsCentre - row / 2) {
       set("rest");
     } else if (state === "rest") {
       if (restFoot() <= 0) set("hidden");
@@ -201,7 +202,7 @@ export function initHeaderRow(): void {
   }
 
   function relayout(): void {
-    if (state === "rest") return measure();
+    if (state === "rest" || state === "held") return measure();
     const was = state;
     set("rest");
     set(was);

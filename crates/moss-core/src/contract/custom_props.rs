@@ -809,6 +809,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "The room the page title's first line keeps for the headerless controls before the site runtime has measured them, or without scripting: 3rem for each control (one, two or three), more than any of them takes. Not a theme hook.",
     },
     CustomProp {
+        name: "--moss-row-flow",
+        owner: "body > header",
+        default: "auto",
+        description: "The header's height at rest, in px, which it keeps in the page's flow while it returns as a row on scroll up, so the page does not jump. Measured and set by moss's script. Not a theme hook.",
+    },
+    CustomProp {
         name: "--moss-row-start",
         owner: "body > header",
         default: "var(--moss-container-padding)",
