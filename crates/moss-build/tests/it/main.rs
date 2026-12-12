@@ -119,6 +119,7 @@ mod interchangeable_forms_test;
 mod json_feed_test;
 mod lead_listing_test;
 mod legacy_moss_ignore_note_test;
+mod list_gating_test;
 mod list_translations_test;
 mod listing_classes_test;
 mod listing_holds_test;

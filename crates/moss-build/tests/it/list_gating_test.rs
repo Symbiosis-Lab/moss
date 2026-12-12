@@ -5,30 +5,6 @@ use moss_build::moss_paths::MossPaths;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn build_sync(folder_path: &str) -> Result<String, String> {
-    use moss_build::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
-    use moss_build::cli::host::cli_host_ports;
-    use moss_build::vault_root::VaultRoot;
-
-    let source = PathBuf::from(folder_path);
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(run_pipeline(PipelineConfig {
-        root: VaultRoot::resolve(&source),
-        progress: moss_build::build::stdout_sink(),
-        plugins: PluginMode::Skip,
-        watch: false,
-        start_server: false,
-        host: cli_host_ports(folder_path),
-        trigger: BuildTrigger::Full, reason: None,
-        exits_after_build: true,
-        site_url_override: None,
-        server_port: None,
-        admission_epoch: None,
-        live_port: None,
-        rename_pairs: Vec::new(),
-    }))
-}
-
 fn write(root: &Path, rel: &str, body: &str) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -50,7 +26,7 @@ const SECRET: &str = "quartz-private-sentinel-837461";
 const LIST: &str = "email,note\nB@Example.org,x\na@example.org,y\n A@EXAMPLE.org ,dup\n";
 const APPLY: &str = "---\ntitle: Apply\naccess: applicants\n---\nPublic words.\n<!--members-only-->\nquartz-private-sentinel-837461\n\n:::form {#apply next=/done/}\n- Your name *\n:::\n";
 
-fn build(files: &[(&str, &str)], state: &str) -> (Cleanup, PathBuf, Result<String, String>) {
+fn build(files: &[(&str, &str)], state: &str) -> (Cleanup, PathBuf, Result<(), String>) {
     let tmp = std::env::temp_dir().join(format!("moss_list_gating_{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&tmp).unwrap();
     let cleanup = Cleanup(tmp.clone());
@@ -60,7 +36,7 @@ fn build(files: &[(&str, &str)], state: &str) -> (Cleanup, PathBuf, Result<Strin
     for (rel, body) in files {
         write(&tmp, rel, body);
     }
-    let result = build_sync(&tmp.to_string_lossy());
+    let result = crate::site::build_full(&tmp.to_string_lossy());
     let stage = MossPaths::new(&tmp).staging_dir();
     (cleanup, stage, result)
 }
