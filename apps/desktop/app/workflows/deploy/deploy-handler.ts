@@ -1961,15 +1961,15 @@ export class DeployHandler {
   }
 
   /**
-   * Settle a failed deploy. Only an expired subscription gets a toast — its fix
-   * is a purchase moss cannot make; every other failure is already a persistent
-   * row in the panel's deploy Job, and its detail is in the log.
+   * Settle a failed deploy. Only an expired trial gets a toast; every other
+   * failure is already a persistent row in the panel's deploy Job, and its
+   * detail is in the log.
    */
   private failDeploy(errorText: string): void {
     this.failWebsite();
     this.setNormalState();
     if (!errorText.includes("subscription_expired")) return;
-    UIUtils.showToast({ what: t('deploy_toast.trial_expired'), severity: "NeedsAction", action: { label: t('deploy_toast.subscribe_to_continue'), url: "https://mosspub.com/pricing" } }, {
+    UIUtils.showToast({ what: t('deployment.trial.expired'), severity: "NeedsAction" }, {
       persistent: true,
     } satisfies ToastOptions);
   }

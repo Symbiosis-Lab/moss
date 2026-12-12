@@ -96,12 +96,12 @@ describe("toast is an Advisory rendered ephemerally", () => {
     showToast({
       what: "Trial expired",
       severity: "Blocking",
-      action: { label: "Subscribe", url: "https://mosspub.com/pricing" },
+      action: { label: "Subscribe", url: "https://example.com/plans" },
     });
     const link = container.querySelector(".moss-toast-action") as HTMLAnchorElement;
     expect(link).not.toBeNull();
     expect(link.textContent).toContain("Subscribe");
-    expect(link.dataset.url).toBe("https://mosspub.com/pricing");
+    expect(link.dataset.url).toBe("https://example.com/plans");
   });
 
   test("durationMs sets the auto-dismiss timer (bounded by options elsewhere)", () => {

@@ -51,6 +51,7 @@ All notable changes to moss will be documented here.
 - Each kind of `moss doctor --surface` finding names the guide section it enforces, as the command that prints it (`moss guide "Pages stay plain"`, `moss guide authoring "Keep the theme stylesheet readable"`), so the report says where the rule is explained.
 - A build of a large site writes far less when one page changes: the text of every page now lives in shards beside the build, so an edit rewrites one shard and a small page index, and anything that needs no page text (the editor, link completion, a build's features) no longer reads it.
 - A site whose request forms have no `[services.forms] endpoint`, or have them switched off, now builds with a note instead of a problem, so `moss build --strict` passes: a folder cannot tell where it will be served, and a starter or a site bound for another host has no endpoint yet. Published pages still leave the forms out until one is set.
+- In the app, an ended trial says that moss hosting is free during the beta, in Settings and after a refused publish, and no longer links to a pricing page.
 
 ### Fixed
 

@@ -841,13 +841,6 @@ export class DeploymentSection implements SettingsSection {
       }
     } else if (sub.plan === 'trial' && !active) {
       subSpan.textContent = t('deployment.trial.expired');
-      const subscribeLink = document.createElement('span');
-      subscribeLink.textContent = ' ' + t('deployment.subscribe');
-      subscribeLink.className = 'moss-link';
-      subscribeLink.addEventListener('click', () => {
-        void openExternal('https://mosspub.com/pricing').catch(() => {});
-      });
-      subSpan.appendChild(subscribeLink);
     } else if (active) {
       subSpan.textContent = t('deployment.subscribed');
       subSpan.className = 'moss-deploy-sub-active';

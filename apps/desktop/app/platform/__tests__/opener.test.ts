@@ -23,8 +23,8 @@ describe("openUrl", () => {
   test("hands the URL to the OS handler in the app", async () => {
     g.__TAURI__ = { core: {} };
     const openSpy = vi.spyOn(window, "open");
-    await openUrl("https://mosspub.com/pricing");
-    expect(tauriOpenUrl).toHaveBeenCalledWith("https://mosspub.com/pricing");
+    await openUrl("https://example.com/plans");
+    expect(tauriOpenUrl).toHaveBeenCalledWith("https://example.com/plans");
     expect(openSpy).not.toHaveBeenCalled();
   });
 

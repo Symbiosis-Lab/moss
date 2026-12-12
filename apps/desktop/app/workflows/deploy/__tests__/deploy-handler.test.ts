@@ -2,11 +2,11 @@
  * Unit tests for DeployHandler and error parsing
  */
 
-import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
+import { setLocale, t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import * as leftNotice from "../ship-ring";
 import { channelOnlyReceipt, startRun } from "../publish-receipt";
 import * as panelBar from "../../../action-panel-titlebar";
-import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach, onTestFinished } from "vitest";
 import { DeployHandler, buildOnionPressCommands, COPY_CHECK_MS } from "../deploy-handler";
 import { channelOutcome, copiesHeadline } from "../receipt-copies";
 import * as publishReceipt from "../publish-receipt";
@@ -4284,26 +4284,24 @@ describe("DeployHandler", () => {
       expect(blockingFiniteCalls).toHaveLength(0);
     });
 
-    test("subscription_expired failure → STILL shows persistent NeedsAction toast (exempt from removal)", async () => {
-      // The subscription toast is kept: it carries a unique 'Subscribe' URL action
-      // not present in the Job row, and is already persistent: true.
-      await setupMossDeployFailure("subscription_expired: your trial has ended");
+    test.each([
+      ["en", "Trial ended. moss hosting is free during the beta."],
+      ["zh-hans", "试用已结束。测试期间，青苔托管免费。"],
+      ["zh-hant", "試用已結束。測試期間，青苔託管免費。"],
+    ] as const)("subscription_expired failure → persistent toast says hosting is free during the beta, with no link (%s)", async (locale, text) => {
+      setLocale(locale);
+      onTestFinished(() => setLocale("en"));
+      await setupMossDeployFailure("API error: 403 - subscription_expired");
       mockButton.click();
       await vi.waitFor(() => {
         expect(mockButton.classList.contains("loading")).toBe(false);
       });
       await new Promise(resolve => setTimeout(resolve, 0));
 
-      // Must have called showToast with NeedsAction + persistent: true + a 'Subscribe'
-      // action in the advisory (first arg). The source passes action: { label, url }
-      // in the ToastAdvisory (c[0].action), not as actions:[] in ToastOptions (c[1]).
-      const subscriptionCalls = (UIUtils.showToast as any).mock.calls.filter(
-        (c: any[]) =>
-          c[0]?.severity === "NeedsAction" &&
-          c[1]?.persistent === true &&
-          /subscribe/i.test(c[0]?.action?.label),
+      const persistentCalls = (UIUtils.showToast as any).mock.calls.filter(
+        (c: any[]) => c[0]?.severity === "NeedsAction" && c[1]?.persistent === true,
       );
-      expect(subscriptionCalls).toHaveLength(1);
+      expect(persistentCalls.map((c: any[]) => c[0])).toEqual([{ what: text, severity: "NeedsAction" }]);
 
       // And no Blocking toast with a finite duration
       const blockingFiniteCalls = (UIUtils.showToast as any).mock.calls.filter(

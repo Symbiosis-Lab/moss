@@ -27,8 +27,11 @@ vi.mock('../../../bindings', async (orig) => {
   };
 });
 
+import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { DeploymentSection, _resetAssignableDomainsCache } from '../deployment';
 import { HOSTING_ENV_OK, flushPromises } from './test-helpers';
+
+afterEach(() => setLocale('en'));
 
 // ── Shared setup ───────────────────────────────────────────────────────────────
 
@@ -120,7 +123,12 @@ describe('renderSubscriptionContent — trial branches', () => {
     expect(subField?.querySelector('.moss-field-body')?.textContent).toBe('seta trial: 5 days remaining');
   });
 
-  it('inactive trial shows "seta trial expired" and a Subscribe link', async () => {
+  it.each([
+    ['en', 'Trial ended. moss hosting is free during the beta.'],
+    ['zh-hans', '试用已结束。测试期间，青苔托管免费。'],
+    ['zh-hant', '試用已結束。測試期間，青苔託管免費。'],
+  ] as const)('inactive trial says hosting is free during the beta, with no link (%s)', async (locale, text) => {
+    setLocale(locale);
     mockCheckSubscriptionStatus.mockResolvedValue({
       status: 'ok',
       data: { plan: 'trial', active: false, daysRemaining: null, storageMb: 500, bandwidthMb: 1000 },
@@ -130,12 +138,9 @@ describe('renderSubscriptionContent — trial branches', () => {
     await s.mount(root);
     await flushPromises(); // drain background poll microtasks
 
-    const subField = root.querySelector('[data-field="subscription"]');
-    const subBody = subField?.querySelector('.moss-field-body');
-    expect(subBody?.textContent).toContain('seta trial expired');
-    expect(subBody?.textContent).toContain('Subscribe');
-    const subscribeLink = subBody?.querySelector('.moss-link');
-    expect(subscribeLink).not.toBeNull();
+    const subBody = root.querySelector('[data-field="subscription"] .moss-field-body');
+    expect(subBody?.textContent).toBe(text);
+    expect(subBody?.querySelector('.moss-link, a')).toBeNull();
   });
 });
 
