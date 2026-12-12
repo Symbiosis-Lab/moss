@@ -25,6 +25,10 @@ All notable changes to moss will be documented here.
 - A site with `[site] archival = true` no longer publishes drafts, the welcome letter, private comments (`%%…%%` and `{>>…<<}`) and text marked as deleted (`{--…--}`) in its source copy (`_moss/source/`). If your site has this setting and had any of these, publish it again.
 - `moss publish --prebuilt` given a folder that `moss build` made no longer puts the site's drafts online. If you published one this way, publish the site again without `--prebuilt`.
 - A LinkedIn channel you turned on stays marked as on, with its pending dot, while the editor holding its draft is open after Publish.
+- Opening a folder whose files are still in the cloud shows the waiting screen at once instead of the start screen: the window no longer waits on the plugin listing before it draws.
+- A plugin whose manifest is still in the cloud is left as it is instead of being reinstalled over a newer copy.
+- Send Logs builds its report without waiting on a config or key file still in the cloud, and says `unknown` for the environment until the config arrives.
+- Support log streaming keeps its buffered warnings while the folder's config is unreadable for a moment, instead of switching off and dropping them.
 
 ## [0.15.34] - 2026-12-13
 
