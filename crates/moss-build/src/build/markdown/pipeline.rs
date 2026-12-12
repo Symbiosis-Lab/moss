@@ -359,6 +359,15 @@ pub struct SiteMarkdown<'a> {
     pub blocks: Option<&'a crate::plugins::contributions::blocks::BlockPlan>,
 }
 
+impl<'a> SiteMarkdown<'a> {
+    /// The settings for a page with an access rule: its forms post to the
+    /// site's own host, where the rule can be checked.
+    pub fn under_rule(self, ruled: bool) -> Self {
+        let same_origin = crate::build::features::forms::SAME_ORIGIN_ENDPOINT;
+        Self { forms_endpoint: self.forms_endpoint.map(|endpoint| if ruled { same_origin } else { endpoint }), ..self }
+    }
+}
+
 /// Math, hard line breaks and heading anchors on — their absent-key answers
 /// on `SiteConfig` — implicit figures off, no site-wide typesetting. A caller
 /// with a real config uses `SiteConfig::markdown` instead; this is the

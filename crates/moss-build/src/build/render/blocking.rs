@@ -882,7 +882,7 @@ pub fn generate_blocking_content_for_build(
                         line_map: resolve_result.line_map.as_ref(),
                     };
 
-                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown, Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context)
+                    let mut doc = process_markdown_file(&file_info.path, resolved_content, root_folder_name, &page_map, emit_source_lines && !page_context.plain, site_lang, site_id.as_deref(), markdown.under_rule(access.gate().is_some()), Some(&event_level_image_lookup), Some(&external_url_map), Some(&content_graph), page_context)
                         .map_err(|error| {
                             pack_error.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert(error);
                         })
@@ -1008,7 +1008,7 @@ pub fn generate_blocking_content_for_build(
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
                         if let Some(gate) = access.gate().filter(|_| content != readable) {
-                            doc.members_full = parse(&readable).map(Box::new);
+                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(Box::new);
                             doc.members_gate = Some(gate);
                         }
                         Some(doc)

@@ -12,23 +12,23 @@ fn booking() -> FormShortcode {
 
 #[test]
 fn commerce_lists_fields_options_next_and_a_false_turnstile_and_no_labels() {
-    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, None, None)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, None, None, &Default::default())).unwrap();
     let b = &v["forms"]["booking"];
     assert_eq!(b["next"], "/booking/received/");
     assert_eq!(b["turnstile"], serde_json::Value::Bool(false));
     assert_eq!(b["fields"][0], serde_json::json!({"name": "your_name", "type": "text", "required": true}));
     assert_eq!(b["fields"][1]["options"], serde_json::json!(["Portrait", "Family"]));
     assert_eq!(b["fields"][1]["type"], "radio");
-    assert!(!json(&[booking()], serde_json::json!({}), None, None, None).contains("Help words") && !json(&[booking()], serde_json::json!({}), None, None, None).contains("Your name"));
-    assert_eq!(json(&[], serde_json::json!({}), None, None, None), r#"{"forms":{}}"#);
+    assert!(!json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("Help words") && !json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("Your name"));
+    assert_eq!(json(&[], serde_json::json!({}), None, None, None, &Default::default()), r#"{"forms":{}}"#);
 }
 
 #[test]
 fn a_site_on_moss_names_its_id_and_asks_for_the_subscribe_bot_check() {
-    let v: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), None, None, Some("notes"))).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), None, None, Some("notes"), &Default::default())).unwrap();
     assert_eq!(v["site_id"], "notes");
     assert_eq!(v["subscribe"], serde_json::json!({"turnstile": true}));
-    assert!(!json(&[booking()], serde_json::json!({}), None, None, None).contains("subscribe"));
+    assert!(!json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("subscribe"));
 }
 
 #[test]
@@ -73,11 +73,11 @@ fn a_booking_offer_sits_beside_the_forms() {
     .unwrap();
     assert!(problems(&[], &HashSet::new(), Some(&Ok(offer.clone())), None).is_empty(), "a valid offer is no problem");
     assert!(problems(&[], &HashSet::new(), Some(&Err("[services.booking]: unknown field `pagez`".into())), None)[0].contains("pagez"));
-    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, Some(&offer), None)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, Some(&offer), None, &Default::default())).unwrap();
     assert_eq!(v["booking"]["services"]["intro"]["minutes"], 30);
     assert_eq!(v["booking"]["open"]["mon"][0], "09:00-17:00");
     assert!(v["forms"]["booking"].is_object(), "the forms stay as they were");
-    let none: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), None, None, None)).unwrap();
+    let none: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), None, None, None, &Default::default())).unwrap();
     assert!(none.get("booking").is_none(), "no offer, no booking key");
 }
 
@@ -98,7 +98,7 @@ fn subscribe_fields_are_keyed_by_scope_without_the_address_and_carry_other_boxes
     assert_eq!(names, ["如何稱呼您", "從何處得知", "從何處得知_other"]);
     assert_eq!(fields[""][1]["type"], "checkbox");
     assert_eq!(fields[""][2], serde_json::json!({"name": "從何處得知_other", "label": "其他來源", "type": "text", "required": false, "other_of": "從何處得知"}));
-    let v: serde_json::Value = serde_json::from_str(&json(&[], fields.clone(), None, None, Some("notes"))).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json(&[], fields.clone(), None, None, Some("notes"), &Default::default())).unwrap();
     assert_eq!(v["subscribe"]["fields"], fields);
     assert_eq!(v["subscribe"]["turnstile"], true);
 }
@@ -119,9 +119,18 @@ fn two_subscribe_forms_in_one_scope_union_choices_require_only_what_both_require
 fn a_hosted_site_publishes_its_newsletter_service_and_a_refused_one_is_a_problem() {
     let dest = destination(&Ok("sendgrid".into()), true).unwrap();
     assert_eq!(dest, serde_json::json!({"provider": "sendgrid"}));
-    let v: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), Some(dest), None, Some("notes"))).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&json(&[], serde_json::json!({}), Some(dest), None, Some("notes"), &Default::default())).unwrap();
     assert_eq!(v["subscribe"]["newsletter"], serde_json::json!({"provider": "sendgrid"}));
     assert!(destination(&Ok("sendgrid".into()), false).unwrap_err().contains("no site on moss's service"));
     let refused = problems(&[], &HashSet::new(), None, Some(&Err("[channels.email] provider \"x\" is not known".into())));
     assert!(refused[0].contains("newsletter service is left out"), "{refused:?}");
+}
+
+#[test]
+fn a_form_on_a_page_with_a_rule_declares_that_rule_and_the_rest_declare_none() {
+    let gates = Gates::from([("booking".to_string(), "list:applicants".to_string())]);
+    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, None, None, &gates)).unwrap();
+    assert_eq!(v["forms"]["booking"]["access"], "list:applicants");
+    let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, None, None, &Default::default())).unwrap();
+    assert!(v["forms"]["booking"].get("access").is_none());
 }

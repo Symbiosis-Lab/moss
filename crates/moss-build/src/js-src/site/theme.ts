@@ -112,6 +112,13 @@ window.addEventListener("resize", syncMobileMenuToViewport);
 // every patch.
 document.addEventListener("moss-morph-patched", syncMobileMenuToViewport);
 
+// The sign-out button of a list page's members-only version: end the session, then show the page's public version.
+document.addEventListener("click", (event: MouseEvent) => {
+  if (!(event.target instanceof Element) || !event.target.closest("[data-moss-signout]")) return;
+  event.preventDefault();
+  fetch("/_moss/account/signout", { method: "POST" }).finally(() => location.reload());
+});
+
 /**
  * Toggle theme: light ↔ dark.
  * `data-theme` is always set — shell.html's pre-paint script resolves it from

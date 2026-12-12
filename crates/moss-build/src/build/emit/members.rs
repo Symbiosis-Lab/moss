@@ -63,6 +63,18 @@ pub struct GatedEntry {
 /// It is read by the upload and is never sent as a file.
 pub const GATES_KEY: &str = ".moss-gates.json";
 
+/// The whole source of a members page for `gate`: a page for a list ends with
+/// a small sign-out button, since its readers signed in to see it.
+pub fn with_sign_out<'a>(source: &'a str, gate: moss_core::frontmatter::members::Gate, lang: crate::i18n::Language) -> std::borrow::Cow<'a, str> {
+    match gate {
+        moss_core::frontmatter::members::Gate::Subscribers => std::borrow::Cow::Borrowed(source),
+        moss_core::frontmatter::members::Gate::List(_) => std::borrow::Cow::Owned(format!(
+            "{source}\n\n<p class=\"moss-signout\"><button type=\"button\" class=\"moss-btn\" data-moss-signout>{}</button></p>\n",
+            crate::i18n::t(lang, "sign_out"),
+        )),
+    }
+}
+
 /// The gate of every gated file, by its output path.
 pub type Gates = BTreeMap<String, String>;
 

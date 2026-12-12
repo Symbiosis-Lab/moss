@@ -1,0 +1,123 @@
+//! A page for a hand-written list: its rule travels with the publish, its
+//! addresses go to the host alone, and nothing of either reaches the output.
+
+use moss_build::moss_paths::MossPaths;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn build_sync(folder_path: &str) -> Result<String, String> {
+    use moss_build::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
+    use moss_build::cli::host::cli_host_ports;
+    use moss_build::vault_root::VaultRoot;
+
+    let source = PathBuf::from(folder_path);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(run_pipeline(PipelineConfig {
+        root: VaultRoot::resolve(&source),
+        progress: moss_build::build::stdout_sink(),
+        plugins: PluginMode::Skip,
+        watch: false,
+        start_server: false,
+        host: cli_host_ports(folder_path),
+        trigger: BuildTrigger::Full, reason: None,
+        exits_after_build: true,
+        site_url_override: None,
+        server_port: None,
+        admission_epoch: None,
+        live_port: None,
+        rename_pairs: Vec::new(),
+    }))
+}
+
+fn write(root: &Path, rel: &str, body: &str) {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+}
+
+struct Cleanup(PathBuf);
+impl Drop for Cleanup {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+
+
+const HOSTED: &str = "[deployment]\nsite_id = \"harbor-notes\"\ndeploy_method = \"moss\"\n";
+const ELSEWHERE: &str = "[deployment]\ndeploy_method = \"github\"\n";
+const SECRET: &str = "quartz-private-sentinel-837461";
+const LIST: &str = "email,note\nB@Example.org,x\na@example.org,y\n A@EXAMPLE.org ,dup\n";
+const APPLY: &str = "---\ntitle: Apply\naccess: applicants\n---\nPublic words.\n<!--members-only-->\nquartz-private-sentinel-837461\n\n:::form {#apply next=/done/}\n- Your name *\n:::\n";
+
+fn build(files: &[(&str, &str)], state: &str) -> (Cleanup, PathBuf, Result<String, String>) {
+    let tmp = std::env::temp_dir().join(format!("moss_list_gating_{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&tmp).unwrap();
+    let cleanup = Cleanup(tmp.clone());
+    write(&tmp, ".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\nurl = \"https://journal.example/\"\n");
+    write(&tmp, "index.md", "---\ntitle: Harbor Notes\n---\n\nHello.\n");
+    write(&tmp, ".moss/state.toml", state);
+    for (rel, body) in files {
+        write(&tmp, rel, body);
+    }
+    let result = build_sync(&tmp.to_string_lossy());
+    let stage = MossPaths::new(&tmp).staging_dir();
+    (cleanup, stage, result)
+}
+
+fn service(c: &Cleanup) -> moss_build::build::manifest::ServiceFiles {
+    let mp = MossPaths::new(&c.0);
+    moss_build::build::manifest::service_files(&mp.generations_dir(), &mp.current_generation_id().unwrap())
+}
+
+fn everything_under(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    walkdir::WalkDir::new(dir).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| (e.path().to_path_buf(), fs::read(e.path()).unwrap())).collect()
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn a_page_for_a_list_publishes_its_rule_its_form_and_its_addresses() {
+    let (c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("apply.md", APPLY)], HOSTED);
+    result.unwrap();
+    let whole = fs::read_to_string(stage.join("_gated/apply/index.html")).unwrap();
+    assert!(whole.contains(SECRET) && whole.contains("data-moss-signout"));
+    assert!(whole.contains("action=\"/_moss/forms/apply\""), "the form posts to the site's own host");
+    let stub = fs::read_to_string(stage.join("apply/index.html")).unwrap();
+    assert!(stub.contains("Public words.") && !stub.contains(SECRET));
+    assert!(stub.contains("data-door=\"list\""), "the stub asks a person to sign in");
+    let commerce: serde_json::Value = serde_json::from_slice(&fs::read(stage.join("_moss/commerce.json")).unwrap()).unwrap();
+    assert_eq!(commerce["forms"]["apply"]["access"], "list:applicants");
+    let service = service(&c);
+    assert_eq!(service[".moss-gates.json"]["_gated/apply/index.html"], "list:applicants");
+    assert_eq!(service[".moss-lists/applicants.json"], serde_json::json!(["a@example.org", "b@example.org"]));
+    let gated = moss_build::build::emit::members::split_gates(service).1;
+    let manifest: std::collections::HashMap<String, String> = everything_under(&stage).into_iter().map(|(p, _)| (p.strip_prefix(&stage).unwrap().to_string_lossy().into_owned(), String::new())).collect();
+    let entries = serde_json::to_value(moss_build::build::emit::members::gated_entries(&manifest, &gated)).unwrap();
+    assert_eq!(entries["_gated/apply/index.html"]["access"], "list:applicants");
+}
+
+#[test]
+fn no_address_of_a_list_is_in_the_output() {
+    for state in [HOSTED, ELSEWHERE] {
+        let (c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("apply.md", APPLY)], state);
+        result.unwrap();
+        for (path, bytes) in everything_under(&stage) {
+            assert!(!contains(&bytes, "a@example.org") && !contains(&bytes, "b@example.org"), "{}", path.display());
+        }
+        assert!(!stage.join(".moss-lists").exists() && !stage.join(".moss").exists());
+        assert!(!everything_under(&stage.join("_moss")).iter().any(|(p, _)| p.to_string_lossy().contains("lists")), "the source copy carries no list");
+        if state == ELSEWHERE {
+            assert!(service(&c).keys().all(|k| !k.starts_with(".moss-lists/")), "a host that cannot check a session is sent no list");
+        }
+    }
+}
+
+#[test]
+fn a_page_for_a_list_with_no_file_stops_the_build() {
+    let (_c, _stage, result) = build(&[("apply.md", APPLY)], HOSTED);
+    let error = result.unwrap_err();
+    assert!(error.contains("applicants"), "{error}");
+}

@@ -403,6 +403,24 @@ pub fn render_hosted_subscribe_form(
     )
 }
 
+/// The sign-in box of a list page's stub. It is the subscribe form's markup
+/// posting to the site's own `/_moss/account/start`, which the site script
+/// reads from `data-door`; it never subscribes anyone.
+fn render_sign_in_form(lang: Language, placeholder: Option<&str>) -> String {
+    let label = crate::i18n::t(lang, "sign_in");
+    let inner = subscribe_form_inner(lang, placeholder, Some(label));
+    format!(
+        r#"<p>{lead}</p>
+<div class="moss-subscribe" data-state="idle">
+  <form class="moss-subscribe-form" data-position="inline" data-moss-hosted="true" data-door="list" data-button-override="true"{placeholder_attr} method="post" action="/_moss/account/start">
+  {inner}
+</form>
+</div>"#,
+        lead = crate::i18n::t(lang, "members_list"),
+        placeholder_attr = override_attrs(placeholder, None),
+    )
+}
+
 /// A `:::subscribe` block as written: the one-line email form, or, when the
 /// block lists questions, the same form with each question under the email.
 ///
@@ -415,6 +433,9 @@ pub fn render_subscribe_block(
     scope: &str,
     seta_base: &str,
 ) -> String {
+    if args.is_sign_in() {
+        return render_sign_in_form(lang, args.placeholder());
+    }
     if args.fields.is_empty() {
         return render_hosted_subscribe_form(site_id, lang, scope, args.placeholder(), args.button.as_deref(), seta_base);
     }

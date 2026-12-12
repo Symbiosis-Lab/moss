@@ -73,6 +73,10 @@ pub enum FormAction {
         /// Who a members page is for; the renderer puts that line above the form.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         members: Option<crate::frontmatter::members::Members>,
+        /// `{door="list"}`: the box on a list page's stub, which signs in an
+        /// address already on the list and never subscribes it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sign_in: bool,
     },
 }
 
@@ -85,7 +89,7 @@ impl Default for FormShortcode {
 impl FormShortcode {
     /// A subscribe form with no overrides and no questions.
     pub fn subscribe() -> Self {
-        Self { action: FormAction::Subscribe { placeholder: None, members: None }, button: None, fields: Vec::new() }
+        Self { action: FormAction::Subscribe { placeholder: None, members: None, sign_in: false }, button: None, fields: Vec::new() }
     }
 
     /// A subscribe form's placeholder override.
@@ -102,6 +106,11 @@ impl FormShortcode {
             FormAction::Subscribe { members, .. } => *members,
             FormAction::Entry { .. } => None,
         }
+    }
+
+    /// Whether this is the sign-in box of a list page rather than a subscribe form.
+    pub fn is_sign_in(&self) -> bool {
+        matches!(self.action, FormAction::Subscribe { sign_in: true, .. })
     }
 
     /// The entry form's name; `None` for a subscribe or an unnamed entry form.
@@ -315,6 +324,7 @@ pub fn parse_form(subscribe: bool, args: &str, body: &str) -> (FormShortcode, Ve
         let action = FormAction::Subscribe {
             placeholder: block.get("placeholder").filter(|s| !s.is_empty()).map(str::to_string),
             members: block.get("members").and_then(crate::frontmatter::members::Members::restricted),
+            sign_in: block.get("door") == Some("list"),
         };
         let fields = parse_fields("`:::subscribe`", &["scope", "lang", "return", "_hp"], body, &mut problems);
         return (FormShortcode { action, button, fields }, problems);

@@ -20,6 +20,7 @@ use moss_core::ast::{FieldKind, FormAction, FormField, FormShortcode};
 
 use crate::build::context::BuildContext;
 use crate::build::manifest::{link_audit, HashBucket, PendingManifest, SealedManifest};
+use crate::build::emit::members::Gates;
 use crate::build::served_path::ServedPath;
 use crate::build::types::ParsedDocument;
 use crate::config::services::{BookingService, FormsOff};
@@ -29,17 +30,26 @@ pub const COMMERCE_PATH: &str = "_moss/commerce.json";
 /// Every form of every page, in page order, repeated names included; and every
 /// subscribe form that asks questions, with its page's edition scope and URL
 /// path. Each page is parsed once for both.
-fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>) {
+fn site_forms(documents: &[ParsedDocument]) -> (Vec<FormShortcode>, Vec<(String, String, FormShortcode)>, Gates) {
     let scopes = crate::build::features::email::site_scopes(documents);
     let mut forms = Vec::new();
     let mut subscribes = Vec::new();
-    for d in documents.iter().filter(|d| d.features.forms) {
+    let mut gates = Gates::new();
+    for d in documents.iter().filter(|d| d.features.forms || d.members_full.as_deref().is_some_and(|full| full.features.forms)) {
         let ast = moss_core::ast::parse(&d.content);
-        forms.extend(moss_core::ast::forms_recursive(&ast));
+        let mut found = moss_core::ast::forms_recursive(&ast);
+        // A form below the members-only marker is on the page too, under the page's rule.
+        if let Some(full) = d.members_full.as_deref() {
+            found.extend(moss_core::ast::forms_recursive(&moss_core::ast::parse(&full.content)));
+        }
+        if let Some(gate) = d.members_gate {
+            gates.extend(found.iter().filter_map(|f| Some((f.entry_name()?.to_string(), gate.to_string()))));
+        }
+        forms.extend(found);
         let scope = crate::build::features::email::detect_page_scope(&d.url_path, &scopes);
         subscribes.extend(moss_core::ast::question_subscribes_recursive(&ast).into_iter().map(|s| (scope.clone(), d.url_path.clone(), s)));
     }
-    (forms, subscribes)
+    (forms, subscribes, gates)
 }
 
 /// The fields as a service reads them; a choice's "Other" box follows its
@@ -108,7 +118,7 @@ fn subscribe_fields(subscribes: &[(String, String, FormShortcode)]) -> (serde_js
     (serde_json::Value::Object(fields), problems)
 }
 
-fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>) -> String {
+fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter: Option<serde_json::Value>, booking: Option<&BookingService>, site_id: Option<&str>, gates: &Gates) -> String {
     let hosted = site_id.is_some();
     let mut seen = HashSet::new();
     let described: serde_json::Map<String, serde_json::Value> = forms
@@ -119,7 +129,11 @@ fn json(forms: &[FormShortcode], subscribe_fields: serde_json::Value, newsletter
         })
         .map(|(name, next, f)| {
             let fields = described(&f.fields.iter().collect::<Vec<_>>());
-            (name.clone(), serde_json::json!({"fields": fields, "next": next, "turnstile": hosted}))
+            let mut form = serde_json::json!({"fields": fields, "next": next, "turnstile": hosted});
+            if let Some(gate) = gates.get(name) {
+                form["access"] = gate.as_str().into();
+            }
+            (name.clone(), form)
         })
         .collect();
     let mut out = serde_json::json!({ "forms": described });
@@ -195,7 +209,7 @@ pub fn emit(
     output_dir: &Path,
     pending: &mut PendingManifest,
 ) -> Result<(), String> {
-    let (forms, subscribes) = site_forms(documents);
+    let (forms, subscribes, gates) = site_forms(documents);
     let (subscribe_fields, disagreements) = subscribe_fields(&subscribes);
     let newsletter = newsletter.map(|n| destination(n, site_id.is_some()));
     let scopes: HashSet<&str> = subscribes.iter().map(|(scope, _, _)| scope.as_str()).collect();
@@ -210,7 +224,7 @@ pub fn emit(
         return Ok(());
     }
     BuildContext::for_render(output_dir, pending)
-        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id).into_bytes(), HashBucket::Files)
+        .emit_held(&ServedPath::for_commerce_json(), json(&forms, subscribe_fields, newsletter.and_then(Result::ok), booking, site_id, &gates).into_bytes(), HashBucket::Files)
         .map_err(|e| format!("Failed to emit {COMMERCE_PATH}: {e}"))
 }
 

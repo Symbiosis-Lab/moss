@@ -110,6 +110,9 @@ pub(crate) fn render_field(form: &str, f: &FormField, lang: Language) -> String 
     }
 }
 
+/// Where a form on a page with a rule posts: the site's own host, which checks the rule.
+pub const SAME_ORIGIN_ENDPOINT: &str = "/_moss/forms";
+
 /// The form's HTML. With no `endpoint` the form is marked pending: a published
 /// page hides it, and moss's preview shows it with sending simulated.
 pub fn render_form(form: &FormShortcode, lang: Language, endpoint: Option<&str>) -> String {

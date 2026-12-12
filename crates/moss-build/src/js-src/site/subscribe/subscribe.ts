@@ -144,8 +144,11 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       return;
     }
 
+    // A list page's sign-in box posts to the site's own host: the mailed link signs in, and 202 answers
+    // alike for an address on the list and one that is not.
+    const signIn = form.dataset.door === 'list';
     // `return` is the page the mailed link leads back to; `confirm` says this script takes a token there.
-    const jsonBody = {
+    const jsonBody = signIn ? { email, lang, return: location.pathname + location.search + location.hash, door: 'list' } : {
       email,
       scope: form.querySelector<HTMLInputElement>('input[name="scope"]')?.value,
       lang,
@@ -186,7 +189,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       }
       // A 2xx that does not say the address is subscribed (an empty or
       // unreadable body, a proxy's page) is not a subscription.
-      if (!res.ok || data.subscribed !== true || data.confirmationSent !== true) {
+      if (!res.ok || (!signIn && (data.subscribed !== true || data.confirmationSent !== true))) {
         showStatus(form, 'error', copy);
         setState(form, 'error', btn);
         return;
