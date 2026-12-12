@@ -23,6 +23,7 @@ All notable changes to moss will be documented here.
 - `card = "kicker"` on a declared field draws its value as the first child of a grid or summary card's title, inside `.moss-card-kicker`, as a line above the title; a theme sets it in the title's first line with `.moss-card-title > .moss-card-kicker { display: inline; }`. `card = true` still draws it in the meta. The kicker comes before the title link, so the link and the card's name stay the title alone.
 - `::: {center}` centres a section's words and leaves its width alone; a width word beside it (`::: {wide center}`) still sets the width.
 - In the app's editor, a press on a block's `:::` opens its options as one-press choices: columns, widths, a scrolling row and the rest, so none has to be typed. The quote menu names the callout kinds. `moss describe --json` lists the choices each option takes (`range`, `values`, and `group` for words where the last one written wins).
+- `moss import` of a website takes a post's body from the author's own markdown when the site's RSS feed carries it in `source:markdown` (as micro.blog and scripting.com feeds do), instead of converting the page's HTML. Pictures, links and embedded videos in it are handled as in an imported page, and a script or an event handler in its HTML is dropped. A feed usually lists only recent posts; every other page still comes from its HTML.
 
 ### Changed
 

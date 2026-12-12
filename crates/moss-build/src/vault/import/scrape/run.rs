@@ -397,6 +397,8 @@ pub(crate) async fn scrape_into(
     let mut pending = Vec::new();
     let mut restricted_pages = 0;
     let mut left_site = HashMap::new();
+    // The author's own markdown for recent posts, from the feed the first page declares.
+    let mut own_markdown: Option<super::own_markdown::OwnMarkdown> = None;
     // Normalised URLs of the written pages that declare themselves listings.
     let mut listing_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Where the site's chrome is read from: the start page, else the first page.
@@ -495,6 +497,9 @@ pub(crate) async fn scrape_into(
         if !looks_like_html_page(&content_type, &html) {
             break 'page PageOutcome::Skipped;
         }
+        if own_markdown.is_none() {
+            own_markdown = Some(super::own_markdown::OwnMarkdown::read(&html, &url, &scope, &config.client).await);
+        }
 
         if config.recursive {
             let is_start = norm_url(&url) == norm_url(&config.start_url);
@@ -564,7 +569,7 @@ pub(crate) async fn scrape_into(
             }
             None => None,
         };
-        let mut article = extract_article_with_snapshot(&html, snapshot_html.as_deref(), &url);
+        let mut article = extract_article_with_snapshot(&html, snapshot_html.as_deref(), own_markdown.as_ref().and_then(|o| o.get(&url)), &url);
         if article.members_only { restricted_pages += 1; }
         let body_hash = hash_body(&article.markdown);
 

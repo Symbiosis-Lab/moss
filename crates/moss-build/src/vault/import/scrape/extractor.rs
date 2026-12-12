@@ -1188,7 +1188,7 @@ mod tests {
              </article></body></html>"
         );
 
-        let md = extract_article_with_snapshot(&html, None, "https://example.test/").markdown;
+        let md = extract_article_with_snapshot(&html, None, None, "https://example.test/").markdown;
 
         assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
     }
@@ -1203,7 +1203,7 @@ mod tests {
              <p>Or <span class=\"__cf_email__\" data-cfemail=\"{hex}\">[email&#160;protected]</span>.</p></article></body></html>"
         );
 
-        let md = extract_article_with_snapshot(&html, None, "https://example.test/").markdown;
+        let md = extract_article_with_snapshot(&html, None, None, "https://example.test/").markdown;
 
         assert!(md.contains("[hello@example.test](mailto:hello@example.test)"), "{md}");
         assert!(md.contains("Or hello@example.test."), "{md}");

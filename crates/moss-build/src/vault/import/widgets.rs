@@ -367,6 +367,7 @@ const EMBED_TAG: &str = "moss-embed";
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
     HtmlToMarkdown::builder()
+        .skip_tags(vec!["script", "style"])
         .add_handler(vec!["img"], |handlers: &dyn Handlers, el: htmd::Element| {
             let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
             let src = el.attrs.iter().find(|a| &*a.name.local == "src");

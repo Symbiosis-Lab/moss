@@ -98,15 +98,17 @@ const LOCKED_POST: &str = ".gh-post-upgrade-cta, .gh-content [data-portal=signin
 ///
 /// `base_url` is used to resolve relative image URLs into absolute ones.
 pub fn extract_article(html: &str, base_url: &str) -> Article {
-    extract_article_with_snapshot(html, None, base_url)
+    extract_article_with_snapshot(html, None, None, base_url)
 }
 
 /// Evidence-aware extraction: `snapshot` is the page's pre-rendered mirror
 /// when the crawl loop fetched one (client-rendered builders keep their
-/// content there, not in the served DOM).
+/// content there, not in the served DOM). `own` is the author's own
+/// markdown for the page; when given, it is the body in place of the HTML's.
 pub fn extract_article_with_snapshot(
     html: &str,
     snapshot: Option<&str>,
+    own: Option<&str>,
     base_url: &str,
 ) -> Article {
     let base = Url::parse(base_url).ok();
@@ -121,36 +123,44 @@ pub fn extract_article_with_snapshot(
     // scorer get an explicit adapter first (which may hand back ready
     // markdown or HTML for htmd conversion, plus metadata overrides); every
     // other site falls back to the defuddle-distilled scorer.
-    let markdown = match crate::vault::import::engine::extract_with_evidence(
-        html, snapshot, base_url,
-    ) {
-        Some(SiteContent {
-            body: AdapterBody::Markdown(md),
-            overrides,
-        }) => {
-            apply_overrides(&mut metadata, overrides);
-            md
-        }
-        Some(SiteContent {
-            body: AdapterBody::Html(h),
-            overrides,
-        }) => {
-            apply_overrides(&mut metadata, overrides);
-            html_to_markdown(&h).unwrap_or(h)
-        }
-        None => {
-            // Widgets are classified before the strip removes them.
-            // A page with no URL (a local file) still resolves absolute links.
+    let markdown = match own {
+        Some(own) => {
             let page_url = base.clone().unwrap_or_else(|| Url::parse("about:blank").expect("static url"));
-            let html = crate::vault::import::engine::strip_dialect_chrome(html, &metadata.event);
-            let (carried, found) = carry_widgets(&html, &page_url);
+            let (body, found) = super::own_markdown::prepare(own, &page_url);
             widgets = found;
-            let (promoted, read) = read_sized_headings(&carried);
-            sized_headings = read;
-            let carried = promoted.unwrap_or(carried);
-            let h = extract_main_content(&carried);
-            html_to_markdown(&h).unwrap_or_else(|_| h.clone())
+            body
         }
+        None => match crate::vault::import::engine::extract_with_evidence(
+            html, snapshot, base_url,
+        ) {
+            Some(SiteContent {
+                body: AdapterBody::Markdown(md),
+                overrides,
+            }) => {
+                apply_overrides(&mut metadata, overrides);
+                md
+            }
+            Some(SiteContent {
+                body: AdapterBody::Html(h),
+                overrides,
+            }) => {
+                apply_overrides(&mut metadata, overrides);
+                html_to_markdown(&h).unwrap_or(h)
+            }
+            None => {
+                // Widgets are classified before the strip removes them.
+                // A page with no URL (a local file) still resolves absolute links.
+                let page_url = base.clone().unwrap_or_else(|| Url::parse("about:blank").expect("static url"));
+                let html = crate::vault::import::engine::strip_dialect_chrome(html, &metadata.event);
+                let (carried, found) = carry_widgets(&html, &page_url);
+                widgets = found;
+                let (promoted, read) = read_sized_headings(&carried);
+                sized_headings = read;
+                let carried = promoted.unwrap_or(carried);
+                let h = extract_main_content(&carried);
+                html_to_markdown(&h).unwrap_or_else(|_| h.clone())
+            }
+        },
     };
 
     drop_contradicted_html_lang(&mut metadata, &markdown);
