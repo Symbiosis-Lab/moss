@@ -144,3 +144,24 @@ fn a_gated_file_whose_gate_is_lost_is_refused_not_sent_to_subscribers() {
     fs::write(gates_record(&c), "not json").unwrap();
     assert!(gates_of(&c).is_err(), "a record that will not parse stops the publish");
 }
+
+#[test]
+fn a_list_cascade_gates_a_data_file_with_the_list_and_publishes_no_public_copy() {
+    let index = "---\npartial: true\ncascade: { access: applicants }\n---\n";
+    let (c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("data/index.md", index), ("data/rows.csv", &format!("what\n{SECRET}\n"))], HOSTED);
+    result.unwrap();
+    assert!(fs::read_to_string(stage.join("_gated/data/rows.csv")).unwrap().contains(SECRET));
+    assert!(!stage.join("data/rows.csv").exists(), "no public copy");
+    assert_eq!(gates_of(&c).unwrap()["_gated/data/rows.csv"], "list:applicants");
+    assert!(!everything_under(&stage.join("_moss")).iter().any(|(_, bytes)| contains(bytes, SECRET)), "the source copy carries no row");
+}
+
+#[test]
+fn a_list_page_under_a_subscribers_cascade_is_denied_everywhere() {
+    let index = "---\npartial: true\ncascade: { members: subscribers }\n---\n";
+    let page = format!("---\ntitle: Apply\naccess: applicants\n---\nPublic words.\n<!--members-only-->\n{SECRET}\n");
+    let (_c, stage, result) = build(&[(".moss/lists/applicants.csv", LIST), ("club/index.md", index), ("club/apply.md", &page)], HOSTED);
+    result.unwrap();
+    assert!(!stage.join("_gated/club/apply").exists(), "no whole version");
+    assert!(everything_under(&stage).iter().all(|(_, bytes)| !contains(bytes, SECRET)), "no served file holds the page's private words");
+}
