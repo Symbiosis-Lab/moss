@@ -229,6 +229,31 @@ for (const vertical of [false, true]) {
   }
 }
 
+// The phone track follows the row's own box, not the viewport: a scroll row in
+// a narrow column on a wide screen shows one card and a peek, not N squeezed.
+test("a scroll row in a narrow box takes the phone track on a wide screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  const row = await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.style.inlineSize = "240px";
+    host.innerHTML = `<div class="moss-grid" data-columns="3" data-scroll>${["Harbor Lights", "Shoreline Walks", "Tide Tables", "Boat Repair"].map((t) => `<div class="moss-grid-card">${t}</div>`).join("")}</div>`;
+    document.querySelector("article.container")!.append(host);
+    const grid = host.firstElementChild as HTMLElement;
+    const result = {
+      inline: grid.clientWidth,
+      scrollWidth: grid.scrollWidth,
+      overflowX: getComputedStyle(grid).overflowX,
+      track: grid.firstElementChild!.getBoundingClientRect().width,
+    };
+    host.remove();
+    return result;
+  });
+  expect(row.track).toBeCloseTo(row.inline / 1.3, 0);
+  expect(row.overflowX).toBe("auto");
+  expect(row.scrollWidth).toBeGreaterThan(row.inline);
+});
+
 test("nested grids reset their count and print scrolling rows as authored tracks", async ({ page }) => {
   await page.goto("/");
   await page.evaluate(() => {

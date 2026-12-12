@@ -9249,8 +9249,14 @@ body > footer.container:has(> .moss-hero-closing) {
      outside the built-in 1–6 range still accept an authored ratio. */
   --_grid-count: initial;
   --_grid-template: var(--moss-grid-ratio, repeat(var(--_grid-count), minmax(0, 1fr)));
-  --_grid-authored-track: calc(
-    (100% - var(--moss-grid-scroll-peek, 2.5rem) - var(--_grid-count) * var(--moss-space-md)) / var(--_grid-count)
+  /* A scroll row's N-up track, or the phone track (1.3 cards in view) when
+     the row's own box is under 28rem: a row nested in a narrow column on a
+     wide screen must not squeeze N cards into it. A grid cannot query its
+     own box, so the clamp is the switch: (28rem - 100%) * 1000 is hugely
+     positive below 28rem and negative above it. */
+  --_grid-authored-track: max(
+    (100% - var(--moss-grid-scroll-peek, 2.5rem) - var(--_grid-count) * var(--moss-space-md)) / var(--_grid-count),
+    clamp(0px, (28rem - 100%) * 1000, 100% / 1.3)
   );
   --_grid-wrap: var(--_grid-template, none);
   --_grid-track: var(--_grid-authored-track, auto);
