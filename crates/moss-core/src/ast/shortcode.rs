@@ -691,7 +691,7 @@ mod tests {
             action: FormAction::Subscribe {
                 placeholder: Some("p".to_string()),
                 members: Some(crate::frontmatter::members::Members::Paid),
-                sign_in: true,
+                door: crate::ast::extract_form::Door::SignIn,
             },
             button: Some("b".to_string()),
             fields: Vec::new(),

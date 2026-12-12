@@ -80,7 +80,7 @@ pub fn named_by<'a>(
 }
 
 /// The `email` column of a list file, folded, without duplicates, sorted. A
-/// row that is not an address is a counted warning and is left out.
+/// row that is not an address stops the build.
 fn parse(file: &str, text: &str) -> Result<Vec<String>, String> {
     let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
     let delimiter = if first.contains(';') && !first.contains(',') { ';' } else { ',' };
@@ -101,7 +101,7 @@ fn parse(file: &str, text: &str) -> Result<Vec<String>, String> {
         if is_address(cell) {
             addresses.insert(cell.to_lowercase());
         } else {
-            crate::build::cli_output::log_warn_problem!("{DIR}/{file}: row {} is not an email address and is left out", count + 1);
+            return Err(format!("{DIR}/{file}: row {} is not an email address.", count + 1));
         }
     }
     Ok(addresses.into_iter().collect())
@@ -127,9 +127,11 @@ mod tests {
     }
 
     #[test]
-    fn a_row_that_is_no_address_is_left_out_not_fatal() {
-        let text = "email,note\nnot an address,x\nok@example.org,\nbare@host,\n";
-        assert_eq!(parse("a.csv", text).unwrap(), ["ok@example.org"]);
+    fn a_row_that_is_no_address_stops_the_build() {
+        let text = "email,note\nok@example.org,\nnot an address,x\n";
+        let error = parse("a.csv", text).unwrap_err();
+        assert!(error.contains("row 3") && error.contains("a.csv"), "{error}");
+        assert!(parse("a.csv", "email\nbare@host\n").is_err());
     }
 
     #[test]
