@@ -863,6 +863,12 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How far a sub-section steps in on the open contents ruler and in the sections panel. Not a theme hook.",
     },
     CustomProp {
+        name: "--moss-sub-step",
+        owner: "moss-nav-island-menu",
+        default: "0px",
+        description: "How far a row of the sections panel steps in, set by moss to `--moss-contents-indent` on a sub-section's row. Not a theme hook.",
+    },
+    CustomProp {
         name: "--moss-contents-lane",
         owner: "body",
         default: "unset",

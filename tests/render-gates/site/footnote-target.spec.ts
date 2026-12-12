@@ -120,9 +120,9 @@ test.describe("footnote :target landing", () => {
     // Asserted, not guarded: the whole point is that the backward hop DOES
     // reveal the row. An `if (count === 0) return` here would turn the one
     // test that reproduces the bug into a no-op the moment it regressed.
-    const island = page.locator('body > header[data-row="shown"] > .main-nav');
+    const bar = page.locator('body > header[data-row="shown"] > .main-nav');
     await expect(
-      island,
+      bar,
       "the backward jump did not reveal the row — this test no longer reproduces the reported sequence",
     ).toHaveCount(1);
 
@@ -136,10 +136,10 @@ test.describe("footnote :target landing", () => {
     });
     const markerBox = await marker.boundingBox();
     expect(markerBox).not.toBeNull();
-    const islandBox = await island.boundingBox();
-    expect(islandBox).not.toBeNull();
+    const barBox = await bar.boundingBox();
+    expect(barBox).not.toBeNull();
 
-    expect(markerBox!.y).toBeGreaterThan(islandBox!.y + islandBox!.height);
+    expect(markerBox!.y).toBeGreaterThan(barBox!.y + barBox!.height);
   });
 
   for (const viewport of [

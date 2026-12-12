@@ -4525,23 +4525,20 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
    Scoped to the sections panel: the levels menu and the masthead's folded
    levels share the row rules above and have no current row. */
 [data-island-menu="sections"] a {
-  padding-inline-start: 40px; /* clears the longest dash (14px in, 18px long) */
+  /* 40px clears the longest dash (14px in, 18px long). */
+  padding-inline-start: calc(40px + var(--moss-sub-step, 0px));
 }
 
 [data-island-menu="sections"] a::before {
   content: "";
   position: absolute;
-  inset-inline-start: 14px;
+  inset-inline-start: calc(14px + var(--moss-sub-step, 0px));
   top: 50%;
 }
 
 /* A sub-section steps in, dash and title, as on the open ruler. */
 [data-island-menu="sections"] a[data-sub] {
-  padding-inline-start: calc(40px + var(--moss-contents-indent));
-}
-
-[data-island-menu="sections"] a[data-sub]::before {
-  inset-inline-start: calc(14px + var(--moss-contents-indent));
+  --moss-sub-step: var(--moss-contents-indent);
 }
 
 [data-island-menu="sections"] a[aria-current="true"] {

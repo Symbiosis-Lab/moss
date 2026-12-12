@@ -43,22 +43,18 @@ const sectionCount = (subs: boolean[]): number => subs.filter((sub) => !sub).len
  * Exported for the tests: which headings become the panel is a decision worth
  * stating as data, the same way `foldPlan` is.
  */
-export function sectionHeadings(root: ParentNode = document): HTMLElement[] {
+export function sectionHeadings(root: ParentNode = document): { heading: HTMLElement; sub: boolean }[] {
   const levels = ["h2", "h3", "h4", "h5", "h6"].filter((level) =>
     [...root.querySelectorAll<HTMLElement>(`main ${level}[id]`)].some(isSection),
   );
   if (levels.length === 0) return [];
   const used = levels.slice(0, 2).map((level) => `main ${level}[id]`).join(", ");
-  return [...root.querySelectorAll<HTMLElement>(used)].filter(isSection);
+  return [...root.querySelectorAll<HTMLElement>(used)]
+    .filter(isSection)
+    .map((heading) => ({ heading, sub: heading.tagName.toLowerCase() !== levels[0] }));
 }
 
 const isSection = (h: HTMLElement): boolean => !inGridCell(h) && !h.closest(".visually-hidden");
-
-/** Which of `headings` (from `sectionHeadings`) are sub-sections. */
-export function subSections(headings: HTMLElement[]): boolean[] {
-  const top = headings.reduce((min, h) => (h.tagName < min ? h.tagName : min), "H7");
-  return headings.map((h) => h.tagName !== top);
-}
 
 /**
  * The element the author marked as the end of the main sections: the first
@@ -98,10 +94,9 @@ export function mountContents(stack: Stack, host: HTMLElement, panels: BarPanels
   const menu = host.querySelector<HTMLElement>('[data-island-menu="sections"]');
   if (!button || !menu) return;
   // A page with pictures lists its sections only.
-  const all = sectionHeadings();
-  const allSubs = subSections(all);
-  const headings = contentsPictures() ? all.filter((_, i) => !allSubs[i]) : all;
-  const subs = subSections(headings);
+  const sections = contentsPictures() ? sectionHeadings().filter((s) => !s.sub) : sectionHeadings();
+  const headings = sections.map((s) => s.heading);
+  const subs = sections.map((s) => s.sub);
   menu.replaceChildren();
   menu.hidden = true;
   button.setAttribute("aria-expanded", "false");

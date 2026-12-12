@@ -224,14 +224,14 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     nav.hidden = false;
     const textLeft = first.getBoundingClientRect().left;
     const labelLeft = labels[0].getBoundingClientRect().left;
-    // The whole list, or else its sections alone, between the row and the
-    // foot of the window.
-    const fitsWith = (subsShown: boolean): DOMRect | null => {
+    // Shows the whole list, or else its sections alone, and returns its box
+    // if it fits between the row and the foot of the window.
+    const showSubsIfFit = (subsShown: boolean): DOMRect | null => {
       subItems.forEach((item) => (item.hidden = !subsShown));
       const box = list.getBoundingClientRect();
       return (window.innerHeight - box.height) / 2 >= opts.clearance() ? box : null;
     };
-    const fitted = fitsWith(true) ?? (subItems.length > 0 ? fitsWith(false) : null);
+    const fitted = showSubsIfFit(true) ?? (subItems.length > 0 ? showSubsIfFit(false) : null);
     const fits = fitted !== null;
     const listBox = fitted ?? list.getBoundingClientRect();
     // Up to the gutter before the text is the margin the plain ruler's titles

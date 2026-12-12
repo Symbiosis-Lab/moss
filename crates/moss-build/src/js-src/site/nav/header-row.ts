@@ -133,9 +133,10 @@ export function initHeaderRow(): void {
     }
   }
 
-  /** The row is fixed to the window at its own height, or a theme holds it
-   *  (a transform around the header, `!important` on its position). */
-  function rowHolds(): boolean {
+  /** The row's height when it is fixed to the window at that height; null
+   *  when a theme holds it (a transform around the header, `!important` on
+   *  its position). */
+  function fixedRowHeight(): number | null {
     nav!.style.setProperty("transition", "none");
     nav!.style.setProperty("transform", "none");
     const box = nav!.getBoundingClientRect();
@@ -144,8 +145,8 @@ export function initHeaderRow(): void {
     // Enter without the slide: the row comes in at its state, then slides.
     void nav!.offsetHeight;
     requestAnimationFrame(() => nav!.style.removeProperty("transition"));
-    row = parseFloat(getComputedStyle(nav!).blockSize);
-    return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - row) <= 1;
+    const height = parseFloat(getComputedStyle(nav!).blockSize);
+    return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - height) <= 1 ? height : null;
   }
 
   function set(next: State): void {
@@ -163,11 +164,13 @@ export function initHeaderRow(): void {
     if (state === "rest") {
       measure();
       header!.dataset.row = next;
-      if (!rowHolds()) {
+      const height = fixedRowHeight();
+      if (height === null) {
         state = "held";
         header!.removeAttribute("data-row");
         return;
       }
+      row = height;
       fold();
       document.dispatchEvent(new Event(HEADER_ROW));
       // A control that left the row cannot keep focus.
