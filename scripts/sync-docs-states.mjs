@@ -45,7 +45,7 @@ function byLanguage(lang) {
         const upcoming = list(items.filter(coming), true);
         return wrap(a, [list(items.filter(available)), upcoming && `### ${heading}\n\n${upcoming}`].filter(Boolean).join('\n\n'), z);
       })
-      .replace(/(<!-- row:([\w-]+) -->)[\s\S]*?(<!-- \/row -->)/g, (_, a, id, z) => wrap(a, list([one(id)].filter(t => available(t) || coming(t))), z));
+      .replace(/(<!-- row:([\w-]+) -->)[\s\S]*?(<!-- \/row -->)/g, (_, a, id, z) => wrap(a, list([one(id)]), z));
     if (next !== text) {
       if (check) { console.error(file.pathname); stale++; }
       else writeFileSync(file, next);
