@@ -4,12 +4,12 @@ use std::collections::HashSet;
 use std::path::Path;
 use moss_core::frontmatter::plain_folders::PlainFolders;
 use moss_core::frontmatter::source_policy::{declared_cascade, HomeCascade, SourcePolicy};
-use moss_core::frontmatter::members::{declared_access, Access, Members};
+use moss_core::frontmatter::members::{declared_access, Gate, Members};
 use crate::build::scan::{classify, page_map, path_collision::{logical_path, nfc_name_order, on_disk}};
 use crate::types::content::FileInfo;
 
 /// Access policy changes invalidate cached parses and rendered pages.
-pub(crate) const CACHE_REVISION: &str = "access-1";
+pub(crate) const CACHE_REVISION: &str = "access-2";
 
 /// Who may fetch a file that is not a page, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,8 +19,8 @@ pub(crate) enum FileAccess {
     Public,
     /// A restricting cascade covers it, and its kind keeps it public.
     PublicByKind(PublicKind),
-    /// Only subscribers may fetch it.
-    Gated,
+    /// Only the readers of this gate may fetch it.
+    Gated(Gate),
     /// No supported reader gets these bytes.
     Withheld,
 }
@@ -55,10 +55,8 @@ pub(crate) fn file_access(policy: &SourcePolicy, rel_path: &str) -> FileAccess {
         || matches!(ext.as_str(), "css" | "woff" | "woff2" | "ttf" | "otf")
     {
         FileAccess::PublicByKind(PublicKind::Other)
-    } else if access == Access::Declared(Members::Subscribers) {
-        FileAccess::Gated
     } else {
-        FileAccess::Withheld
+        access.gate().map_or(FileAccess::Withheld, FileAccess::Gated)
     }
 }
 
@@ -91,13 +89,13 @@ pub(crate) fn gated_embeds(
     policy: &SourcePolicy,
     source_path: &str,
     public_source: &str,
-    whole: Option<&str>,
+    whole: Option<(&str, Gate)>,
     parse_config: &moss_core::ast::ParseConfig,
     graph: &moss_core::content_graph::ContentGraph,
 ) -> Vec<String> {
     let mut embeds = embeds_of(policy, source_path, public_source, None, parse_config, graph);
-    if let Some(whole) = whole {
-        embeds.extend(embeds_of(policy, source_path, whole, Some(Members::Subscribers), parse_config, graph));
+    if let Some((whole, gate)) = whole {
+        embeds.extend(embeds_of(policy, source_path, whole, Some(gate), parse_config, graph));
     }
     embeds.into_iter().map(|embed| format!("  {source_path} embeds {embed}")).collect()
 }
@@ -107,7 +105,7 @@ fn embeds_of(
     policy: &SourcePolicy,
     source_path: &str,
     source: &str,
-    allowed: Option<Members>,
+    allowed: Option<Gate>,
     parse_config: &moss_core::ast::ParseConfig,
     graph: &moss_core::content_graph::ContentGraph,
 ) -> Vec<String> {
@@ -124,7 +122,7 @@ fn embeds_of(
                 AssetResolution::NotFound => return false,
             };
             match file_access(policy, &file) {
-                FileAccess::Gated => allowed != Some(Members::Subscribers),
+                FileAccess::Gated(gate) => allowed != Some(gate),
                 FileAccess::Withheld => true,
                 _ => false,
             }
@@ -220,7 +218,7 @@ pub(crate) fn load(files: &[FileInfo], root: &crate::vault::paths::VaultRoot, is
 #[cfg(test)]
 mod tests {
     use super::*;
-    use moss_core::frontmatter::members::Declaration;
+    use moss_core::frontmatter::members::{Access, Declaration};
 
     /// A root given as `.` still elects its self-named home: the root's name
     /// comes from the resolved folder, not the path as typed.
@@ -279,7 +277,7 @@ mod tests {
         assert_eq!(file_access(&notes, "detail.js"), FileAccess::Public, "no cascade");
         assert_eq!(file_access(&notes, "notes/open/detail.js"), FileAccess::Public, "the nearest cascade is public");
         assert_eq!(file_access(&policy(&[]), "notes/detail.js"), FileAccess::Public);
-        assert_eq!(file_access(&notes, "notes/detail.json"), FileAccess::Gated);
+        assert_eq!(file_access(&notes, "notes/detail.json"), FileAccess::Gated(Gate::Subscribers));
         assert_eq!(file_access(&notes, "ledger/detail.json"), FileAccess::Withheld);
         for other in ["notes/site.css", "notes/face.woff2", "notes/cover.jpg"] {
             assert_eq!(file_access(&notes, other), FileAccess::PublicByKind(PublicKind::Other), "{other}");

@@ -754,6 +754,10 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub members_full: Option<Box<ParsedDocument>>,
+    /// Who the members-only version is served to; set with `members_full`.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub members_gate: Option<moss_core::frontmatter::members::Gate>,
     /// `chrome: none` — the page is drawn without the site's header, nav
     /// island, footer and skip link. The page's own, never cascaded.
     #[serde(skip)]
@@ -888,6 +892,7 @@ impl ParsedDocument {
     pub(crate) fn with_body_of(&self, full: &ParsedDocument) -> ParsedDocument {
         ParsedDocument {
             members_full: None,
+            members_gate: None,
             content: full.content.clone(),
             html_content: full.html_content.clone(),
             body_plan: full.body_plan.clone(),

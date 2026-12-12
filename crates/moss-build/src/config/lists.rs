@@ -1,0 +1,159 @@
+//! The hand-written lists of addresses in `.moss/lists/<name>.csv`, and the
+//! `.moss-lists/<name>.json` each is sent to moss's service as. A list is
+//! never in the published output.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use moss_core::frontmatter::members::ListName;
+use crate::build::manifest::ServiceFiles;
+
+const MAX_ROWS: usize = 5_000;
+const MAX_BYTES: u64 = 512 * 1024;
+const DIR: &str = ".moss/lists";
+
+/// The folded addresses of each list, by list name.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Lists(BTreeMap<String, Vec<String>>);
+
+impl Lists {
+    /// Every `.moss/lists/*.csv` of the site folder `root`. A name outside the
+    /// list grammar, a file over the caps or one with no `email` column stops the build.
+    pub fn load(root: &Path) -> Result<Self, String> {
+        let Ok(entries) = std::fs::read_dir(root.join(DIR)) else { return Ok(Self::default()) };
+        let mut lists = BTreeMap::new();
+        for entry in entries.flatten() {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let Some(name) = file.strip_suffix(".csv") else { continue };
+            if ListName::parse(name).is_none() {
+                return Err(format!("{DIR}/{file} is not a usable list name: use 1 to 40 lowercase letters, digits and hyphens, and not a name moss keeps (everyone, public, subscribers, paid, members, staff, team, admin, owner, all, null, true, false)."));
+            }
+            let size = entry.metadata().map_or(0, |meta| meta.len());
+            if size > MAX_BYTES {
+                return Err(format!("{DIR}/{file} is larger than {} KB, the most a list may hold.", MAX_BYTES / 1024));
+            }
+            // allow:raw_read a site source file read by the build, like its config
+            let text = std::fs::read_to_string(entry.path()).map_err(|e| format!("Cannot read {DIR}/{file}: {e}"))?;
+            lists.insert(name.to_string(), parse(&file, &text)?);
+        }
+        Ok(Self(lists))
+    }
+
+    pub fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
+
+    /// Stop the build when a page names a list that has no file.
+    pub fn require<'a>(&self, uses: impl IntoIterator<Item = (&'a str, ListName)>) -> Result<(), String> {
+        let missing: Vec<String> = uses.into_iter()
+            .filter(|(_, name)| !self.contains(name.as_str()))
+            .map(|(page, name)| format!("  {page} names the list {0}, but {DIR}/{0}.csv does not exist", name.as_str()))
+            .collect();
+        if missing.is_empty() { return Ok(()); }
+        Err(format!("Nothing built: a page is for a list that has no file:\n{}\nAdd the file with an `email` column, or change the page's `access:`.", missing.join("\n")))
+    }
+
+    /// Each list as `.moss-lists/<name>.json` in the service record, a sorted array of addresses.
+    pub fn add_to(&self, service: &mut ServiceFiles) {
+        for (name, addresses) in &self.0 {
+            service.insert(format!("{}{name}.json", crate::build::emit::members::LISTS_DIR), serde_json::json!(addresses));
+        }
+    }
+}
+
+/// Every list a page or a data file under a rule is for, with where it is named.
+pub fn named_by<'a>(
+    documents: &'a [crate::build::types::ParsedDocument],
+    files: &'a [crate::types::content::FileInfo],
+    policy: &moss_core::frontmatter::source_policy::SourcePolicy,
+) -> Vec<(&'a str, ListName)> {
+    use crate::build::scan::members::{file_access, FileAccess};
+    use moss_core::frontmatter::members::Gate;
+    let pages = documents.iter().filter_map(|doc| match doc.members_gate {
+        Some(Gate::List(name)) => Some((doc.source_path.as_deref().unwrap_or(&doc.url_path), name)),
+        _ => None,
+    });
+    let data = files.iter().filter_map(|file| match file_access(policy, &file.path) {
+        FileAccess::Gated(Gate::List(name)) => Some((file.path.as_str(), name)),
+        _ => None,
+    });
+    pages.chain(data).collect()
+}
+
+/// The `email` column of a list file, folded, without duplicates, sorted. A
+/// row that is not an address is a counted warning and is left out.
+fn parse(file: &str, text: &str) -> Result<Vec<String>, String> {
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+    let delimiter = if first.contains(';') && !first.contains(',') { ';' } else { ',' };
+    let mut rows = moss_core::csv_table::read_table(text, delimiter).rows.into_iter();
+    let header = rows.next().unwrap_or_default();
+    let Some(column) = header.iter().position(|cell| cell.trim().eq_ignore_ascii_case("email")) else {
+        return Err(format!("{DIR}/{file} needs a first row with an `email` column."));
+    };
+    let mut addresses = BTreeSet::new();
+    let mut count = 0;
+    for row in rows {
+        let cell = row.get(column).map_or("", |cell| cell.trim());
+        if row.iter().all(|cell| cell.trim().is_empty()) { continue; }
+        count += 1;
+        if count > MAX_ROWS {
+            return Err(format!("{DIR}/{file} has more than {MAX_ROWS} rows, the most a list may hold."));
+        }
+        if is_address(cell) {
+            addresses.insert(cell.to_lowercase());
+        } else {
+            crate::build::cli_output::log_warn_problem!("{DIR}/{file}: row {} is not an email address and is left out", count + 1);
+        }
+    }
+    Ok(addresses.into_iter().collect())
+}
+
+fn is_address(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else { return false };
+    !local.is_empty()
+        && !text.chars().any(|c| c.is_whitespace() || c.is_control())
+        && !domain.contains('@')
+        && domain.split('.').count() >= 2
+        && domain.split('.').all(|part| !part.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_is_folded_deduplicated_and_sorted() {
+        let text = "\u{feff}Name;Email\nAda;Ada@Example.org \nBo;bo@example.org\nAda again; ada@example.org\n;\n";
+        assert_eq!(parse("a.csv", text).unwrap(), ["ada@example.org", "bo@example.org"]);
+    }
+
+    #[test]
+    fn a_row_that_is_no_address_is_left_out_not_fatal() {
+        let text = "email,note\nnot an address,x\nok@example.org,\nbare@host,\n";
+        assert_eq!(parse("a.csv", text).unwrap(), ["ok@example.org"]);
+    }
+
+    #[test]
+    fn a_list_needs_an_email_column_and_stays_within_its_caps() {
+        assert!(parse("a.csv", "name\nAda\n").is_err());
+        assert_eq!(parse("a.csv", "email\n").unwrap(), Vec::<String>::new());
+        let big = format!("email\n{}", (0..=MAX_ROWS).map(|i| format!("u{i}@example.org\n")).collect::<String>());
+        assert!(parse("a.csv", &big).is_err());
+    }
+
+    #[test]
+    fn files_load_by_name_and_a_page_for_a_missing_list_stops_the_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(".moss/lists");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("applicants.csv"), "email\nA@Example.org\n").unwrap();
+        let lists = Lists::load(dir.path()).unwrap();
+        let mut service = ServiceFiles::new();
+        lists.add_to(&mut service);
+        assert_eq!(service[".moss-lists/applicants.json"], serde_json::json!(["a@example.org"]));
+        let name = |n| ListName::parse(n).unwrap();
+        assert!(lists.require([("p.md", name("applicants"))]).is_ok());
+        assert!(lists.require([("p.md", name("ghosts"))]).unwrap_err().contains("ghosts"));
+        std::fs::write(folder.join("Staff.csv"), "email\n").unwrap();
+        assert!(Lists::load(dir.path()).is_err());
+    }
+}

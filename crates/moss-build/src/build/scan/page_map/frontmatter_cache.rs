@@ -48,7 +48,7 @@ pub(super) struct FrontmatterScanEntry {
 /// Bump when stored answers change in shape or meaning. A prior result can
 /// misstate which declarations a page or its folder home makes. A mismatch
 /// discards the cache and costs one full re-scan.
-const SCHEMA: u32 = 8;
+const SCHEMA: u32 = 9;
 
 /// Persisted `.moss/build.nosync/cache/frontmatter-scan.json`: the `url:` and
 /// `external_url:` frontmatter fields `build_page_map`/`build_external_url_map`

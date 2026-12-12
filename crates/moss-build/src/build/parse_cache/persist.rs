@@ -124,6 +124,7 @@ struct Rest {
     field_errors: std::collections::BTreeMap<String, String>,
     title_block: Option<String>,
     members_full: Option<Box<SavedDoc>>,
+    members_gate: Option<moss_core::frontmatter::members::Gate>,
     bare: bool,
     uid_derived: bool,
     contents_list: bool,
@@ -335,6 +336,7 @@ impl SavedDoc {
             placed_fields,
             title_block,
             members_full,
+            members_gate,
             bare,
             contents_list,
             reader_controls,
@@ -422,6 +424,7 @@ impl SavedDoc {
                 field_errors: field_errors.clone(),
                 title_block: title_block.clone(),
                 members_full,
+                members_gate: *members_gate,
                 bare: bare.clone(),
                 uid_derived: *uid_derived,
                 contents_list: contents_list.clone(),
@@ -497,6 +500,7 @@ impl SavedDoc {
             field_errors,
             title_block,
             members_full,
+            members_gate,
             bare,
             uid_derived,
             contents_list,
@@ -566,6 +570,7 @@ impl SavedDoc {
         doc.field_errors = field_errors;
         doc.title_block = title_block;
         doc.members_full = members_full.map(|m| Box::new(m.join()));
+        doc.members_gate = members_gate;
         doc.bare = bare;
         doc.uid_derived = uid_derived;
         doc.contents_list = contents_list;

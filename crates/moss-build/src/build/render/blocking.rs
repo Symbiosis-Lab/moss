@@ -1007,9 +1007,9 @@ pub fn generate_blocking_content_for_build(
                     };
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
-                        use moss_core::frontmatter::members::{Access, Members};
-                        if access == Access::Declared(Members::Subscribers) && content != readable {
+                        if let Some(gate) = access.gate().filter(|_| content != readable) {
                             doc.members_full = parse(&readable).map(Box::new);
+                            doc.members_gate = Some(gate);
                         }
                         Some(doc)
                     })?;
@@ -1070,7 +1070,7 @@ pub fn generate_blocking_content_for_build(
     let mut gated_embeds = Vec::new();
     for record in &source_records {
         let doc = &mut documents[record.document_index];
-        let (readable, moss_core::frontmatter::members::AccessProjection { source: public_source, .. }) = source_policy.read(&record.source_path, &record.source);
+        let (readable, moss_core::frontmatter::members::AccessProjection { source: public_source, access }) = source_policy.read(&record.source_path, &record.source);
         let evidence = parse_session.recording(&record.source_path, &parse_answers, || {
             AuthoredEvidence::from_authored_source(
                 &record.source_path,
@@ -1081,13 +1081,15 @@ pub fn generate_blocking_content_for_build(
         });
         doc.missing_reference_occurrences = evidence.missing;
         doc.remote_picture_occurrences = evidence.remote_pictures;
-        gated_embeds.extend(crate::build::scan::members::gated_embeds(source_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(&*readable), &authored_evidence_parse_config, &content_graph));
+        gated_embeds.extend(crate::build::scan::members::gated_embeds(source_policy, &record.source_path, &public_source, doc.members_full.is_some().then_some(&*readable).zip(access.gate()), &authored_evidence_parse_config, &content_graph));
         parse_session.note_source_bytes(&record.source_path, record.source.as_bytes(), record.stat());
         parse_session.verify_shadow(&record.source_path, doc);
         page_source_hashes.insert(record.source_path.clone(), record.source_metadata());
     }
     page_source_hashes.extend(parse_session.replayed_sources());
     crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
+    let lists = crate::config::lists::Lists::load(Path::new(source_path))?;
+    lists.require(crate::config::lists::named_by(&documents, &project_structure.other_files, source_policy))?;
     drop(evidence_phase);
     if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
         reporter.report(&event);
@@ -2496,6 +2498,7 @@ pub fn generate_blocking_content_for_build(
     if deploy.seta_site_id().is_some() {
         crate::build::emit::welcome_email::emit(&documents, &mut service)?;
         crate::build::emit::members::emit_sender(&site_config.members, &mut service);
+        lists.add_to(&mut service);
     }
     pending.record_service_files(service);
     site_config.blocks.emit_assets(&documents, output_dir, pending)?;
@@ -2575,8 +2578,13 @@ pub fn generate_blocking_content_for_build(
     let mut sitemap_pages: std::collections::BTreeSet<String> = pending.pages_registered().cloned().collect();
     // After the sitemap's pages are taken: a gated version is not a page of
     // its own. Every build, since a carried page's gated version is not carried.
-    for (path, html) in super::page_chrome::render_gated_pages(&render_context, &documents, &sitemap_pages)? {
+    let mut gates = crate::build::emit::members::data_file_gates(&project_structure.other_files, source_policy, &dir_overrides);
+    for (path, html, gate) in super::page_chrome::render_gated_pages(&render_context, &documents, &sitemap_pages)? {
+        gates.extend(gate.map(|gate| (path.as_str().to_string(), gate.to_string())));
         pending.register_unwritten_page(&path, html);
+    }
+    if !gates.is_empty() {
+        pending.extend_service_files(crate::build::emit::members::GATES_KEY, serde_json::json!(gates));
     }
 
     // All asset copying (images, other files, static dirs, colocated assets) is

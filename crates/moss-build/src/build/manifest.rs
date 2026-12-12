@@ -502,6 +502,11 @@ impl PendingManifest {
         self.articles_link = link;
     }
 
+    /// Add one more file to the service record `record_service_files` set.
+    pub(crate) fn extend_service_files(&mut self, path: &str, json: serde_json::Value) {
+        std::sync::Arc::make_mut(self.service.get_or_insert_with(Default::default)).insert(path.to_string(), json);
+    }
+
     pub(crate) fn record_service_files(&mut self, files: publish_view::ServiceFiles) {
         self.service = Some(std::sync::Arc::new(files));
     }

@@ -11,10 +11,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use moss_core::frontmatter::members::Members;
 use serde::Serialize;
 use crate::build::{context::BuildContext, manifest::{HashBucket, PendingManifest}, served_path::ServedPath};
 use crate::config::services::MembersConfig;
+
 
 pub const MEMBERS_PATH: &str = "_moss/members.json";
 
@@ -27,6 +27,9 @@ pub fn emit(config: &MembersConfig, output: &Path, pending: &mut PendingManifest
 
 /// Where moss's service reads a site's welcome letters and Reply-to from.
 pub const EMAIL_DIR: &str = ".moss-email/";
+
+/// Where moss's service reads the addresses of each hand-written list from.
+pub const LISTS_DIR: &str = ".moss-lists/";
 
 /// The site's Reply-to at `.moss-email/sender.json` in the service record.
 /// Unset adds nothing, and moss's service replies to the owner's login email.
@@ -48,11 +51,41 @@ pub enum Fallback {
     Unauthorized,
 }
 
-/// The access policy of one gated file, as the upload manifest carries it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// The access policy of one gated file, as the upload manifest carries it:
+/// `access` is the rule's gate, `subscribers` or `list:<name>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct GatedEntry {
-    pub access: Members,
+    pub access: String,
     pub fallback: Fallback,
+}
+
+/// The service-record key holding each gated file's gate (output path to gate).
+/// It is read by the upload and is never sent as a file.
+pub const GATES_KEY: &str = ".moss-gates.json";
+
+/// The gate of every gated file, by its output path.
+pub type Gates = BTreeMap<String, String>;
+
+/// `service` with the gates taken out of it: what the upload sends as files,
+/// and the gates the manifest declares.
+pub fn split_gates(mut service: crate::build::manifest::ServiceFiles) -> (crate::build::manifest::ServiceFiles, Gates) {
+    let gates = service.remove(GATES_KEY).and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    (service, gates)
+}
+
+/// The gates of the data files `files` holds that sit under a rule, by output
+/// path: the same address the file is written at.
+pub fn data_file_gates<'a>(
+    files: impl IntoIterator<Item = &'a crate::types::content::FileInfo>,
+    policy: &moss_core::frontmatter::source_policy::SourcePolicy,
+    dir_overrides: &HashMap<String, String>,
+) -> Gates {
+    use crate::build::scan::members::{file_access, FileAccess};
+    files.into_iter().filter_map(|file| {
+        let FileAccess::Gated(gate) = file_access(policy, &file.path) else { return None };
+        let address = crate::build::render::resolve_path_with_overrides(&file.path, dir_overrides);
+        Some((ServedPath::from_source(&address).ok()?.gated().as_str().to_string(), gate.to_string()))
+    }).collect()
 }
 
 /// The address a gated file is served at, or `None` for a public file.
@@ -63,11 +96,12 @@ pub fn gated_address(path: &str) -> Option<&str> {
 /// The policy of every gated file in `files` (output path to manifest entry),
 /// keyed by the file's own path. The fallback is read from the files: a gated
 /// file whose address also holds a public file falls back to it.
-pub fn gated_entries(files: &HashMap<String, String>) -> BTreeMap<String, GatedEntry> {
+pub fn gated_entries(files: &HashMap<String, String>, gates: &Gates) -> BTreeMap<String, GatedEntry> {
     files.keys().filter_map(|path| {
         let address = gated_address(path)?;
         let fallback = if files.contains_key(address) { Fallback::Projection } else { Fallback::Unauthorized };
-        Some((path.clone(), GatedEntry { access: Members::Subscribers, fallback }))
+        let access = gates.get(path).cloned().unwrap_or_else(|| "subscribers".to_string());
+        Some((path.clone(), GatedEntry { access, fallback }))
     }).collect()
 }
 
@@ -101,7 +135,7 @@ mod tests {
     #[test]
     fn the_upload_manifest_names_each_gated_file_with_its_access_and_fallback() {
         let files = files(&["index.html", "post/index.html", "_gated/post/index.html", "_gated/map/detail/incidents.csv"]);
-        let gated = gated_entries(&files);
+        let gated = gated_entries(&files, &Gates::new());
         assert_eq!(
             serde_json::to_value(&gated).unwrap(),
             serde_json::json!({
@@ -112,12 +146,21 @@ mod tests {
     }
 
     #[test]
+    fn a_gate_names_a_list_for_its_file_and_the_rest_default_to_subscribers() {
+        let files = files(&["_gated/a/index.html", "_gated/b/index.html"]);
+        let gates = Gates::from([("_gated/a/index.html".to_string(), "list:applicants".to_string())]);
+        let gated = serde_json::to_value(gated_entries(&files, &gates)).unwrap();
+        assert_eq!(gated["_gated/a/index.html"]["access"], "list:applicants");
+        assert_eq!(gated["_gated/b/index.html"]["access"], "subscribers");
+    }
+
+    #[test]
     fn a_host_that_cannot_check_membership_is_sent_no_gated_file() {
         let files = files(&["index.html", "post/index.html", "_gated/post/index.html", "_gated/data.json"]);
         let mut public: Vec<_> = without_gated(&files).into_keys().collect();
         public.sort();
         assert_eq!(public, ["index.html", "post/index.html"]);
-        assert!(gated_entries(&without_gated(&files)).is_empty());
+        assert!(gated_entries(&without_gated(&files), &Gates::new()).is_empty());
     }
 
     #[test]

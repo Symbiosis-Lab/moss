@@ -1397,6 +1397,7 @@ pub fn process_markdown_file(
         thread: Vec::new(),
         title_block: frontmatter.title_block,
         members_full: None,
+        members_gate: None,
         bare: frontmatter.chrome.as_deref() == Some("none"),
         contents_list: moss_core::ast::wants_contents_list(&doc.blocks),
         reader_controls: frontmatter.reader_controls,

@@ -102,7 +102,7 @@ pub enum Access {
 }
 
 /// Who a members-only version is served to, as a host is told.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Gate {
     Subscribers,
     List(ListName),

@@ -244,7 +244,8 @@ async fn push_site_inner_impl(
     let mut manifest = sealed.files().into_owned();
     let mut kept = keep_published_renditions(&mut manifest, sealed.derivations(), base);
     // Only moss's service reads these, so they are kept beside the generation, not in it.
-    let held: HashMap<String, Vec<u8>> = crate::build::manifest::service_files(&MossPaths::new(folder_path).generations_dir(), sealed.generation_id())
+    let (service, gates) = crate::build::emit::members::split_gates(crate::build::manifest::service_files(&MossPaths::new(folder_path).generations_dir(), sealed.generation_id()));
+    let held: HashMap<String, Vec<u8>> = service
         .into_iter()
         .map(|(path, json)| (path, json.to_string().into_bytes()))
         .collect();
@@ -261,6 +262,7 @@ async fn push_site_inner_impl(
         site_id: &site_id,
         dir: &site_dir,
         held: &held,
+        gates: &gates,
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,

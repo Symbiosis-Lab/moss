@@ -67,7 +67,7 @@ fn members_bodies_never_reach_public_outputs_or_transclusions() {
     assert!(site.html("_gated/no-preview/index.html").contains(SECRET));
     assert!(!site.output("_gated/paid").exists());
     let manifest = manifest_of(&site);
-    let gated = moss_build::build::emit::members::gated_entries(&manifest);
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &Default::default());
     assert_eq!(
         serde_json::to_value(gated.get("_gated/members/index.html")).unwrap(),
         serde_json::json!({ "access": "subscribers", "fallback": "projection" })
@@ -474,7 +474,7 @@ fn a_data_file_under_a_members_cascade_is_published_only_under_the_gated_prefix(
 
     let manifest = manifest_of(&site);
     assert!(!manifest.contains_key("maps/incidents/incidents.csv"));
-    let gated = moss_build::build::emit::members::gated_entries(&manifest);
+    let gated = moss_build::build::emit::members::gated_entries(&manifest, &Default::default());
     assert_eq!(
         serde_json::to_value(&gated).unwrap(),
         serde_json::json!({

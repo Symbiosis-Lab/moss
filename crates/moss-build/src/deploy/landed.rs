@@ -195,7 +195,7 @@ fn service_settings(mp: &MossPaths, sealed: &SealedManifest) -> serde_json::Map<
     let read = |path: &str| serde_json::from_slice(&std::fs::read(generation.join(path)).ok()?).ok();
     let served = fixed.iter().map(ServedPath::as_str).filter(|path| files.contains_key(*path));
     let mut settings: serde_json::Map<_, _> = served.filter_map(|path| Some((path.to_string(), read(path)?))).collect();
-    settings.extend(crate::build::manifest::service_files(&mp.generations_dir(), sealed.generation_id()));
+    settings.extend(crate::build::emit::members::split_gates(crate::build::manifest::service_files(&mp.generations_dir(), sealed.generation_id())).0);
     settings
 }
 

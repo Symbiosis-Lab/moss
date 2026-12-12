@@ -65,7 +65,7 @@ pub fn build_manifest_from_dir(dir: &Path) -> Result<HashMap<String, String>, St
         // server-side path joins.
         let rel_str = moss_core::slug::slashed(rel);
         // A folder another tool built names no reader and no letter of its own.
-        if crate::build::emit::members::gated_address(&rel_str).is_some() || rel_str.starts_with(crate::build::emit::members::EMAIL_DIR) {
+        if crate::build::emit::members::gated_address(&rel_str).is_some() || rel_str.starts_with(crate::build::emit::members::EMAIL_DIR) || rel_str.starts_with(crate::build::emit::members::LISTS_DIR) {
             continue;
         }
         // The same streaming xxh3_64 the normal build seals into its manifest,
@@ -258,6 +258,7 @@ async fn push_prebuilt_inner(
         site_id,
         dir: prebuilt_dir,
         held: &HashMap::new(),
+        gates: &Default::default(),
         sink,
         allow_removal: super::mass_remove::removal_accepted(accept_removals),
         base,

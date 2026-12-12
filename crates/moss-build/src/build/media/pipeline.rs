@@ -1228,7 +1228,7 @@ fn copy_asset_entry(
     // It is still a source the build read: unrecorded, the drift walk would
     // take it for a new file on every pass and no build could end at entry.
     let withheld = access == FileAccess::Withheld;
-    let gated = withheld || access == FileAccess::Gated;
+    let gated = withheld || matches!(access, FileAccess::Gated(_));
     if gated && file_type.is_symlink() {
         run.stats.skipped_symlinks += 1;
         return;

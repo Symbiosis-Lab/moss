@@ -378,7 +378,7 @@ async fn the_manifest_names_each_gated_file_with_its_policy_and_the_gated_bytes_
     assert_published(&result, &seen);
     let manifest = manifest_part(seen.iter().find(|r| is_open(r)).unwrap());
     let files: std::collections::HashMap<String, String> = serde_json::from_value(manifest["files"].clone()).unwrap();
-    assert_eq!(manifest["gated"], serde_json::json!(crate::build::emit::members::gated_entries(&files)));
+    assert_eq!(manifest["gated"], serde_json::json!(crate::build::emit::members::gated_entries(&files, &Default::default())));
     assert!(manifest["gated"].to_string().contains("_gated/map/rows.csv"), "got {manifest}");
 }
 

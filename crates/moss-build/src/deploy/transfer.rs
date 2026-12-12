@@ -34,6 +34,8 @@ pub(crate) struct Transfer<'a> {
     pub dir: &'a Path,
     /// Files sent from memory instead: what is kept beside the generation.
     pub held: &'a HashMap<String, Vec<u8>>,
+    /// Each gated file's rule, declared in the manifest.
+    pub gates: &'a crate::build::emit::members::Gates,
     pub sink: &'a Arc<dyn progress::DeploySink>,
     /// Publish even when the server finds it would remove most of the site
     /// ([`super::mass_remove::removal_accepted`]).
@@ -65,7 +67,7 @@ impl Transfer<'_> {
             }
         }
         profile::count("manifest_kb", sizes.values().sum::<u64>().div_ceil(1024));
-        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on));
+        let open = || profile::open(self.client.open_deploy(self.site_id, files, &sizes, self.allow_removal, self.base, self.embeddable_on, self.gates));
         match open().await {
             // The folder names a site this server never registered: written by
             // hand, or carried from another environment. Register it as a first

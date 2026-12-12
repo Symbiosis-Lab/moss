@@ -38,6 +38,7 @@
 pub mod deployment;
 pub mod environment;
 pub mod forms;
+pub mod lists;
 pub mod map_layers;
 pub mod migrations;
 pub mod plugin_view;
