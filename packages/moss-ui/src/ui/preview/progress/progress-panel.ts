@@ -2272,7 +2272,7 @@ export class ProgressPanel {
     // "Updated" would say something false about it.
     const stageLabel = this.activePrimaryLabel();
     if (!this.buildUpdated && stageLabel.text !== "") {
-      return { kind: "running", verb: stageLabel.text };
+      return { kind: "running", verb: stageLabel.text, tooltip: stageLabel.detail };
     }
     const job = this.runningJob();
     if (job !== null) {
