@@ -1076,7 +1076,7 @@ fn ends_with_abbreviation(before: &str) -> bool {
         .map_or(0, |(i, c)| i + c.len_utf8());
     #[allow(clippy::string_slice)]
     let word = &before[word_start..];
-    const ABBREVIATIONS: [&str; 10] = ["dr", "mr", "mrs", "ms", "prof", "st", "vs", "etc", "e.g", "i.e"];
+    const ABBREVIATIONS: [&str; 11] = ["dr", "mr", "mrs", "ms", "prof", "rev", "st", "vs", "etc", "e.g", "i.e"];
     let mut letters = word.chars();
     let initial = matches!((letters.next(), letters.next()), (Some(c), None) if c.is_uppercase() && c != 'I');
     initial || word == "No" || ABBREVIATIONS.iter().any(|a| word.eq_ignore_ascii_case(a))

@@ -1708,7 +1708,7 @@ fn a_sentence_boundary_is_not_read_after_an_abbreviation_or_an_initial() {
     // budget can be chosen; the abbreviation must not be one.
     let tail = " and the discussion that followed ran on for a very long time because nobody wanted to leave the room before every last question had been answered fully";
     for lead in [
-        "We thanked Dr.", "We thanked Mr.", "We thanked Mrs.", "We thanked Ms.", "We thanked Prof.",
+        "We thanked Dr.", "We thanked Mr.", "We thanked Mrs.", "We thanked Ms.", "We thanked Prof.", "We thanked Rev.",
         "We met on St.", "It was us vs.", "Bring paper, pens, etc.", "Some tools, e.g.", "Some tools, i.e.",
         "See No.", "We thanked Ada B.",
     ] {

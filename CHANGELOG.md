@@ -91,6 +91,7 @@ All notable changes to moss will be documented here.
 - The search, language and theme buttons stay on one line with the nav links when one of the links is the current page; they stood about two pixels low. A theme that replaces the current link's underline also sets `margin-block-end: 0`.
 - A nav link that a theme gives `position: static` no longer catches the presses meant for its neighbours on a touch screen.
 - The footer's subscribe form answers to `#subscribe`, so a button or a nav entry can link to it.
+- A description cut from a page's text no longer stops at "Rev." before a name, as it already ran on past "Dr." and "Prof.".
 
 ## [0.15.34] - 2026-12-08
 
