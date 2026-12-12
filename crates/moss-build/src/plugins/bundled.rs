@@ -98,7 +98,7 @@ fn bundled_file(plugin_name: &str, rel: &str) -> Option<&'static [u8]> {
 
 /// Read and parse the manifest.json from an installed plugin
 pub fn read_installed_manifest(plugin_path: &Path) -> Option<PluginManifest> {
-    PluginManifest::parse(&read_manifest_text(plugin_path)?).ok()
+    PluginManifest::parse(&read_manifest_text(plugin_path).ok()??).ok()
 }
 
 /// The fields a version floor needs. A manifest written for a newer moss is the
@@ -127,12 +127,13 @@ impl ManifestFloor {
 }
 
 pub fn read_installed_floor(plugin_path: &Path) -> Option<ManifestFloor> {
-    ManifestFloor::parse(&read_manifest_text(plugin_path)?)
+    ManifestFloor::parse(&read_manifest_text(plugin_path).ok()??)
 }
 
-fn read_manifest_text(plugin_path: &Path) -> Option<String> {
-    use crate::build::cloud_readiness::{read_to_string_with_materialize_wait, INTERACTIVE_DEADLINE};
-    read_to_string_with_materialize_wait(&plugin_path.join("manifest.json"), INTERACTIVE_DEADLINE).ok()
+/// The installed manifest's text, read without waiting on a download.
+/// `Ok(None)` is a manifest still in the cloud: unreadable now, not damaged.
+fn read_manifest_text(plugin_path: &Path) -> std::io::Result<Option<String>> {
+    crate::build::cloud_readiness::probe_input_with(&plugin_path.join("manifest.json"), |p| fs::read_to_string(p))
 }
 
 /// Compute SHA-256 hash of embedded bundled plugin files.
@@ -356,18 +357,22 @@ fn read_auto_update_plugins_config(project_path: &str) -> bool {
 /// - Bundled version is newer than installed (semver auto-update, when enabled)
 /// - Plugin has same version as bundled but different content (dev rebuild)
 ///
+/// Returns None, deciding nothing, when the installed manifest is still in the
+/// cloud or cannot be read for another reason than being absent: it is not
+/// known to be damaged, so it is neither replaced nor counted as checked.
+///
 /// Returns false (respects user installation) if:
 /// - Installed version is newer than bundled (user deliberately installed newer version)
 /// - Auto-update disabled and bundled is newer
 /// - Plugin has same version and same content (already up to date)
 /// - Plugin is a symlink (development workflow)
-fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool) -> bool {
+fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool) -> Option<bool> {
     // Check if we have a bundled manifest to install from
     let bundled_manifest = match read_bundled_manifest(plugin_name) {
         Some(m) => m,
         None => {
             log::warn!(target: "plugin", "⚠️ [BUNDLED] No manifest found in bundle for '{}'", plugin_name);
-            return false;
+            return Some(false);
         }
     };
 
@@ -375,24 +380,35 @@ fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool
     if !target_dir.exists() {
         log::info!(target: "plugin", "✅ [BUNDLED] Plugin '{}' not installed, will install bundled version",
             plugin_name);
-        return true;
+        return Some(true);
     }
 
     // Respect symlinks (development workflow)
     if target_dir.is_symlink() {
         log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' is a symlink, respecting developer setup",
             plugin_name);
-        return false;
+        return Some(false);
     }
 
-    // Check for valid installed manifest
-    let installed_manifest = match read_installed_manifest(target_dir) {
-        Some(m) => m,
-        None => {
-            // Directory exists but corrupted (no valid manifest, not a symlink) - reinstall
-            log::info!(target: "plugin", "✅ [BUNDLED] Plugin '{}' corrupted (no valid manifest), reinstalling",
+    // Only a manifest that was read and does not parse is corrupted
+    let installed_manifest = match read_manifest_text(target_dir) {
+        Ok(Some(text)) => match PluginManifest::parse(&text) {
+            Ok(m) => m,
+            Err(_) => {
+                log::info!(target: "plugin", "✅ [BUNDLED] Plugin '{}' corrupted (manifest does not parse), reinstalling",
+                    plugin_name);
+                return Some(true);
+            }
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            log::info!(target: "plugin", "✅ [BUNDLED] Plugin '{}' has no manifest, reinstalling",
                 plugin_name);
-            return true;
+            return Some(true);
+        }
+        Ok(None) | Err(_) => {
+            log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' manifest not readable yet, leaving it as is",
+                plugin_name);
+            return None;
         }
     };
 
@@ -401,12 +417,12 @@ fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool
         VersionDecision::Update => {
             log::info!(target: "plugin", "✅ [BUNDLED] Plugin '{}' has older version {} (bundled: {}), auto-updating",
                 plugin_name, installed_manifest.version, bundled_manifest.version);
-            return true;
+            return Some(true);
         }
         VersionDecision::Skip => {
             log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' has version {} (bundled: {}), skipping",
                 plugin_name, installed_manifest.version, bundled_manifest.version);
-            return false;
+            return Some(false);
         }
         VersionDecision::CompareHash => {
             // Fall through to content hash comparison below
@@ -417,7 +433,7 @@ fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool
     let bundled_hash = compute_bundled_hash(plugin_name);
     let installed_hash = compute_installed_hash(plugin_name, target_dir);
 
-    match (bundled_hash, installed_hash) {
+    Some(match (bundled_hash, installed_hash) {
         (Some(bh), Some(ih)) if bh == ih => {
             log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' is up-to-date (same version and content)",
                 plugin_name);
@@ -434,7 +450,7 @@ fn should_install_plugin(plugin_name: &str, target_dir: &Path, auto_update: bool
                 plugin_name);
             false
         }
-    }
+    })
 }
 
 /// Check if a bundled plugin has the deploy capability (test-only)
@@ -529,6 +545,9 @@ pub fn ensure_bundled_plugins_installed(project_path: &str) -> Result<(), String
 
     let plugins_dir = Path::new(project_path).join(".moss/plugins");
 
+    // A plugin whose manifest is still in the cloud is not checked yet: the
+    // project is checked again on the next discovery, not marked done.
+    let mut undecided = false;
     for plugin_name in bundled_set().names {
         let target_dir = plugins_dir.join(plugin_name);
 
@@ -542,10 +561,17 @@ pub fn ensure_bundled_plugins_installed(project_path: &str) -> Result<(), String
         }
 
         // Check if we need to install/update (version checking)
-        if !should_install_plugin(plugin_name, &target_dir, auto_update) {
-            log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' is up-to-date, skipping",
-                plugin_name);
-            continue;
+        match should_install_plugin(plugin_name, &target_dir, auto_update) {
+            Some(true) => {}
+            Some(false) => {
+                log::debug!(target: "plugin", "[BUNDLED] Plugin '{}' is up-to-date, skipping",
+                    plugin_name);
+                continue;
+            }
+            None => {
+                undecided = true;
+                continue;
+            }
         }
 
         // Extract from embedded directory
@@ -566,7 +592,7 @@ pub fn ensure_bundled_plugins_installed(project_path: &str) -> Result<(), String
     }
 
     // Mark this project as checked for this session
-    {
+    if !undecided {
         let mut checked = get_checked_projects().lock().map_err(|e| e.to_string())?;
         checked.insert(project_path.to_string());
     }

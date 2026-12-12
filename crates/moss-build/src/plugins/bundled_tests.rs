@@ -82,7 +82,7 @@ fn test_should_install_plugin_missing_manifest() {
     // No directory exists - should want to install
     // But only if bundled manifest exists (which it won't for test-plugin)
     // So this will return false since there's no bundled manifest
-    let result = should_install_plugin("test-plugin", &target, true);
+    let result = should_install_plugin("test-plugin", &target, true).unwrap();
     assert!(
         !result,
         "Should return false when bundled manifest doesn't exist"
@@ -100,7 +100,7 @@ fn test_should_install_plugin_corrupted_manifest() {
 
     // For actual bundled plugins, this would return true
     // For test purposes, we just verify the function handles the case
-    let result = should_install_plugin("github", &target, true);
+    let result = should_install_plugin("github", &target, true).unwrap();
     // Result depends on whether github is actually bundled
     // The function should not panic regardless
     let _ = result;
@@ -199,7 +199,7 @@ fn test_should_not_overwrite_user_installed_plugin() {
 
     // The user has version 999.0.0 installed, which is newer than any bundled version.
     // Semver comparison: installed (999.0.0) > bundled → skip (respect user's choice).
-    let result = should_install_plugin("github", &target, true);
+    let result = should_install_plugin("github", &target, true).unwrap();
 
     assert!(
         !result,
@@ -318,7 +318,7 @@ fn test_should_install_plugin_same_version_different_content() {
     // Write DIFFERENT file content than what's bundled
     fs::write(target.join("main.bundle.js"), "// OLD CODE - this is stale").unwrap();
 
-    let result = should_install_plugin("github", &target, true);
+    let result = should_install_plugin("github", &target, true).unwrap();
 
     assert!(
         result,
@@ -345,7 +345,7 @@ fn test_should_install_plugin_same_version_same_content() {
     // Extract the bundled plugin to target (creates exact copy)
     extract_plugin_dir(bundled_dir.unwrap(), &target).unwrap();
 
-    let result = should_install_plugin("github", &target, true);
+    let result = should_install_plugin("github", &target, true).unwrap();
 
     assert!(
         !result,
@@ -651,7 +651,7 @@ fn test_should_not_trigger_update_when_only_data_files_differ() {
     fs::write(target.join("config.toml"), "auto_commit = true").unwrap();
     fs::write(target.join("config.json"), r#"{"setting":"value"}"#).unwrap();
 
-    let result = should_install_plugin("github", &target, true);
+    let result = should_install_plugin("github", &target, true).unwrap();
 
     assert!(
         !result,
@@ -779,4 +779,45 @@ fn the_code_hash_matches_the_registry_s_build_index() {
         let manifest = read_installed_manifest(&dir).unwrap();
         assert_eq!(code_hash(&dir, &manifest).as_deref(), Some(want), "{}: moss's code hash no longer matches moss-registry's build-index.mjs codeSha256; change both together", dir.display());
     }
+}
+
+// =========================================================================
+// An installed manifest still in the cloud is not a corrupted one
+// =========================================================================
+
+/// A project with `github` installed at a version newer than the bundled one,
+/// carrying a marker file the bundled copy does not have.
+fn newer_installed_github(temp: &tempfile::TempDir) -> (String, std::path::PathBuf) {
+    let project_path = temp.path().to_str().unwrap().to_string();
+    let target = temp.path().join(".moss/plugins/github");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("manifest.json"), r#"{"name":"github","version":"99.0.0","entry":"main.js"}"#).unwrap();
+    fs::write(target.join("marker"), "registry copy").unwrap();
+    get_checked_projects().lock().unwrap().remove(&project_path);
+    (project_path, target)
+}
+
+#[test]
+fn a_manifest_still_in_the_cloud_is_neither_replaced_nor_counted_as_checked() {
+    let temp = tempdir().unwrap();
+    let (project_path, target) = newer_installed_github(&temp);
+    let manifest = target.join("manifest.json");
+    let _cloud = crate::build::icloud::pretend::evicted(&manifest);
+
+    ensure_bundled_plugins_installed(&project_path).unwrap();
+
+    assert!(fs::read_to_string(&manifest).unwrap().contains("99.0.0"), "the installed manifest was overwritten");
+    assert!(target.join("marker").exists());
+    assert!(!get_checked_projects().lock().unwrap().contains(&project_path), "an undecided project was marked checked");
+    assert_eq!(should_install_plugin("github", &target, true), None);
+}
+
+#[test]
+fn a_manifest_that_does_not_parse_is_reinstalled_and_a_missing_one_too() {
+    let temp = tempdir().unwrap();
+    let (_, target) = newer_installed_github(&temp);
+    fs::write(target.join("manifest.json"), "not valid json").unwrap();
+    assert_eq!(should_install_plugin("github", &target, true), Some(true));
+    fs::remove_file(target.join("manifest.json")).unwrap();
+    assert_eq!(should_install_plugin("github", &target, true), Some(true));
 }
