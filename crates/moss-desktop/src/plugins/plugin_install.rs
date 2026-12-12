@@ -43,12 +43,18 @@ pub async fn get_syndicator_plugins(
     state: State<'_, AppState>,
 ) -> Result<Vec<PluginInfo>, String> {
     let project_path = state.require_project_path()?.to_string_lossy().to_string();
+    // Manifest reads can wait on files still in the cloud: keep them off the async runtime.
+    tauri::async_runtime::spawn_blocking(move || syndicator_plugins(&project_path))
+        .await
+        .map_err(|e| format!("Plugin discovery did not finish: {e}"))?
+}
 
+fn syndicator_plugins(project_path: &str) -> Result<Vec<PluginInfo>, String> {
     let mut syndicators: Vec<PluginInfo> = Vec::new();
 
     // Include active built-in channels by checking channels config directly
     // (avoids the full plugin scan that get_available_channels_with_status does)
-    if let Ok(channels_config) = super::discovery::get_channels_config(&project_path) {
+    if let Ok(channels_config) = super::discovery::get_channels_config(project_path) {
         for builtin in super::registry::get_builtin_channel_ids() {
             if channels_config.is_installed(builtin) {
                 syndicators.push(PluginInfo {
@@ -66,7 +72,7 @@ pub async fn get_syndicator_plugins(
     }
 
     // Discover plugin syndicators (lightweight - just reads manifests)
-    let plugins = super::bundled::discover_plugins(&project_path)
+    let plugins = super::bundled::discover_plugins(project_path)
         .map_err(|e| format!("Failed to discover plugins: {}", e))?;
 
     let builtin_ids = super::registry::get_builtin_channel_ids();
@@ -79,7 +85,7 @@ pub async fn get_syndicator_plugins(
         syndicators.push(PluginInfo::from_manifest(&plugin.manifest, &plugin.path));
     }
 
-    syndicators.extend(refused::listed_for_display(&project_path, &syndicators));
+    syndicators.extend(refused::listed_for_display(project_path, &syndicators));
 
     Ok(syndicators)
 }

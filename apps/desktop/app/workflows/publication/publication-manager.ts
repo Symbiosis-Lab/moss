@@ -220,6 +220,12 @@ export class PublicationManager {
     // (audience count / send mode) refreshes without polling.
     this.subscribeToEmailStateChanges();
 
+    // Subscribed before the listing, which can wait on files still in the cloud.
+    // An Allow anywhere changes which channels the loader refuses.
+    this.unsubscribeTrust = onTrustChange(() => void this.repaintChannels());
+    // applyStaticStrings does not rewrite lamp words, so repaint them here.
+    this.unsubscribeLocale = onLocaleChange(() => this.paintChannels());
+
     // Load plugin buttons dynamically
     await this.loadPluginButtons();
 
@@ -228,9 +234,6 @@ export class PublicationManager {
       this.applyStates();
     });
 
-    // An Allow anywhere changes which channels the loader refuses.
-    this.unsubscribeTrust = onTrustChange(() => void this.repaintChannels());
-
     // Apply initial states (including website button)
     this.applyStates();
 
@@ -238,9 +241,6 @@ export class PublicationManager {
     // have been called before initialize() — if so the path is set; if
     // not, this is a no-op and the later setFolderPath call will refresh.
     void this.refreshEmailButtonTooltip();
-
-    // applyStaticStrings does not rewrite lamp words, so repaint them here.
-    this.unsubscribeLocale = onLocaleChange(() => this.paintChannels());
   }
 
   /**

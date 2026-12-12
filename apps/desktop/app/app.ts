@@ -668,11 +668,12 @@ export class MossApp {
 
       this.initializeEditButton();
 
-      // Initialize publication system BEFORE preview build so plugin
-      // buttons and settings handlers are wired immediately. On first run,
-      // loadPluginButtons() returns empty (project path not set yet); the
-      // config-ready listener below reloads them once the project is ready.
-      await this.initializePublicationSystem();
+      // Construct the publication manager before the preview build so plugin
+      // buttons and settings handlers are wired at once, but do not wait for
+      // its plugin listing: that read can sit on files still in the cloud, and
+      // the preview owns the waiting screen. The config-ready listener below
+      // reloads the buttons once the project is ready.
+      void this.initializePublicationSystem();
 
       // Wire "+" button and plugin install/uninstall event handlers immediately
       this.initializePluginInstaller();
@@ -726,7 +727,7 @@ export class MossApp {
           //    Set folder path first so the email tooltip refresh that
           //    runs at the end of reloadPlugins targets the new folder.
           this.publicationManager?.setFolderPath(folder_path);
-          await this.publicationManager?.reloadPlugins();
+          void this.publicationManager?.reloadPlugins();
 
           // 4. Reset iframe to preview server root. Without this, the iframe
           //    keeps its old path (e.g. /path/to/site/input/)
@@ -1325,8 +1326,9 @@ export class MossApp {
     // Re-subscribe the deployment-tab dot for the new folder.
     this.startDeploymentTabDot().catch(logDeploymentTabDotFailure);
 
-    // Reload plugin sections for new folder
-    await this.loadPluginSections().catch((err) => {
+    // Reload plugin sections for new folder; not awaited, so the build that
+    // follows does not wait on the plugin listing.
+    void this.loadPluginSections().catch((err) => {
       warn(`[Settings] Failed to reload plugin sections on folder switch: ${err instanceof Error ? err.message : String(err)}`);
     });
   }
@@ -1804,7 +1806,6 @@ export class MossApp {
       await this.publicationManager.initialize();
     } catch (err) {
       error(`❌ [App] Publication system initialization failed: ${err instanceof Error ? err.message : String(err)}`);
-      throw err;
     }
   }
 
