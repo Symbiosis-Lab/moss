@@ -224,11 +224,8 @@ contains() {
 # Configs deliberately not run by either array above, as "name:reason" pairs
 # — `--check` treats one of these the same as a GATES_BUILD/GATES_NOBUILD
 # membership, so every playwright/*.config.ts (bar the vite.* harnesses) is
-# accounted for exactly once. Empty here: every site/cascade gate this repo
-# carries a spec for is wired into one of the two arrays above. A gate the
-# private repo has not wired anywhere was not ported at all (see the C2a
-# report), so there is nothing orphaned here to excuse.
-EXCLUDED=()
+# accounted for exactly once.
+EXCLUDED=("early-stop-fixture:a browserless stand-in run only by scripts/__tests__/render-gates-early-stop.test.mjs")
 
 is_excluded_gate() {
   local candidate entry
@@ -401,7 +398,9 @@ node scripts/browser-launch-probe.mjs ${PROJECT:-chromium webkit firefox} || {
 # build-group gate builds its sites first, GATE_BUILD_JOBS (default 4) at a
 # time: `--list` loads the config, which builds, and each site's stamp lock
 # keeps two gates from building the same site at once.
+# Every run ends early once its first failures share one cause (playwright/one-cause-stop.ts).
 pw() {
+  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts"
   if [ "$SELECT" = true ]; then
     GATE_INPUTS_OUT="$inputs" NODE_OPTIONS="--require $PWD/tests/support/gate-inputs.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}" \
       npx playwright test "$@"
@@ -508,7 +507,7 @@ run_gate() {
     # nothing to say about the selected engine; config-load and scratch-build
     # errors must remain failures instead of becoming false skips.
     if list_output="$(npx playwright test -c "$cfg" --list --project="$PROJECT" 2>&1)"; then
-      if pw -c "$cfg" --project="$PROJECT" --reporter=line; then record_green; else result=1; fi
+      if pw -c "$cfg" --project="$PROJECT"; then record_green; else result=1; fi
     else
       case "$list_output" in
         *"Error: Project(s) \"$PROJECT\" not found. Available projects:"*)
@@ -522,7 +521,7 @@ run_gate() {
       esac
     fi
   else
-    if pw -c "$cfg" --reporter=line; then record_green; else result=1; fi
+    if pw -c "$cfg"; then record_green; else result=1; fi
   fi
   [ -n "$inputs" ] && rm -f "$inputs"
   return $result
