@@ -43,11 +43,78 @@ pub fn deserialize_members<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Opt
     Ok(Some(Members::from_value(&Value::deserialize(d)?)))
 }
 
+/// The name of a hand-written list: 1 to 40 of `a-z`, `0-9` and `-`, kept
+/// inline so [`Access`] stays `Copy`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ListName {
+    len: u8,
+    bytes: [u8; Self::MAX],
+}
+
+impl ListName {
+    pub const MAX: usize = 40;
+    /// Names a later built-in audience may take, so a list can never be mistaken for one.
+    /// The last three are what a simplified header reads from an empty or boolean value.
+    const RESERVED: [&'static str; 13] = ["everyone", "public", "subscribers", "paid", "members", "staff", "team", "admin", "owner", "all", "null", "true", "false"];
+
+    /// `None` for a name outside the grammar or a reserved one.
+    pub fn parse(name: &str) -> Option<Self> {
+        let valid = (1..=Self::MAX).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !valid || Self::RESERVED.contains(&name) { return None; }
+        let mut bytes = [0; Self::MAX];
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        Some(Self { len: name.len() as u8, bytes })
+    }
+
+    pub fn as_str(&self) -> &str {
+        // The bytes were checked ASCII at construction.
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Debug for ListName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ListName({:?})", self.as_str())
+    }
+}
+
+impl Serialize for ListName {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ListName {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        Self::parse(&name).ok_or_else(|| serde::de::Error::custom("not a list name"))
+    }
+}
+
 /// A read decision is not the same as the audience named by an author.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Access {
     Declared(Members),
+    /// Only the addresses on the site's list of this name.
+    List(ListName),
     Denied,
+}
+
+/// Who a members-only version is served to, as a host is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Subscribers,
+    List(ListName),
+}
+
+impl std::fmt::Display for Gate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Subscribers => f.write_str("subscribers"),
+            Self::List(name) => write!(f, "list:{}", name.as_str()),
+        }
+    }
 }
 
 impl Access {
@@ -55,11 +122,25 @@ impl Access {
         self != Self::Declared(Members::Public)
     }
 
+    /// The rule a host can enforce for the members-only version, or `None`
+    /// where no host serves one (paid, denied, or unrestricted).
+    pub fn gate(self) -> Option<Gate> {
+        match self {
+            Self::Declared(Members::Subscribers) => Some(Gate::Subscribers),
+            Self::List(name) => Some(Gate::List(name)),
+            Self::Declared(_) | Self::Denied => None,
+        }
+    }
+
     pub(super) fn stricter(self, other: Self) -> Self {
-        use Access::{Declared, Denied};
+        use Access::{Declared, Denied, List};
         use Members::{Paid, Public, Subscribers};
         match (self, other) {
             (Denied, _) | (_, Denied) => Denied,
+            (List(a), List(b)) => if a == b { List(a) } else { Denied },
+            (List(a), Declared(Public)) | (Declared(Public), List(a)) => List(a),
+            // A list and a built-in audience are not comparable sets.
+            (List(_), _) | (_, List(_)) => Denied,
             (Declared(Paid), _) | (_, Declared(Paid)) => Declared(Paid),
             (Declared(Subscribers), _) | (_, Declared(Subscribers)) => Declared(Subscribers),
             _ => Declared(Public),
@@ -102,14 +183,29 @@ impl<'a> Aliases<'a> {
     }
 
     fn resolve(self) -> Option<Declaration> {
-        let read = |value: &Value| value.as_str().and_then(Members::parse).map_or(Access::Denied, Access::Declared);
-        let legacy = self.legacy.map(read).or(self.loose_legacy.then_some(Access::Denied));
-        let current = self.loose_current.then_some(Access::Denied).or_else(|| self.current.map(read));
+        let legacy = self.legacy.map(read_members).or(self.loose_legacy.then_some(Access::Denied));
+        let current = self.loose_current.then_some(Access::Denied).or_else(|| self.current.map(read_access));
         let unified = match (legacy, current) {
             (Some(a), Some(b)) if a != b => Access::Denied,
             (a, b) => a.or(b)?,
         };
         Some(Declaration { unified, legacy })
+    }
+}
+
+/// `members:` keeps its original spelling: no list names, no case folding.
+fn read_members(value: &Value) -> Access {
+    value.as_str().and_then(Members::parse).map_or(Access::Denied, Access::Declared)
+}
+
+/// `access:` is trimmed and lower-cased, and may name a list.
+fn read_access(value: &Value) -> Access {
+    let Some(text) = value.as_str() else { return Access::Denied };
+    match text.trim().to_lowercase().as_str() {
+        "everyone" | "public" => Access::Declared(Members::Public),
+        "subscribers" => Access::Declared(Members::Subscribers),
+        "paid" => Access::Declared(Members::Paid),
+        name => ListName::parse(name).map_or(Access::Denied, Access::List),
     }
 }
 
@@ -231,22 +327,30 @@ impl SourceAccess {
         if !access.is_restricted() {
             return AccessProjection { source: Cow::Borrowed(content), access };
         }
-        let Access::Declared(level) = access else { return restricted_fallback() };
-        if self.malformed { return restricted_fallback(); }
+        if matches!(access, Access::Denied) || self.malformed { return restricted_fallback(); }
         let body = super::body(content);
         let preview = body.split_once(MARKER).map_or("", |(public, _)| public);
         let original_header = self.span.and_then(|span| content.get(..span.body));
-        let header = match original_header.filter(|_| self.fields.contains_key("members")) {
+        let header = match original_header.filter(|_| self.fields.contains_key("members") && !matches!(access, Access::List(_))) {
             Some(header) => Cow::Borrowed(header),
             None => {
-                let value = if level == Members::Paid { "paid" } else { "subscribers" };
-                self.fields.remove("access");
-                self.fields.insert("members".into(), Value::String(value.into()));
+                // A list rule is spelled `access:` only: `members:` cannot name a list.
+                match access {
+                    Access::List(name) => {
+                        self.fields.remove("members");
+                        self.fields.insert("access".into(), Value::String(name.as_str().into()));
+                    }
+                    _ => {
+                        let value = if access == Access::Declared(Members::Paid) { "paid" } else { "subscribers" };
+                        self.fields.remove("access");
+                        self.fields.insert("members".into(), Value::String(value.into()));
+                    }
+                }
                 let Ok(header) = serde_yaml::to_string(&self.fields) else { return restricted_fallback() };
                 Cow::Owned(format!("---\n{header}---\n"))
             }
         };
-        AccessProjection { source: Cow::Owned(format!("{header}{preview}{MARKER}{}", notice(level))), access }
+        AccessProjection { source: Cow::Owned(format!("{header}{preview}{MARKER}{}", notice(access))), access }
     }
 }
 
@@ -260,15 +364,18 @@ pub fn public_source(content: &str) -> Cow<'_, str> {
 }
 
 fn restricted_fallback<'a>() -> AccessProjection<'a> {
-    let source = Cow::Owned(format!("---\nmembers: null\n---\n{MARKER}{}", notice(Members::Subscribers)));
+    let source = Cow::Owned(format!("---\nmembers: null\n---\n{MARKER}{}", notice(Access::Declared(Members::Subscribers))));
     AccessProjection { source, access: Access::Denied }
 }
 
-fn notice(access: Members) -> &'static str {
+fn notice(access: Access) -> &'static str {
+    use Access::{Declared, Denied, List};
     match access {
-        Members::Public => "",
-        Members::Subscribers => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"subscribers\"}\n:::\n\n</div>\n",
-        Members::Paid => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"paid\"}\n:::\n\n</div>\n",
+        Declared(Members::Public) => "",
+        List(_) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {door=\"list\"}\n:::\n\n</div>\n",
+        Denied => "",
+        Declared(Members::Subscribers) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"subscribers\"}\n:::\n\n</div>\n",
+        Declared(Members::Paid) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"paid\"}\n:::\n\n</div>\n",
     }
 }
 
@@ -303,7 +410,15 @@ mod tests {
             ("access: subscribers\nmembers: paid", Access::Denied),
             ("access: null\nmembers: public", Access::Denied),
             ("access: null", Access::Denied),
-            ("access: unknown", Access::Denied),
+            ("access: Bad Name!", Access::Denied),
+            ("access: staff", Access::Denied),
+            ("access: members", Access::Denied),
+            ("access:  Everyone ", Access::Declared(Members::Public)),
+            ("access: applicants", list("applicants")),
+            ("access: ' Applicants '", list("applicants")),
+            ("access: applicants\nmembers: subscribers", Access::Denied),
+            ("access: applicants\nmembers: public", Access::Denied),
+            ("members: applicants", Access::Denied),
             ("access: paid\naccess: public", Access::Denied),
         ] {
             for opening in ["---\n", ""] {
@@ -322,6 +437,55 @@ mod tests {
         for prose in ["Access to the example is described here.", "Access\n---\nA public description."] {
             assert_eq!(public_source(prose), prose);
         }
+    }
+
+    fn list(name: &str) -> Access {
+        Access::List(ListName::parse(name).unwrap())
+    }
+
+    #[test]
+    fn list_names_follow_the_grammar_and_keep_access_copy() {
+        for bad in ["", "Applicants", "a b", "a_b", "é", &"a".repeat(41), "all", "owner", "paid", "everyone", "null", "true", "false"] {
+            assert!(ListName::parse(bad).is_none(), "{bad}");
+        }
+        assert_eq!(ListName::parse(&"a".repeat(40)).unwrap().as_str(), "a".repeat(40));
+        let access = list("a-1");
+        let copy = access;
+        assert_eq!(serde_json::to_string(&copy).unwrap(), r#"{"List":"a-1"}"#);
+        assert_eq!(serde_json::from_str::<Access>(r#"{"List":"a-1"}"#).unwrap(), access);
+        assert!(serde_json::from_str::<Access>(r#"{"List":"Bad"}"#).is_err());
+    }
+
+    #[test]
+    fn a_list_narrows_public_and_clashes_with_everything_else() {
+        use Members::{Paid, Public, Subscribers};
+        let (a, b) = (list("a"), list("b"));
+        assert_eq!(a.stricter(Access::Declared(Public)), a);
+        assert_eq!(Access::Declared(Public).stricter(a), a);
+        assert_eq!(a.stricter(a), a);
+        for other in [b, Access::Declared(Subscribers), Access::Declared(Paid), Access::Denied] {
+            assert_eq!(a.stricter(other), Access::Denied);
+            assert_eq!(other.stricter(a), Access::Denied);
+        }
+    }
+
+    #[test]
+    fn the_gate_names_what_a_host_enforces() {
+        assert_eq!(Access::Declared(Members::Subscribers).gate().unwrap().to_string(), "subscribers");
+        assert_eq!(list("applicants").gate().unwrap().to_string(), "list:applicants");
+        for none in [Access::Declared(Members::Public), Access::Declared(Members::Paid), Access::Denied] {
+            assert!(none.gate().is_none());
+        }
+    }
+
+    #[test]
+    fn a_list_page_keeps_a_stub_with_a_sign_in_box() {
+        let source = "---\naccess: applicants\ntitle: T\n---\nPublic part\n<!--members-only-->Secret";
+        let projected = public_source(source);
+        assert!(projected.contains("Public part") && !projected.contains("Secret"));
+        assert!(projected.contains(":::subscribe {door=\"list\"}"));
+        assert!(!projected.contains("members:"));
+        assert_eq!(public_source(&projected), projected);
     }
 
     #[test]

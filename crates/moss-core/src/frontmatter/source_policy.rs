@@ -89,7 +89,6 @@ impl SourcePolicy {
         &self.plain
     }
 
-
     pub fn inherited_declarations(&self, path: &str) -> Option<Declaration> {
         let (mut unified, mut legacy) = (None, None);
         for (source, (prefix, declaration)) in &self.declarations {
