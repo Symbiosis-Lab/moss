@@ -3750,3 +3750,25 @@ async fn the_comment_list_read_is_answered_in_preview() {
     assert_eq!(body["comments"], serde_json::json!([]));
     let _ = shutdown_tx.send(());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_service_directory_is_never_served_by_the_preview() {
+    let vault = tempfile::TempDir::new_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let site_dir = MossPaths::new(vault.path()).current_ptr();
+    std::fs::create_dir_all(site_dir.join(".moss-lists")).unwrap();
+    std::fs::write(site_dir.join(".moss-lists/applicants.json"), b"[\"a@example.org\"]").unwrap();
+    std::fs::write(site_dir.join("index.html"), b"<h1>Home</h1>").unwrap();
+    let state = crate::moss_paths::Served::test_cell(site_dir);
+    let (port, _, shutdown_tx) = start_server(ServeConfig::new(state, 58650)).await.expect("Server should start");
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(5)).build();
+    let status = |path: &str| match agent.get(&format!("http://localhost:{port}/{path}")).call() {
+        Ok(r) => r.status(),
+        Err(ureq::Error::Status(code, _)) => code,
+        Err(e) => panic!("preview did not answer: {e}"),
+    };
+    assert_eq!(status(".moss-lists/applicants.json"), 404);
+    assert_eq!(status("%2Emoss-lists/applicants.json"), 404);
+    assert_eq!(status(".moss-email/sender.json"), 404);
+    assert_eq!(status(""), 200);
+    let _ = shutdown_tx.send(());
+}
