@@ -209,6 +209,8 @@ macro_rules! command_list {
             domain::commands::get_assignable_domains,
             domain::commands::assign_domain,
             domain::commands::get_domain_status_for_host,
+            domain::commands::get_domain_view,
+            domain::commands::resend_registrant_verification,
             domain::commands::get_deployment_status,
             domain::commands::save_domain_selection,
             domain::commands::get_hosting_environment,

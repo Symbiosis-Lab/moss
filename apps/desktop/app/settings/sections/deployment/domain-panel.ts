@@ -72,6 +72,8 @@ export interface DomainPanelProps {
   onRecheck?(): void;
   /** The quiet link: "Finish setting up acceleration". */
   onQuietLink(): void;
+  /** "Send again": ask the registrar to resend its email confirmation. */
+  onResendVerification?(): void;
   /** While the pointer is over this, a shrinking region holds its height; leaving releases it. */
   holdArea?(): Element | null;
 }
@@ -90,6 +92,8 @@ export interface DomainPanelInput {
   caption?: CaptionResult;
   /** The site's publish status, after the state word ("Live · Updated 3 days ago"). */
   status?: PublishedStatus | null;
+  /** The registrar's email confirmation line, with its "Send again" label while the press is still to come. */
+  verification?: { text: string; resend: string | null } | null;
 }
 
 /** 24 hours. DNS gets a day before moss is willing to call it wrong. */
@@ -579,6 +583,14 @@ export class DomainPanelController {
         `</div>`
       : '';
 
+    const verification = input.verification
+      ? `<div class="moss-domain-quiet">${escapeHtml(input.verification.text)}` +
+        (input.verification.resend
+          ? ` <button class="moss-link--subtle" type="button" data-domain-action="resend-verification">${escapeHtml(input.verification.resend)}</button>`
+          : '') +
+        `</div>`
+      : '';
+
     // A probe never owns the person's draft, caret, or dropdown attributes.
     if (input.pillValue !== this.committedValue) {
       if (document.activeElement !== this.input && !this.input.classList.contains('moss-pill-input--pending-purchase')) {
@@ -586,7 +598,7 @@ export class DomainPanelController {
       }
     }
     this.committedValue = input.pillValue;
-    for (const [name, html] of Object.entries({ state: statePill, ledger, records, caption, quiet })) {
+    for (const [name, html] of Object.entries({ state: statePill, ledger, records, caption, quiet: verification + quiet })) {
       const region = this.regions.get(name)!;
       if (region.html === html) continue;
       // Settling removes detail; under the pointer it must not pull the controls below upward.
@@ -651,6 +663,11 @@ export class DomainPanelController {
     if (anchor && this.slot.contains(anchor)) {
       e.preventDefault();
       this.props.openUrl(anchor.getAttribute('href') ?? '');
+      return;
+    }
+
+    if (target.closest('[data-domain-action="resend-verification"]')) {
+      this.props.onResendVerification?.();
       return;
     }
 

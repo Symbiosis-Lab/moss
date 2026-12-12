@@ -43,7 +43,7 @@ import { unwrapDeploySiteResultForOnionPress } from '../../workflows/deploy/depl
 import { eventBus, Events, type FirstPublishCompleteEvent, type DeployProgressEvent } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import type { SettingsSection } from './base-section';
 import { BackgroundPoller, classifyPollFailure } from './background-poller';
-import type { DomainStatus, DeploymentStatus, DomainDeploymentConfig, AssignableDomain, SubscriptionStatus, ReconcileOutcome, PluginConfigInfo } from '../../bindings';
+import type { DomainView, DomainStatus, DeploymentStatus, DomainDeploymentConfig, AssignableDomain, SubscriptionStatus, ReconcileOutcome, PluginConfigInfo } from '../../bindings';
 
 /**
  * Defense-in-depth mirror of the Rust `SubscriptionStatus::is_active`
@@ -59,6 +59,7 @@ function isSubscriptionActive(sub: SubscriptionStatus): boolean {
 import { reconcileStore } from '../../identity/reconcile-store';
 import { ReverifyConfirmModal, siteAddress } from './deployment/reverify-modal';
 import type { DomainPaymentWidget as DomainPaymentWidgetType } from '../../workflows/domain/domain-payment-widget';
+import { verificationLine } from './deployment/verification';
 import { domainRowText, isWaitingForDns, publishedStatus, hostIdentityLineHtml, renderCaptionHtml, type EmailState } from './deployment/caption';
 import { publishState } from '../../shared/publish-progress';
 import type { CaptionResult } from './deployment/caption';
@@ -257,6 +258,8 @@ export class DeploymentSection implements SettingsSection {
   private domainConfig: DomainDeploymentConfig | null = null;
   private deploymentStatus: DeploymentStatus | null = null;
   private domainStatus: DomainStatus | null = null;
+  /** What seta said beside the status for `host`; the host guards a view that arrives after the domain changed. */
+  private domainView: { host: string; view: DomainView; sent: boolean } | null = null;
   private subscription: SubscriptionStatus | null = null;
   private dropdownOpen: boolean = false;
   private domainMenu: CtxMenuHandle | null = null;
@@ -453,11 +456,11 @@ export class DeploymentSection implements SettingsSection {
       // Only the two facts that genuinely live behind the network — domain
       // config, deployment status and environment are local disk reads and
       // resolved in mount() before the first paint.
-      const [subResult, statusResult] = await Promise.all([
+      const host = this.domainConfig?.domain ?? null;
+      const [subResult, statusResult, view] = await Promise.all([
         commands.checkSubscriptionStatus().catch(() => null),
-        this.domainConfig?.domain
-          ? commands.getDomainStatusForHost(this.domainConfig.domain).catch(() => null)
-          : null,
+        host ? commands.getDomainStatusForHost(host).catch(() => null) : null,
+        host ? commands.getDomainView(host).then((r) => (r.status === 'ok' ? r.data : null), () => null) : null,
       ]);
 
       // Guard: unmounted during poll
@@ -486,6 +489,10 @@ export class DeploymentSection implements SettingsSection {
           changed = true;
         }
       }
+      if (host && view && JSON.stringify(view) !== JSON.stringify(this.domainView?.view ?? null)) {
+        this.domainView = { host, view, sent: this.domainView?.host === host && this.domainView.sent };
+        changed = true;
+      }
 
       if (!anyData) {
         // No usable data from any call (all null or all errored): surface the
@@ -507,7 +514,6 @@ export class DeploymentSection implements SettingsSection {
       }
 
       // Start DNS propagation poll if applicable.
-      const host = this.domainConfig?.domain ?? null;
       if (host) {
         if (this.domainStatus && this.shouldPollDomainStatus(this.domainStatus)) {
           this.startStatusPolling(host);
@@ -883,6 +889,7 @@ export class DeploymentSection implements SettingsSection {
         // The freshness stamp IS the recheck control — no second affordance.
         onRecheck: () => this.probeSession?.recheck(),
         onQuietLink: () => void this.finishAcceleration(),
+        onResendVerification: () => void this.resendVerification(),
       });
       if (this.paymentInFlight) this.lockSearchForPayment(true);
     }
@@ -903,6 +910,11 @@ export class DeploymentSection implements SettingsSection {
       pillValue: currentHost ?? '',
       caption: row.caption,
       status: row.status,
+      verification: verificationLine(
+        this.domainView?.host === currentHost ? this.domainView.view.verification : null,
+        this.emailState,
+        this.domainView?.sent ?? false,
+      ),
     });
 
     if (!this.setupPanel) {
@@ -944,6 +956,19 @@ export class DeploymentSection implements SettingsSection {
       onUpdate: () => this.renderDomain(),
     });
     this.probeSession.start();
+  }
+
+  /** "Send again" answers at once; a failed send puts the link back. */
+  private async resendVerification(): Promise<void> {
+    const host = this.domainConfig?.domain;
+    const current = this.domainView;
+    if (!host || current?.host !== host || current.sent) return;
+    this.domainView = { ...current, sent: true };
+    this.renderDomain();
+    const r = await commands.resendRegistrantVerification(host).catch(() => null);
+    if (r?.status === 'ok' || this.domainView?.host !== host) return;
+    this.domainView = { ...this.domainView, sent: false };
+    this.renderDomain();
   }
 
   /** The connect step again: it starts what is missing and leaves the rest. */

@@ -825,6 +825,67 @@ mod seta_client {
         }
     }
 
+    mod domain_view {
+        use super::*;
+        use moss::domain::seta::client::SetaError;
+        use moss::domain::seta::domains::{DomainVerification, VerificationState};
+
+        async fn verification(body: &str, status: usize) -> Option<DomainVerification> {
+            let (mut server, client, _identity) = setup_mock_client().await;
+            let mock = server
+                .mock("GET", "/api/domains/example.com")
+                .with_status(status)
+                .with_header("content-type", "application/json")
+                .with_body(body)
+                .create_async()
+                .await;
+            let view = client.get_domain_view("example.com").await;
+            mock.assert_async().await;
+            view.verification
+        }
+
+        #[tokio::test]
+        async fn reads_the_verification_view() {
+            let got = verification(
+                r#"{"domain":"example.com","source":"moss","verification":{"state":"confirm","ends_on":"2027-01-04"}}"#,
+                200,
+            )
+            .await
+            .expect("a verification view");
+            assert_eq!(got.state, VerificationState::Confirm);
+            assert_eq!(got.ends_on.as_deref(), Some("2027-01-04"));
+        }
+
+        #[tokio::test]
+        async fn a_brought_domain_an_older_server_or_an_unknown_state_gives_nothing() {
+            assert!(verification(r#"{"domain":"example.com","verification":null}"#, 200).await.is_none());
+            assert!(verification(r#"{"domain":"example.com"}"#, 200).await.is_none());
+            assert!(verification(r#"{"verification":{"state":"frozen"}}"#, 200).await.is_none());
+            assert!(verification(r#"{"error":"Domain not found"}"#, 404).await.is_none());
+        }
+
+        async fn resend(status: usize) -> Result<(), SetaError> {
+            let (mut server, client, _identity) = setup_mock_client().await;
+            let mock = server
+                .mock("POST", "/api/domains/example.com/verification/resend")
+                .with_status(status)
+                .with_header("content-type", "application/json")
+                .with_body(if status == 200 { r#"{"sent_to":"a@example.com"}"# } else { r#"{"error":"x"}"# })
+                .create_async()
+                .await;
+            let got = client.resend_registrant_verification("example.com").await;
+            mock.assert_async().await;
+            got
+        }
+
+        #[tokio::test]
+        async fn a_resend_within_the_window_counts_as_sent() {
+            assert!(resend(200).await.is_ok());
+            assert!(resend(429).await.is_ok(), "a mail went out minutes ago");
+            assert!(resend(502).await.is_err(), "a registrar refusal is a failure");
+        }
+    }
+
     mod domain_registration {
         use super::*;
 

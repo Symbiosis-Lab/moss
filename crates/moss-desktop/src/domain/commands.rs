@@ -1114,6 +1114,37 @@ pub async fn get_domain_status_for_host(
     })
 }
 
+/// What the Domain row shows beside the status for an owned domain; empty when seta has nothing.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_domain_view(
+    state: State<'_, AppState>,
+    host: String,
+) -> Result<super::seta::domains::DomainView, String> {
+    let identity = state.resolve_identity()?;
+    let env = state.active_environment();
+    let client = MossSetaClient::for_environment(&identity, &env);
+    let name = super::connect::server_name::server_name_for(&client, &host).await;
+    Ok(client.get_domain_view(&name).await)
+}
+
+/// Ask the registrar to send its email confirmation again for a bought domain.
+#[tauri::command]
+#[specta::specta]
+pub async fn resend_registrant_verification(
+    state: State<'_, AppState>,
+    host: String,
+) -> Result<(), String> {
+    let identity = state.resolve_identity()?;
+    let env = state.active_environment();
+    let client = MossSetaClient::for_environment(&identity, &env);
+    let name = super::connect::server_name::server_name_for(&client, &host).await;
+    client.resend_registrant_verification(&name).await.map_err(|e| {
+        log::error!(target: "domain", "❌ Failed to resend verification for {}: {}", host, e);
+        e.to_string()
+    })
+}
+
 /// Get the resolved hosting environment info for the current project.
 ///
 /// Returns the site suffix, environment name, whether it's production,

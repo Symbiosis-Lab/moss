@@ -128,6 +128,47 @@ pub struct AssignableDomainsResponse {
     pub domains: Vec<AssignableDomain>,
 }
 
+/// Where the registrar stands on the buyer's contact email, as seta maps it.
+/// Only `confirm` and `paused` ask anything of the buyer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum VerificationState {
+    Verified,
+    /// The registrar's mail is waiting for a press; the name is suspended after `ends_on`.
+    Confirm,
+    /// Suspended until the buyer confirms.
+    Paused,
+    /// The registrar is reviewing it by hand.
+    Checking,
+    /// The registrar asks nothing, or seta could not tell.
+    #[serde(rename = "none")]
+    NotAsked,
+}
+
+/// The `verification` object on `GET /api/domains/:host`. `ends_on` is `YYYY-MM-DD`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct DomainVerification {
+    pub state: VerificationState,
+    #[serde(default)]
+    pub ends_on: Option<String>,
+}
+
+/// What the Domain row reads from `GET /api/domains/:host`. Each part is `None`
+/// when the answer lacks it, cannot be read, or has a shape this build does not
+/// know: the row then says nothing about it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct DomainView {
+    pub verification: Option<DomainVerification>,
+}
+
+impl DomainView {
+    pub fn from_domain_answer(answer: &serde_json::Value) -> Self {
+        Self {
+            verification: answer.get("verification").and_then(|v| serde_json::from_value(v.clone()).ok()),
+        }
+    }
+}
+
 /// DNS and TLS certificate status for an owned domain.
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 pub struct DomainStatus {

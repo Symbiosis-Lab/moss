@@ -279,6 +279,25 @@ impl MossSetaClient {
         Ok(())
     }
 
+    /// The Domain row's view of an owned domain, from one `GET /api/domains/:host`.
+    /// A failed request reads as an empty view, so the row shows nothing extra.
+    pub async fn get_domain_view(&self, host: &str) -> DomainView {
+        self.get_json::<serde_json::Value>(&format!("/api/domains/{}", urlencoding::encode(host)))
+            .await
+            .map(|answer| DomainView::from_domain_answer(&answer))
+            .unwrap_or_default()
+    }
+
+    /// Ask the registrar to send its confirmation mail again. A 429 means one
+    /// went out minutes ago, which is what the buyer asked for, so it is `Ok`.
+    pub async fn resend_registrant_verification(&self, host: &str) -> Result<(), SetaError> {
+        let path = format!("/api/domains/{}/verification/resend", urlencoding::encode(host));
+        match self.post_json::<_, serde_json::Value>(&path, &serde_json::json!({})).await {
+            Ok(_) | Err(SetaError::Api { status: 429, .. } | SetaError::TooSoon { .. }) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Get DNS and TLS certificate status for an owned domain.
     ///
     /// Calls GET /api/domains/:host/status. The domain must be owned by the

@@ -217,8 +217,8 @@ async launcherNewSite() : Promise<Result<NewSiteOutcome, string>> {
 }
 },
 /**
- * Name a new site without creating or opening it. Both starter and import
- * flows use the same picker; preparation remains in each existing owner.
+ * From an existing site: name the folder the import goes into, without
+ * creating or opening it.
  */
 async launcherPickImportTarget() : Promise<Result<string | null, string>> {
     try {
@@ -1992,6 +1992,28 @@ async assignDomain(host: string) : Promise<Result<null, string>> {
 async getDomainStatusForHost(host: string) : Promise<Result<DomainStatus, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_domain_status_for_host", { host }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What the Domain row shows beside the status for an owned domain; empty when seta has nothing.
+ */
+async getDomainView(host: string) : Promise<Result<DomainView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_domain_view", { host }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Ask the registrar to send its email confirmation again for a bought domain.
+ */
+async resendRegistrantVerification(host: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("resend_registrant_verification", { host }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -5739,6 +5761,16 @@ price?: number | null;
  */
 currency?: string | null }
 /**
+ * The `verification` object on `GET /api/domains/:host`. `ends_on` is `YYYY-MM-DD`.
+ */
+export type DomainVerification = { state: VerificationState; ends_on?: string | null }
+/**
+ * What the Domain row reads from `GET /api/domains/:host`. Each part is `None`
+ * when the answer lacks it, cannot be read, or has a shape this build does not
+ * know: the row then says nothing about it.
+ */
+export type DomainView = { verification: DomainVerification | null }
+/**
  * What the frontend sees. The on-disk format is markdown (see module doc).
  */
 export type Draft = { subject: string; preview: string; body: string; 
@@ -7641,13 +7673,13 @@ path: string;
  * The same, as a visitor addresses it: `/a/`, `/scales.html`.
  */
 address: string; cause: RemovalCause }
-export type Pins = "None" | "Prefix" | "Sequence"
 /**
  * What a publish of `folder` would lose right now: the removals that would
  * refuse it (unexplained and not accepted), and the `[redirects]` lines that
  * keep the moved ones, grouped as `moss deploy` proposes them.
  */
 export type PendingRemovals = { removals: PendingRemoval[]; redirects: ProposedRedirect[] }
+export type Pins = "None" | "Prefix" | "Sequence"
 /**
  * A plugin's PROPOSED advisory — pre-clamp.
  * 
@@ -9049,7 +9081,8 @@ export type SendRequest = {
  */
 only_source: string; only_channel: string | null; 
 /**
- * Channels whose unconfirmed copy the author said to post anyway.
+ * Channels the author pressed Try again or Post anyway for: each is sent
+ * even where it may already stand.
  */
 retry?: string[]; resume_draft?: ResumeDraft | null }
 export type SendResult = { recipient_count: number; send_id: string; deduped: boolean; 
@@ -10519,6 +10552,27 @@ export type Verb = string
  * file under `.well-known/`. Both pass the identity allowlists at build time.
  */
 export type Verification = { page_link?: VerifyLink | null; site_file?: VerifyFile | null }
+/**
+ * Where the registrar stands on the buyer's contact email, as seta maps it.
+ * Only `confirm` and `paused` ask anything of the buyer.
+ */
+export type VerificationState = "verified" | 
+/**
+ * The registrar's mail is waiting for a press; the name is suspended after `ends_on`.
+ */
+"confirm" | 
+/**
+ * Suspended until the buyer confirms.
+ */
+"paused" | 
+/**
+ * The registrar is reviewing it by hand.
+ */
+"checking" | 
+/**
+ * The registrar asks nothing, or seta could not tell.
+ */
+"none"
 export type VerifyFile = { path: string; body: string }
 export type VerifyLink = { rel: string; href: string }
 /**
