@@ -59,6 +59,8 @@ function placeHeadings(current: number): void {
 }
 
 beforeEach(() => {
+  // A test that marks the page (pictures, vertical) must not mark the next.
+  for (const name of document.body.getAttributeNames()) document.body.removeAttribute(name);
   document.body.innerHTML = `${HEADER}<main></main><footer></footer>`;
 });
 
@@ -373,5 +375,69 @@ describe("a section's short name", () => {
     const rows = [...document.querySelectorAll('[data-island-menu="sections"] a')].map((a) => a.textContent);
     expect(rows).toEqual(["Opening hours", "Two", "Three"]);
     expect(first.textContent).toBe("Opening hours of the reading room");
+  });
+});
+
+describe("two heading levels", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const twoLevels = (top: string, sub: string): void => {
+    document.querySelector("main")!.innerHTML =
+      `<${top} id="a">A</${top}><${sub} id="a1">A1</${sub}><${sub} id="a2">A2</${sub}>` +
+      `<${top} id="b">B</${top}><${sub} id="b1">B1</${sub}><h6 id="deep">deep</h6>`;
+  };
+  const subs = (selector: string) =>
+    [...document.querySelectorAll(selector)].map((a) => a.hasAttribute("data-sub"));
+
+  test("the ruler and the panel list the shallowest level and the next, sub-sections marked", () => {
+    twoLevels("h2", "h3");
+    initHeaderRow();
+    expect(rulerTitles()).toEqual(["A", "A1", "A2", "B", "B1"]);
+    expect(subs(".moss-contents-ruler a")).toEqual([false, true, true, false, true]);
+    expect(subs('[data-island-menu="sections"] a')).toEqual([false, true, true, false, true]);
+  });
+
+  test("a body that starts at ### lists ### and ####", () => {
+    twoLevels("h3", "h4");
+    initHeaderRow();
+    expect(rulerTitles()).toEqual(["A", "A1", "A2", "B", "B1"]);
+  });
+
+  test("a page with pictures keeps its sections only", () => {
+    document.body.dataset.contents = "pictures";
+    twoLevels("h2", "h3");
+    initHeaderRow();
+    expect(rulerTitles()).toEqual(["A", "B"]);
+  });
+
+  test("one section with sub-sections is still a list of one", () => {
+    document.querySelector("main")!.innerHTML = `<h2 id="a">A</h2><h3 id="a1">A1</h3><h3 id="a2">A2</h3>`;
+    initHeaderRow();
+    expect(rulers()).toHaveLength(0);
+    expect(button().hidden).toBe(true);
+  });
+
+  test("where the whole list doesn't fit, the sub-sections go and the current one is its section", () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const rows = this.tagName === "OL" ? this.querySelectorAll("li:not([hidden])").length : 0;
+      // Headings A and A1 have passed the reading line; the rest are below.
+      const passed = ["a", "a1"].includes(this.id);
+      return {
+        left: this.closest("main") ? 600 : 0,
+        top: this.closest("main") && !passed ? 5000 : 0,
+        bottom: 5000,
+        height: rows * 24,
+        width: 0,
+      } as DOMRect;
+    });
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(24 * 4);
+    twoLevels("h2", "h3");
+    initHeaderRow();
+    header().dispatchEvent(new CustomEvent(SECTION_SYNC_EVENT, { detail: { index: 1 } }));
+    const items = [...document.querySelectorAll<HTMLElement>(".moss-contents-ruler li")];
+    expect(items.map((li) => li.hidden)).toEqual([false, true, true, false, true]);
+    const links = [...document.querySelectorAll(".moss-contents-ruler a")];
+    expect(links[0].getAttribute("aria-current")).toBe("true");
+    expect(header().dataset.ruler).toBe("on");
   });
 });

@@ -13,11 +13,12 @@
  */
 import { test, expect, type Page, newPage } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { SECTIONS, SHORT_SECTIONS, LONG_CJK_TITLE, LONG_LATIN_TITLE, OPEN_SECTIONS, OPEN_WITH_IMAGE } from '../../e2e/helpers/contents-ruler-site';
+import { LEVELS, SECTIONS, SHORT_SECTIONS, LONG_CJK_TITLE, LONG_LATIN_TITLE, OPEN_SECTIONS, OPEN_WITH_IMAGE } from '../../e2e/helpers/contents-ruler-site';
 
 const ARTICLE = '/essays/reading/long/';
 const SHORT = '/essays/reading/short/';
 const OPEN = '/essays/reading/open/';
+const LEVELS_PAGE = '/essays/reading/levels/';
 const WIDENED = '/essays/reading/widened/';
 const HOME = '/';
 const OPEN_HOME = `http://localhost:${gatePort('contents-ruler:home')}/`;
@@ -546,7 +547,7 @@ test.describe('on a phone', () => {
 });
 
 test.describe('the row on a window with no ruler', () => {
-  test('the sections panel leads every row with a dash: darker once read, long and accented for the current one, never bold', async ({ page }) => {
+  test('the sections panel leads every row with a dash: darker once read, 2px and accented for the current one, never bold', async ({ page }) => {
     await open(page, 900, 800);
     await jumpTo(page, 5);
     await scrollTo(page, (await page.evaluate(() => window.scrollY)) + 120);
@@ -584,14 +585,73 @@ test.describe('the row on a window with no ruler', () => {
       expect(r.textStart, `row ${i} text clears the longest dash`).toBeGreaterThanOrEqual(32);
       expect(r.textStart, `row ${i} text lines up with the others`).toBeCloseTo(rows[0].textStart, 0);
       if (i < current) {
-        expect([r.width, r.height, r.opacity], `read row ${i}`).toEqual(['10px', '1px', '0.9']);
+        expect([r.width, r.height, r.opacity], `read row ${i}`).toEqual(['18px', '1px', '0.9']);
       } else if (i > current) {
-        expect([r.width, r.height, r.opacity], `unread row ${i}`).toEqual(['10px', '1px', '0.45']);
+        expect([r.width, r.height, r.opacity], `unread row ${i}`).toEqual(['18px', '1px', '0.45']);
       }
     });
     expect([rows[current].width, rows[current].height, rows[current].opacity]).toEqual(['18px', '2px', '1']);
     expect(rows[current].dashColor, 'the current dash is the accent').not.toBe(rows[0].dashColor);
     expect(rows[current].color, 'the current label is the full text colour').not.toBe(rows[0].color);
+  });
+});
+
+test.describe('two heading levels', () => {
+  const rows = (page: Page) =>
+    page.$$eval('.moss-contents-ruler li', (items) =>
+      items.map((li) => {
+        const a = li.querySelector('a')!;
+        const dash = a.querySelector('.moss-contents-ruler-dash')!.getBoundingClientRect();
+        const label = a.querySelector('.moss-contents-ruler-label')!.getBoundingClientRect();
+        return {
+          shown: getComputedStyle(li).display !== 'none',
+          sub: a.hasAttribute('data-sub'),
+          current: a.getAttribute('aria-current') === 'true',
+          title: a.getAttribute('aria-label'),
+          top: a.getBoundingClientRect().top,
+          dash: dash.width,
+          dashLeft: dash.left,
+          labelLeft: label.left,
+        };
+      }),
+    );
+  const titles = LEVELS.flatMap(([section, subs]) => [section, ...subs]);
+
+  test('a section dash is 18px and a sub-section 8px; open, a sub-section steps in 12px and no row moves down', async ({ page }) => {
+    await open(page, 1440, 900, LEVELS_PAGE);
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('main h3[id]')[1].scrollIntoView({ block: 'start' }));
+    await frames(page);
+    await expect.poll(() => isAway(page)).toBe(false);
+
+    const closed = await rows(page);
+    expect(closed.map((r) => r.title), 'sections and sub-sections, the deeper level left out').toEqual(titles);
+    for (const r of closed) {
+      expect(r.shown).toBe(true);
+      expect(r.dash, r.title!).toBeCloseTo(r.sub ? 8 : 18, 0);
+    }
+    expect(closed.findIndex((r) => r.current), 'the current row is the sub-section read').toBe(2);
+    expect(closed[2].dash, 'the current dash keeps its level').toBeCloseTo(8, 0);
+
+    await page.mouse.move(closed[0].dashLeft + 4, closed[0].top + 12);
+    await frames(page, 12);
+    const opened = await rows(page);
+    opened.forEach((r, i) => {
+      expect(r.top, `row ${i} keeps its top`).toBeCloseTo(closed[i].top, 0);
+      const step = r.sub ? 12 : 0;
+      expect(r.dashLeft - closed[i].dashLeft, `row ${i} dash`).toBeCloseTo(step, 0);
+      expect(r.labelLeft - opened[0].labelLeft, `row ${i} title`).toBeCloseTo(step, 0);
+    });
+  });
+
+  test('where the whole list does not fit, the sub-sections go and the current row is their section', async ({ page }) => {
+    await open(page, 1440, 340, LEVELS_PAGE);
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('main h3[id]')[4].scrollIntoView({ block: 'start' }));
+    await frames(page);
+    await expect.poll(() => isAway(page)).toBe(false);
+    const list = await rows(page);
+    expect(list.filter((r) => r.shown).map((r) => r.title)).toEqual(LEVELS.map(([section]) => section));
+    expect(list.find((r) => r.current)?.title).toBe('Fish market');
+    expect(await page.locator('.moss-nav-island-sections').isVisible(), 'the ruler is the list, not the button').toBe(false);
   });
 });
 

@@ -25,14 +25,16 @@ const LANDING_TOLERANCE = 1;
 /** A list of one names the section the title above it already names. */
 const MIN_SECTIONS = 2;
 
+const sectionCount = (subs: boolean[]): number => subs.filter((sub) => !sub).length;
+
 /**
- * This page's sections: every heading at the shallowest level the body uses.
+ * This page's sections: every heading at the shallowest level the body uses,
+ * and its sub-sections, at the next level it uses, in document order.
  *
  * `h1` is excluded because it is the page title, not a section of it. From
- * `h2` down, the first level that matches anything wins — so a body written
- * with `##` answers `h2` (the overwhelmingly common case, unchanged), while a
- * body whose author started at `###` or `####` answers with those instead of
- * reporting no sections at all.
+ * `h2` down, the first level that matches anything is the sections' (`##` on
+ * almost every page), and the next deeper level that matches is their
+ * sub-sections'.
  *
  * A heading in a grid cell (`inGridCell`) is never a section, nor is one only
  * screen readers announce (inside `.visually-hidden`); a page whose only `##`
@@ -42,13 +44,20 @@ const MIN_SECTIONS = 2;
  * stating as data, the same way `foldPlan` is.
  */
 export function sectionHeadings(root: ParentNode = document): HTMLElement[] {
-  for (const level of ["h2", "h3", "h4", "h5", "h6"]) {
-    const found = [...root.querySelectorAll<HTMLElement>(`main ${level}[id]`)].filter(
-      (h) => !inGridCell(h) && !h.closest(".visually-hidden"),
-    );
-    if (found.length > 0) return found;
-  }
-  return [];
+  const levels = ["h2", "h3", "h4", "h5", "h6"].filter((level) =>
+    [...root.querySelectorAll<HTMLElement>(`main ${level}[id]`)].some(isSection),
+  );
+  if (levels.length === 0) return [];
+  const used = levels.slice(0, 2).map((level) => `main ${level}[id]`).join(", ");
+  return [...root.querySelectorAll<HTMLElement>(used)].filter(isSection);
+}
+
+const isSection = (h: HTMLElement): boolean => !inGridCell(h) && !h.closest(".visually-hidden");
+
+/** Which of `headings` (from `sectionHeadings`) are sub-sections. */
+export function subSections(headings: HTMLElement[]): boolean[] {
+  const top = headings.reduce((min, h) => (h.tagName < min ? h.tagName : min), "H7");
+  return headings.map((h) => h.tagName !== top);
 }
 
 /**
@@ -88,11 +97,15 @@ export function mountContents(stack: Stack, host: HTMLElement, panels: BarPanels
   const button = host.querySelector<HTMLButtonElement>(".moss-nav-island-sections");
   const menu = host.querySelector<HTMLElement>('[data-island-menu="sections"]');
   if (!button || !menu) return;
-  const headings = sectionHeadings();
+  // A page with pictures lists its sections only.
+  const all = sectionHeadings();
+  const allSubs = subSections(all);
+  const headings = contentsPictures() ? all.filter((_, i) => !allSubs[i]) : all;
+  const subs = subSections(headings);
   menu.replaceChildren();
   menu.hidden = true;
   button.setAttribute("aria-expanded", "false");
-  button.hidden = headings.length < MIN_SECTIONS;
+  button.hidden = sectionCount(subs) < MIN_SECTIONS;
   if (button.hidden) return;
 
   const titles = headings.map(headingText);
@@ -100,6 +113,7 @@ export function mountContents(stack: Stack, host: HTMLElement, panels: BarPanels
   headings.forEach((heading, i) => {
     const row = document.createElement("a");
     row.href = `#${heading.id}`;
+    row.toggleAttribute("data-sub", subs[i]);
     const picture = pictures?.[i];
     if (picture) {
       row.setAttribute("data-pic", "");
@@ -128,11 +142,12 @@ export function mountContents(stack: Stack, host: HTMLElement, panels: BarPanels
   // The ruler lists the main sections only, those before `contents=end`.
   const end = contentsEnd(headings);
   const main = mainSectionCount(headings, end);
-  if (main >= MIN_SECTIONS) {
+  if (sectionCount(subs.slice(0, main)) >= MIN_SECTIONS) {
     stack.add(
       mountContentsRuler({
         headings: headings.slice(0, main),
         titles: titles.slice(0, main),
+        subs: subs.slice(0, main),
         label: button.getAttribute("aria-label") ?? "",
         host,
         clearance: line,

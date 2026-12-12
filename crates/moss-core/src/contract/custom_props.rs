@@ -847,8 +847,20 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
     CustomProp {
         name: "--moss-contents-dash",
         owner: "body",
-        default: "10px",
-        description: "The length of a contents ruler dash at rest (and of a sections panel row's dash). Not a theme hook.",
+        default: "18px",
+        description: "The length of a section's dash on the contents ruler and in the sections panel. Not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-contents-sub-dash",
+        owner: "body",
+        default: "8px",
+        description: "The length of a sub-section's dash on the contents ruler and in the sections panel. Not a theme hook.",
+    },
+    CustomProp {
+        name: "--moss-contents-indent",
+        owner: "body",
+        default: "12px",
+        description: "How far a sub-section steps in on the open contents ruler and in the sections panel. Not a theme hook.",
     },
     CustomProp {
         name: "--moss-contents-lane",

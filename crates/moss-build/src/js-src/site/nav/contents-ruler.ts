@@ -65,6 +65,9 @@ export interface RulerOptions {
   headings: HTMLElement[];
   /** Each heading's title, without its permalink anchor. */
   titles: string[];
+  /** Which headings are sub-sections: shorter dashes, and the first rows to
+   *  go when the list does not fit the window. */
+  subs: boolean[];
   /** The nav's accessible name — the localized "sections" string. */
   label: string;
   /** The header: receives `data-ruler` (`on` while the list is on screen,
@@ -120,11 +123,13 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
       link.append(frame);
       link.setAttribute("data-pic", "");
     }
+    link.toggleAttribute("data-sub", opts.subs[i]);
     const item = document.createElement("li");
     item.append(link);
     list.append(item);
     return link;
   });
+  const subItems = links.filter((_, i) => opts.subs[i]).map((link) => link.parentElement!);
   const labels = links.map(
     (link) => link.querySelector<HTMLElement>(".moss-contents-ruler-label")!,
   );
@@ -219,11 +224,19 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
     nav.hidden = false;
     const textLeft = first.getBoundingClientRect().left;
     const labelLeft = labels[0].getBoundingClientRect().left;
-    const listBox = list.getBoundingClientRect();
+    // The whole list, or else its sections alone, between the row and the
+    // foot of the window.
+    const fitsWith = (subsShown: boolean): DOMRect | null => {
+      subItems.forEach((item) => (item.hidden = !subsShown));
+      const box = list.getBoundingClientRect();
+      return (window.innerHeight - box.height) / 2 >= opts.clearance() ? box : null;
+    };
+    const fitted = fitsWith(true) ?? (subItems.length > 0 ? fitsWith(false) : null);
+    const fits = fitted !== null;
+    const listBox = fitted ?? list.getBoundingClientRect();
     // Up to the gutter before the text is the margin the plain ruler's titles
     // may use.
     const room = Math.floor(textLeft - GUTTER - labelLeft);
-    const fits = (window.innerHeight - listBox.height) / 2 >= opts.clearance();
     const eligible = opts.pictures
       ? getComputedStyle(document.body).getPropertyValue("--moss-contents-lane").trim() !== "" && fits
       : !vertical && !rtl && room >= MIN_LABEL && fits;
@@ -238,6 +251,7 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
       nav.style.setProperty("--moss-contents-reach", fitsBeside ? `${Math.ceil(labelLeft - nav.getBoundingClientRect().left) + room}px` : null);
     }
     geo = eligible ? { edge: opts.pictures ? listBox.right : textLeft, labelLeft, bands: null } : null;
+    mark();
     fade();
   }
 
@@ -278,13 +292,20 @@ export function mountContentsRuler(opts: RulerOptions): () => void {
   on(nav, "focusout", () => requestAnimationFrame(fade));
 
   // The one scrollspy lives in contents.ts; this is its output, once a frame.
+  // With the sub-sections gone, the current row is the section they are in.
+  let current = -1;
   let marked = Number.NaN;
+  function mark(): void {
+    let row = current;
+    while (row >= 0 && links[row].parentElement!.hidden) row--;
+    if (row === marked) return;
+    marked = row;
+    markRows(links, row);
+  }
   on(host, SECTION_SYNC_EVENT, (event) => {
     fade();
-    const { index } = (event as CustomEvent<SectionSyncDetail>).detail;
-    if (index === marked) return;
-    marked = index;
-    markRows(links, index);
+    current = (event as CustomEvent<SectionSyncDetail>).detail.index;
+    mark();
   });
 
   // Without hover (a tablet in landscape) the labels need a gesture of their

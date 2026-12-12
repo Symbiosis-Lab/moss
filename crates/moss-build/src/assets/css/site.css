@@ -4277,7 +4277,9 @@ html.scale-xlarge { --moss-reading-step: 1.25; }
 body {
   --moss-contents-inset: 32px;
   --moss-contents-pad: 8px;
-  --moss-contents-dash: 10px;
+  --moss-contents-dash: 18px;
+  --moss-contents-sub-dash: 8px;
+  --moss-contents-indent: 12px;
   --moss-contents-row: 24px;
   --moss-contents-gutter: 24px;
 }
@@ -4533,6 +4535,15 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   top: 50%;
 }
 
+/* A sub-section steps in, dash and title, as on the open ruler. */
+[data-island-menu="sections"] a[data-sub] {
+  padding-inline-start: calc(40px + var(--moss-contents-indent));
+}
+
+[data-island-menu="sections"] a[data-sub]::before {
+  inset-inline-start: calc(14px + var(--moss-contents-indent));
+}
+
 [data-island-menu="sections"] a[aria-current="true"] {
   color: var(--moss-color-text);
 }
@@ -4625,15 +4636,21 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   border-radius: 2px;
 }
 
-/* The dash, for both the ruler and the sections panel's rows: short and faint
-   at rest, darker once read, long and in the accent colour for the current
-   section. */
+/* The dash, for both the ruler and the sections panel's rows: its length is
+   its level, faint at rest, darker once read, in the accent colour and 2px
+   thick for the current section. */
 .moss-contents-ruler-dash,
 [data-island-menu="sections"] a::before {
+  flex: none;
   inline-size: var(--moss-contents-dash);
   block-size: 1px;
   background: currentColor;
   opacity: 0.45;
+}
+
+.moss-contents-ruler a[data-sub] .moss-contents-ruler-dash,
+[data-island-menu="sections"] a[data-sub]::before {
+  inline-size: var(--moss-contents-sub-dash);
 }
 
 .moss-contents-ruler a[data-read] .moss-contents-ruler-dash,
@@ -4643,7 +4660,6 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
 
 .moss-contents-ruler a[aria-current="true"] .moss-contents-ruler-dash,
 [data-island-menu="sections"] a[aria-current="true"]::before {
-  inline-size: 18px;
   block-size: 2px;
   opacity: 1;
   background: var(--moss-color-ui-accent);
@@ -4702,6 +4718,25 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   opacity: 1;
   visibility: visible;
   transition: opacity 150ms ease;
+}
+
+/* Open, a sub-section's dash and title step in; the row keeps its top. */
+@media (hover: hover) {
+  .moss-contents-ruler:hover a[data-sub] {
+    padding-inline-start: var(--moss-contents-indent);
+  }
+
+  .moss-contents-ruler:hover a[data-sub] .moss-contents-ruler-label {
+    translate: var(--moss-contents-indent);
+  }
+}
+
+.moss-contents-ruler:is(:focus-within, [data-open]) a[data-sub] {
+  padding-inline-start: var(--moss-contents-indent);
+}
+
+.moss-contents-ruler:is(:focus-within, [data-open]) a[data-sub] .moss-contents-ruler-label {
+  translate: var(--moss-contents-indent);
 }
 
 /* A page with `contents: pictures`: at rest the plain ruler. Hovering or
@@ -4799,11 +4834,12 @@ main > * {
 /* The current section's dash is 8px longer; the names still start in one
    column. */
 .moss-contents-ruler[data-contents="pictures"] .moss-contents-ruler-dash {
-  flex: none;
+  inline-size: 10px;
   margin-inline-end: 8px;
 }
 
 .moss-contents-ruler[data-contents="pictures"] a[aria-current="true"] .moss-contents-ruler-dash {
+  inline-size: 18px;
   margin-inline-end: 0;
 }
 
