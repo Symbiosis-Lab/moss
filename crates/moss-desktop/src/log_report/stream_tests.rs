@@ -61,6 +61,31 @@ fn a_broken_site_config_does_not_stream() {
     assert_eq!(state_for(true, Some(folder.path())), StreamState::Off);
 }
 
+/// A config that cannot be read right now (still in the cloud, say; a directory
+/// stands in for one) is unknown, not "off": the buffered warnings stay.
+#[tokio::test]
+async fn a_config_still_in_the_cloud_keeps_the_buffer() {
+    let folder = site("");
+    std::fs::remove_file(folder.path().join(".moss/config.toml")).unwrap();
+    std::fs::create_dir(folder.path().join(".moss/config.toml")).unwrap();
+    assert_eq!(state_for(true, Some(folder.path())), StreamState::Unknown);
+
+    let shared = Shared::default();
+    let mut s = streamer(&shared);
+    let sent = RefCell::new(0);
+    let count = |_b: Batch| {
+        *sent.borrow_mut() += 1;
+        async { Ok(()) }
+    };
+    s.tick(StreamState::Active, shared.generation(), None, CALM, count).await;
+    shared.push_warn("built 12 pages");
+    s.tick(state_for(true, Some(folder.path())), shared.generation(), None, CALM, count).await;
+
+    assert!(shared.active.load(Ordering::Relaxed), "capture stopped");
+    assert!(shared.buffer().sites.is_some(), "the buffer was dropped");
+    assert_eq!(*sent.borrow(), 0);
+}
+
 /// The stream has no surface: the person at the computer sees no notice,
 /// chip, menu line, string or setting for it. The module may reach only the
 /// state, config, identity, log format and seta client it needs, so a new door to
