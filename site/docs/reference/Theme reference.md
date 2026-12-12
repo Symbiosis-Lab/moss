@@ -376,6 +376,7 @@ Finer settings for one component, such as a card's cover shape. Set them on the 
 | `--moss-contents-dash` | `body` | `18px` | The length of a section's dash on the contents ruler and in the sections panel. Not a theme hook. |
 | `--moss-contents-sub-dash` | `body` | `8px` | The length of a sub-section's dash on the contents ruler and in the sections panel. Not a theme hook. |
 | `--moss-contents-indent` | `body` | `12px` | How far a sub-section steps in on the open contents ruler and in the sections panel. Not a theme hook. |
+| `--moss-sub-step` | `.moss-nav-island-menu` | `0px` | How far a row of the sections panel steps in, set by moss to `--moss-contents-indent` on a sub-section's row. Not a theme hook. |
 | `--moss-contents-lane` | `body` | `unset` | The room kept free at the window's left edge for the contents list on a page with `contents: pictures`. Set only on a window at least 64rem wide with a mouse or trackpad, on a horizontal, left-to-right page; the page's column narrows to leave it free. Not a theme hook. |
 | `--moss-page-inline` | `main > *` | `100vw` | The width of `main`, set by moss; outside `main` it is 100vw. Not a theme hook. |
 | `--moss-contents-column` | `body` | `unset` | The page column before the contents list's lane narrows it: `--moss-content-width` as `body` resolves it, copied so the children of `body` can take the smaller of it and the room the lane leaves. Set only where `--moss-contents-lane` is. Not a theme hook. |
