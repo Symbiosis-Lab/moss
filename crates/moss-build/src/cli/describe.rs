@@ -461,6 +461,7 @@ fn config_tables() -> Vec<ConfigTableInfo> {
             "`join` is open (default) or invite. Invalid values stop the build.",
             "`reply_to` is where readers' replies to the site's mail go; unset, the owner's sign-in email. One plain address, or the build stops. Kept beside the build output, never in it, and sent to moss alone; never in members.json.",
             "Members pages publish only the preview before <!--members-only-->; without a marker no body is public. Paid pages remain restricted.",
+            "`access:` also takes the name of a list kept in `.moss/lists/<name>.csv` (an `email` column, at most 5,000 rows and 512 KB). The file is sent to the host and never published; a page naming a list with no file stops the build.",
         ],
     },
     ConfigTableInfo {
