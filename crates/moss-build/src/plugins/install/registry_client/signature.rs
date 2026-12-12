@@ -12,12 +12,18 @@
 use minisign_verify::{Error as MinisignError, PublicKey, Signature};
 
 /// The registry's public keys, as the base64 line of a minisign public key
-/// file: the key that signs every publish, then its backup, kept offline.
+/// file: pairs of the key that signs every publish and its backup, kept
+/// offline. The first pair is being replaced by the second; both stay pinned
+/// until the registry signs with the second and installed apps have it.
 pub const REGISTRY_KEYS: &[&str] = &[
     // DD6C6009CFC9114C
     "RWRMEcnPCWBs3QdFaAxHTmy32CtUagIfJJ9+4pSYhfzpwCe2Y3KTbMXR",
     // 4366D851417F5FA9
     "RWSpX39BUdhmQ2i+GHzwcFcX/0xuASKTdkn4v5MMebOeU5eQWAT+469E",
+    // 5029EAD1AE163463
+    "RWRjNBau0eopUCL1SbEv8KOMSrSB7xqjofmrfYSWvB2vflXTAiBMuukG",
+    // A8C66992D310CC03
+    "RWQDzBDTkmnGqPjlw62OMWo1E/BILwvfkIzaK4IR6oC3bmiNoVLNU41u",
 ];
 
 /// Why a signature was not accepted. Every variant refuses the document; they
@@ -67,6 +73,25 @@ fn parse_key(key: &str) -> Option<PublicKey> {
     } else {
         PublicKey::from_base64(key).ok()
     }
+}
+
+/// A well-formed prehashed signature that names `key_id` (hex, as minisign
+/// prints it) but whose bytes match nothing. Against a list that pins that key
+/// it is `Invalid`; against one that does not, `UnknownKey`. That tells whether
+/// a key is pinned without its secret half.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub fn signature_claiming(key_id: &str) -> String {
+    use base64::Engine;
+    let id = u64::from_str_radix(key_id, 16).expect("a 16-digit hex key id");
+    let mut sig = b"ED".to_vec();
+    sig.extend_from_slice(&id.to_le_bytes());
+    sig.extend_from_slice(&[0; 64]);
+    let b64 = base64::engine::general_purpose::STANDARD;
+    format!(
+        "untrusted comment: test\n{}\ntrusted comment: test\n{}\n",
+        b64.encode(sig),
+        b64.encode([0; 64])
+    )
 }
 
 #[cfg(test)]
@@ -142,6 +167,17 @@ mod tests {
             verify(INDEX_28.as_bytes(), INDEX_28_SIG_A, &[]),
             Err(SignatureError::UnknownKey)
         );
+    }
+
+    #[test]
+    fn both_catalog_key_pairs_are_pinned() {
+        for id in ["DD6C6009CFC9114C", "4366D851417F5FA9", "5029EAD1AE163463", "A8C66992D310CC03"] {
+            assert_eq!(
+                verify(b"index", &signature_claiming(id), REGISTRY_KEYS),
+                Err(SignatureError::Invalid),
+                "{id} is not pinned"
+            );
+        }
     }
 
     #[test]

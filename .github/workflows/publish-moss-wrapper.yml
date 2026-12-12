@@ -36,27 +36,20 @@
 # resolved from the newest published release and written back, so the whole
 # thing is one trigger.
 #
-# WHY IT CANNOT HANG OFF push-to-main: release.yml uploads to moss as a
-# DRAFT, whose download URLs 404 for everyone but us. A wrapper published then
-# would install nothing. The correct moment is when a human publishes the draft
-# — which is what `repository_dispatch` carries.
+# WHY A DAILY CHECK: release.yml uploads to moss as a DRAFT, whose download
+# URLs 404 for everyone but us, so a wrapper published then would install
+# nothing. The day's run finds the newest published release instead, needs no
+# token from another workflow, and exits in seconds when npm is current.
 name: Publish moss npm wrapper
 
 on:
-  repository_dispatch:
-    types: [moss-release-published]
   workflow_dispatch:
     inputs:
       version:
         description: "moss version without the leading v (default: newest published release)"
         required: false
-  # A backstop, not a schedule — the dispatch above is the real trigger. It
-  # converts "the wrapper silently sat two releases behind" into "at most a
-  # week behind, and it fixes itself." It cannot publish anything but a version
-  # that already exists as a published release, and it exits in seconds when npm
-  # is already current, which is every week but one.
   schedule:
-    - cron: "23 6 * * 1"
+    - cron: "23 6 * * *"
 
 permissions:
   contents: write

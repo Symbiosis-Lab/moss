@@ -16,17 +16,25 @@ use moss_build::system::tar_safe::{extract_tar_gz, SymlinkPolicy, TarSafeError};
 const INSTALL_MAX_ENTRIES: usize = 100_000;
 const INSTALL_MAX_TOTAL_UNCOMPRESSED: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
 
-/// Where the updater manifest lives — the same endpoint `tauri.conf.json:52`
+/// Where the updater manifest lives — the same endpoint `tauri.conf.json`
 /// gives the app's own auto-updater, so `moss desktop install` reads the
 /// release the app would offer itself. Names the repository the current
 /// release repo becomes at the F6 flip, deliberately ahead of that rename.
 const MANIFEST_URL: &str =
     "https://github.com/Symbiosis-Lab/moss/releases/latest/download/latest.json";
 
-/// `tauri.conf.json:54`, lifted rather than read at runtime — this binary
-/// carries no window system and no config loader, and the pubkey is public by
-/// design (it verifies signatures; it cannot make any).
-const PUBKEY_B64: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK";
+/// The updater keys a release may be signed with, written as
+/// `tauri.conf.json`'s `plugins.updater.pubkey` writes one. Lifted rather than
+/// read at runtime: this binary carries no window system and no config loader,
+/// and a public key verifies signatures; it cannot make any. Both stay while
+/// releases move from the first key to the second, which `tauri.conf.json`
+/// already names, so this command installs a release signed by either.
+const UPDATER_KEYS: &[&str] = &[
+    // 78A8A7FB6895BF72
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4QThBN0ZCNjg5NUJGNzIKUldSeXY1Vm8rNmVvZU1rUzQ5TlBWN3JXZ0lWbUExaUszVU9zb29nQXNlekVTaEhGQnEwZVpWZ1AK",
+    // 5951B58424939C3D
+    "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU5NTFCNTg0MjQ5MzlDM0QKUldROW5KTWtoTFZSV1R1MS91Q3ZmSzBQd3krWTdKdS9nSVVlVlM4aUJCTDlWVU0vK1FqQVBsRGgK",
+];
 
 /// The only platform entry this binary ever installs — macOS only and
 /// universal rather than per-architecture, so one download works on both
@@ -190,7 +198,7 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
 
-    match install(&manifest, PLATFORM_KEY, &artifact, PUBKEY_B64, &dest_parent) {
+    match install(&manifest, PLATFORM_KEY, &artifact, UPDATER_KEYS, &dest_parent) {
         Ok(app) => {
             println!(
                 "verified: minisign signature over the app bundle, against the release key moss ships"
@@ -214,10 +222,10 @@ pub fn install(
     manifest: &UpdaterManifest,
     platform_key: &str,
     artifact: &[u8],
-    pubkey: &str,
+    pubkeys: &[&str],
     dest_parent: &Path,
 ) -> Result<PathBuf, InstallError> {
-    verified_artifact(manifest, platform_key, artifact, pubkey)?;
+    verified_artifact(manifest, platform_key, artifact, pubkeys)?;
     install_bundle(artifact, dest_parent)
 }
 
@@ -329,7 +337,7 @@ pub enum InstallError {
     /// The manifest has no entry for the platform key that was looked up.
     NoPlatformEntry,
     /// The artifact's bytes did not verify against the entry's signature and
-    /// `pubkey` — a decode failure of either counts as this too, since both
+    /// any of `pubkeys` — a decode failure of either counts as this too, since both
     /// mean the same thing to a caller: these bytes cannot be trusted.
     BadSignature,
     /// An archive entry was an absolute path, a path that leaves the temp
@@ -353,7 +361,8 @@ impl fmt::Display for InstallError {
     }
 }
 
-/// The platform entry's url, once THE ARTIFACT BYTES verify against `pubkey`.
+/// The platform entry's url, once THE ARTIFACT BYTES verify against one of
+/// `pubkeys`.
 ///
 /// `latest.json` carries no signature of its own; each entry's `signature`
 /// covers the artifact its `url` names. So what this proves is narrow and
@@ -362,26 +371,31 @@ impl fmt::Display for InstallError {
 ///
 /// Pure: takes the manifest and the artifact bytes, touches no network and no
 /// filesystem, so the test can drive it with a fixture signed by a throwaway
-/// key. `pubkey` is a parameter for exactly that reason — production passes
-/// the constant lifted from `tauri.conf.json:54`. Both `signature` and
-/// `pubkey` are base64 of a minisign text file and are decoded here.
+/// key. `pubkeys` is a parameter for exactly that reason; production passes
+/// [`UPDATER_KEYS`]. The signature and each key are base64 of a minisign text
+/// file and are decoded here.
 pub fn verified_artifact<'a>(
     manifest: &'a UpdaterManifest,
     platform_key: &str,
     artifact: &[u8],
-    pubkey: &str,
+    pubkeys: &[&str],
 ) -> Result<&'a str, InstallError> {
     let entry = manifest
         .platforms
         .get(platform_key)
         .ok_or(InstallError::NoPlatformEntry)?;
 
-    let pubkey_text = decode_minisign_b64(pubkey)?;
+    let keys = decoded_keys(pubkeys)?;
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
     let signature_text = decode_minisign_b64(&entry.signature)?;
-    signature::verify(artifact, &signature_text, &[&pubkey_text])
+    signature::verify(artifact, &signature_text, &keys)
         .map_err(|_| InstallError::BadSignature)?;
 
     Ok(&entry.url)
+}
+
+fn decoded_keys(pubkeys: &[&str]) -> Result<Vec<String>, InstallError> {
+    pubkeys.iter().map(|k| decode_minisign_b64(k)).collect()
 }
 
 /// The base64 layer both `pubkey` and a manifest entry's `signature` share:
