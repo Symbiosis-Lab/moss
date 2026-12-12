@@ -10,9 +10,8 @@ const CARD_FIGURE = ".moss-grid-card figure.moss-image";
 async function open(page: Page, url: string, width = 1280, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.goto(url);
-  // The site has no header: every page has its controls loose at the top, a
-  // home page with nothing for the bar has no island.
-  await page.waitForSelector("body > .nav-icons", { state: "attached" });
+  // The site has no header: its row holds only the controls.
+  await page.waitForSelector('body > header[data-header="none"] .nav-icons', { state: "attached" });
   await page.evaluate(() => document.fonts.ready);
 }
 
