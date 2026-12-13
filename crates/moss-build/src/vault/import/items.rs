@@ -201,6 +201,23 @@ pub(crate) fn add_redirects(folder: &Path, site: Option<&url::Url>, paths: &Outp
     write_managed_toml(&config_path, &config.original, &config.root, crate::config::migrations::CURRENT_VERSION)
 }
 
+/// Forward each page's old address to where the build serves it, for the
+/// pages whose served address differs from their `origin:` path. The served
+/// path comes from the build's own address function, not a copy of its rules.
+pub(crate) fn add_changed_address_redirects(folder: &Path, site: Option<&url::Url>, paths: &OutputPaths, pages: &[PendingPage]) -> Result<(), String> {
+    let Some(site) = site else { return Ok(()) };
+    let decoded = |p: &str| urlencoding::decode(p).map(|d| d.trim_end_matches('/').to_string()).unwrap_or_else(|_| p.trim_end_matches('/').to_string());
+    let rows: Vec<(String, String)> = pages.iter()
+        .filter_map(|page| {
+            let old = own_path(page.address(), site)?;
+            let served = served_path(paths.get(&page.source)?);
+            (decoded(&old) != decoded(&served)).then(|| (old, page.source.clone()))
+        })
+        .collect();
+    if rows.is_empty() { return Ok(()); }
+    add_redirects(folder, Some(site), paths, rows, &mut Vec::new())
+}
+
 fn own_path(value: &str, site: &url::Url) -> Option<String> {
     if value.starts_with('/') && !value.starts_with("//") { return Some(value.into()); }
     let url = url::Url::parse(value).ok()?;

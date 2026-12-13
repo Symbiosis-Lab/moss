@@ -710,6 +710,7 @@ pub(crate) async fn scrape_into(
     let redirects = link_rewrites(left_site.clone(), &duplicates, &scope);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
     let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
+    crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
     let kept_stubs = held.kept_stubs(&pending);
     // Only the pages this run wrote: a page the folder already had keeps its chrome.

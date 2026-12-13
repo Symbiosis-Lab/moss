@@ -187,6 +187,11 @@ impl PendingPage {
         Ok(Self { source: source.to_string(), content: spool.into_temp_path(), origin })
     }
 
+    /// The page's `origin:` address, else where it was fetched.
+    pub fn address(&self) -> &str {
+        self.origin.as_deref().unwrap_or(&self.source)
+    }
+
     /// The address that names this page: its `origin:`, else where it was fetched.
     pub fn identity(&self) -> Option<String> {
         origin_key(self.origin.as_deref().unwrap_or(&self.source))
@@ -633,6 +638,30 @@ mod tests {
         );
         let config = std::fs::read_to_string(folder.path().join(".moss/config.toml")).unwrap();
         assert!(config.contains("min_moss_version"), "{config}");
+    }
+
+    /// A page the build serves at another address than its old one (a path
+    /// segment's underscore, a slug cut to the build's length) forwards from
+    /// the old address; a page served where it was gets no redirect.
+    #[test]
+    fn a_page_served_at_a_changed_address_forwards_from_the_old_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let site = Url::parse("https://nezhynska.com/").unwrap();
+        let long = "what-is-your-design-taboo-or-a-lost-treasure-advertising-exercise-that-helps-your-product-stand-out-in-a-competitive-market";
+        let sources = [
+            "https://nezhynska.com/author/nezhynska_7wsj3x".to_string(),
+            format!("https://nezhynska.com/{long}"),
+            "https://nezhynska.com/plain-page".to_string(),
+        ];
+        let pages: Vec<_> = sources.iter().map(|s| PendingPage::new(s, &imported(s, "")).unwrap()).collect();
+        let paths = OutputPaths::reserve(folder.path(), &scope("https://nezhynska.com/"), &pages).unwrap();
+        crate::vault::import::items::add_changed_address_redirects(folder.path(), Some(&site), &paths, &pages).unwrap();
+        let config: toml::Table = std::fs::read_to_string(folder.path().join(".moss/config.toml")).unwrap().parse().unwrap();
+        let redirects = config["redirects"].as_table().unwrap();
+        assert_eq!(redirects.get("/author/nezhynska_7wsj3x").and_then(|v| v.as_str()), Some("/author/nezhynska-7wsj3x/"), "{redirects:?}");
+        let cut = redirects.get(&format!("/{long}")).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{redirects:?}"));
+        assert!(cut.starts_with("/what-is-your-design-taboo-") && cut.len() < long.len() + 2, "{cut}");
+        assert_eq!(redirects.len(), 2, "{redirects:?}");
     }
 
     /// A page served at its own address needs no redirect, however the
