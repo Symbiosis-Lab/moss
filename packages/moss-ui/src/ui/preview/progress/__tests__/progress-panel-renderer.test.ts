@@ -8,6 +8,7 @@ import { ProgressSeam } from "../progress-seam";
 import { groupNotices } from "../progress-panel-stage";
 import type { ProgressTask, AdvisoryEntry, PanelViewModel, NoticeVM } from "../progress-panel";
 import { eventBus, Events, type OpenFileInEditorEvent } from "../../../context/event-bus";
+import { host } from "../../../host";
 
 // Helper to create a ProgressTask with defaults
 function createTask(overrides: Partial<ProgressTask> = {}): ProgressTask {
@@ -116,6 +117,28 @@ describe("ProgressPanelRenderer", () => {
 
       renderer.renderNarrated([createTask({ id: "narrated:1" })], false);
       expect(panelEl.classList.contains("closed")).toBe(false);
+    });
+  });
+
+  describe("Stop button", () => {
+    afterEach(() => { delete host.cancelTask; });
+
+    it("a cancellable task carries one Stop that stops it by its job id, kept across ticks", () => {
+      const cancelTask = vi.fn(async () => ({ status: "ok", data: null }) as never);
+      host.cancelTask = cancelTask;
+      const task = createTask({ id: "job:7", cancellable: true });
+      renderer.renderNarrated([task]);
+      renderer.renderNarrated([{ ...task, label: "Importing 2 pages" }]);
+      const buttons = container.querySelectorAll<HTMLButtonElement>(".moss-progress-task-stop");
+      expect(buttons).toHaveLength(1);
+      buttons[0].click();
+      expect(cancelTask).toHaveBeenCalledExactlyOnceWith("7");
+    });
+
+    it("a task that is not cancellable has none", () => {
+      host.cancelTask = vi.fn();
+      renderer.renderNarrated([createTask({ id: "job:8" })]);
+      expect(container.querySelector(".moss-progress-task-stop")).toBeNull();
     });
   });
 

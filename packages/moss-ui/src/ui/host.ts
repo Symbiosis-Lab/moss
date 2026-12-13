@@ -311,6 +311,8 @@ export interface UiHost {
   dragOut?: (paths: string[]) => Promise<void>;
   /** Downloads a tool the build needs (ffmpeg, git). */
   downloadTool?: (tool: string) => Promise<EngineResult<null>>;
+  /** Stops a running task, such as an import, which keeps what it already brought in. */
+  cancelTask?: (taskId: string) => Promise<EngineResult<null>>;
 }
 
 /** Filled by `fillHost` before the UI mounts; read through it, never before. */

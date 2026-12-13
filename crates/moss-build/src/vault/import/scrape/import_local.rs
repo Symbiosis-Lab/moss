@@ -143,6 +143,7 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
         widget_gaps: page_gap(path, &article.widgets.dropped_kinds),
         sized_headings: page_gap(path, &article.sized_headings.iter().map(ToString::to_string).collect::<Vec<_>>()),
         capped: false,
+        stopped: false,
         remaining_urls: 0,
         sitemap_urls: 0,
         sitemap_truncated: false,

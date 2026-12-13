@@ -41,6 +41,30 @@ describe('the desktop import entry', () => {
     expect(await startImport({ typed: true, source: 'https://garden.example', target })).toBe(failure);
     expect(commands.startNativeImportTask).toHaveBeenCalledWith('https://garden.example', target, false, true);
   });
+
+  it('lets the door go once the folder is prepared, before the import ends', async () => {
+    vi.mocked(commands.recogniseImportSource).mockResolvedValue({
+      status: 'ok', data: { kind: 'site', host: 'garden.example', title: null, admin: null, local: false },
+    });
+    vi.mocked(commands.prepareImportTarget).mockResolvedValue({ status: 'ok', data: '/sites/new' });
+    vi.mocked(commands.startNativeImportTask).mockReturnValue(new Promise(() => {}));
+    const started = vi.fn();
+    void startImport({ typed: true, source: 'https://garden.example', target: { kind: 'newFolder', path: '/sites/new' }, started });
+    await vi.waitFor(() => expect(commands.startNativeImportTask).toHaveBeenCalled());
+    expect(started).toHaveBeenCalledOnce();
+    expect(vi.mocked(commands.prepareImportTarget).mock.invocationCallOrder[0]).toBeLessThan(started.mock.invocationCallOrder[0]);
+  });
+
+  it('takes the whole site into a new site folder and one page into an open folder', async () => {
+    vi.mocked(commands.recogniseImportSource).mockResolvedValue({
+      status: 'ok', data: { kind: 'site', host: 'garden.example', title: null, admin: null, local: false },
+    });
+    vi.mocked(commands.prepareImportTarget).mockResolvedValue({ status: 'ok', data: '/sites/new' });
+    await startImport({ typed: true, source: 'https://garden.example', target: { kind: 'newFolder', path: '/sites/new' } });
+    expect(vi.mocked(commands.startNativeImportTask).mock.calls[0][2]).toBe(true);
+    await startImport({ typed: true, source: 'https://garden.example', target: { kind: 'folder', path: '/sites/garden' } });
+    expect(vi.mocked(commands.startNativeImportTask).mock.calls[1][2]).toBe(false);
+  });
 });
 
 it('waits for guarded creation AND window opening, then imports into the returned folder', async () => {
@@ -52,7 +76,7 @@ it('waits for guarded creation AND window opening, then imports into the returne
   expect(commands.startNativeImportTask).not.toHaveBeenCalled();
   opened({ status: 'ok', data: '/actual/opened/folder' });
   await task;
-  expect(commands.startNativeImportTask).toHaveBeenCalledExactlyOnceWith('https://example.com', { kind: 'folder', path: '/actual/opened/folder' }, false, true);
+  expect(commands.startNativeImportTask).toHaveBeenCalledExactlyOnceWith('https://example.com', { kind: 'folder', path: '/actual/opened/folder' }, true, true);
 });
 
 it.each(['refused', 'window open failed'])('does not import after preparation %s', async (error) => {
@@ -80,7 +104,7 @@ it('opens Ghost sign-in only after the new folder is ready, at the admin the doo
   vi.mocked(commands.startGhostImport).mockResolvedValue(result);
   expect(await startImport({ typed: true, source: 'https://writer.example', target: { kind: 'newFolder', path: '/suggested/site' }, recognised: ghost })).toBe(result);
   expect(commands.recogniseImportSource).not.toHaveBeenCalled();
-  expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', 'https://writer.ghost.io/ghost/', true);
+  expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', 'https://writer.ghost.io/ghost/', true, true);
   expect(commands.startNativeImportTask).not.toHaveBeenCalled();
   expect(vi.mocked(commands.prepareImportTarget).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.startGhostImport).mock.invocationCallOrder[0]);
 });
@@ -99,7 +123,7 @@ describe('readers an earlier import left waiting', () => {
     expect(waiting).toHaveBeenCalledExactlyOnceWith(12);
     expect(vi.mocked(waiting).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.prepareImportTarget).mock.invocationCallOrder[0]);
     expect(commands.discardImportMembers).toHaveBeenCalledExactlyOnceWith('/chosen/site', 'list-1');
-    expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', ghost.admin, true);
+    expect(commands.startGhostImport).toHaveBeenCalledExactlyOnceWith('https://writer.example', '/actual/site', ghost.admin, true, true);
     expect(vi.mocked(commands.discardImportMembers).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(commands.startGhostImport).mock.invocationCallOrder[0]);
   });
 

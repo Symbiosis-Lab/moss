@@ -96,13 +96,14 @@ pub async fn start_ghost_import(
     folder: String,
     shown_admin: String,
     typed: bool,
+    recursive: bool,
 ) -> Result<crate::scrape::ScrapeResult, crate::scrape::ImportError> {
     let folder = crate::vault::fs::validate_entry_path(&state.require_project_path()?, &folder)?;
     let folder_str = folder.to_string_lossy().into_owned();
     let registry = app.state::<Arc<crate::tasks::TaskRegistry>>().inner().clone();
     let name = url::Url::parse(&source).ok().and_then(|url| url.host_str().map(str::to_owned)).unwrap_or_default();
     if !ghost_import::bundle::PRIVATE_STORAGE {
-        let options = moss_build::vault::import::ImportOptions { own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
+        let options = moss_build::vault::import::ImportOptions { recursive, own_site: crate::scrape::own_site(&source, typed), ..Default::default() };
         return crate::scrape::run_import_with_registry(source, folder_str, options, &name, registry, "main".into()).await;
     }
     let project = state.require_project_path()?;
@@ -134,15 +135,12 @@ pub async fn start_ghost_import(
     let toast_app = app.clone();
     let own_site = crate::scrape::own_site(&source, typed);
     let (result, kept) = ghost_import::import_export(exported, own_site, &data, &project, |staged, options, missing| async move {
+        let options = moss_build::vault::import::ImportOptions { recursive, ..options };
         if missing {
             toast(&toast_app, "This Ghost account could export content only.".into());
         }
         let input = staged.map_or(source, |export| export.to_string_lossy().into_owned());
-        tokio::select! {
-            biased;
-            _ = session.cancel.cancelled() => Err("Import cancelled because the folder changed.".into()),
-            result = crate::scrape::run_import_with_registry(input, folder_str, options, &name, registry, "main".into()) => result,
-        }
+        crate::scrape::run_import_with_registry(input, folder_str, options, &name, registry, "main".into()).await
     }).await;
     if kept {
         announce_waiting_readers(&app, &data, &project);

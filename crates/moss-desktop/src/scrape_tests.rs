@@ -366,3 +366,131 @@ fn a_typed_address_on_the_persons_network_is_imported() {
     let imported = within_three_seconds(async { import.await.0 });
     assert!(!refused_as_not_given(imported));
 }
+
+/// Whole-site crawls the stop and quit tests run against: the site asks for a
+/// 30 second pause between requests, so a crawl is always in a wait.
+mod stopping {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// A quit stops every running import, so these crawls take turns.
+    static TURNS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    struct Run {
+        site: tempfile::TempDir,
+        result: Result<ScrapeResult, ImportError>,
+        last: Option<crate::tasks::TaskState>,
+        took: Duration,
+    }
+
+    fn page(text: &str) -> String {
+        format!("<html><body><article><p>{text}, long enough to be extracted as content by the generic scorer.</p></article></body></html>")
+    }
+
+    async fn slow_site() -> mockito::ServerGuard {
+        let mut server = mockito::Server::new_async().await;
+        let base = server.url();
+        server.mock("GET", "/robots.txt").with_body(format!("Sitemap: {base}/sitemap.xml\nCrawl-delay: 30\n")).create_async().await;
+        let urls: String = ["a", "b", "c"].iter().map(|p| format!("<url><loc>{base}/{p}</loc></url>")).collect();
+        server.mock("GET", "/sitemap.xml").with_header("content-type", "application/xml")
+            .with_body(format!("<?xml version=\"1.0\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{urls}</urlset>")).create_async().await;
+        for path in ["/", "/a", "/b", "/c"] {
+            server.mock("GET", path).with_header("content-type", "text/html").with_body(page(&format!("Page {path}"))).create_async().await;
+        }
+        server
+    }
+
+    /// Crawls `server` whole, runs `stop` once the first page is fetched and
+    /// the crawl is waiting out the site's pause.
+    async fn crawl_then<F, Fut>(server: &mockito::ServerGuard, stop: F) -> Run
+    where F: FnOnce(crate::tasks::TaskId) -> Fut, Fut: std::future::Future<Output = ()> {
+        moss_build::system::seed_app_version(env!("CARGO_PKG_VERSION"));
+        moss_build::vault::import::scrape::fetch::allow_loopback();
+        let _turn = TURNS.lock().await;
+        let site = tempfile::tempdir().unwrap();
+        let wires = Arc::new(Mutex::new(Vec::new()));
+        let registry = Arc::new(crate::tasks::TaskRegistry::new());
+        registry.set_emitter(Box::new({ let wires = wires.clone(); move |wire| wires.lock().unwrap().push(wire) }));
+        let options = ImportOptions { recursive: true, own_site: Some(server.url()), ..Default::default() };
+        let started = Instant::now();
+        let import = run_import_with_registry(server.url(), site.path().to_string_lossy().into_owned(), options, "example.com", registry, "main".into());
+        let stopper = async {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let id = wires.lock().unwrap().first().expect("the row exists").id;
+            stop(id).await;
+        };
+        let (result, ()) = tokio::join!(import, stopper);
+        let last = wires.lock().unwrap().last().map(|wire| wire.state.clone());
+        Run { site, result, last, took: started.elapsed() }
+    }
+
+    fn md_files(site: &std::path::Path) -> usize {
+        std::fs::read_dir(site).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "md")).count()
+    }
+
+    fn assert_stopped_with_the_first_page(run: &Run) {
+        assert!(run.took < Duration::from_secs(10), "the stop ended the wait: {:?}", run.took);
+        let scrape = run.result.as_ref().expect("a stopped import still succeeds");
+        assert!(scrape.stopped && scrape.success, "{scrape:?}");
+        assert_eq!(scrape.total_pages, 1);
+        assert_eq!(md_files(run.site.path()), 1, "the fetched page is on disk");
+        let Some(crate::tasks::TaskState::Succeeded { receipt, .. }) = &run.last else { panic!("{:?}", run.last) };
+        assert_eq!(receipt.as_deref(), Some(crate::infra::app_advisory::fmt("import_stopped", &[("count", "1")]).as_str()));
+    }
+
+    /// The row's Stop button runs `cancel_task`, which stops the import by its task id.
+    #[tokio::test]
+    async fn stopping_during_the_crawl_delay_ends_at_once_and_keeps_the_pages() {
+        let server = slow_site().await;
+        let run = crawl_then(&server, |id| async move { assert!(running::stop(id)); }).await;
+        assert_stopped_with_the_first_page(&run);
+    }
+
+    /// A quit stops every running import and waits for it to write.
+    #[tokio::test]
+    async fn quitting_mid_crawl_writes_the_pages_fetched() {
+        let server = slow_site().await;
+        let run = crawl_then(&server, |_| running::stop_all(Duration::from_secs(10))).await;
+        assert_stopped_with_the_first_page(&run);
+    }
+
+    /// Another folder opening ends no import: it writes where it started.
+    #[tokio::test]
+    async fn an_import_goes_on_into_its_own_folder_after_another_folder_opens() {
+        let server = slow_site().await;
+        let elsewhere = tempfile::tempdir().unwrap();
+        let other = elsewhere.path().to_string_lossy().into_owned();
+        let run = crawl_then(&server, |id| async move {
+            crate::system::folder_session::register_session(&other).cancel.cancel();
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(running::stop(id), "still running after the other folder opened");
+        }).await;
+        assert_stopped_with_the_first_page(&run);
+        assert!(std::fs::read_dir(elsewhere.path()).unwrap().next().is_none(), "nothing landed in the other folder");
+    }
+
+    /// A site larger than the page cap: the import brings the cap's worth and says so.
+    #[tokio::test]
+    async fn a_crawl_cut_by_the_page_cap_says_so() {
+        moss_build::system::seed_app_version(env!("CARGO_PKG_VERSION"));
+        moss_build::vault::import::scrape::fetch::allow_loopback();
+        let _turn = TURNS.lock().await;
+        let mut server = mockito::Server::new_async().await;
+        let links: String = (1..=205).map(|n| format!("<a href=\"/p{n}\">Page {n}</a> ")).collect();
+        server.mock("GET", "/").with_header("content-type", "text/html")
+            .with_body(page(&format!("Home {links}"))).create_async().await;
+        server.mock("GET", mockito::Matcher::Regex(r"^/p\d+$".into())).with_header("content-type", "text/html")
+            .with_body(page("A page of the site")).create_async().await;
+        let site = tempfile::tempdir().unwrap();
+        let last = Arc::new(Mutex::new(None));
+        let registry = Arc::new(crate::tasks::TaskRegistry::new());
+        registry.set_emitter(Box::new({ let last = last.clone(); move |wire| *last.lock().unwrap() = Some(wire.state) }));
+        let options = ImportOptions { recursive: true, own_site: Some(server.url()), ..Default::default() };
+        let scrape = run_import_with_registry(server.url(), site.path().to_string_lossy().into_owned(), options, "example.com", registry, "main".into())
+            .await.expect("the import succeeds");
+        assert!(scrape.capped && !scrape.stopped, "{scrape:?}");
+        let Some(crate::tasks::TaskState::Succeeded { receipt, .. }) = last.lock().unwrap().clone() else { panic!("not succeeded") };
+        assert_eq!(receipt, Some(crate::infra::app_advisory::fmt("import_capped", &[("count", &scrape.total_pages.to_string())])));
+    }
+}

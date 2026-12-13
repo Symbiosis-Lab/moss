@@ -111,7 +111,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             rows.extend(item.meta.iter().filter(|(k, v)| k == "_wp_old_slug" && !v.is_empty()).map(|(_, slug)| (former(source, slug), source.to_string())));
             rows.push((source.path().to_string(), source.to_string()));
         }
-        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false });
+        progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages + added, pages_failed: 0, pages_broken: 0, current_url: Some(place.link.to_string()), complete: false, ..Default::default() });
         pages.push(PendingPage::new(place.source.as_str(), &page.render(PageStyle::Html))?);
     }
 

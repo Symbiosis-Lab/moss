@@ -2024,6 +2024,7 @@ const EN = {
   'app.init_failed_body': "Please reload the application or check the console for details.",
   'app.reload': "Reload",
   'progress.working': "Working…",
+  'progress.stop_import': "Stop",
   // [static-html]
   'toolbar.edit_page': "Edit page",
   'toolbar.open_editor': "Open editor",
@@ -3989,6 +3990,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.init_failed_body': 'Bitte lade die Anwendung neu oder sieh in der Konsole nach Details.',
     'app.reload': 'Neu laden',
     'progress.working': 'Wird bearbeitet …',
+    'progress.stop_import': 'Anhalten',
     'toolbar.edit_page': 'Seite bearbeiten',
     'toolbar.open_editor': 'Editor öffnen',
     'toolbar.nav_forward': 'Vor',
@@ -5958,6 +5960,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.init_failed_body': "请重新载入应用，或查看控制台了解详情。",
     'app.reload': "重新载入",
     'progress.working': "处理中……",
+    'progress.stop_import': "停止",
     // [static-html]
     'toolbar.edit_page': "编辑页面",
     'toolbar.open_editor': "打开编辑器",
@@ -7941,6 +7944,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'app.init_failed_body': "請重新載入應用程式，或查看主控台了解詳情。",
     'app.reload': "重新載入",
     'progress.working': "處理中……",
+    'progress.stop_import': "停止",
     // [static-html]
     'toolbar.edit_page': "編輯頁面",
     'toolbar.open_editor': "開啟編輯器",

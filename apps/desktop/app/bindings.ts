@@ -2701,8 +2701,8 @@ async getArticleEmailDefaults(folderPath: string, sourcePath: string) : Promise<
 },
 /**
  * Imports `source` into a folder of the open site, its progress drawn as a
- * row in the preview's progress panel. The onboarding URL card always passes
- * `recursive: false`.
+ * row in the preview's progress panel. `recursive` is the whole site, which
+ * only a new site folder asks for; an open folder takes the one page.
  */
 async startNativeImportTask(source: string, target: ImportTarget, recursive: boolean, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
@@ -2737,9 +2737,9 @@ async prepareImportTarget(source: string, target: ImportTarget) : Promise<Result
     else return { status: "error", error: e  as any };
 }
 },
-async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean) : Promise<Result<ScrapeResult, ImportError>> {
+async startGhostImport(source: string, folder: string, shownAdmin: string, typed: boolean, recursive: boolean) : Promise<Result<ScrapeResult, ImportError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed }) };
+    return { status: "ok", data: await TAURI_INVOKE("start_ghost_import", { source, folder, shownAdmin, typed, recursive }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -8835,6 +8835,10 @@ export type Scope =
  */
 export type ScrapeProgress = { pages_scraped: number; 
 /**
+ * Pages the site's own sitemap declared, when it gave one.
+ */
+pages_total?: number | null; 
+/**
  * Pages the import did not finish, which a re-run may bring in.
  */
 pages_failed: number; 
@@ -8965,6 +8969,11 @@ sized_headings: PageGap[];
  * finished because its queue simply ran out.
  */
 capped: boolean; 
+/**
+ * True when the import was stopped before every discovered URL had been
+ * fetched. The pages fetched until then are written.
+ */
+stopped?: boolean; 
 /**
  * Discovered, in-scope URLs still unvisited when the cap stopped the
  * crawl (deduplicated). Zero whenever `capped` is false.

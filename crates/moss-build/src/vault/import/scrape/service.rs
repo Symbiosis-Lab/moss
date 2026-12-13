@@ -57,6 +57,8 @@ pub struct ScrapeConfig {
     /// A source's menu (a WordPress export's), the nav bar when the home
     /// page shows none.
     pub(crate) menu: Vec<super::design::NavEntry>,
+    /// Stops the crawl between pages and during the crawl-delay wait.
+    pub cancel: tokio_util::sync::CancellationToken,
 }
 
 impl ScrapeConfig {
@@ -70,6 +72,7 @@ impl ScrapeConfig {
             client: super::fetch::Client::no_own_site(),
             linked_file_max_bytes: super::fetch::LINKED_FILE_MAX_BYTES,
             menu: Vec::new(),
+            cancel: tokio_util::sync::CancellationToken::new(),
         }
     }
 }

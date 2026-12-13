@@ -1179,6 +1179,7 @@ export class ProgressPanel {
             state.fraction != null ? Math.round(state.fraction * 100) : null,
           source: "moss",
           ambient,
+          cancellable: wire.kind === "import",
           parentId,
         }, { quiet: wire.kind === "import" });
         break;

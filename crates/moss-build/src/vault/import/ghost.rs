@@ -72,7 +72,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             ids.insert(source.to_string(), (uid.to_string(), id.to_string()));
         }
         let current_url = site.as_ref().map(|_| source.to_string());
-        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false });
+        progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false, ..Default::default() });
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
     for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal")) {

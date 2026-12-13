@@ -53,9 +53,12 @@ static SCRAPE_SEMAPHORE: LazyLock<Semaphore> =
     LazyLock::new(|| Semaphore::new(SCRAPE_CONCURRENCY_LIMIT));
 
 /// Progress update emitted while scraping.
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
 pub struct ScrapeProgress {
     pub pages_scraped: usize,
+    /// Pages the site's own sitemap declared, when it gave one.
+    #[serde(default)]
+    pub pages_total: Option<usize>,
     /// Pages the import did not finish, which a re-run may bring in.
     pub pages_failed: usize,
     /// Pages the source site itself serves broken.
@@ -173,6 +176,10 @@ pub struct ScrapeResult {
     /// discovered in-scope URL had been visited — distinct from a crawl that
     /// finished because its queue simply ran out.
     pub capped: bool,
+    /// True when the import was stopped before every discovered URL had been
+    /// fetched. The pages fetched until then are written.
+    #[serde(default)]
+    pub stopped: bool,
     /// Discovered, in-scope URLs still unvisited when the cap stopped the
     /// crawl (deduplicated). Zero whenever `capped` is false.
     pub remaining_urls: usize,
@@ -411,9 +418,16 @@ pub(crate) async fn scrape_into(
     // that declares none, so a page carrying it took no cover of its own.
     let mut site_image: Option<String> = None;
 
-    while let Some(url) = state.frontier.pop() {
+    let mut stopped = false;
+    // A declared sitemap gives the crawl a known size to show progress against.
+    let pages_total = (!sitemap.urls.is_empty()).then_some(sitemap.urls.len());
+    'crawl: while let Some(url) = state.frontier.pop() {
         if state.frontier.is_visited(&url) {
             continue;
+        }
+        if config.cancel.is_cancelled() {
+            stopped = true;
+            break;
         }
 
         let is_declared = state.cap.is_declared(&url);
@@ -429,6 +443,7 @@ pub(crate) async fn scrape_into(
 
         on_progress(ScrapeProgress {
             pages_scraped: state.tally.scraped(),
+            pages_total,
             pages_failed: state.tally.failed(),
             pages_broken: state.tally.broken(),
             current_url: Some(url.clone()),
@@ -443,7 +458,13 @@ pub(crate) async fn scrape_into(
         // below. A fourth outcome cannot forget to do that.
         let outcome: PageOutcome = 'page: {
         let fetch_host = host_of(&url);
-        state.pacer.wait(&fetch_host).await;
+        tokio::select! {
+            _ = state.pacer.wait(&fetch_host) => {}
+            _ = config.cancel.cancelled() => {
+                stopped = true;
+                break 'crawl;
+            }
+        }
         // A link found on the site that leads off it is reported, not fetched.
         let link_of_site = config.recursive && norm_url(&url) != norm_url(&config.start_url);
         let page_result = fetch_page(&url, &config.client, link_of_site.then_some(&scope)).await;
@@ -748,6 +769,7 @@ pub(crate) async fn scrape_into(
 
     on_progress(ScrapeProgress {
         pages_scraped: written.len() + kept_pages,
+        pages_total,
         pages_failed: state.tally.failed(),
         pages_broken: state.tally.broken(),
         current_url: None,
@@ -786,6 +808,7 @@ pub(crate) async fn scrape_into(
         widget_gaps: state.tally.widget_gaps(),
         sized_headings: state.tally.sized_headings(),
         capped: state.cap.capped(),
+        stopped,
         remaining_urls,
         sitemap_urls: sitemap.urls.len(),
         sitemap_truncated: sitemap.truncated,

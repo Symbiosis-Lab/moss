@@ -391,11 +391,18 @@ function init(): void {
     onClose: () => { void drainImportRequests(); },
     pickTarget: pickImportTarget,
     pickFile: pickImportFile,
+    // Released once the import has started, so another site can be opened while
+    // it runs; a refusal before that still shows in the door, and a failure
+    // after it is the import task's notice.
     start: async (source, typed, path, recognised, waiting) => {
-      const result = await startImport({ source, typed, target: { kind: "newFolder", path }, recognised, waiting });
-      // A failure the import's task reported is the opened folder's notice.
-      if (result.status === "error" && !result.error.reported) throw result.error.message;
-      if (result.status === "ok" && !result.data.success) throw t("launcher.import.failed");
+      let begin!: () => void;
+      const begun = new Promise<void>((resolve) => { begin = resolve; });
+      const finished = startImport({ source, typed, target: { kind: "newFolder", path }, recognised, waiting, started: begin }).then((result) => {
+        if (result.status === "error" && !result.error.reported) throw result.error.message;
+        if (result.status === "ok" && !result.data.success) throw t("launcher.import.failed");
+      });
+      await Promise.race([begun, finished]);
+      finished.catch(() => {});
     },
   });
   let pendingSource: string | null = null;

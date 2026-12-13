@@ -189,6 +189,7 @@ pub(crate) async fn import_tofu_backup(
             widget_gaps: Vec::new(),
             sized_headings: Vec::new(),
             capped: false,
+            stopped: false,
             remaining_urls: 0,
             sitemap_urls: 0,
             sitemap_truncated: false,

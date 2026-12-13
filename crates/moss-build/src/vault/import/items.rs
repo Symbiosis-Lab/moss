@@ -153,7 +153,7 @@ pub(crate) fn write_items(
     report.push(pages_line(&scrape));
     write_report(folder, &report, &scrape)?;
     scrape.success = true;
-    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true });
+    progress(ScrapeProgress { pages_scraped: scrape.total_pages + scrape.kept_pages, pages_failed: scrape.failed_pages, pages_broken: scrape.broken_pages, current_url: None, complete: true, ..Default::default() });
     Ok((ImportResult { scrape, report, subscribers: None }, paths))
 }
 

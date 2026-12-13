@@ -201,6 +201,9 @@ advisory_strings! {
     import_from_host          => { en: "Importing from {host}",                           zh_hans: "正在从 {host} 导入",                               zh_hant: "正在從 {host} 匯入", de: "Import von {host}" },
     import_from_host_pages_one  => { en: "Importing from {host} · 1 page",        zh_hans: "正在从 {host} 导入 · 1 页",        zh_hant: "正在從 {host} 匯入 · 1 頁",        de: "Import von {host} · 1 Seite" },
     import_from_host_pages_many => { en: "Importing from {host} · {count} pages", zh_hans: "正在从 {host} 导入 · {count} 页", zh_hant: "正在從 {host} 匯入 · {count} 頁", de: "Import von {host} · {count} Seiten" },
+    import_from_host_pages_of => { en: "Importing from {host} · {count} of {total} pages", zh_hans: "正在从 {host} 导入 · {count} / {total} 页", zh_hant: "正在從 {host} 匯入 · {count} / {total} 頁", de: "Import von {host} · {count} von {total} Seiten" },
+    import_stopped => { en: "Stopped · {count} pages imported", zh_hans: "已停止 · 已导入 {count} 页", zh_hant: "已停止 · 已匯入 {count} 頁", de: "Angehalten · {count} Seiten importiert" },
+    import_capped => { en: "Page limit reached · {count} pages imported, the site has more", zh_hans: "已达页数上限 · 已导入 {count} 页，网站还有更多", zh_hant: "已達頁數上限 · 已匯入 {count} 頁，網站還有更多", de: "Seitenlimit erreicht · {count} Seiten importiert, die Website hat mehr" },
 }
 
 /// Resolve an advisory/progress key to the process app language.
