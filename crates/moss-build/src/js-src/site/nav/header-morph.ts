@@ -197,10 +197,13 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
       return { s, k, x, c };
     };
     title.setAttribute("data-row-morph-title", "");
+    // The rule under the title belongs to the page: a copy of it stays.
+    const style = getComputedStyle(title);
+    const hideRule = parseFloat(style.borderBottomWidth) > 0 ? { borderBottomColor: "transparent" } : {};
     const origin = `${l.x - h.left}px ${l.y - y0 - h.top}px`;
     tracks.push({ el: title, at: (y) => {
       const a = arc(y);
-      return { transformOrigin: origin, transform: `translate(${a.x - l.x}px, ${a.c - a.k * l.h / 2 - (l.y - y)}px) scale(${a.k})`, opacity: smooth((a.s - WORD_OUT) / (TITLE_IN - WORD_OUT)) };
+      return { ...hideRule, transformOrigin: origin, transform: `translate(${a.x - l.x}px, ${a.c - a.k * l.h / 2 - (l.y - y)}px) scale(${a.k})`, opacity: smooth((a.s - WORD_OUT) / (TITLE_IN - WORD_OUT)) };
     } });
     const e = word!.getBoundingClientRect();
     const wordOrigin = `${w.x - e.left}px ${w.y + w.h / 2 - e.top}px`;
@@ -210,9 +213,7 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     } });
     const sep = word!.previousElementSibling as HTMLElement | null;
     if (sep) tracks.push({ el: sep, at: (y) => ({ opacity: 1 - smooth(arc(y).s / WORD_OUT) }) });
-    // The rule under the title belongs to the page: it stays.
-    const style = getComputedStyle(title);
-    if (parseFloat(style.borderBottomWidth) > 0) {
+    if (hideRule.borderBottomColor) {
       rule = document.createElement("div");
       rule.className = "moss-row-morph-rule";
       rule.style.cssText = `left:${h.left + window.scrollX}px;top:${h.bottom + y0 - parseFloat(style.borderBottomWidth)}px;inline-size:${h.width}px;border-top:${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}`;
