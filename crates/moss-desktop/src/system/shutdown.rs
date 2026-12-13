@@ -660,13 +660,14 @@ fn teardown_for_restart(app: &AppHandle) {
     app.request_restart();
 }
 
+/// Longest a quit waits for a stopped import to write its fetched pages.
+const STOP_IMPORTS_BEFORE_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Upper bound on how long `settle_all_pending_before_exit` blocks the exit
 /// tail. A real materialize is normally fast; this exists so a vault stuck
 /// behind a cloud-provider stall can never turn "the user quit" into "the
 /// app cannot quit". The timeout can fire mid-copy only because
 /// `moss_build::build::seal_phase` runs the copy on `spawn_blocking`.
-/// Longest a quit waits for a stopped import to write its fetched pages.
-const STOP_IMPORTS_BEFORE_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 const SETTLE_BEFORE_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Block the calling thread (the main thread, via `run_on_main_thread`)
