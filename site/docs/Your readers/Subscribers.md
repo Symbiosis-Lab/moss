@@ -37,7 +37,7 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 
 ## Write a welcome email
 
-In the editor, open the site’s home page. Use **New Page** to make a page called `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
+In the editor, open the site’s home page. Click the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26">, at the top right, and title the new page `welcome-email`. Press **+** at the end of its properties, type `subject`, and choose **New setting “subject”**. Add it as text, fill in the subject, and write the letter on the page.
 
 After your next publish, everyone who confirms gets it, once. Without it, they get one line that says they're subscribed. Readers you add yourself don't get it, and it's never a page on your site.
 
