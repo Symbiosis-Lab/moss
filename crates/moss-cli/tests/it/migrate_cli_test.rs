@@ -14,7 +14,7 @@ fn write(root: &Path, rel: &str, text: &str) {
 }
 
 fn migrate(root: &Path, home: &Path, args: &[&str]) -> Output {
-    Command::new(MOSS).arg("migrate").arg(root).args(args).env("MOSS_HOME", home).output().unwrap()
+    Command::new(MOSS).arg("migrate").arg(root).args(args).env("MOSS_HOME", home).env("HOME", home).output().unwrap()
 }
 
 fn stdout(o: &Output) -> String {
@@ -210,4 +210,46 @@ fn archival_is_rewritten_as_publish_source_by_apply() {
     assert!(o.status.success(), "{}", stdout(&o));
     let config = std::fs::read_to_string(root.join(".moss/config.toml")).unwrap();
     assert!(config.contains("publish_source = true") && !config.contains("archival"), "{config}");
+}
+
+/// Every rule the plain run applies, each given its old form, settles in one
+/// run: a second `--apply` finds nothing and copies no pack. Borders, which
+/// downloads, keeps its own second-run test. The translationKeys stay: the
+/// other rewrites change the scratch build, and a key dropped later would show.
+#[test]
+fn a_second_run_after_every_rule_changes_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    let config = "[site]\nlang = \"en\"\nheader_scroll = \"hide\"\nfloating_nav = false\narchival = true\n\n[terms.places]\ntype = \"place\"\nfields = [\"location\"]\n\n[terms.authors]\nnav = true\nweight = 4\n";
+    let pages = [
+        (".moss/config.toml", config),
+        ("index.md", "---\ntitle: Home\n---\nHello\n"),
+        ("en/about.md", "---\ntitle: About\ntranslationKey: about\n---\nUs\n"),
+        ("de/about.md", "---\ntitle: Über uns\ntranslationKey: about\n---\nWir\n"),
+        ("Journal/Journal.md", "---\ntitle: Journal\nsort: order\n---\n\nEntries.\n"),
+        ("Journal/one.md", "---\ntitle: One\nweight: 1\n---\n\nFirst.\n"),
+        ("Journal/two.md", "---\ntitle: Two\nweight: 2\n---\n\nSecond.\n"),
+        ("fences.md", "---\ntitle: t\n---\n\nPoster line.\n:::\n\n:::grid 2\na\n+++\nb\n:::\n"),
+        ("forms.md", "---\ntitle: t\ndescription: |\n  :::grid {.summary}\n---\n\n:::grid {.summary}\n[[a]]\n+++\n[[b]]\n:::\n"),
+    ];
+    for (rel, text) in pages {
+        write(&root, rel, text);
+    }
+    let run = || {
+        let o = migrate(&root, &home, &["--apply", "--json"]);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_str::<serde_json::Value>(&stdout(&o)).expect("stdout is one JSON value")
+    };
+    let first = run();
+    let mut changed: Vec<&str> = first["changes"].as_array().unwrap().iter().map(|c| c["path"].as_str().unwrap()).collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        [".moss/config.toml", "Journal/Journal.md", "Journal/one.md", "Journal/two.md", "fences.md", "forms.md"],
+        "{first}"
+    );
+    let again = run();
+    assert_eq!(again["changes"].as_array().unwrap().len(), 0, "{again}");
+    assert_ne!(again["pack"], true, "{again}");
 }
