@@ -16,7 +16,7 @@ Choose **Start writing**. moss creates your home page, the front of your site. W
 
 ## Add a page
 
-Press the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> at the top right of the editor, then type a title, which names the page.
+Press the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> at the top right of the editor, then type a title, which names the page. [▶](#scene=create-page)
 
 <!-- capture (e1): live editor, new page from the plus. -->
 

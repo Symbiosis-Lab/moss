@@ -1577,6 +1577,48 @@ async function withBrowser(launcher, fn) {
   }
 }
 
+// The title bar's new-page button, played from a docs page: How moss works plays it in the live
+// window, Start from scratch in the editor. Each plays to done and opens a page the folder did not
+// have, in every language, at both widths and in both themes.
+async function checkNewPageScene(browser, engine) {
+  const PAGES = [
+    { scene: 'new-page', tag: 'moss-window-demo', slug: /\/how-moss-works\/|\/青苔如何(运作|運作)\// },
+    { scene: 'create-page', tag: 'moss-editor-demo', slug: /\/start-from-scratch\/|\/从空文件夹开始\/|\/從空資料夾開始\// },
+  ];
+  // The text of the editor a demo frame holds: in the window it sits one iframe in.
+  const editorText = (tag) => {
+    const frame = document.querySelector(tag).querySelector('iframe');
+    return (frame.contentDocument.getElementById('moss-docs-editor')?.contentWindow ?? frame.contentWindow).__editor?.text ?? null;
+  };
+  for (const { scene, tag, slug } of PAGES) for (const locale of ['en', 'zh-hans', 'zh-hant']) {
+    const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(scene) && slug.test(decodeURIComponent(p))
+      && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+    assert(path, `[${engine}] no ${locale} page of ${tag} links the ${scene} scene`);
+    for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
+      const where = `[${engine}] ${path} at ${width}px ${colorScheme}`;
+      const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+      try {
+        await page.goto(new URL(path, base).href, { waitUntil: 'load' });
+        await page.evaluate((theme) => { document.documentElement.dataset.theme = theme; }, colorScheme);
+        await page.waitForSelector(`${tag} iframe`, { state: 'attached', timeout: 15000 });
+        await page.evaluate((t) => document.querySelector(t).scrollIntoView({ block: 'center' }), tag);
+        if (tag === 'moss-window-demo') await windowDone(page); else await waitEditorReady(page, 30000);
+        const before = await page.evaluate(editorText, tag);
+        await clickMarker(page, scene);
+        await page.waitForFunction(([t, n]) => {
+          const el = document.querySelector(t);
+          return el.load?.name === n && el.phase === 'done';
+        }, [tag, scene], { timeout: 60000 }).catch(() => { throw new Error(`${where}: the ${scene} scene never played to done`); });
+        await page.waitForFunction(([t, was, read]) => new Function(`return (${read})`)()(t) !== was, [tag, before, editorText.toString()], { timeout: 15000 }).catch(() => { throw new Error(`${where}: the ${scene} scene opened no new page`); });
+        const seen = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth }));
+        assert(!seen.overflow, `${where}: the page overflows sideways after the scene`);
+      } finally {
+        await page.close();
+      }
+    }
+  }
+}
+
 // Every check runs whatever the ones before it found, so one run names all that is wrong.
 const CHECKS = [
   checkRestState,
@@ -1595,6 +1637,7 @@ const CHECKS = [
   checkNarrow,
   checkPageEdges,
   checkPlayDoesNotShiftPage,
+  checkNewPageScene,
   checkInteractionSpec,
   checkHowMossWorksWindowIsDark,
   checkHowMossWorksWindowFollowsLanguage,
