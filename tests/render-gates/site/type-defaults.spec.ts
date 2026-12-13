@@ -154,7 +154,10 @@ test.describe("a subtitle beside the title", () => {
         const g = await geometry(page);
         const c = g.controls;
         for (const r of g.lines) {
-          const sharesRow = r.bottom > c.top && r.top < c.bottom;
+          // The controls' box is taller than one line, so it reaches into the next line's box by
+          // an amount that follows the face's line height; a shared row is a line at least half under it.
+          const overlap = Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top);
+          const sharesRow = overlap > (r.bottom - r.top) / 2;
           if (sharesRow && r.right > 0) expect(r.right, `${shape} at ${width}px, line at y=${r.top}`).toBeLessThanOrEqual(c.left + 0.5);
         }
       }
