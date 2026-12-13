@@ -154,6 +154,7 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     moreBox && el.parentElement?.matches(".nav-left") ? Math.max(titleClock, clock) : clock;
   type Path = ReturnType<typeof path>;
   const clocks: number[] = [];
+  const firstOut = Math.min(...parts.map((e, i) => (rest[i] && !row[i] && e.parentElement?.matches(".nav-left") ? rest[i]!.x : Infinity)));
   const paths: Array<Path | null> = parts.map((_, i) => {
     const r = row[i], q = rest[i];
     if (!r || !q || still[i]) return null;
@@ -199,7 +200,8 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
         return add(el, (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, ...fade(y) }));
       }
       if (moreBox && el.parentElement?.matches(".nav-left")) {
-        const p = path(moreBox, q, clockOf(moreBox, q), acrossOf(el, clockOf(moreBox, q)));
+        // They leave as one line, spaced as at rest, so none crosses another.
+        const p = path({ ...moreBox, x: moreBox.x + q.x - firstOut }, q, clockOf(moreBox, q), acrossOf(el, clockOf(moreBox, q)));
         fromMore ??= p;
         breaks.push(clockOf(moreBox, q));
         return add(el, (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, opacity: smooth((p(y).s - 0.3) / 0.7) }));

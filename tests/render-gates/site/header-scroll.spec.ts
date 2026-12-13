@@ -619,17 +619,19 @@ test('morph at 390: the folders folded into … travel out of it, not from above
   const zone = await zoneOf(page);
   const folded = () =>
     page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>('body > header .nav-left > a.breadcrumb-segment')]
+      [...document.querySelectorAll<HTMLElement>('body > header .nav-left > [data-trail-crumb]')]
         .filter((e) => e.getClientRects().length && Number(getComputedStyle(e).opacity) < 1)
         .map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, c: r.top + r.height / 2 }; }));
   await frame(page, Math.ceil(zone) + 2);
   await frame(page, Math.floor(zone) - 1);
   const start = await folded();
   expect(start.length).toBeGreaterThan(0);
+  // As one line from `…`: the first where `…` is, the rest after it.
   for (const p of start) {
     expect(Math.abs(p.c - more!.c)).toBeLessThanOrEqual(2);
-    expect(Math.abs(p.x - more!.x)).toBeLessThanOrEqual(2);
+    expect(p.x).toBeGreaterThanOrEqual(more!.x - 2);
   }
+  expect(Math.abs(Math.min(...start.map((p) => p.x)) - more!.x)).toBeLessThanOrEqual(2);
   await walkUp(page, Math.floor(zone) - 5, 1, 5, async (y) => {
     for (const p of await folded()) expect(p.c, `at ${y}`).toBeGreaterThanOrEqual(more!.c - 2);
   });
@@ -719,6 +721,30 @@ for (const path of [TRAIL, `http://localhost:${gatePort('header-scroll:en')}${SH
         return drawn.filter((s) => s.sep && s.o > 0.5 && !drawn.some((n) => !n.sep && n.o > 0.05 && n.x0 >= s.x1 - 2 && n.x0 <= s.x1 + 30 && Math.abs(n.c - s.c) < 14)).length;
       });
       expect(lone, `at ${y}`).toBe(0);
+    });
+  });
+}
+
+for (const path of [TRAIL, `http://localhost:${gatePort('header-scroll:en')}${SHAPE_PAGE}`]) {
+  test(`morph at 390 on ${path}: no two crumbs overlap as they come out of …`, async ({ page }) => {
+    await open(page, path, 390);
+    await showRow(page);
+    const zone = await zoneOf(page);
+    await frame(page, Math.ceil(zone) + 2);
+    await walkUp(page, Math.floor(zone) - 1, 0, 3, async (y) => {
+      const crossed = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll<HTMLElement>('body > header .nav-left > [data-trail-crumb]')]
+          .filter((e) => e.getClientRects().length && Number(getComputedStyle(e).opacity) > 0.05)
+          .map((e) => ({ name: e.textContent!.trim(), r: e.getBoundingClientRect() }));
+        const out: string[] = [];
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+          const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+          const v = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+          if (x > 1 && v > 1) out.push(`${a.name} × ${b.name}`);
+        }));
+        return out;
+      });
+      expect(crossed, `at ${y}`).toEqual([]);
     });
   });
 }
