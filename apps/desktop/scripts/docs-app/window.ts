@@ -17,6 +17,7 @@ import {
   TWO_PANE_MIN_WIDTH,
   updateDividerPosition,
 } from '../../app/divider';
+import { mountWebsiteGlobe } from '../../app/workflows/publication/publication-manager';
 import { setLocale, type AppLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { applyStaticStrings } from '@symbiosis-lab/moss-ui/ui/i18n/apply-static-strings';
 
@@ -58,6 +59,9 @@ answer('set_action_panel_edge', () => undefined);
 const keepSplit = (): void => place(clampSplit(getDividerPosition()));
 setOnSnapClose(keepSplit);
 setOnSnapFull(keepSplit);
+
+// The rail's website button, with the globe a folder that has no channels still shows.
+mountWebsiteGlobe();
 
 initializeDivider();
 showDivider();

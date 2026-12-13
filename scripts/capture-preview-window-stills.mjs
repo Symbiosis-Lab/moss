@@ -30,19 +30,22 @@ try {
       const shell = page.locator('moss-window-demo iframe').first();
       await shell.scrollIntoViewIfNeeded();
       await page.waitForFunction(() => document.querySelector('moss-window-demo')?.hasAttribute('data-live'));
-      await page.waitForTimeout(1500);
       // Shrunk to a still's size, then the editor pane out of the way and the page filling the rest.
       await shell.evaluate(async (frame, [width, height, titlebar, rail]) => {
-        const doc = frame.contentDocument;
+        const win = frame.contentWindow;
+        const { editorFrame, previewFrame } = win.__docsWindow;
+        const frames = () => new Promise((resolve) => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
         Object.assign(frame.style, { width: `${width}px`, height: `${height}px` });
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        doc.body.classList.remove('docs-window-stacked');
-        for (const selector of ['#moss-docs-editor', '#moss-webview-divider', '.moss-titlebar-traffic-light-space']) doc.querySelector(selector).style.display = 'none';
-        const preview = doc.querySelector('#moss-preview-iframe');
-        Object.assign(preview.style, { left: '0', top: `${titlebar}px`, width: `${width - rail}px`, height: `${height - titlebar}px` });
-        preview.contentDocument.querySelector('iframe')?.contentWindow.scrollTo(0, 0);
+        await frames();
+        const { body } = win.document;
+        body.classList.remove('docs-window-stacked');
+        editorFrame.style.display = 'none';
+        for (const hidden of body.querySelectorAll('.moss-webview-divider, .moss-titlebar-traffic-light-space')) hidden.style.display = 'none';
+        Object.assign(previewFrame.style, { left: '0', top: `${titlebar}px`, width: `${width - rail}px`, height: `${height - titlebar}px` });
+        previewFrame.contentDocument.querySelector('iframe')?.contentWindow.scrollTo(0, 0);
+        await win.document.fonts.ready;
+        await frames();
       }, [WIDTH, HEIGHT, TITLEBAR, RAIL]);
-      await page.waitForTimeout(1500);
       const png = join(scratch, `${lang}.${scheme}.png`);
       await shell.screenshot({ path: png });
       execFileSync('cwebp', ['-quiet', '-q', '85', png, '-o', join(OUT, `preview-window.${lang}.${scheme}.webp`)]);

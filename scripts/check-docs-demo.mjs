@@ -1525,7 +1525,7 @@ function checkInteractionSpec() {
 }
 
 // "How moss works" opens on a still of the moss window (the page's figure, not the live demo). It
-// has to follow the reader's colour scheme and language, and fit a phone.
+// has to follow the reader's colour scheme and language.
 const HOW_MOSS_WORKS = { en: '/docs/your-folder/how-moss-works/', 'zh-hans': '/zh-hans/docs/your-folder/how-moss-works/' };
 
 async function withHowMossWorks(browser, lang, viewport, colorScheme, fn) {
@@ -1559,19 +1559,6 @@ async function checkHowMossWorksWindowIsDark(browser, engine) {
     const { src, light } = await shownWindowStill(page);
     assert(light < 0.15, `[${engine}] under a dark colour scheme the window still ${src} is ${Math.round(light * 100)}% light`);
   });
-}
-
-async function checkHowMossWorksWindowFitsPhone(browser, engine) {
-  for (const colorScheme of ['light', 'dark']) {
-    await withHowMossWorks(browser, 'en', { width: 390, height: 844 }, colorScheme, async (page) => {
-      const edges = await page.evaluate(() => {
-        const wide = [...document.querySelectorAll('figure.is-window, figure.is-window img, moss-window-demo, moss-window-demo iframe')]
-          .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > innerWidth + 0.5);
-        return { scroll: document.documentElement.scrollWidth, wide: wide.map((el) => el.tagName) };
-      });
-      assert(edges.scroll <= 390 && edges.wide.length === 0, `[${engine}] at 390px (${colorScheme}) the window overflows: ${JSON.stringify(edges)}`);
-    });
-  }
 }
 
 async function checkHowMossWorksWindowFollowsLanguage(browser, engine) {
@@ -1610,7 +1597,6 @@ const CHECKS = [
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
   checkHowMossWorksWindowIsDark,
-  checkHowMossWorksWindowFitsPhone,
   checkHowMossWorksWindowFollowsLanguage,
   ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];

@@ -67,6 +67,16 @@ function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | un
  */
 const WEBSITE_GLYPH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/><path d="M2 12h20"/></svg>`;
 
+/**
+ * The website button with its globe ChannelIcon mounted. The badge is set later by
+ * applyButtonState based on enabled/deploying state.
+ */
+export function mountWebsiteGlobe(): HTMLElement | null {
+  const button = document.querySelector<HTMLElement>('.moss-syndication-button[data-platform="website"]');
+  button?.appendChild(createChannelIcon({ iconSvg: WEBSITE_GLYPH_SVG, fallbackLetter: 'W' }));
+  return button;
+}
+
 export interface PublicationState {
   website: boolean;
   [pluginName: string]: boolean;
@@ -171,17 +181,7 @@ export class PublicationManager {
     this.container = container;
 
     // Get the website button (now outside the syndication-buttons container)
-    this.websiteButton = document.querySelector('.moss-syndication-button[data-platform="website"]');
-
-    // Mount the globe ChannelIcon. The badge is set later by applyButtonState
-    // based on enabled/deploying state.
-    if (this.websiteButton) {
-      const globe = createChannelIcon({
-        iconSvg: WEBSITE_GLYPH_SVG,
-        fallbackLetter: 'W',
-      });
-      this.websiteButton.appendChild(globe);
-    }
+    this.websiteButton = mountWebsiteGlobe();
   }
 
   /**
