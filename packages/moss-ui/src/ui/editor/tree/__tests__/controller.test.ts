@@ -83,6 +83,7 @@ if (typeof globalThis.CSS === 'undefined') {
 // Import after mocks
 // ---------------------------------------------------------------------------
 import { FileTree } from '../controller';
+import { maxTreeHeight } from '../spine-projection';
 import { EntryRegistry } from '../../entry-registry';
 import { mkBackCrumb } from '../title-bar';
 
@@ -1770,15 +1771,13 @@ describe('FileTree', () => {
 
     // Shrink the window so that the current height would exceed the new floor.
     // We need the new floor to be less than heightBefore.
-    // floor = newInnerHeight - MIN_EDITOR_H (chrome = 0 in jsdom)
-    // If newInnerHeight - 144 < heightBefore, height must be clamped.
-    const tinyWindow = heightBefore + 144 - 50; // floor = heightBefore - 50
+    // The new floor (no editor column in jsdom, so no chrome) sits under heightBefore.
+    const tinyWindow = heightBefore + 144 - 50;
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: tinyWindow });
     window.dispatchEvent(new Event('resize'));
 
     const heightAfter = parseInt(wrapper.style.height, 10);
-    const newFloor = tinyWindow - 144;
-    expect(heightAfter).toBeLessThanOrEqual(newFloor);
+    expect(heightAfter).toBeLessThanOrEqual(maxTreeHeight(tinyWindow, 0));
 
     // Restore
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });
@@ -1998,7 +1997,7 @@ describe('FileTree', () => {
 
     // Shrink window so the floor is very tight — just enough for the breadcrumb
     // row plus a handful of sibling rows, but NOT enough for 30 extra children.
-    // floor = innerHeight - MIN_EDITOR_H = 300 - 144 = 156px
+    // floor = maxTreeHeight(300, 0) = 156px
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 });
 
     ft.setupDragHandle(handle, wrapper);

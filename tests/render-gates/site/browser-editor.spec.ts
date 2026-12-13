@@ -573,9 +573,8 @@ test(COLOUR_GATE, async ({ page }) => {
 for (const width of [420, 1280]) {
   test(`${STYLES_GATE} at ${width}px`, async ({ page }) => {
     // The editor opens beside the preview only at a desktop width; the width is set once it is open.
-    // Tall enough that the open tree above the editor leaves the scroller room for a line, its widget and both scroll margins.
     const { editor, preview } = await openEditor(page);
-    await page.setViewportSize({ width, height: 1200 });
+    await page.setViewportSize({ width, height: 844 });
     await openThemeCss(editor, '--ledger-ink');
     const themeFile = () => readFileSync(join(serve.site, '.moss', 'theme', 'style.css'), 'utf8');
     const widget = editor.locator('.cm-moss-token');
@@ -890,7 +889,7 @@ for (const width of [420, 1280]) test(`a +++ is one object at ${width}px: centre
   await expect.poll(file, { timeout: 15_000, message: 'Delete at the end of the cell before' }).toBe(JOINED);
 });
 
-/** A tile asks for its picture only once it is on screen: the tree above can leave it under the scroller's fold, so scroll it into the scroller until it has one. */
+/** A tile asks for its picture only once it is on screen, so scroll it into the scroller until it has one. */
 const pictureOnScreen = (tile: Locator) => expect(async () => {
   await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 2_000 });
@@ -914,8 +913,26 @@ async function openMargin(page: Page) {
   return { editor, line, left };
 }
 
+/** With the tree open over the root, the editor's scroller keeps two fifths of the window. */
+async function expectEditorRoomUnderOpenTree(page: Page) {
+  const { editor } = await openMargin(page);
+  await editor.waitForFunction(() => document.querySelector('.nav-surface')?.getAnimations().length === 0);
+  const { tree, scroller, window } = await editor.evaluate(() => ({
+    tree: document.querySelector('.nav-surface')!.getBoundingClientRect().height,
+    scroller: document.querySelector('.cm-scroller')!.getBoundingClientRect().height,
+    window: innerHeight,
+  }));
+  expect(tree, 'the tree shows rows under the breadcrumb').toBeGreaterThan(48 + 2 * 29);
+  expect(scroller, `the scroller under a ${tree}px tree`).toBeGreaterThanOrEqual(Math.floor(window * 0.4) - 1);
+}
+
+test('beside the preview at 1280x844 the open tree leaves the editor room', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await expectEditorRoomUnderOpenTree(page);
+});
+
 for (const width of [420, 1280]) test(`the margin at ${width}px: lanes hold the marks, nested blocks stack lanes and a phone stops indenting after two`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 1200 });
+  await page.setViewportSize({ width, height: 844 });
   const { editor, line, left } = await openMargin(page);
   const edge = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).paddingLeft));
   const body = await left('Inner heading'), nested = await left('Go'), deep = await left('Deep text.');
@@ -943,7 +960,7 @@ for (const width of [420, 1280]) test(`the margin at ${width}px: lanes hold the 
 
 // The lane cap follows the editor's own width, not the window's: a narrow editor in a wide window caps at two lanes, and its fixed popover and insert menu still land on screen. No editor container existed to narrow, so the test narrows `.cm-editor` itself.
 test('a narrow editor in a wide window: lanes stop indenting after two, the popover and the insert menu are on screen', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 1200 });
+  await page.setViewportSize({ width: 1280, height: 844 });
   const { editor, line, left } = await openMargin(page);
   const tile = line('s-1.png').locator('.cm-hang.cm-tile');
   await expect(tile).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
@@ -969,7 +986,7 @@ test('a narrow editor in a wide window: lanes stop indenting after two, the popo
 });
 
 for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin, the line's own height, an icon where there is no thumbnail, a run of pictures stacked clear of each other`, async ({ page }) => {
-  await page.setViewportSize({ width, height: 1200 });
+  await page.setViewportSize({ width, height: 844 });
   const { editor, line } = await openMargin(page);
   const tile = (text: string) => line(text).locator('.cm-hang.cm-tile');
   await expect(tile('s-1.png')).toHaveAttribute('data-tile-img', '', { timeout: 60_000 });
@@ -1039,6 +1056,7 @@ for (const width of [420, 1280]) test(`a click on the ::: of a block without opt
 
 test.describe('a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('the open tree leaves the editor room', async ({ page }) => expectEditorRoomUnderOpenTree(page));
   test('the touch margin: coarse pointer, tile 44 wide at its line height, a tap on a ::: or +++ selects, a tap on a tile opens its popover and writes nothing', async ({ page }) => {
     const { editor, line } = await openMargin(page);
     expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the run is a coarse pointer').toBe(true);
@@ -1053,7 +1071,7 @@ test.describe('a phone', () => {
       await editor.evaluate((n) => document.documentElement.style.setProperty('--moss-editor-font-scale', n), scale);
       for (const name of ['s-1.png', 's-2.png', 's-3.png']) {
         const own = line(name).locator('.cm-hang.cm-tile');
-        await own.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+        await own.evaluate((el) => el.scrollIntoView({ block: 'center' }));
         const area = await own.evaluate((el) => { const b = getComputedStyle(el, '::before'); return { w: parseFloat(b.width), h: parseFloat(b.height) }; });
         expect(area.h, `${name}: its touch area is never under 24 high`).toBeGreaterThanOrEqual(24);
         // The editor re-measures after a text-size change and restores its scroll anchor, moving the tile.
@@ -1108,7 +1126,7 @@ test.describe('a phone', () => {
     const file = () => readFileSync(join(serve.site, 'margin.md'), 'utf8');
     const tile = line('nowhere.png').locator('.cm-hang.cm-tile');
     await expect(tile).toHaveAttribute('data-tile', /missing/, { timeout: 60_000 });
-    await tile.evaluate((el) => el.scrollIntoView({ block: 'center' })); // under the open tree the scroller is a few lines tall
+    await tile.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await tile.tap();
     const popover = editor.locator('.moss-popover');
     await expect(popover, 'a phone gets the sheet').toHaveAttribute('data-placement', 'sheet');

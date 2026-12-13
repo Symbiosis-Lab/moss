@@ -119,7 +119,7 @@ import { TreeMenu } from './menu';
 import { TreeRefresh } from './refresh';
 import { TreeDerivations } from './derivations';
 import { TreeDnd, treeTrace } from './dnd';
-import { isParkedHeight, maxTreeHeight, navH, MIN_EDITOR_H, ROW_H } from './spine-projection';
+import { isParkedHeight, maxTreeHeight, navH, ROW_H } from './spine-projection';
 
 
 /**
@@ -646,9 +646,6 @@ export class FileTree {
 
   /** The context menus (tree/menu.ts). Built in mount(), closed by its signal. */
   private menu: TreeMenu | null = null;
-
-  // Chrome heights — updated at drag mousedown and on window resize
-  private chromeDividerH = 0;
 
   /** Type-ahead (tree/keyboard.ts): the prefix the user is typing, reset on a pause. */
   private readonly typeAhead = new TypeAhead();
@@ -1516,7 +1513,6 @@ export class FileTree {
     let activePointerId: number | null = null;
 
     const onResize = () => {
-      this.readChromeHeights();
       // Keep the stored park honest after a window resize — clamp between
       // minH (navH(0)) and the new floor so the parked value can neither exceed
       // available space nor fall below the breadcrumb-only minimum.
@@ -1536,7 +1532,6 @@ export class FileTree {
 
     handle.addEventListener('pointerdown', (e: PointerEvent) => {
       startY = e.clientY;
-      this.readChromeHeights();
       // Baseline for the live-resize: the height the model says the surface
       // has, which is what applyWrapperHeight last wrote.
       startHeight = liveHeight = this.render.surfaceHeight();
@@ -1635,7 +1630,6 @@ export class FileTree {
     handle.addEventListener('pointerup', endDrag, { signal });
     handle.addEventListener('pointercancel', endDrag, { signal });
 
-    this.readChromeHeights();
     this.render.applyWrapperHeight();
   }
 
@@ -1714,18 +1708,9 @@ export class FileTree {
 
   // ── Nav-Surface Height ──────────────────────────────────────────────
 
-  /** Read live chrome heights from the DOM. Called at drag-start and on resize. */
-  private readChromeHeights(): void {
-    this.chromeDividerH = document.getElementById('divider')?.offsetHeight ?? 0;
-  }
-
-  /** Maximum nav-surface height that leaves at least MIN_EDITOR_H for the editor. */
+  /** The most the nav surface may take: read live, since the notes and bars around the editor come and go. */
   private computeFloor(): number {
-    return maxTreeHeight(
-      window.innerHeight,
-      this.chromeDividerH,
-      MIN_EDITOR_H,
-    );
+    return maxTreeHeight(window.innerHeight, chromeHeight());
   }
 
   // ── Event Handlers ────────────────────────────────────────────────────
@@ -2199,4 +2184,16 @@ export class FileTree {
       this.showFolder(createdPath, { justCreated: true });
     }
   }
+}
+
+/** The height of the editor column's rows besides the tree and the editor: the divider, notes, status and comment bars. */
+function chromeHeight(): number {
+  let h = 0;
+  for (const el of document.getElementById('moss-editor-root')?.children ?? []) {
+    if (el.id === 'nav-surface' || el.id === 'moss-editor-cm') continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
+    h += el.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  }
+  return h;
 }
