@@ -300,6 +300,8 @@ pub(crate) fn is_chrome_element(tag: &str, class: &str, id: &str, hook: &str, ro
     if is_structural(tag) {
         return false;
     }
+    // A heading's id is its own words turned into an anchor, never a label.
+    let id = if matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6") { "" } else { id };
     LANDMARK_TAGS.contains(&tag)
         || token_matches(&format!("{class} {id} {hook} {role}"), CLUTTER_TOKENS)
 }
@@ -642,6 +644,16 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heading_whose_words_name_clutter_stays_and_a_classed_one_goes() {
+        let html = r#"<html><body><article>
+            <h3 id="social-and-cultural-setting">Social and cultural setting</h3><p>Body</p>
+            <h3 class="related-title" id="x">Read next</h3></article></body></html>"#;
+        let out = strip_clutter(html);
+        assert!(out.contains("Social and cultural setting"), "{out}");
+        assert!(!out.contains("Read next"), "{out}");
+    }
 
     #[test]
     fn strip_removes_script_and_style() {
