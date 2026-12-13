@@ -15,10 +15,9 @@ Visits, subscribers and form responses come back into the folder, so your writin
 
 ## Open a folder
 
-On a Mac, right-click a folder in Finder and choose **Preview Website**. Or open moss, press **Open folder** and choose the folder.
+Open moss, press **Open folder** and choose the folder.
 
-<!-- capture (a): film, Finder, right-click a folder › Preview Website (system UI). -->
-<!-- capture (b): live launcher, Open folder. If (a) can't be filmed well, these two sentences stand alone. -->
+<!-- capture (b): live launcher, Open folder. -->
 
 [[Start from scratch|Start with an empty folder]], [[Starter folders|use a starter folder]], or [[Bringing a site in|import a site you already have]]. To write in Obsidian, [[Other editors#Write in Obsidian|open your vault or a folder in it]].
 
