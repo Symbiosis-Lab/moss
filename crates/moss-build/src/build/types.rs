@@ -1225,6 +1225,9 @@ pub struct SiteAssets {
     /// Click-to-copy section permalinks. Absent `[site].heading_anchors` means
     /// ON; `false` turns them off.
     pub heading_anchors: bool,
+    /// The header can return as a row: the site's resolved row, or a page
+    /// with `contents: pictures`. Gates the `header-morph` chunk.
+    pub header_row: bool,
     /// `[site].selection_tools` — Share and Copy on selected text, the
     /// share-card chunk and every page's QR code. Defaults OFF.
     pub selection_tools: bool,
@@ -1349,6 +1352,7 @@ impl SiteAssets {
             out.code |= page.features.code;
             out.stream |= page.features.stream || page.declared.contains_key(moss_core::fields::IN_REPLY_TO);
             out.country_map |= page.country_map.is_some();
+            out.header_row |= crate::build::render::asks_for_pictures(page);
             out.bars |= page.html_content.contains("<ul class=\"moss-bars\">");
             out.field_places |= page.features.field_places || crate::build::components::field_places::title_block_beside_picture(page);
         }

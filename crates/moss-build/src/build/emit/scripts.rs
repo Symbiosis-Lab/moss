@@ -125,7 +125,7 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
     // layout in site.css can paint under it. theme.js re-reads it on every layout.
     SiteScript {
         name: "nav-owned",
-        source: Source::Text { dev_path: "src/assets/js/nav-owned.js", text: || include_str!("../../assets/js/nav-owned.js") },
+        source: Source::Text { dev_path: "src/assets/js/nav/nav-owned.js", text: || include_str!("../../assets/js/nav/nav-owned.js") },
         gate: |_| true,
         load: Load::Inline,
     },
@@ -220,6 +220,13 @@ pub const SITE_SCRIPTS: &[SiteScript] = &[
         source: Source::Text { dev_path: "src/assets/js/share-card/share-card.js", text: || include_str!("../../assets/js/share-card/share-card.js") },
         // Share is the chunk's only caller.
         gate: |a| a.selection_tools,
+        load: Load::Lazy,
+    },
+    SiteScript {
+        name: "header-morph",
+        source: Source::Text { dev_path: "src/assets/js/nav/header-morph.js", text: || include_str!("../../assets/js/nav/header-morph.js") },
+        // The row's turn back into the header; header-row.ts imports it once the row mounts.
+        gate: |a| a.header_row,
         load: Load::Lazy,
     },
     SiteScript {

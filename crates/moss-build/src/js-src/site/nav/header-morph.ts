@@ -13,6 +13,8 @@
  * anything out.
  */
 
+import { firstLine, pageTitle } from "./page-title";
+
 type Box = { x: number; y: number; w: number; h: number; size: number };
 type Frame = Keyframe & { transform?: string; opacity?: number };
 
@@ -32,23 +34,6 @@ const smooth = (t: number): number => {
   return c * c * (3 - 2 * c);
 };
 const shown = (e: Element): boolean => e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0;
-
-/** The page's title: the first or second top-level block of the article
- *  (after a kicker), inside the lead section on a sectioned page. */
-export function pageTitle(): HTMLElement | null {
-  const article = document.querySelector("main > article");
-  const lead = article?.querySelector(":scope > section.moss-section") ?? article;
-  if (!lead || getComputedStyle(article!).writingMode !== "horizontal-tb") return null;
-  return ([...lead.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)")) as HTMLElement) ?? null;
-}
-
-/** The first or last line's box of a block's text, in the window. */
-export function firstLine(el: Element, last = false): DOMRect | null {
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const lines = range.getClientRects();
-  return lines[last ? lines.length - 1 : 0] ?? null;
-}
 
 /** An inert copy of the row, fixed where the row is: what only the row has
  *  stays on it while the header itself goes to rest. */

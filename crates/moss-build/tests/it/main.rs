@@ -106,6 +106,7 @@ mod german_edition_test;
 mod guide_content_selectors_test;
 mod folder_index_test;
 mod hardlink_invariant_test;
+mod header_morph_chunk_test;
 mod hero_from_test;
 mod hero_listing_test;
 mod hero_poster_test;

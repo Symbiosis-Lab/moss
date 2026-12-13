@@ -15,7 +15,8 @@
 import { barPanels } from "./trail/bar-panels";
 import { naturalWidth, outerWidth } from "./trail/breadcrumb-fold";
 import { mountContents } from "./contents";
-import { beginMorph, firstLine, pageTitle, rowStandIn, type Morph } from "./header-morph";
+import type { Morph } from "./header-morph";
+import { firstLine, pageTitle } from "./page-title";
 import { siteSheetApplies } from "./sheet";
 import { teardownStack } from "./teardown";
 
@@ -30,6 +31,21 @@ const HEADER_REST = "moss-header-rest";
 const HEADER_ROW = "moss-header-row";
 
 const stack = teardownStack();
+
+type MorphChunk = typeof import("./header-morph");
+/** The morph is its own chunk, at the URL the build writes on the theme
+ *  script only for a site that can show the row; until it arrives the row
+ *  snaps between its states. */
+let morphChunk: MorphChunk | null = null;
+let morphLoading: Promise<void> | null = null;
+function loadMorph(): void {
+  const src = document.querySelector<HTMLScriptElement>("script[data-header-morph]")?.dataset.headerMorph;
+  if (morphLoading || !src) return;
+  morphLoading = (import(/* @vite-ignore */ new URL(src, location.href).href) as Promise<MorphChunk>).then(
+    (chunk) => void (morphChunk = chunk),
+    () => void (morphLoading = null),
+  );
+}
 
 export function initHeaderRow(): void {
   stack.release();
@@ -52,6 +68,7 @@ export function initHeaderRow(): void {
     return;
   }
   if (mode !== "hide" || getComputedStyle(document.body).writingMode !== "horizontal-tb") return;
+  loadMorph();
   const left = content.querySelector<HTMLElement>(".nav-left");
   const fill = header.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const icons = header.dataset.header === "none" ? content.querySelector<HTMLElement>(".nav-icons") : null;
@@ -226,7 +243,7 @@ export function initHeaderRow(): void {
    *  top; a header without its own height, one laid over a cover, or one with
    *  a panel open gives way at the flip instead. */
   const morphs = (): boolean =>
-    !reduced.matches && !icons && header!.dataset.header !== "over" && !header!.querySelector('[aria-expanded="true"]');
+    morphChunk !== null && !reduced.matches && !icons && header!.dataset.header !== "over" && !header!.querySelector('[aria-expanded="true"]');
   // From where the title's last line comes out from under the row, or where
   // the header's last part meets the row's line, whichever is lower.
   const zone = (): number => Math.max(wordsCentre - rowCentre, titleFoot - rowHeight, headerFoot - rowHeight / 2);
@@ -238,8 +255,9 @@ export function initHeaderRow(): void {
   /** Under reduced motion the row fades over the header at rest. */
   let fading: HTMLElement | null = null;
   function fadeRow(): void {
+    if (!morphChunk) return;
     fading?.remove();
-    const standIn = (fading = rowStandIn(header!));
+    const standIn = (fading = morphChunk.rowStandIn(header!));
     standIn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 }).finished.then(() => standIn.remove(), () => standIn.remove());
   }
 
@@ -264,7 +282,7 @@ export function initHeaderRow(): void {
     }
     const flip = morphs() ? zone() : wordsCentre - rowCentre;
     if (state === "shown" && !jump && y <= flip && lastY > flip && morphs()) {
-      morph = beginMorph(header!, zone(), rowHeight, () => set("rest"));
+      morph = morphChunk!.beginMorph(header!, zone(), rowHeight, () => set("rest"));
       morph.seek(y);
     } else if (state !== "rest" && y <= flip) {
       if (state === "shown" && reduced.matches) fadeRow();

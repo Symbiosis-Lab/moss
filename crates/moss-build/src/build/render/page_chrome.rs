@@ -76,7 +76,7 @@ pub(crate) fn has_path_menu(layout: &LayoutConfig, trail: &TrailRule<'_>, doc: O
 /// sections too short to navigate get no list unless `contents: pictures`
 /// asks for one. A bare page never takes `contents: pictures`.
 fn contents_lane(doc: Option<&ParsedDocument>) -> (bool, bool) {
-    let pictures = doc.is_some_and(|d| !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures"));
+    let pictures = doc.is_some_and(asks_for_pictures);
     (pictures, pictures || doc.is_some_and(|d| d.contents_list))
 }
 
@@ -438,4 +438,9 @@ mod theme_import_tests {
             @IMPORT url( "/c.css" ); /* @import "/no.css"; */ p { background: url("/no.png") }"#;
         assert_eq!(css_import_urls(css), vec!["/a.css", "/b.css", "/c.css"]);
     }
+}
+
+/// The page asks for `contents: pictures`, which brings the row with it.
+pub(crate) fn asks_for_pictures(d: &ParsedDocument) -> bool {
+    !d.bare && d.raw_frontmatter.get("contents").and_then(|v| v.as_str()) == Some("pictures")
 }
