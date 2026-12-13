@@ -64,29 +64,13 @@ pub fn read(fields: &Table, labels: &FieldLabels, name_lists: &[String]) -> (Vec
                 problems.push(format!("[fields.{name}] is a choice and needs `of`, a list or a table of labels"));
                 continue;
             }
-            (FieldKind::Choice, Some(ConfigValue::Array(_))) => string_list(sub, "of", &format!("fields.{name}"), &mut problems)
-                .into_iter()
-                .map(|v| Choice { value: v.clone(), labels: vec![("en".to_string(), v)] })
-                .collect(),
-            (FieldKind::Choice, Some(ConfigValue::Table(values))) => {
-                values
-                    .into_iter()
-                    .filter_map(|(v, label)| match label.labels() {
-                        Some(labels) => Some(Choice { value: v.clone(), labels }),
-                        None => {
-                            problems.push(format!("[fields.{name}] label for \"{v}\" must be a string or a table of language labels; skipping it"));
-                            None
-                        }
-                    })
-                    .collect()
-            }
-            (FieldKind::Choice, Some(_)) => {
-                problems.push(format!("[fields.{name}] `of` must be a list or a table of labels"));
-                continue;
-            }
+            (FieldKind::Choice, Some(of)) => match choices_of(name, of, &mut problems) {
+                Some(choices) => choices,
+                None => continue,
+            },
             (FieldKind::Group, _) => Vec::new(),
             (_, Some(_)) => {
-                problems.push(format!("[fields.{name}] has `of`, which only a choice or a group takes; ignoring it"));
+                problems.push(format!("[fields.{name}] has `of`, which only a choice, a group or a name list takes; ignoring it"));
                 Vec::new()
             }
             (_, None) => Vec::new(),
@@ -149,6 +133,38 @@ pub fn read(fields: &Table, labels: &FieldLabels, name_lists: &[String]) -> (Vec
         true
     });
     (decls, problems)
+}
+
+/// The values `of` publishes for a choice or a name list, in the order the file writes them: a list, each value its own
+/// label, or a table of `value = label`, the label text or a table per language. `None` when `of` is neither.
+pub(crate) fn choices_of(name: &str, of: &ConfigValue, problems: &mut Vec<String>) -> Option<Vec<Choice>> {
+    let choices = match of {
+        ConfigValue::Array(items) => items
+            .iter()
+            .filter_map(|item| match item.text() {
+                Some(v) => Some(Choice { value: v.clone(), labels: vec![("en".to_string(), v.clone())] }),
+                None => {
+                    problems.push(format!("[fields.{name}] `of` must hold strings; skipping {item}"));
+                    None
+                }
+            })
+            .collect(),
+        ConfigValue::Table(values) => values
+            .into_iter()
+            .filter_map(|(v, label)| match label.labels() {
+                Some(labels) => Some(Choice { value: v.clone(), labels }),
+                None => {
+                    problems.push(format!("[fields.{name}] label for \"{v}\" must be a string or a table of language labels; skipping it"));
+                    None
+                }
+            })
+            .collect(),
+        _ => {
+            problems.push(format!("[fields.{name}] `of` must be a list or a table of labels"));
+            return None;
+        }
+    };
+    Some(choices)
 }
 
 /// `key` of `sub` as a list of strings; `table` names `sub` in a problem

@@ -229,7 +229,16 @@ fn joined_terms<P: SitePage>(doc: &P, kinds: &[TermKind], problems: &mut Vec<Str
             for name in doc.term_values(field) {
                 let name = name.trim();
                 let Some(key) = resolved_key(kind, doc.edition(), name, problems) else { continue };
-                joined.push(Joined { key: key.clone(), display: name.to_string(), field: field.clone() });
+                let display = match kind.published(field, doc.edition(), name) {
+                    Some(Ok(label)) => label.to_string(),
+                    Some(Err(allowed)) => {
+                        let file = doc.source_path().unwrap_or(doc.url_path());
+                        problems.push(format!("[{file}] frontmatter: field '{field}': \"{name}\" is not one of: {allowed}"));
+                        name.to_string()
+                    }
+                    None => name.to_string(),
+                };
+                joined.push(Joined { key: key.clone(), display, field: field.clone() });
                 // `seen` guards a hand-built kind whose parents form a cycle.
                 let mut seen = HashSet::from([key.clone()]);
                 let mut current = key;

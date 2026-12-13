@@ -676,7 +676,7 @@ fn an_edit_moves_only_the_term_group_of_its_own_edition() {
     ];
     docs[0].author = vec!["Ada".into()];
     docs[1].author = vec!["Ada".into()];
-    let kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
+    let kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
         cards: false,
         key: "authors".into(),
         fields: vec!["author".into()],

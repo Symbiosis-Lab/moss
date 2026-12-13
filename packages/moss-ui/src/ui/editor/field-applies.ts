@@ -34,9 +34,23 @@ export function fieldLabel(def: Pick<FieldDefinition, 'labels'> | null | undefin
   return labelIn(def?.labels) ?? chipLabel(key);
 }
 
-/** What a choice's value reads as: its label, or the value where it has none. */
+/** What a choice's value reads as: its label, or the value where it has none. A list reads each of its values so. */
 export function choiceText<T>(def: Pick<FieldDefinition, 'enum_labels'> | null | undefined, value: T): T | string {
+  if (Array.isArray(value)) return value.map((v) => choiceText(def, v)) as T;
   return (typeof value === 'string' ? labelIn(def?.enum_labels?.[value]) : undefined) ?? value;
+}
+
+/** A menu of `values` by their labels, led by an empty prompt. */
+export function choiceMenu(def: Pick<FieldDefinition, 'enum_labels'> | null | undefined, values: readonly string[], current = ''): HTMLSelectElement {
+  const el = document.createElement('select');
+  for (const value of ['', ...values]) {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = value ? choiceText(def, value) : t('chip.ui.select_placeholder');
+    o.selected = value !== '' && value === current;
+    el.appendChild(o);
+  }
+  return el;
 }
 
 /** The trailing "auto: …" on an add-list row, or null when the build picks nothing. */

@@ -52,6 +52,14 @@ pub struct TermKind {
     /// fields this kind lists that declare one.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub roles: crate::fields::FieldLabels,
+    /// Field → the values its `[fields.<field>] of` publishes, for the fields
+    /// this kind lists that declare one. Read through [`Self::published`].
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub values: crate::fields::FieldValues,
+    /// The site language, which picks the label of a value in `values` for
+    /// the default edition. Empty when `values` is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lang: String,
 }
 
 /// The three on/off switches of a `[terms.<kind>]` table.
@@ -118,12 +126,30 @@ impl TermKind {
         scope(if self.is_place { "" } else { edition }, &self.key)
     }
 
-    /// The `sort` list as the order of the kind's root, matched the way a
+    /// The order of the kind's root: the `sort` list, else the values its
+    /// fields publish with `of` as the file writes them. Matched the way a
     /// folder's own `sort:` list is: by each term page's address leaf.
     pub fn root_order(&self, edition: &str) -> Option<crate::sort::ResolvedSort> {
-        let leaf = |name: &String| self.key_in(edition, name).rsplit('/').next().unwrap_or_default().to_string();
-        (!self.sort.is_empty())
-            .then(|| crate::sort::ResolvedSort::with_list(crate::sort::SortAxis::Title, self.sort.iter().map(leaf).collect()))
+        let leaf = |name: &str| self.key_in(edition, name).rsplit('/').next().unwrap_or_default().to_string();
+        let names: Vec<&str> = if self.sort.is_empty() {
+            self.fields.iter().filter_map(|f| self.values.get(f)).flatten().map(|c| c.value.as_str()).collect()
+        } else {
+            self.sort.iter().map(String::as_str).collect()
+        };
+        (!names.is_empty()).then(|| crate::sort::ResolvedSort::with_list(crate::sort::SortAxis::Title, names.into_iter().map(leaf).collect()))
+    }
+
+    /// When `field` publishes its values with `of`: the label in `edition`'s
+    /// language of the value `name` is (matched by term key, so case does not
+    /// count), or `Err` listing the values when it is none of them.
+    pub fn published(&self, field: &str, edition: &str, name: &str) -> Option<Result<&str, String>> {
+        let values = self.values.get(field)?;
+        let key = self.key_in(edition, name);
+        let lang = if edition.is_empty() { &self.lang } else { edition };
+        Some(match values.iter().find(|c| self.key_in(edition, &c.value) == key) {
+            Some(choice) => Ok(choice.label_for(lang)),
+            None => Err(values.iter().map(|c| c.value.as_str()).collect::<Vec<_>>().join(", ")),
+        })
     }
 
     /// A built-in kind as config would make it, for a map written before
@@ -142,6 +168,8 @@ impl TermKind {
             slugs: Default::default(),
             cards: false,
             roles: Default::default(),
+            values: Default::default(),
+            lang: String::new(),
         }
     }
 }
@@ -173,6 +201,11 @@ fn kind_title(key: &str, titles: &[(String, String)], lang: &str) -> String {
     crate::fields::name_label(key)
 }
 
+/// Name list → the values it publishes with `of`, across `kinds`.
+pub fn published_values(kinds: &[TermKind]) -> crate::fields::FieldValues {
+    kinds.iter().flat_map(|kind| kind.values.clone()).collect()
+}
+
 /// The kinds table term derivation reads, with the problems found on the way.
 ///
 /// A name [`super::config::name_list_refusal`] refuses is dropped with a
@@ -185,6 +218,7 @@ pub fn resolve_kinds(
     raw_kinds: &[RawKind],
     site_lang: &str,
     field_labels: &crate::fields::FieldLabels,
+    field_values: &crate::fields::FieldValues,
 ) -> (Vec<TermKind>, Vec<String>) {
     let (filtered, mut warnings) = filter_fields(raw_kinds);
     let is_builtin = |key: &str| key == AUTHOR_NS || key == TAGS_NS;
@@ -219,7 +253,9 @@ pub fn resolve_kinds(
             // Ignored, not an error, on a kind with nothing for it to turn off.
             let explorer = is_place.then_some(kind.explorer).flatten();
             let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
-            TermKind { sort: kind.sort, roles, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
+            let values: crate::fields::FieldValues = fields.iter().filter_map(|f| Some((f.clone(), field_values.get(f)?.clone()))).collect();
+            let lang = if values.is_empty() { String::new() } else { site_lang.to_string() };
+            TermKind { sort: kind.sort, roles, values, lang, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
         })
         .collect();
     (kinds, warnings)

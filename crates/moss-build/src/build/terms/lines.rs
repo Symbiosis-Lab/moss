@@ -40,7 +40,7 @@ mod tests {
     }
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
-        TermKind { sort: Vec::new(), roles: Default::default(),
+        TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
             cards: false,
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),

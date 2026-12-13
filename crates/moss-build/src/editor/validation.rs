@@ -13,17 +13,21 @@ pub use moss_core::validation::EditorDiagnostic;
 #[derive(Debug, Default)]
 pub struct SiteDeclarations {
     pub name_lists: Vec<String>,
+    /// The values a name list publishes with `of`.
+    pub name_values: moss_core::fields::FieldValues,
     pub fields: Vec<(String, moss_core::schema::FieldDefinition)>,
 }
 
 impl SiteDeclarations {
     pub fn read(root: &std::path::Path) -> Self {
-        match crate::build::site_config::read_project_config(&root.to_string_lossy()) {
-            Ok(cfg) => Self {
-                name_lists: crate::build::terms::declared_name_list_fields(&cfg),
-                fields: cfg.field_decls().0.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect(),
-            },
-            Err(_) => Self::default(),
+        crate::build::site_config::read_project_config(&root.to_string_lossy()).map_or_else(|_| Self::default(), |cfg| Self::from_config(&cfg))
+    }
+
+    pub fn from_config(cfg: &crate::config::ConfigFile) -> Self {
+        Self {
+            name_lists: crate::build::terms::declared_name_list_fields(cfg),
+            name_values: cfg.field_labels(&cfg.terms_kinds()).1,
+            fields: cfg.field_decls().0.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect(),
         }
     }
 }
@@ -50,7 +54,7 @@ pub fn compose_schema(
         .collect();
     let plan = crate::plugins::contributions::listing_style::listing_style_plan(plugins);
     let styles: Vec<String> = plan.ids().map(str::to_string).collect();
-    let (schema, ignored) = moss_core::schema::compose_schema(&declared.name_lists, &declared.fields, &contributions, &styles);
+    let (schema, ignored) = moss_core::schema::compose_schema(&declared.name_lists, &declared.name_values, &declared.fields, &contributions, &styles);
     for message in ignored {
         log::warn!("{message}");
     }
@@ -202,6 +206,19 @@ mod url_collision_tests {
         let dir = vault_with_collision();
         let outside = std::path::Path::new("/somewhere/else/散文組.md");
         assert!(super::url_collision_diagnostic(dir.path(), outside).is_empty());
+    }
+
+    #[test]
+    fn a_name_list_with_of_is_a_menu_of_its_values_with_their_labels() {
+        let cfg = crate::config::ConfigFile::parse(
+            "[terms.stages]\nfields = [\"stage\"]\n\n[fields.stage]\nof = { Open = { en = \"Open for entries\", de = \"Offen\" }, Announced = \"Announced\" }\n",
+        )
+        .unwrap();
+        let schema = super::compose_schema(&[], &super::SiteDeclarations::from_config(&cfg));
+        let stage = &schema.frontmatter.fields["stage"];
+        assert_eq!(stage.enum_values.as_deref(), Some(&["Open".to_string(), "Announced".to_string()][..]));
+        let open = &stage.enum_labels.as_ref().expect("each value carries its labels")["Open"];
+        assert_eq!(open.get("de").map(String::as_str), Some("Offen"));
     }
 
     #[test]

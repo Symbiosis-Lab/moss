@@ -18,7 +18,7 @@ import { t, chipDetail, fieldHint, formatDate, onLocaleChange, type UiStringMap 
 import { sourceAssetUrl } from './source-asset-url';
 import { browseButton, canBrowse } from './asset-picker/browse-button';
 import { deepEqual as chipValuesEqual } from './document-history';
-import { appliesHere, autoHint, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
+import { appliesHere, autoHint, choiceMenu, choiceText, fieldLabel, NO_PAGE_FACTS } from './field-applies';
 import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
@@ -250,22 +250,7 @@ const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
     parse: (raw) => raw || null,
   },
   'select': {
-    build: (def, v) => {
-      const el = document.createElement('select');
-      const empty = document.createElement('option');
-      empty.value = '';
-      empty.textContent = t('chip.ui.select_placeholder');
-      el.appendChild(empty);
-      const cur = String(v ?? '');
-      for (const opt of def?.enum_values ?? []) {
-        const o = document.createElement('option');
-        o.value = opt;
-        o.textContent = choiceText(def, opt);
-        if (opt === cur) o.selected = true;
-        el.appendChild(o);
-      }
-      return el;
-    },
+    build: (def, v) => choiceMenu(def, def?.enum_values ?? [], String(v ?? '')),
     event: 'change',
     parse: (raw) => raw || null,
   },
@@ -1843,12 +1828,21 @@ export class ChipBar {
       this.repaintChipValue(key);
     };
 
+    // A name list that publishes its values with `of` is picked from a menu of
+    // the values not yet given, each by its label, as a choice is.
+    const published = def?.enum_values?.length ? def.enum_values : null;
+    const menu = published ? document.createElement('select') : null;
+    const renderMenu = () => {
+      if (menu && published) menu.replaceChildren(...choiceMenu(def, published.filter((v) => !tagArr.includes(v))).options);
+    };
+
     const renderTags = () => {
       td.innerHTML = '';
+      renderMenu();
       tagArr.forEach((t, i) => {
         const tag = document.createElement('span');
         tag.className = 'pop-tag';
-        tag.textContent = t;
+        tag.textContent = choiceText(def, t);
         tag.addEventListener('click', (e) => {
           this.followTermChip(e, key, t);
         });
@@ -1867,6 +1861,17 @@ export class ChipBar {
     };
     renderTags();
     p.appendChild(td);
+
+    if (menu) {
+      menu.addEventListener('change', () => {
+        if (!menu.value) return;
+        tagArr.push(menu.value);
+        writeNames();
+        renderTags();
+      });
+      p.appendChild(menu);
+      return;
+    }
 
     const inp = document.createElement('input');
     inp.className = 'pop-input';

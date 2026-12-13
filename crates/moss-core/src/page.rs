@@ -118,7 +118,7 @@ impl SiteBundle {
             let plugins: Vec<_> = self.plugins.iter()
                 .map(|p| crate::schema::PluginSchema { name: &p.name, fields: Some(&p.fields) })
                 .collect();
-            crate::schema::compose_schema(&self.declared_name_lists, &definitions, &plugins, &self.listing_styles).0
+            crate::schema::compose_schema(&self.declared_name_lists, &crate::terms::kinds::published_values(&self.terms), &definitions, &plugins, &self.listing_styles).0
         });
         let blocks = block_names::BlockNames::from_contributions(self.plugins.iter().flat_map(|p| {
             p.blocks.iter().map(|short| (p.name.as_str(), short.as_str()))

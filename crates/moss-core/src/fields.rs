@@ -122,6 +122,9 @@ impl FieldDecl {
 /// Field name → its declared `label` as `(language tag, label)` pairs.
 pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
 
+/// Name list → the values its `[fields.<name>] of` publishes, in the order the file writes them.
+pub type FieldValues = std::collections::BTreeMap<String, Vec<Choice>>;
+
 /// The declared fields a reader sees: placed on the page, drawn on cards, or drawn by a placed group.
 pub fn shown(decls: &[FieldDecl]) -> std::collections::BTreeSet<&str> {
     let placed = decls.iter().filter(|decl| decl.place.is_some() || decl.card.is_some());

@@ -373,6 +373,7 @@ pub struct PluginSchema<'a> {
 /// Returns the schema and one message per ignored redefinition.
 pub fn compose_schema(
     declared_name_lists: &[String],
+    name_values: &crate::fields::FieldValues,
     declared_fields: &[(String, FieldDefinition)],
     plugins: &[PluginSchema<'_>],
     listing_styles: &[String],
@@ -382,7 +383,11 @@ pub fn compose_schema(
     let fields = &mut schema.frontmatter.fields;
     if let Some(author) = fields.get("author").cloned() {
         for name in declared_name_lists {
-            fields.entry(name.clone()).or_insert_with(|| author.clone());
+            let mut list = author.clone();
+            if let Some(values) = name_values.get(name) {
+                (list.enum_values, list.enum_labels) = choice_enums(values);
+            }
+            fields.entry(name.clone()).or_insert(list);
         }
     }
     // A site's own declaration comes before any plugin's, and never replaces a built-in redeclared only for its place.
@@ -410,6 +415,16 @@ pub fn compose_schema(
     (schema, ignored)
 }
 
+/// The values an editor offers as a menu, and each one's labels by language.
+type ChoiceEnums = (Option<Vec<String>>, Option<BTreeMap<String, BTreeMap<String, String>>>);
+
+fn choice_enums(choices: &[crate::fields::Choice]) -> ChoiceEnums {
+    (
+        Some(choices.iter().map(|c| c.value.clone()).collect()),
+        Some(choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
+    )
+}
+
 impl crate::fields::FieldDecl {
     /// What an editor offers for this declaration, on the widgets moss already has; `None` for a group, which holds no value.
     pub fn definition(&self) -> Option<FieldDefinition> {
@@ -423,14 +438,15 @@ impl crate::fields::FieldDecl {
             FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
             FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
         };
+        let (enum_values, enum_labels) = if self.kind == FieldKind::Choice { choice_enums(&self.choices) } else { (None, None) };
         Some(FieldDefinition {
             field_type,
             widget: Some(widget),
             required: false,
             default: None,
             format,
-            enum_values: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| c.value.clone()).collect()),
-            enum_labels: (self.kind == FieldKind::Choice).then(|| self.choices.iter().map(|c| (c.value.clone(), c.labels.iter().cloned().collect())).collect()),
+            enum_values,
+            enum_labels,
             items: None,
             one_of: None,
             description: None,
@@ -465,7 +481,7 @@ mod tests {
         title.description = Some("plugin title".into());
         let fields = HashMap::from([("stars_given".to_string(), title.clone()), ("title".to_string(), title)]);
         let plugins = [PluginSchema { name: "stars", fields: Some(&fields) }];
-        let (schema, ignored) = compose_schema(&["conductor".into()], &[], &plugins, &["board".into()]);
+        let (schema, ignored) = compose_schema(&["conductor".into()], &Default::default(), &[], &plugins, &["board".into()]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["stars_given"].source.as_deref(), Some("stars"));
         assert_ne!(fm["title"].description.as_deref(), Some("plugin title"));
@@ -485,7 +501,7 @@ mod tests {
             FieldDecl { name: "credits".into(), kind: FieldKind::Group, ..Default::default() },
         ];
         let decls: Vec<_> = decls.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect();
-        let (schema, _) = compose_schema(&[], &decls, &[], &[]);
+        let (schema, _) = compose_schema(&[], &Default::default(), &decls, &[], &[]);
         let fm = &schema.frontmatter.fields;
         assert_eq!(fm["venue"].widget, Some(Widget::WikilinkPicker));
         assert_eq!(fm["venue"].label.as_deref(), Some("Venue"));

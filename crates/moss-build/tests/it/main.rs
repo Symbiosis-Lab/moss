@@ -77,6 +77,7 @@ mod country_map_contrast_test;
 mod country_map_search_test;
 mod cross_edition_listing_test;
 mod declared_name_list_test;
+mod name_list_of_test;
 mod derived_embed_test;
 mod dragged_embed_test;
 mod edit_build_problems_test;

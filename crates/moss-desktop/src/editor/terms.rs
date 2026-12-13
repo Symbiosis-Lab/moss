@@ -124,7 +124,7 @@ mod tests {
             line: None,
             slugs: Default::default(),
             cards: false,
-            roles: Default::default(),
+            roles: Default::default(), values: Default::default(), lang: String::new(),
         }
     }
 

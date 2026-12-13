@@ -542,7 +542,7 @@ fn a_name_list_a_kind_reads_takes_only_a_label_and_its_label_becomes_the_role() 
     let config = ConfigFile::parse(&format!("{kinds}\n[fields.foerderer]\nlabel = {{ de = \"Gefördert von\" }}\n")).unwrap();
     let (decls, problems) = config.field_decls();
     assert!(problems.is_empty() && decls.is_empty(), "a type-less name list is no field declaration and no problem: {decls:?} {problems:?}");
-    let (labels, _) = config.field_labels(&config.terms_kinds());
+    let (labels, _, _) = config.field_labels(&config.terms_kinds());
     assert_eq!(labels["foerderer"], vec![("de".to_string(), "Gefördert von".to_string())]);
 
     let unlisted = ConfigFile::parse(&format!("{kinds}\n[fields.foerderr]\nlabel = \"x\"\n")).unwrap();
@@ -575,7 +575,7 @@ fn one_fields_table_reads_the_same_through_the_build_and_the_bundle() {
     let (mut built, built_problems) = ConfigFile::parse(text).unwrap().field_decls();
     let (config, _) = moss_core::page::site_config::parse_config(text);
     let kinds = config.terms_kinds();
-    let (labels, mut bundled_problems) = config.field_labels(&kinds);
+    let (labels, _, mut bundled_problems) = config.field_labels(&kinds);
     let (mut bundled, more) = config.field_decls(&kinds, &labels);
     bundled_problems.extend(more);
     built.sort_by(|a, b| a.name.cmp(&b.name));

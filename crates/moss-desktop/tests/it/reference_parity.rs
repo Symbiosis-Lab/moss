@@ -582,7 +582,7 @@ fn term_links_classify_as_the_build_deploys() {
             line: None,
             slugs: Default::default(),
             cards: false,
-            roles: Default::default(),
+            roles: Default::default(), values: Default::default(), lang: String::new(),
         })
         .collect();
     let terms = moss::build::terms::derive_terms(&mut docs, kinds);

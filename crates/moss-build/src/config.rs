@@ -348,7 +348,7 @@ impl ConfigFile {
     }
 
     /// The `[fields.<name>] label`s core reads, and their problems.
-    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, Vec<String>) {
+    pub fn field_labels(&self, raw_kinds: &[moss_core::terms::config::RawKind]) -> (moss_core::fields::FieldLabels, moss_core::fields::FieldValues, Vec<String>) {
         self.core.field_labels(raw_kinds)
     }
 
@@ -405,7 +405,7 @@ impl ConfigFile {
     /// declarations are kept.
     pub fn field_decls(&self) -> (Vec<moss_core::fields::FieldDecl>, Vec<String>) {
         let kinds = self.core.terms_kinds();
-        let (labels, mut problems) = self.core.field_labels(&kinds);
+        let (labels, _, mut problems) = self.core.field_labels(&kinds);
         let (decls, more) = self.core.field_decls(&kinds, &labels);
         problems.extend(more);
         (decls, problems)

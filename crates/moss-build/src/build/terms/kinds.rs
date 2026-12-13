@@ -21,8 +21,8 @@ pub fn declared_name_list_fields(cfg: &crate::config::ConfigFile) -> Vec<String>
 pub fn term_kinds(cfg: &crate::config::ConfigFile, site_lang: &str) -> Vec<TermKind> {
     let raw_kinds = cfg.terms_kinds();
     // `field_decls` reports these with the rest of `[fields]`.
-    let (field_labels, _) = cfg.field_labels(&raw_kinds);
-    let (kinds, warnings) = moss_core::terms::kinds::resolve_kinds(&raw_kinds, site_lang, &field_labels);
+    let (field_labels, field_values, _) = cfg.field_labels(&raw_kinds);
+    let (kinds, warnings) = moss_core::terms::kinds::resolve_kinds(&raw_kinds, site_lang, &field_labels, &field_values);
     for warning in warnings {
         crate::build::cli_output::log_warn_problem!("{warning}");
     }

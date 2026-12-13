@@ -1191,7 +1191,7 @@ mod tests {
         )
         .unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(),
+        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
             cards: false,
             key: "places".to_string(),
             fields: vec!["location".to_string()],

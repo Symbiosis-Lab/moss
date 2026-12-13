@@ -1009,7 +1009,7 @@ fn article_map_persists_kinds_and_fields_with_members() {
     // re-deriving anything.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
+    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
         cards: false,
         key: "people".to_string(),
         fields: vec![
@@ -1047,7 +1047,7 @@ fn article_map_omits_a_term_no_field_claims_a_member_for() {
     // its fallback-to-`fields[0]` branch agree.
     use crate::build::terms::{derive_terms, TermKind};
 
-    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(),
+    let kinds = vec![TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
         cards: false,
         key: "people".to_string(),
         fields: vec!["author".to_string(), "editor".to_string()],
