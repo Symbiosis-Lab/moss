@@ -571,13 +571,11 @@ mod tests {
     /// "jury"]`, with one person reached only through `jury:`.
     fn declared_people_map() -> ArticleMap {
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-            cards: false,
+        m.kinds = vec![crate::build::terms::TermKind {
             key: "people".into(),
             fields: vec!["author".into(), "editor".into(), "jury".into()],
             title: "People".into(),
-            titles: Vec::new(), counts: Vec::new(),
-            is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         }];
         m.terms.insert("people/kane".into(), TermSite { display: "Kane".into(), claimed_by: None, parent: None });
         m.generated = vec!["people/".into(), "people/kane/".into()];
@@ -622,12 +620,10 @@ mod tests {
         let dir = root();
         std::fs::create_dir(dir.path().join("authors")).unwrap();
         let mut m = ArticleMap::default();
-        m.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-            cards: false,
+        m.kinds = vec![crate::build::terms::TermKind {
             key: "authors".into(),
-            fields: Vec::new(),
             title: "作者".into(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false, parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         }];
         m.generated = vec!["authors/".into()];
         let t = takeover_for(&m, dir.path(), "s", "authors/", Language::ZhHant).unwrap();

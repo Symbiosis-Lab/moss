@@ -3,7 +3,7 @@ use super::config::{filter_fields, RawKind};
 use super::{AUTHOR_NS, TAGS_NS};
 
 /// One term kind: a URL namespace fed by one or more name-list schema fields.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct TermKind {
     /// URL namespace / pseudo-folder prefix: `"authors"`, `"tags"`, `"people"`.
     pub key: String,
@@ -155,21 +155,11 @@ impl TermKind {
     /// A built-in kind as config would make it, for a map written before
     /// kinds were recorded.
     pub fn builtin(key: &str, field: &str, site_lang: &str) -> TermKind {
-        TermKind { sort: Vec::new(),
+        TermKind {
             key: key.to_string(),
             fields: vec![field.to_string()],
             title: kind_title(key, &[], site_lang),
-            titles: Vec::new(),
-            counts: Vec::new(),
-            is_place: false,
-            parents: Default::default(),
-            explorer: None,
-            line: None,
-            slugs: Default::default(),
-            cards: false,
-            roles: Default::default(),
-            values: Default::default(),
-            lang: String::new(),
+            ..Default::default()
         }
     }
 }
@@ -255,7 +245,7 @@ pub fn resolve_kinds(
             let roles = fields.iter().filter_map(|f| Some((f.clone(), field_labels.get(f)?.clone()))).collect();
             let values: crate::fields::FieldValues = fields.iter().filter_map(|f| Some((f.clone(), field_values.get(f)?.clone()))).collect();
             let lang = if values.is_empty() { String::new() } else { site_lang.to_string() };
-            TermKind { sort: kind.sort, roles, values, lang, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, parents: Default::default(), explorer, line: kind.line, slugs: Default::default(), cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards) }
+            TermKind { sort: kind.sort, roles, values, lang, key: kind.key, fields, title, titles: kind.titles, counts: kind.counts, is_place, explorer, line: kind.line, cards: kind.cards.unwrap_or(TermKind::default_flags(is_place).cards), ..Default::default() }
         })
         .collect();
     (kinds, warnings)

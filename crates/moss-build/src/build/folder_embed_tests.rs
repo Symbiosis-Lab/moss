@@ -2808,13 +2808,12 @@ fn a_caption_with_marker_breaking_characters_reaches_the_page_intact() {
 /// resulting docs through the exact chain a body embed takes.
 #[test]
 fn pseudo_folder_place_embed_lists_its_derived_members() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![
         make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01")),
@@ -2839,13 +2838,12 @@ fn pseudo_folder_place_embed_lists_its_derived_members() {
 
 #[test]
 fn place_map_embed_emits_svg_with_placement_and_caption() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+        is_place: true,
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto.html", "Kyoto", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];
@@ -2878,14 +2876,13 @@ fn place_map_embed_emits_svg_with_placement_and_caption() {
 /// still needs a listing of every doc that names it, transitively.
 #[test]
 fn pseudo_folder_rollup_ancestor_embed_lists_its_descendants() {
-    let kind = crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-        cards: false,
+    let kind = crate::build::terms::TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
+        is_place: true,
         parents: [("places/kyoto".to_string(), "Japan".to_string())].into_iter().collect(),
-        explorer: None, line: None, slugs: Default::default(),
+        ..Default::default()
     };
     let mut docs = vec![make_doc("travel/kyoto-temple.html", "Kyoto Temple", Some("2025-01-01"))];
     docs[0].location = vec!["Kyoto".to_string()];

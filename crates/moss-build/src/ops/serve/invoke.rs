@@ -258,13 +258,11 @@ mod tests {
         std::fs::create_dir_all(MossPaths::new(dir.path()).build_dir()).expect("build.nosync");
 
         let mut map = crate::build::scan::article_map::ArticleMap::new();
-        map.kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-            cards: false,
+        map.kinds = vec![crate::build::terms::TermKind {
             key: "people".to_string(),
             fields: vec!["author".to_string()],
             title: "People".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: false,
-            parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            ..Default::default()
         }];
         map.terms.insert(
             "people/sorrel".to_string(),

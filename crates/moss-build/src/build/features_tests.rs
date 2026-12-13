@@ -2190,14 +2190,13 @@ fn site_config_with_kinds(kinds: Vec<TermKind>) -> SiteConfig {
 }
 
 fn place_kind(explorer: Option<bool>) -> TermKind {
-    TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-        cards: false,
+    TermKind {
         key: "places".to_string(),
         fields: vec!["location".to_string()],
         title: "Places".to_string(),
-        titles: Vec::new(), counts: Vec::new(), is_place: true,
-        parents: Default::default(),
-        explorer, line: None, slugs: Default::default(),
+        is_place: true,
+        explorer,
+        ..Default::default()
     }
 }
 

@@ -676,15 +676,11 @@ fn an_edit_moves_only_the_term_group_of_its_own_edition() {
     ];
     docs[0].author = vec!["Ada".into()];
     docs[1].author = vec!["Ada".into()];
-    let kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-        cards: false,
+    let kinds = vec![crate::build::terms::TermKind {
         key: "authors".into(),
         fields: vec!["author".into()],
         title: "Authors".into(),
-        titles: Vec::new(), counts: Vec::new(), is_place: false,
-        parents: Default::default(),
-        explorer: None,
-        line: None, slugs: Default::default(),
+        ..Default::default()
     }];
     crate::build::terms::derive_terms(&mut docs, kinds);
     let (en, de) = (key("authors/ada"), GroupKey { edition: "de".into(), ..key("de/authors/ada") });

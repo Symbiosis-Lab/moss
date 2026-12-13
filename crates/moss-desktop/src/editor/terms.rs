@@ -112,19 +112,10 @@ mod tests {
 
     fn kind(key: &str, fields: &[&str]) -> TermKind {
         TermKind {
-            sort: Vec::new(),
             key: key.to_string(),
             fields: fields.iter().map(|f| f.to_string()).collect(),
             title: key.to_string(),
-            titles: vec![],
-            counts: Vec::new(),
-            is_place: false,
-            parents: Default::default(),
-            explorer: None,
-            line: None,
-            slugs: Default::default(),
-            cards: false,
-            roles: Default::default(), values: Default::default(), lang: String::new(),
+            ..Default::default()
         }
     }
 

@@ -573,16 +573,7 @@ fn term_links_classify_as_the_build_deploys() {
             key: (*ns).to_string(),
             fields: vec![(*field).to_string()],
             title: (*ns).to_string(),
-            titles: vec![],
-            counts: Vec::new(),
-            sort: Vec::new(),
-            is_place: false,
-            parents: Default::default(),
-            explorer: None,
-            line: None,
-            slugs: Default::default(),
-            cards: false,
-            roles: Default::default(), values: Default::default(), lang: String::new(),
+            ..Default::default()
         })
         .collect();
     let terms = moss::build::terms::derive_terms(&mut docs, kinds);

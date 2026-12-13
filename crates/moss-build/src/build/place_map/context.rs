@@ -1191,13 +1191,12 @@ mod tests {
         )
         .unwrap();
         let gaz = crate::vault::places::parse_gazetteer(&table);
-        let mut kinds = vec![crate::build::terms::TermKind { sort: Vec::new(), roles: Default::default(), values: Default::default(), lang: String::new(),
-            cards: false,
+        let mut kinds = vec![crate::build::terms::TermKind {
             key: "places".to_string(),
             fields: vec!["location".to_string()],
             title: "Places".to_string(),
-            titles: Vec::new(), counts: Vec::new(), is_place: true,
-            parents: Default::default(), explorer: None, line: None, slugs: Default::default(),
+            is_place: true,
+            ..Default::default()
         }];
         crate::build::terms::places::attach_parents(&mut kinds, &gaz);
         let maps = PlaceMapContext::new(super::super::embedded().unwrap());
