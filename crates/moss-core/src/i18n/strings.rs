@@ -128,6 +128,9 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // `[site] header = "nav"` masthead: the link list's leading item,
         // replacing the brand link that mode drops.
         "nav_home" => ["Home", "Startseite", "首页", "首頁"],
+        // The forwarding page a moved address serves: its title and its sentence.
+        "redirect_title" => ["Redirecting…", "Weiterleitung…", "正在跳转…", "正在跳轉…"],
+        "redirect_moved_to" => ["This page has moved to", "Diese Seite ist umgezogen nach", "此页面已移至", "此頁面已移至"],
         // Skip link (WCAG 2.4.1): the first focusable element on
         // every page, visually hidden until it receives keyboard focus, and
         // jumping straight to <main id="main-content"> — see shell.html and

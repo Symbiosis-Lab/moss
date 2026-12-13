@@ -97,6 +97,17 @@ fn a_recorded_rename_still_gets_its_stub() {
 }
 
 /// The recorded history may aim at a section of the new page.
+/// A stub speaks the site's language: its title, its sentence and its `<html lang>`.
+#[test]
+fn a_stub_on_a_german_site_is_in_german() {
+    let cfg = "schema_version = 6\n\n[site]\nlang = \"de\"\n\n[redirects]\n\"old-about/\" = \"about/\"\n";
+    let b = build(&[ABOUT, (".moss/config.toml", cfg)]);
+    let stub = b.read("old-about/index.html");
+    assert!(stub.contains("<html lang=\"de\">"), "{stub}");
+    assert!(stub.contains("<title>Weiterleitung…</title>"), "{stub}");
+    assert!(stub.contains("Diese Seite ist umgezogen nach"), "{stub}");
+}
+
 #[test]
 fn a_target_fragment_survives_into_the_stub() {
     let b = build(&[ABOUT, (".moss/redirects.json", r##"{"old-team/": "about/#team"}"##)]);

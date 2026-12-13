@@ -420,7 +420,7 @@ fn a_redirect_stub_is_not_indexed() {
     let dir = tempfile::tempdir().unwrap();
     write_bilingual_site(dir.path());
     std::fs::create_dir_all(dir.path().join("old-name")).unwrap();
-    let stub = crate::build::feeds::redirects::generate_redirect_html("/new-name/");
+    let stub = crate::build::feeds::redirects::generate_redirect_html("/new-name/", crate::i18n::Language::En);
     std::fs::write(dir.path().join("old-name/index.html"), stub).unwrap();
     let _serialize = lock_index_counter();
     clear_segment_cache();

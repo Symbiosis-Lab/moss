@@ -17,6 +17,7 @@
 use crate::build::assets::paths::compute_binary_hash;
 use crate::build::manifest::live_baseline::{self, Baseline, LiveBaseline, Unreadable};
 use crate::build::scan::article_map::ArticleMap;
+use crate::i18n::{t, Language};
 #[cfg(test)]
 use crate::types::content::file_entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -158,22 +159,35 @@ pub fn resolve_chains(history: &BTreeMap<String, String>) -> BTreeMap<String, St
     history.keys().filter_map(follow).collect()
 }
 
-/// How every redirect stub begins, so [`is_redirect_stub`] can tell one from a page.
-const STUB_HEAD: &str = "<!DOCTYPE html>\n<html><head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\"";
+/// How every redirect stub begins. Its `<html>` tag then carries the site's
+/// `lang`, so the head is not one fixed string: [`is_redirect_stub`] reads the
+/// refresh on the fourth line instead.
+const STUB_TOP: &str = "<!DOCTYPE html>\n<html";
 
-/// Whether built HTML is a redirect stub this module wrote.
+/// Whether built HTML is a redirect stub this module wrote. A page's own head
+/// is indented, so a stub's unindented refresh line on line four tells them apart.
 pub fn is_redirect_stub(html: &str) -> bool {
-    html.starts_with(STUB_HEAD)
+    html.starts_with(STUB_TOP) && html.lines().nth(3).is_some_and(|line| line.starts_with("<meta http-equiv=\"refresh\""))
 }
 
-/// Generate an HTML redirect page for the given target URL.
+/// The language a stub it writes speaks: the site's `[site] lang`, English when
+/// the config has none or cannot be read (its own errors are reported elsewhere).
+pub(crate) fn site_language(paths: &crate::moss_paths::MossPaths) -> Language {
+    let project = paths.project_root().to_string_lossy();
+    crate::build::site_config::read_project_config(&project)
+        .ok()
+        .and_then(|config| config.site_lang().map(Language::from_bcp47_lenient))
+        .unwrap_or_default()
+}
+
+/// Generate an HTML redirect page for the given target URL, in `lang`.
 ///
 /// An immediate `<meta http-equiv="refresh">`, a `<link rel="canonical">`
 /// naming the target and a fallback anchor link, the form static generators
 /// share for an alias page. It also says `noindex`: a stub never wants to be
 /// found by search, its target does, under its own address (and an unlisted
 /// page's old address is as secret as its new one).
-pub fn generate_redirect_html(target_url: &str) -> String {
+pub fn generate_redirect_html(target_url: &str, lang: Language) -> String {
     // Ensure absolute path (pretty URLs from article-map don't have leading /);
     // an external https URL is already absolute.
     let absolute = if target_url.starts_with('/') || target_url.starts_with("https://") {
@@ -185,13 +199,17 @@ pub fn generate_redirect_html(target_url: &str) -> String {
     // here, at the one place a stub is written, so no source can break out of
     // the attribute or the link text.
     let absolute = crate::build::page::meta::escape_html_attr(&absolute);
+    let (title, moved_to) = (t(lang, "redirect_title"), t(lang, "redirect_moved_to"));
+    let tag = lang.as_bcp47_attr();
     format!(
-        r#"{STUB_HEAD} content="0; url={absolute}">
+        r#"{STUB_TOP} lang="{tag}"><head>
+<meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url={absolute}">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="{absolute}">
-<title>Redirecting...</title>
+<title>{title}</title>
 </head><body>
-<p>This page has moved to <a href="{absolute}">{absolute}</a>.</p>
+<p>{moved_to} <a href="{absolute}">{absolute}</a>.</p>
 </body></html>"#
     )
 }
@@ -367,7 +385,7 @@ pub fn emit_redirect_table(
     let pages: HashSet<String> = pending.source_to_output().values().cloned().collect();
     for p in planned.iter().filter(|p| p.form == Form::Stub) {
         let sp = p.from.served_path();
-        let html = generate_redirect_html(&p.to.href());
+        let html = generate_redirect_html(&p.to.href(), site_language(paths));
         if sp.as_str().ends_with(".html") {
             pending.register_unwritten_page(sp, html);
         } else {
@@ -933,31 +951,42 @@ mod tests {
 
     #[test]
     fn generate_redirect_html_contains_meta_refresh() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"content="0; url=/posts/new-article/""#));
     }
 
     #[test]
     fn generate_redirect_html_contains_canonical() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"<link rel="canonical" href="/posts/new-article/">"#));
     }
 
     #[test]
     fn generate_redirect_html_contains_fallback_anchor() {
-        let html = generate_redirect_html("posts/new-article/");
+        let html = generate_redirect_html("posts/new-article/", Language::En);
         assert!(html.contains(r#"<a href="/posts/new-article/">/posts/new-article/</a>"#));
     }
 
     #[test]
     fn generate_redirect_html_has_doctype() {
-        let html = generate_redirect_html("somewhere/");
+        let html = generate_redirect_html("somewhere/", Language::En);
         assert!(html.starts_with("<!DOCTYPE html>"));
+    }
+
+    // A page's head is indented, and a stub's refresh sits unindented on line four:
+    // this is what keeps the search index from dropping every page.
+    #[test]
+    fn is_redirect_stub_tells_stubs_from_pages() {
+        assert!(is_redirect_stub(&generate_redirect_html("x/", Language::De)));
+        let old_stub = "<!DOCTYPE html>\n<html><head>\n<meta charset=\"utf-8\">\n<meta http-equiv=\"refresh\" content=\"0; url=/x/\">\n";
+        assert!(is_redirect_stub(old_stub));
+        let page = "<!DOCTYPE html>\n<html data-moss-html-version=\"1\" lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <meta http-equiv=\"refresh\" content=\"0; url=/x/\">\n";
+        assert!(!is_redirect_stub(page));
     }
 
     #[test]
     fn generate_redirect_html_already_absolute() {
-        let html = generate_redirect_html("/posts/new-article/");
+        let html = generate_redirect_html("/posts/new-article/", Language::En);
         // Should not double-prefix
         assert!(html.contains(r#"url=/posts/new-article/"#));
         assert!(!html.contains("url=//"));
@@ -1137,7 +1166,7 @@ mod tests {
         assert!(stub_file.exists(), "stub file must exist at {:?}", stub_file);
 
         // The recorded hash must match file_entry(compute_binary_hash(...)).
-        let expected_html = generate_redirect_html("new/page/");
+        let expected_html = generate_redirect_html("new/page/", Language::En);
         let expected_hash = file_entry(&compute_binary_hash(expected_html.as_bytes()));
         assert_eq!(
             sealed.files().get(stub_key).unwrap(),
