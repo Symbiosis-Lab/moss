@@ -342,12 +342,12 @@ test.describe("collage credits", () => {
   test("the arrow is drawn as text in the accent colour, not as a colour emoji, when only an emoji face has it", async ({ page }) => {
     await page.goto("/mixed/");
     // A linked tile's title in a face with no arrow, so the arrow falls to the
-    // platform's colour emoji font (a title set in that font itself draws a
-    // text glyph either way). On white with a pure red accent, a text glyph
+    // platform's colour emoji font. The probe names no emoji face itself: a colour-only
+    // face in the font list supplies the glyph in colour whatever the page asks. On white with a pure red accent, a text glyph
     // paints only white-to-red.
     const png = await page.evaluate(() => {
       document.body.insertAdjacentHTML("beforeend", `<div class="moss-grid" data-collage style="position:fixed;inset:0 auto auto 0;z-index:2147483647;display:block;inline-size:auto;background:#fff;--moss-color-accent:#f00">
-        <div class="moss-grid-card" style="container-type:normal"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72','Apple Color Emoji','Noto Color Emoji','Segoe UI Emoji'"></strong></figcaption></figure></div></div>`);
+        <div class="moss-grid-card" style="container-type:normal"><figure class="moss-image" style="margin:0"><a href="#"></a><figcaption style="position:static;opacity:1;transform:none;background:#fff"><strong id="arrow-probe" style="display:inline-block;padding:8px;font:500 40px 'Bodoni 72'"></strong></figcaption></figure></div></div>`);
     }).then(() => page.locator("#arrow-probe").screenshot());
     const { accent, coloured } = await page.evaluate(async (b64) => {
       const img = new Image();
