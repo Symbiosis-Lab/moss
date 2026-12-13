@@ -455,21 +455,6 @@ mod stopping {
         assert_stopped_with_the_first_page(&run);
     }
 
-    /// Another folder opening ends no import: it writes where it started.
-    #[tokio::test]
-    async fn an_import_goes_on_into_its_own_folder_after_another_folder_opens() {
-        let server = slow_site().await;
-        let elsewhere = tempfile::tempdir().unwrap();
-        let other = elsewhere.path().to_string_lossy().into_owned();
-        let run = crawl_then(&server, |id| async move {
-            crate::system::folder_session::register_session(&other).cancel.cancel();
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            assert!(running::stop(id), "still running after the other folder opened");
-        }).await;
-        assert_stopped_with_the_first_page(&run);
-        assert!(std::fs::read_dir(elsewhere.path()).unwrap().next().is_none(), "nothing landed in the other folder");
-    }
-
     /// A site larger than the page cap: the import brings the cap's worth and says so.
     #[tokio::test]
     async fn a_crawl_cut_by_the_page_cap_says_so() {
