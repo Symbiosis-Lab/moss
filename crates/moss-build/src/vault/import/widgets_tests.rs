@@ -480,6 +480,14 @@ fn empty_elements_of_a_page_builders_layout_family_are_not_lost_widgets() {
 }
 
 #[test]
+fn an_outermost_layout_section_holding_only_empty_modules_is_not_a_lost_widget() {
+    let main = r#"<p>Real text.</p><demo-section><demo-container><demo-row><demo-column><demo-content><div><p>&nbsp;</p></div></demo-content></demo-column></demo-row></demo-container></demo-section>"#;
+    let (md, count) = run(&page("", main));
+    assert!(count.dropped_kinds.is_empty(), "got: {:?}", count.dropped_kinds);
+    assert!(md.contains("Real text."), "{md}");
+}
+
+#[test]
 fn a_lone_empty_custom_element_beside_another_family_stays_listed() {
     let main = r#"<demo-section><p>Text.</p></demo-section><donate-widget></donate-widget><donate-widget></donate-widget>"#;
     let (_, count) = run(&page("", main));
