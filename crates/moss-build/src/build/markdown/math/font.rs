@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn probe_verify_and_cover_when_a_font_is_present() {
         let Some(font) = probe_and_verify() else {
-            eprintln!("skip: no system CJK font on this machine — CJK math degrades to source");
+            crate::skipped::skipped("no system CJK font on this machine — CJK math degrades to source");
             return;
         };
         // sha256 of the whole file: 64 lowercase hex.

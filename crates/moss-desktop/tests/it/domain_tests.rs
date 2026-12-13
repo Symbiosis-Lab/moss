@@ -1014,13 +1014,13 @@ mod seta_integration {
         Some((client, identity))
     }
 
-    /// Skip test if MOSS_SETA_URL is not set.
+    /// A named skip if MOSS_SETA_URL is not set.
     macro_rules! require_seta {
         () => {
             match setup_integration_client() {
                 Some(client) => client,
                 None => {
-                    eprintln!("Skipping test: MOSS_SETA_URL not set");
+                    crate::skipped::skipped("MOSS_SETA_URL not set");
                     return;
                 }
             }

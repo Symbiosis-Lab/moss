@@ -461,7 +461,7 @@ async fn test_seta_url_is_reachable() {
     let url = match url {
         Some(u) if !u.contains("example.com") && !u.contains("custom.") => u,
         _ => {
-            eprintln!("Skipping test_seta_url_is_reachable: MOSS_SETA_URL not set (or set to a test value)");
+            crate::skipped::skipped("MOSS_SETA_URL not set (or set to a test value)");
             return;
         }
     };

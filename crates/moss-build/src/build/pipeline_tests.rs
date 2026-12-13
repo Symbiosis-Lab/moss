@@ -7916,7 +7916,7 @@ fn a_presence_pass_that_cannot_read_its_tree_drops_nothing_and_ships_nothing() {
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read_dir(&locked_dir).is_ok() {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
         return;
     }
 

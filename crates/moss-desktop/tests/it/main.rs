@@ -98,3 +98,5 @@ mod window_invariant_test;
 mod window_label_lifecycle_test;
 mod zh_bucketing_invariant_test;
 mod layout;
+#[path = "../../../moss-build/tests/it/skipped.rs"]
+mod skipped;

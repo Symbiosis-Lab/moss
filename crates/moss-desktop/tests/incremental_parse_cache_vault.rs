@@ -15,6 +15,9 @@
 //! and cargo would otherwise run them in parallel against one process-global
 //! store.
 
+#[path = "../../moss-build/tests/it/skipped.rs"]
+mod skipped;
+
 use moss::build::BuildTrigger;
 use moss::build::parse_cache::{last_stats, reset_for_tests, ParseCacheStats};
 use std::fs;
@@ -79,7 +82,7 @@ fn report(label: &str, stats: &ParseCacheStats) {
 #[ignore = "requires MOSS_REFERENCE_VAULT (a writable scratch copy of a large vault)"]
 fn parse_cache_against_the_reference_vault() {
     let Some(root) = vault() else {
-        eprintln!("MOSS_REFERENCE_VAULT unset — skipping");
+        skipped::skipped("MOSS_REFERENCE_VAULT unset");
         return;
     };
     let root_str = root.to_string_lossy().to_string();

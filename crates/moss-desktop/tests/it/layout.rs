@@ -18,9 +18,13 @@ fn stems(dir: &PathBuf) -> BTreeSet<String> {
 fn every_file_in_tests_it_is_declared_in_main() {
     let it = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/it");
     let main = fs::read_to_string(it.join("main.rs")).unwrap();
-    let declared: BTreeSet<String> = main
-        .lines()
-        .filter_map(|l| l.strip_prefix("mod ")?.strip_suffix(';'))
+    // A `mod` under a `#[path]` line names a file kept elsewhere, not one in this directory.
+    let lines: Vec<&str> = main.lines().collect();
+    let declared: BTreeSet<String> = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i == 0 || !lines[i - 1].starts_with("#[path"))
+        .filter_map(|(_, l)| l.strip_prefix("mod ")?.strip_suffix(';'))
         .map(str::to_owned)
         .collect();
     let mut on_disk = stems(&it);

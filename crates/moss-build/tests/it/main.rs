@@ -188,6 +188,7 @@ mod site_lang_holds_test;
 mod site_logo_served_url_test;
 mod skill_package_paths_test;
 mod skipped;
+mod skips_are_named_test;
 #[cfg(target_os = "macos")]
 mod finder_alias;
 mod source_line_test;

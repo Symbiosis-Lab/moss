@@ -92,3 +92,5 @@ mod unwritten_site_exit_test;
 mod watch_during_picture_batch_test;
 #[path = "../../../moss-core/tests/it/layout.rs"]
 mod layout;
+#[path = "../../../moss-build/tests/it/skipped.rs"]
+mod skipped;

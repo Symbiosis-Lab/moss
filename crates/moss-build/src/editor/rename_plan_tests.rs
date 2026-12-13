@@ -836,7 +836,7 @@ fn a_read_only_page_midway_rolls_the_whole_rename_back() {
     let before = snapshot_tree(root);
     fs::set_permissions(root.join("a3.md"), fs::Permissions::from_mode(0o444)).unwrap();
     if fs::OpenOptions::new().write(true).open(root.join("a3.md")).is_ok() {
-        eprintln!("skipped: this user can write a read-only file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can write a read-only file (running as root), so the failure cannot be staged");
         return;
     }
 
@@ -1530,7 +1530,7 @@ fn an_unreadable_page_elsewhere_does_not_stop_a_published_address_from_following
     ]);
     fs::set_permissions(root.join("drafts/locked.md"), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read(root.join("drafts/locked.md")).is_ok() {
-        eprintln!("skipped: this user can read an unreadable file (running as root), so the failure cannot be staged");
+        crate::skipped::skipped("this user can read an unreadable file (running as root), so the failure cannot be staged");
         return;
     }
 

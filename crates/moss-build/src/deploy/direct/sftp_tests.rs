@@ -79,6 +79,7 @@ fn fingerprint(public: &Path) -> String {
 impl Sshd {
     /// Start a server whose only host key is of `host_kind`, trusting
     /// moss's key for the publisher `PUBLISHER`.
+    #[track_caller]
     fn start(host_kind: &str) -> Option<Sshd> {
         Sshd::start_with(host_kind, "", "")
     }
@@ -86,9 +87,10 @@ impl Sshd {
     /// [`Sshd::start`], also trusting the keys in the files `more_keys`
     /// names, with `sftp_args` after the SFTP server (`-d <folder>` starts
     /// sessions in a folder standing in for the home folder).
+    #[track_caller]
     pub(super) fn start_with(host_kind: &str, more_keys: &str, sftp_args: &str) -> Option<Sshd> {
         let (Some(sftp), true) = (sftp_server(), Path::new(SSHD).exists()) else {
-            eprintln!("skipped: no OpenSSH server on this system");
+            crate::skipped::skipped("no OpenSSH server on this system");
             return None;
         };
         let dir = tempfile::tempdir().unwrap();

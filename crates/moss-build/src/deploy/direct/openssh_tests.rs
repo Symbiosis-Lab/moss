@@ -8,10 +8,11 @@ use russh::keys::PublicKey;
 
 use super::*;
 
+#[track_caller]
 fn have_openssh() -> bool {
     let ok = Command::new("ssh").arg("-V").output().is_ok_and(|o| o.status.success());
     if !ok {
-        eprintln!("skipped: no OpenSSH client on this system");
+        crate::skipped::skipped("no OpenSSH client on this system");
     }
     ok
 }

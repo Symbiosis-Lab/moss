@@ -3732,7 +3732,7 @@ pub(crate) mod tests {
         std::fs::set_permissions(&videos_dir, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read_dir(&videos_dir).is_ok() {
             std::fs::set_permissions(&videos_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-            eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+            crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
             return;
         }
 

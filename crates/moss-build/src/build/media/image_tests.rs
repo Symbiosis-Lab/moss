@@ -7085,7 +7085,7 @@ fn an_unreadable_source_is_never_cached_as_not_an_image() {
     let src = h._tmp.path().join("evicted.png");
     fs::write(&src, real_png_bytes()).unwrap();
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
 
@@ -7124,7 +7124,7 @@ fn a_source_that_becomes_readable_again_converts_normally() {
     let oid = "oid_for_a_source_that_arrives";
 
     if !make_unreadable(&src) {
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     should_skip(&src, "png", 70, &cfg, &h.transforms, oid, false);
@@ -7178,7 +7178,7 @@ fn registration_over_an_unreadable_variant_reports_it_and_never_fails_it() {
     fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read_dir(&locked_dir).is_ok() {
         fs::set_permissions(&locked_dir, fs::Permissions::from_mode(0o755)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 directory (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 directory (running as root?)");
         return;
     }
 
@@ -8124,7 +8124,7 @@ async fn a_source_changed_under_a_worker_whose_hash_failed_is_encoded_by_the_nex
     fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(vault.pic()).is_ok() {
         fs::set_permissions(vault.pic(), fs::Permissions::from_mode(0o644)).unwrap();
-        eprintln!("skipped: this process can read a 0o000 file (running as root?)");
+        crate::skipped::skipped("this process can read a 0o000 file (running as root?)");
         return;
     }
     vault.dispatch(items, RewriteVault::app_services()).await;
