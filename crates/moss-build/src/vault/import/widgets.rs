@@ -30,7 +30,7 @@ use scraper::{ElementRef, Html, Node, Selector};
 use std::borrow::Cow;
 use url::Url;
 
-use super::emit::{describing_alt, image_line};
+use super::emit::image_line;
 use moss_core::resolve::embed_renderer::Sizing;
 use super::scrape::extractor::{is_chrome_element, looks_hidden, LAZY_SRC_ATTRS};
 use super::scrape::metadata::schema_email;
@@ -362,8 +362,8 @@ const EMBED_TAG: &str = "moss-embed";
 /// is written as one (see `is_paragraph_text`), a heading with a line break
 /// stays one line with `<br>` for the break, `<moss-embed data-url="…">` becomes the
 /// remote-embed wikilink on its own paragraph, with the label and size its
-/// attributes carry, an `<img>` whose alt is only a file name is written
-/// with an empty alt (see `describing_alt`), and builder residue (spacer
+/// attributes carry, an `<img>` is written by `image_line` (its alt kept as
+/// alt text, never a caption), and builder residue (spacer
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
     HtmlToMarkdown::builder()
@@ -372,10 +372,8 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
             let src = el.attrs.iter().find(|a| &*a.name.local == "src");
             match src {
-                Some(src) if !alt.trim().is_empty() && describing_alt(alt, &src.value).is_empty() => {
-                    Some(image_line(&src.value, "").into())
-                }
-                _ => handlers.fallback(el),
+                Some(src) => Some(image_line(&src.value, alt).into()),
+                None => handlers.fallback(el),
             }
         })
         .add_handler(vec!["h1", "h2", "h3", "h4", "h5", "h6"], |handlers: &dyn Handlers, el: htmd::Element| {

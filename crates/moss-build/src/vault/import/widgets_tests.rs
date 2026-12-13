@@ -241,7 +241,19 @@ fn an_image_whose_alt_is_a_file_name_is_written_without_alt() {
     );
     let md = run(&html).0;
     assert!(md.contains("![](https://site.example/img/harbour.jpg)"), "{md}");
-    assert!(md.contains("![A quay at dusk](https://site.example/img/quay.jpg)"), "{md}");
+    assert!(md.contains("![A quay at dusk|](https://site.example/img/quay.jpg)"), "{md}");
+}
+
+/// A page never shows an image's alt text, so the import keeps it as alt
+/// text only (the trailing `|`), not as a caption under the picture.
+#[test]
+fn an_images_alt_text_stays_alt_text_not_a_caption() {
+    let html = page(
+        "",
+        r#"<p>Intro text.</p><div class="smp-content"><img src="/img/mural.jpg" alt="mural painting city wall commission"></div><p>More text.</p>"#,
+    );
+    let md = run(&html).0;
+    assert!(md.contains("![mural painting city wall commission|](https://site.example/img/mural.jpg)"), "{md}");
 }
 
 #[test]
@@ -255,7 +267,7 @@ fn a_gallery_container_is_one_gallery_block_with_each_image_once() {
 </div></div></div>"#,
     );
     let md = run(&html).0;
-    let block = ":::gallery\n![](https://site.example/img/one.jpg)\n![Two boats](https://site.example/img/two.jpg)\n:::";
+    let block = ":::gallery\n![](https://site.example/img/one.jpg)\n![Two boats|](https://site.example/img/two.jpg)\n:::";
     assert!(md.contains(block), "{md}");
     assert_eq!(md.matches("one.jpg").count(), 1, "{md}");
 }

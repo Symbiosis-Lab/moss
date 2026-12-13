@@ -140,7 +140,7 @@ impl Walker<'_> {
                     let images = images
                         .into_iter()
                         .filter_map(|b| match b {
-                            Block::Image { src, alt } => Some((src, alt)),
+                            Block::Image { src, caption, .. } => Some((src, caption)),
                             _ => None,
                         })
                         .collect();
@@ -210,13 +210,13 @@ impl Walker<'_> {
                 )
             }
         };
-        let alt = d
+        let caption = d
             .image_caption_fields
             .iter()
             .find_map(|f| str_field(obj, f))
             .unwrap_or("")
             .to_string();
-        Some(Block::Image { src, alt })
+        Some(Block::Image { src, alt: String::new(), caption })
     }
 }
 

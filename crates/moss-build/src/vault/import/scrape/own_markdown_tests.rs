@@ -46,7 +46,7 @@ fn raw_html_in_the_authors_markdown_is_converted_as_an_imported_page_is() {
     assert!(out.starts_with("Before.\n\n"), "{out}");
     assert!(out.ends_with("\n\nAfter.\n"), "{out}");
     assert!(out.contains("![[https://www.youtube.com/watch?v=abc123"), "{out}");
-    assert!(out.contains("![Heron](/up/x.jpg)"), "{out}");
+    assert!(out.contains("![Heron|](/up/x.jpg)"), "{out}");
     assert!(!out.contains("<script") && !out.contains("alert(") && !out.contains("onerror"), "{out}");
 }
 

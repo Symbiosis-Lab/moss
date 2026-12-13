@@ -96,7 +96,7 @@ fn an_export_alone_crawls_its_site_first_and_adds_what_the_crawl_cannot_see() {
     assert!(!result.report.iter().any(|l| l.starts_with("Featured images")), "a crawled body is the one the site showed: {:?}", result.report);
     let project = read(&out, "project/harbour-lantern.md");
     assert!(project.contains("A lantern for the harbour."), "{project}");
-    assert!(project.contains("![The lantern on the quay](../assets/imported/") && project.contains("cover: \"../assets/imported/"), "{project}");
+    assert!(project.contains("![The lantern on the quay|](../assets/imported/") && project.contains("cover: \"../assets/imported/"), "{project}");
     // The library's file of the same name lands beside the crawled one, never over it.
     let linked = post.split("[last year's prices](").nth(1).and_then(|r| r.split(')').next()).unwrap();
     assert_eq!(fs::read_to_string(out.join(linked.trim_start_matches("./"))).unwrap(), "%PDF-1.4 last year");

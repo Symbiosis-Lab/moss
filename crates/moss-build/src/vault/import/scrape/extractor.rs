@@ -1098,8 +1098,8 @@ mod tests {
             r#"<a href="?itemId=abc123"><img src="https://gallery.example/a.jpg" alt="A"></a>
                <a href=" ?itemId=def456 "><img src="https://gallery.example/b.jpg" alt="B"></a>"#,
         );
-        assert!(md.contains("![A](https://gallery.example/a.jpg)"), "got: {md}");
-        assert!(md.contains("![B](https://gallery.example/b.jpg)"), "got: {md}");
+        assert!(md.contains("![A|](https://gallery.example/a.jpg)"), "got: {md}");
+        assert!(md.contains("![B|](https://gallery.example/b.jpg)"), "got: {md}");
         assert!(!md.contains("[!["), "images must not be wrapped: {md}");
         assert!(!md.contains("itemId"), "got: {md}");
     }
@@ -1168,7 +1168,7 @@ mod tests {
         let inner = extract_main_content(html);
         let md = crate::vault::import::widgets::html_to_markdown(&inner).unwrap();
         assert!(
-            md.contains("[![Gallery photo](https://example.test/img/1.jpg)](https://example.test/gallery/1)"),
+            md.contains("[![Gallery photo|](https://example.test/img/1.jpg)](https://example.test/gallery/1)"),
             "got: {md}"
         );
     }
@@ -1226,7 +1226,7 @@ mod tests {
             "3 should get its own label: {md}"
         );
         assert!(
-            md.contains("[![Fourth](https://example.test/i4.jpg)](https://example.test/4)"),
+            md.contains("[![Fourth|](https://example.test/i4.jpg)](https://example.test/4)"),
             "4 should keep its own image: {md}"
         );
         assert!(!md.contains("example.test/5"), "5 should be dropped: {md}");

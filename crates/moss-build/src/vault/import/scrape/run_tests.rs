@@ -645,7 +645,7 @@ async fn a_nested_pages_images_and_cover_are_page_relative() {
     scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
     let md = std::fs::read_to_string(tmp.path().join("events/2026.md")).unwrap();
     assert!(md.contains("cover: \"../assets/imported/"), "{md}");
-    assert!(md.contains("![Poster](../assets/imported/"), "{md}");
+    assert!(md.contains("![Poster|](../assets/imported/"), "{md}");
 }
 
 /// A builder gives a page without its own share image the site's, the start
@@ -677,7 +677,7 @@ async fn a_page_whose_share_image_is_the_sites_takes_no_cover() {
     let read = |name: &str| std::fs::read_to_string(tmp.path().join(name)).unwrap();
     assert!(read("index.md").contains("cover: "), "the start page keeps its own image: {}", read("index.md"));
     let plain = read("plain.md");
-    assert!(!plain.contains("cover:") && plain.contains("![Inline]("), "{plain}");
+    assert!(!plain.contains("cover:") && plain.contains("![Inline|]("), "{plain}");
     assert!(read("own.md").contains("cover: "), "{}", read("own.md"));
 }
 
@@ -2272,7 +2272,7 @@ async fn a_page_with_nothing_under_it_is_a_file_and_links_follow_the_final_paths
     let first = read_leaf(tmp.path(), "notes/first.md");
     assert!(first.contains("[About](../about.md)"), "{first}");
     assert!(first.contains("[Home](../index.md)"), "{first}");
-    assert!(first.contains("![Pic](../assets/imported/"), "media follows the page up a level: {first}");
+    assert!(first.contains("![Pic|](../assets/imported/"), "media follows the page up a level: {first}");
     let home = read_leaf(tmp.path(), "index.md");
     assert!(home.contains("(./notes/index.md)") && home.contains("(./about.md)"), "{home}");
 }

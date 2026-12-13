@@ -402,6 +402,7 @@ fn video_block(el: ElementRef) -> Option<Block> {
     Some(Block::Image {
         src,
         alt: String::new(),
+        caption: String::new(),
     })
 }
 
@@ -462,7 +463,7 @@ fn picture_block(el: ElementRef) -> Option<Block> {
         return Some(Block::Video { url: watch });
     }
     let src = media::strip_query_transform(&src).unwrap_or(src);
-    Some(Block::Image { src, alt })
+    Some(Block::Image { src, alt, caption: String::new() })
 }
 
 /// Iframe widget → the file or provider it carries. Never silently
@@ -502,11 +503,13 @@ fn background_block(el: ElementRef) -> Option<Block> {
         return Some(Block::Image {
             src,
             alt: String::new(),
+            caption: String::new(),
         });
     }
     media::background_image_url(el).map(|src| Block::Image {
         src,
         alt: String::new(),
+        caption: String::new(),
     })
 }
 
