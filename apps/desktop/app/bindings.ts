@@ -8942,10 +8942,11 @@ linked_files_downloaded: number;
  */
 oversized_files: number; 
 /**
- * Iframes and forms replaced by a link (a hosted page, or the page's
- * contact address) because a static site cannot run them.
+ * Pages with widgets kept in a static form (a hosted page's frame or
+ * link, the page's contact address) because a static site cannot run
+ * them, each listed by what was carried as what.
  */
-widgets_carried: number; 
+widget_carries: PageGap[]; 
 /**
  * Pages that lost widgets with no static form, in crawl order. A widget
  * with no static form is removed or left as markup, and listed here by

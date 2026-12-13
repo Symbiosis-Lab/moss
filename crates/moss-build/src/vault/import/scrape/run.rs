@@ -73,8 +73,8 @@ pub struct PageGap {
     pub kinds: Vec<String>,
 }
 
-/// Widgets with no static form across a list of pages: one per listed kind.
-pub fn dropped_widgets(gaps: &[PageGap]) -> usize {
+/// Widgets across a list of pages: one per listed kind.
+pub fn widget_kinds(gaps: &[PageGap]) -> usize {
     gaps.iter().map(|g| g.kinds.len()).sum()
 }
 
@@ -157,9 +157,10 @@ pub struct ScrapeResult {
     pub linked_files_downloaded: usize,
     /// Linked files over the size cap: not downloaded, link left as written.
     pub oversized_files: usize,
-    /// Iframes and forms replaced by a link (a hosted page, or the page's
-    /// contact address) because a static site cannot run them.
-    pub widgets_carried: usize,
+    /// Pages with widgets kept in a static form (a hosted page's frame or
+    /// link, the page's contact address) because a static site cannot run
+    /// them, each listed by what was carried as what.
+    pub widget_carries: Vec<PageGap>,
     /// Pages that lost widgets with no static form, in crawl order. A widget
     /// with no static form is removed or left as markup, and listed here by
     /// kind instead of being marked in the page.
@@ -779,7 +780,7 @@ pub(crate) async fn scrape_into(
         left_by_redirect: left_site.len(),
         linked_files_downloaded: state.tally.linked_files_downloaded(),
         oversized_files: state.tally.oversized_files(),
-        widgets_carried: state.tally.widgets_carried(),
+        widget_carries: state.tally.widget_carries(),
         widget_gaps: state.tally.widget_gaps(),
         sized_headings: state.tally.sized_headings(),
         capped: state.cap.capped(),

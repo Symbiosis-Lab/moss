@@ -13,7 +13,9 @@
 //!   that site; another site may be refused, and the link under the frame
 //!   serves that reader.
 //! - `Chrome` — chat bubbles, comment embeds, newsletter vendors: dropped
-//!   silently, as the clutter strip always did.
+//!   silently, as the clutter strip always did. The exception is a recognised
+//!   hosted signup in the page body (today Ghost's `signup-form` script in a
+//!   code block): it is carried as a `:::buttons` link to its signup page.
 //!
 //! A `<form>` is classified by its inputs: one email input and no textarea
 //! is a newsletter signup (chrome); anything else is a contact form, which is
@@ -38,8 +40,9 @@ use super::scrape::metadata::schema_email;
 /// What the pre-pass did with the widgets on one page.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct WidgetCount {
-    /// Replaced by a link (a hosted page, or a contact address).
-    pub carried: usize,
+    /// What each widget carried across in a static form was, one entry per
+    /// widget: `hosted page as a frame`, `contact form as the contact address`.
+    pub carried_kinds: Vec<String>,
     /// What each widget with no static form was, one entry per widget:
     /// `contact form`, `script widget donate-widget`, `embedded script from
     /// cdn.example`. The dropped count is the number of entries.
@@ -47,6 +50,10 @@ pub struct WidgetCount {
 }
 
 impl WidgetCount {
+    pub fn carried(&self) -> usize {
+        self.carried_kinds.len()
+    }
+
     pub fn dropped(&self) -> usize {
         self.dropped_kinds.len()
     }
@@ -60,6 +67,8 @@ pub(crate) enum Marker {
     IframeSrcHost,
     /// Host of a `<form action>`.
     FormActionHost,
+    /// Path of a code block's `<script src>`: a CDN host names nothing.
+    ScriptSrc,
     /// A whole class token.
     AttrToken,
 }
@@ -76,6 +85,8 @@ pub(crate) enum Href {
     Src,
     Action,
     Attr(&'static str),
+    /// The attribute's URL with a fixed suffix.
+    AttrThen(&'static str, &'static str),
 }
 
 pub(crate) struct Row {
@@ -91,8 +102,8 @@ const fn row(marker: Marker, pattern: &'static str, role: Role, href: Href, labe
     Row { marker, pattern, role, href, label }
 }
 
-use Href::{Action, Attr, Src};
-use Marker::{AttrToken, EmbedHost, FormActionHost, IframeSrcHost};
+use Href::{Action, Attr, AttrThen, Src};
+use Marker::{AttrToken, EmbedHost, FormActionHost, IframeSrcHost, ScriptSrc};
 use Role::{Carry, Chrome, Embed};
 
 /// Class tokens a hosted site builder puts on the element that wraps one
@@ -134,9 +145,9 @@ pub(crate) const LINK_CARD_CLASSES: &[LinkCardClasses] = &[LinkCardClasses {
 /// element's `data-block-json`.
 pub(crate) const MAP_BLOCK_CLASSES: &[&str] = &["sqs-block-map", "map-block"];
 
-/// Builder class of a code block: the author's own markup and scripts. Only
+/// Builder classes of a code block: the author's own markup and scripts. Only
 /// an external script in it is a widget the importer cannot run.
-pub(crate) const CODE_BLOCK_CLASS: &str = "sqs-block-code";
+pub(crate) const CODE_BLOCK_CLASSES: &[&str] = &["sqs-block-code", "smp-code"];
 
 /// Tag-name words that mark a custom element as a chat, analytics or tracking
 /// widget (its chrome, dropped on purpose), beyond the clutter tokens.
@@ -153,6 +164,7 @@ const SVG_HYPHEN_TAGS: &[&str] = &[
 /// first matching row wins, so a narrower host sits above its parent domain.
 /// The `Embed` hosts are Readability's video allow-list.
 pub(crate) const ROWS: &[Row] = &[
+    row(ScriptSrc, "ghost/signup-form", Carry, AttrThen("data-site", "#/portal/signup"), "Subscribe"),
     row(EmbedHost, "dailymotion.com", Embed, Src, "Dailymotion video"),
     row(EmbedHost, "youtube.com", Embed, Src, "YouTube video"),
     row(EmbedHost, "youtube-nocookie.com", Embed, Src, "YouTube video"),
@@ -218,7 +230,7 @@ fn may_hold_widget(html: &str) -> bool {
         || GALLERY_CONTAINER_CLASSES.iter().any(|t| contains_ci(html, t))
         || LINK_CARD_CLASSES.iter().any(|r| contains_ci(html, r.card))
         || MAP_BLOCK_CLASSES.iter().any(|t| contains_ci(html, t))
-        || contains_ci(html, CODE_BLOCK_CLASS)
+        || CODE_BLOCK_CLASSES.iter().any(|t| contains_ci(html, t))
         || contains_ci(html, "<form")
         || ROWS.iter().any(|r| r.marker == AttrToken && contains_ci(html, r.pattern))
         || has_hyphenated_tag(html)
@@ -286,7 +298,7 @@ fn kind_of(el: &Element) -> Option<Kind> {
     if el.classes().any(|c| MAP_BLOCK_CLASSES.contains(&c)) {
         return Some(Kind::Map);
     }
-    if el.classes().any(|c| c == CODE_BLOCK_CLASS) {
+    if el.classes().any(|c| CODE_BLOCK_CLASSES.contains(&c)) {
         return Some(Kind::Code);
     }
     match el.name() {
@@ -396,10 +408,11 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             }
             handlers.fallback(el)
         })
-        .add_handler(vec![GALLERY_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
+        .add_handler(vec![GALLERY_TAG, BUTTONS_TAG], |handlers: &dyn Handlers, el: htmd::Element| {
+            let name = el.tag.trim_start_matches("moss-");
             let inner = handlers.walk_children(el.node).content;
             let lines: Vec<&str> = inner.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-            (!lines.is_empty()).then(|| format!("\n\n:::gallery\n{}\n:::\n\n", lines.join("\n")).into())
+            (!lines.is_empty()).then(|| format!("\n\n:::{name}\n{}\n:::\n\n", lines.join("\n")).into())
         })
         .add_handler(vec![EMBED_TAG], |_: &dyn Handlers, el: htmd::Element| {
             let attr = |name: &str| {
@@ -483,7 +496,8 @@ fn embed_target(url: &Url) -> String {
 enum Outcome {
     Replace(String),
     Leave,
-    Carried(String),
+    /// The markup, then what was carried as what, for the report.
+    Carried(String, String),
     /// Not carried, and its markup removed. One entry per lost widget.
     Dropped(Vec<String>),
     /// Not carried, but its markup stays for the extractor to read as text.
@@ -599,7 +613,7 @@ fn map_json(node: NodeRef<Node>) -> Option<String> {
 
 fn map_outcome(node: NodeRef<Node>) -> Outcome {
     match map_json(node).as_deref().and_then(map_html) {
-        Some(html) => Outcome::Carried(html),
+        Some(html) => Outcome::Carried(html, "map block as a map frame".into()),
         None => Outcome::Dropped(vec!["map block without coordinates".into()]),
     }
 }
@@ -642,13 +656,15 @@ fn iframe_outcome(el: &Element, base: &Url) -> Outcome {
     match row.map(|r| r.role) {
         Some(Embed) => Outcome::Replace(embed_html(&embed_target(&url))),
         Some(Chrome) => Outcome::Leave,
-        Some(Carry) | None => Outcome::Carried(frame_html(el, row, &url)),
+        Some(Carry) | None => Outcome::Carried(frame_html(el, row, &url), "hosted page as a frame".into()),
     }
 }
 
-/// Tag the pre-pass leaves for one gallery: a paragraph per image inside it,
-/// which [`html_to_markdown`] folds into a `:::gallery` fence.
+/// Tags the pre-pass leaves for one gallery (a paragraph per image) or one
+/// row of buttons (a paragraph per link); [`html_to_markdown`] folds each
+/// into the fence its name after `moss-` gives.
 const GALLERY_TAG: &str = "moss-gallery";
+const BUTTONS_TAG: &str = "moss-buttons";
 
 /// Longest run of text a caption or a stray text node may hold inside a
 /// gallery; anything longer is prose, so the container is not a gallery.
@@ -787,14 +803,25 @@ fn custom_outcome(node: NodeRef<Node>, el: &Element) -> Outcome {
     }
 }
 
+/// What the report calls a carried signup: the folder owner's cue to switch it.
+const SIGNUP_CARRY: &str = "newsletter signup as a link (switch it to :::subscribe once the list is in moss)";
+
 /// A code block's external scripts, one entry per host. A script from a host
-/// the table marks as chrome (a chat or tracking vendor) is not counted. The
-/// block's markup stays in the page: the extractor strips the script itself.
+/// the table marks as chrome (a chat or tracking vendor) is not counted, and
+/// the block's markup stays in the page: the extractor strips the script.
+/// A hosted signup script with an `http(s)` site replaces the whole block
+/// with a buttons link instead; a builder's signup block holds only that
+/// script, and another script beside it would go unnamed.
 fn code_outcome(node: NodeRef<Node>, base: &Url) -> Outcome {
     let block = ElementRef::wrap(node).expect("an element node");
+    let scripts: Vec<ElementRef> = block.select(&Selector::parse("script[src]").expect("static selector")).collect();
+    let signups: String = scripts.iter().filter_map(|s| script_link(s.value(), base)).collect();
+    if !signups.is_empty() {
+        return Outcome::Carried(format!("<{BUTTONS_TAG}>{signups}</{BUTTONS_TAG}>"), SIGNUP_CARRY.into());
+    }
     let own_host = base.host_str().unwrap_or("");
-    let mut hosts: Vec<String> = block
-        .select(&Selector::parse("script[src]").expect("static selector"))
+    let mut hosts: Vec<String> = scripts
+        .iter()
         .filter_map(|s| http_url(base, attr(s.value(), "src")))
         .filter_map(|u| u.host_str().map(str::to_string))
         .filter(|h| h != own_host && host_row(&[IframeSrcHost], h).is_none_or(|r| r.role != Chrome))
@@ -826,11 +853,11 @@ fn form_outcome(node: NodeRef<Node>, el: &Element, base: &Url, doc: &Html, scan:
         return Outcome::Leave;
     }
     if let Some(addr) = scan.chrome_mailto.clone().or_else(|| schema_email(doc)) {
-        return Outcome::Carried(link_html(&format!("mailto:{addr}"), &addr));
+        return Outcome::Carried(link_html(&format!("mailto:{addr}"), &addr), "contact form as the contact address".into());
     }
     match (action_row, &action) {
         (Some(row), Some(url)) if row.role == Carry => {
-            Outcome::Carried(link_html(url.as_str(), &link_label(el, Some(row), url)))
+            Outcome::Carried(link_html(url.as_str(), &link_label(el, Some(row), url)), "form as a link to its hosted page".into())
         }
         _ => Outcome::Dropped(vec!["contact form".into()]),
     }
@@ -857,10 +884,20 @@ fn signup_block(form: NodeRef<Node>) -> Option<NodeId> {
     form.ancestors().map_while(ElementRef::wrap).take_while(|e| fits(*e)).last().map(|e| e.id())
 }
 
+/// The link a `ScriptSrc` row builds from a script: its attribute's
+/// `http(s)` URL plus the row's suffix.
+fn script_link(script: &Element, base: &Url) -> Option<String> {
+    let src = http_url(base, attr(script, "src"))?;
+    let row = ROWS.iter().find(|r| r.marker == ScriptSrc && src.path().contains(r.pattern))?;
+    let AttrThen(name, suffix) = row.href else { return None };
+    let site = http_url(base, attr(script, name))?;
+    Some(link_html(&format!("{site}{suffix}"), row.label))
+}
+
 fn token_outcome(el: &Element, row: &Row, base: &Url) -> Outcome {
     let Href::Attr(name) = row.href else { return Outcome::Leave };
     match http_url(base, attr(el, name)) {
-        Some(url) => Outcome::Carried(link_html(url.as_str(), &link_label(el, Some(row), &url))),
+        Some(url) => Outcome::Carried(link_html(url.as_str(), &link_label(el, Some(row), &url)), format!("{} as a link", row.pattern)),
         None => Outcome::Dropped(vec![row.pattern.to_string()]),
     }
 }
@@ -914,8 +951,8 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
         };
         match outcome {
             Outcome::Replace(h) => replacements.push((*id, h)),
-            Outcome::Carried(h) => {
-                count.carried += 1;
+            Outcome::Carried(h, kind) => {
+                count.carried_kinds.push(kind);
                 replacements.push((*id, h));
             }
             Outcome::Dropped(kinds) => {

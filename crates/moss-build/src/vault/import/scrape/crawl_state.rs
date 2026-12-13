@@ -586,7 +586,8 @@ pub(crate) struct Tally {
     unreachable_files: usize,
     linked_files_downloaded: usize,
     oversized_files: usize,
-    widgets_carried: usize,
+    /// Per page that kept widgets in a static form: its path and what each was.
+    widget_carries: Vec<PageGap>,
     /// Per page that lost widgets: its path and what each lost widget was.
     widget_gaps: Vec<PageGap>,
     /// Per page with blocks read as headings by size: its path and each block.
@@ -642,8 +643,8 @@ impl Tally {
         self.unreachable_files
     }
 
-    pub(crate) fn widgets_carried(&self) -> usize {
-        self.widgets_carried
+    pub(crate) fn widget_carries(&self) -> Vec<PageGap> {
+        self.widget_carries.clone()
     }
 
     pub(crate) fn widget_gaps(&self) -> Vec<PageGap> {
@@ -689,7 +690,9 @@ impl Tally {
     }
 
     pub(crate) fn record_widgets(&mut self, page: &str, found: &WidgetCount) {
-        self.widgets_carried += found.carried;
+        if !found.carried_kinds.is_empty() {
+            self.widget_carries.push(PageGap { page: page.to_string(), kinds: found.carried_kinds.clone() });
+        }
         if !found.dropped_kinds.is_empty() {
             self.widget_gaps.push(PageGap { page: page.to_string(), kinds: found.dropped_kinds.clone() });
         }

@@ -2032,8 +2032,8 @@ async fn widget_counts_reach_the_scrape_result() {
         .expect("the crawl itself succeeds");
     index.assert_async().await;
 
-    assert_eq!(res.widgets_carried, 1);
-    assert_eq!(dropped_widgets(&res.widget_gaps), 1);
+    assert_eq!(widget_kinds(&res.widget_carries), 1);
+    assert_eq!(widget_kinds(&res.widget_gaps), 1);
     assert_eq!(res.widget_gaps, vec![PageGap { page: "/".into(), kinds: vec!["contact form".into()] }]);
     let note = std::fs::read_dir(tmp.path())
         .unwrap()

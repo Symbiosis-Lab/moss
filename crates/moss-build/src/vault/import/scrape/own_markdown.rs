@@ -132,7 +132,7 @@ pub(crate) fn prepare(markdown: &str, page_url: &Url) -> (String, WidgetCount) {
         let mut html = String::new();
         pulldown_cmark::html::push_html(&mut html, pulldown(&format!("{source}{definitions}"), options));
         let (carried, found) = carry_widgets(&html, page_url);
-        widgets.carried += found.carried;
+        widgets.carried_kinds.extend(found.carried_kinds);
         widgets.dropped_kinds.extend(found.dropped_kinds);
         let converted = html_to_markdown(&carried).unwrap_or_else(|_| {
             widgets.dropped_kinds.push("a block of HTML that could not be converted".to_string());
