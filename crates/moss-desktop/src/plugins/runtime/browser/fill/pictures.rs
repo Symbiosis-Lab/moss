@@ -42,16 +42,20 @@ where
     // WebKit reads a dropped file only when the page asks, so every file stays until the last has settled.
     let folder = tempfile::tempdir();
     let (mut placed, mut missing) = (0, Vec::new());
+    // An editor that let one drop go by without a picture will do so for the rest.
+    let mut refused = false;
     for spot in &left {
         let number = spot["picture"].as_u64().unwrap_or(0) as usize;
         let dropped = match (&fill.editor.picture, picture(fill, number)) {
             (_, None) => "no-file",
             (Some(control), Some(picture)) => through_own(fill, spot, control, picture, &step, &click).await,
             (None, Some(picture)) => match folder.as_ref().ok().and_then(|dir| write(dir.path(), number, picture)) {
+                _ if refused => "skipped",
                 Some(file) => drop_one(fill, spot, file, &step, &drag).await,
                 None => "no-file",
             },
         };
+        refused |= dropped == "not-taken";
         if [DROPPED, PLACED].contains(&dropped) { placed += 1 } else { missing.push(spot["url"].clone()) }
         note(number, dropped);
     }
@@ -184,6 +188,13 @@ mod tests {
         let (said, out) = run(fill, left(&[(1, "a"), (2, "b")]), at(), Ok(json!({ "placed": true }))).await;
         assert_eq!(said, ["spot", "a.png=a", "drop", "took", "end", "spot", "b.png=b", "drop", "took", "end", "unmark"]);
         assert_eq!(out, json!({ "result": "filled", "placed": 3, "missing": ["gone.png"] }));
+    }
+
+    #[tokio::test]
+    async fn once_one_drop_is_not_taken_the_rest_are_not_dropped_and_wait_for_nothing() {
+        let (said, out) = run(fill(&[("a.png", "YQ=="), ("b.png", "Yg==")]), left(&[(1, "a"), (2, "b")]), at(), Ok(json!({ "placed": false }))).await;
+        assert_eq!(said, ["spot", "a.png=a", "drop", "took", "end", "unmark"]);
+        assert_eq!(out["missing"], json!(["gone.png", "a", "b"]));
     }
 
     #[tokio::test]
