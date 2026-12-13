@@ -61,14 +61,15 @@ pub fn extract_main_content(html: &str) -> String {
         return cleaned;
     };
     let cards = sibling_cards(&doc, candidate_id);
+    let scopes = if cards.is_empty() { vec![candidate_id] } else { cards.clone() };
+    for &id in &scopes {
+        drop_screen_size_copies(&mut doc, id);
+        resolve_empty_anchors(&mut doc, id);
+    }
     if cards.is_empty() {
-        resolve_empty_anchors(&mut doc, candidate_id);
         return ElementRef::wrap(doc.tree.get(candidate_id).unwrap())
             .expect("candidate_id always names the element best_candidate returned")
             .inner_html();
-    }
-    for &id in &cards {
-        resolve_empty_anchors(&mut doc, id);
     }
     cards
         .iter()
@@ -600,6 +601,31 @@ fn heading_named(card: &ElementRef<'_>, label: &str) -> Option<NodeId> {
         .map(|h| h.id())
 }
 
+/// Some builders write a block once per screen size (`data-content-for="xl"`,
+/// `"xs"`, ...) as siblings. Keep the wide-screen copy and drop the others,
+/// but only where an `xl` sibling exists: a lone small-screen block is the
+/// only copy of its text.
+fn drop_screen_size_copies(doc: &mut Html, scope_id: NodeId) {
+    let sized = Selector::parse("[data-content-for]").expect("static selector");
+    let size = |el: &ElementRef| el.value().attr("data-content-for").map(str::to_owned);
+    let copies: Vec<NodeId> = {
+        let scope = ElementRef::wrap(doc.tree.get(scope_id).unwrap()).expect("scope is an element");
+        scope
+            .select(&sized)
+            .filter(|el| size(el).as_deref() != Some("xl"))
+            .filter(|el| {
+                el.parent().is_some_and(|parent| {
+                    parent.children().filter_map(ElementRef::wrap).any(|sib| size(&sib).as_deref() == Some("xl"))
+                })
+            })
+            .map(|el| el.id())
+            .collect()
+    };
+    for id in copies {
+        doc.tree.get_mut(id).unwrap().detach();
+    }
+}
+
 /// Resolve every `<a href>` inside `scope_id`'s subtree, mutating `doc` in
 /// place. Anchors with no `href` (fragment targets like `<a id="…">`) never
 /// match the selector, so they are never touched. Each decision is read from,
@@ -1039,6 +1065,24 @@ mod tests {
             assert!(md.contains(&format!("## [Notes on *{n}*](/notes-{n}/)")), "{md}");
             assert_eq!(md.matches(&format!("(/notes-{n}/)")).count(), 1, "{md}");
         }
+    }
+
+    /// A button holding its label twice, once per screen size, is one link
+    /// with one label.
+    #[test]
+    fn a_button_labelled_once_per_screen_size_is_one_link() {
+        let md = extract_md(
+            r#"<div class="smp-button"><div class="is-content has-xs"><a href="https://forms.example.test/inquiry" target="_blank"><div data-content-for="xl"><div class="inner">project inquiry</div></div><div data-content-for="xs"><div class="inner">project inquiry</div></div></a></div></div>"#,
+        );
+        assert!(md.contains("[project inquiry](https://forms.example.test/inquiry)"), "{md}");
+        assert_eq!(md.matches("project inquiry").count(), 1, "{md}");
+    }
+
+    /// A block written only for small screens is the only copy of its text.
+    #[test]
+    fn a_lone_small_screen_block_keeps_its_text() {
+        let md = extract_md(r#"<div><div data-content-for="xs"><p>Only on phones</p></div></div>"#);
+        assert!(md.contains("Only on phones"), "{md}");
     }
 
     fn extract_md(body: &str) -> String {
