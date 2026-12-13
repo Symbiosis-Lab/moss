@@ -4718,6 +4718,14 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   color: var(--moss-color-text);
 }
 
+/* Where the margin holds no title (`data-over`), titles open over the text on
+   the page's own colour, cut at the measure. */
+.moss-contents-ruler[data-over]:not([data-contents="pictures"]) .moss-contents-ruler-label {
+  max-inline-size: var(--moss-contents-measure);
+  padding-inline-end: 8px;
+  background: var(--moss-color-bg);
+}
+
 /* Open: under a pointer where hover exists, on keyboard focus, or after the
    first tap where it does not (the second tap follows the link). */
 @media (hover: hover) {
@@ -4955,6 +4963,16 @@ main > * {
   background: linear-gradient(to right, var(--moss-contents-veil, var(--moss-color-bg)) min(calc(var(--moss-contents-measure) + 5rem), calc(100% - var(--moss-contents-span))), transparent);
   mask-image: linear-gradient(transparent, #000 40px, #000 calc(100% - 40px), transparent);
   transition: transform 180ms ease-out, block-size 180ms ease-out;
+}
+
+/* Where the margin holds no name (`data-over`), names and veil open over the
+   text at full length. */
+.moss-contents-ruler[data-over][data-contents="pictures"] .moss-contents-ruler-label {
+  max-inline-size: var(--moss-contents-measure);
+}
+
+.moss-contents-ruler[data-over] .moss-contents-ruler-veil {
+  inline-size: calc(var(--moss-contents-measure) + 14rem);
 }
 
 .moss-contents-ruler[data-lens] .moss-contents-ruler-veil {
