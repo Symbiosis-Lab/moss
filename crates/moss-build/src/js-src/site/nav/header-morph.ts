@@ -127,28 +127,40 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   const tracks: Array<{ el: HTMLElement; at: (y: number) => Frame }> = [];
   const breaks: number[] = [];
 
-  /** A part from `r` in the window to `q` in the page over the scroll from
-   *  `clock` to 0: where its start edge, its centre and its scale are. */
-  const path = (r: Box, q: Box, clock: number) => (y: number) => {
-    const s = clamp(1 - y / clock);
+  /** A part from `r` in the window to `q` in the page: where its start edge,
+   *  its centre and its scale are. It moves down over the scroll from `clock`
+   *  to 0, and across, scales and fades over the scroll from `across`. */
+  const path = (r: Box, q: Box, clock: number, across = clock) => (y: number) => {
+    const v = clamp(1 - y / clock);
+    const s = clamp(1 - y / across);
     const k0 = r.size / q.size;
     const k = k0 + (1 - k0) * s;
     const x = r.x + (q.x - r.x) * s;
-    const c = r.y + r.h / 2 + (q.y - y + q.h / 2 - (r.y + r.h / 2)) * s;
+    const c = r.y + r.h / 2 + (q.y - y + q.h / 2 - (r.y + r.h / 2)) * v;
     return { s, k, x, c, dx: x - q.x, dy: c - k * q.h / 2 - (q.y - y), rx: x - r.x, ry: c - (r.y + r.h / 2) };
   };
   // A part's clock starts where its place at rest meets the row's centre, so
   // its vertical motion is continuous at both ends.
   const clockOf = (r: Box, q: Box): number => Math.min(zone, Math.max(8, q.y + q.h / 2 - (r.y + r.h / 2)));
+  // The title travels from where its first line meets the row. The zone
+  // reaches past it for a title of several lines, which stays in the row
+  // until then.
+  const titleClock = titleLine ? Math.max(8, Math.min(zone, titleLine.bottom + y0 - rowHeight)) : 0;
+  // What folded into the row's `…` comes out of it across the title's whole
+  // travel, and the path's other words make room for it on the same clock;
+  // each meets its place at rest only at the end, so it moves down last.
+  const moreBox = more ? box(more) : null;
+  const acrossOf = (el: Element, clock: number): number =>
+    moreBox && el.parentElement?.matches(".nav-left") ? Math.max(titleClock, clock) : clock;
   type Path = ReturnType<typeof path>;
+  const clocks: number[] = [];
   const paths: Array<Path | null> = parts.map((_, i) => {
     const r = row[i], q = rest[i];
     if (!r || !q || still[i]) return null;
-    const clock = clockOf(r, q);
-    breaks.push(clock);
-    return path(r, q, clock);
+    clocks.push(clockOf(r, q));
+    return path(r, q, clocks[clocks.length - 1], acrossOf(parts[i], clocks[clocks.length - 1]));
   });
-  const clocks = paths.map((_, i) => (row[i] && rest[i] ? clockOf(row[i]!, rest[i]!) : 0)).filter(Boolean);
+  breaks.push(...clocks);
   const last = Math.max(8, ...clocks);
   const near = (i: number): number => {
     const parent = parts[i].parentElement;
@@ -167,32 +179,51 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   // length: the cut copy travels with it and gives way to it.
   const cut = parts.map((_, i) => !!paths[i] && row[i]!.w < rest[i]!.w * (row[i]!.size / rest[i]!.size) - 2);
 
-  // Parts at rest that folded into the row's `…` come out of it.
-  const moreBox = more ? box(more) : null;
   let fromMore: Path | null = null;
+  const lone = new Set<HTMLElement>();
+  const trackOf = new Map<HTMLElement, (y: number) => Frame>();
+  const add = (el: HTMLElement, at: (y: number) => Frame): void => {
+    tracks.push({ el, at });
+    trackOf.set(el, at);
+  };
+  const isSep = (el: HTMLElement): boolean => el.matches(".breadcrumb-separator");
+  const seps: Array<() => void> = [];
   parts.forEach((el, i) => {
     const q = rest[i];
-    if (paths[i]) {
-      const p = paths[i]!;
-      const fade = cut[i] ? (y: number) => ({ opacity: smooth((p(y).s - 0.3) / 0.7) }) : () => ({});
-      tracks.push({ el, at: (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, ...fade(y) }) });
-    } else if (q && moreBox && el.parentElement?.matches(".nav-left")) {
-      const p = path(moreBox, q, clockOf(moreBox, q));
-      fromMore ??= p;
-      breaks.push(clockOf(moreBox, q));
-      tracks.push({ el, at: (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, opacity: smooth((p(y).s - 0.3) / 0.7) }) });
-    } else if (q) {
+    if (!q) return;
+    if (!paths[i]) lone.add(el);
+    const own = (): void => {
+      if (paths[i]) {
+        const p = paths[i]!;
+        const fade = cut[i] ? (y: number) => ({ opacity: smooth((p(y).s - 0.3) / 0.7) }) : () => ({});
+        return add(el, (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, ...fade(y) }));
+      }
+      if (moreBox && el.parentElement?.matches(".nav-left")) {
+        const p = path(moreBox, q, clockOf(moreBox, q), acrossOf(el, clockOf(moreBox, q)));
+        fromMore ??= p;
+        breaks.push(clockOf(moreBox, q));
+        return add(el, (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, opacity: smooth((p(y).s - 0.3) / 0.7) }));
+      }
       const n = near(i);
       const p = n >= 0 ? paths[n]! : null;
-      tracks.push({ el, at: (y) => ({ transform: p ? `translate(${p(y).dx}px, ${p(y).dy}px)` : "none", opacity: smooth(((p ? p(y).s : 1 - y / last) - 0.3) / 0.7) }) });
-    }
+      add(el, (y) => ({ transform: p ? `translate(${p(y).dx}px, ${p(y).dy}px)` : "none", opacity: smooth(((p ? p(y).s : 1 - y / last) - 0.3) / 0.7) }));
+    };
+    if (isSep(el)) seps.push(() => fromNeighbour(el, i) || own());
+    else own();
   });
-  // What only the row has rides its neighbour out of the stand-in and fades.
+  // What only the row has rides its neighbour out of the stand-in and fades;
+  // what the header has too is drawn by the header.
   copies.forEach((el, i) => {
-    if (paths[i] && !cut[i]) return el.style.setProperty("visibility", "hidden");
-    if (!row[i] || (word && (el === word || el.nextElementSibling === word))) return;
-    const p = cut[i] ? paths[i] : el === more && fromMore ? fromMore : near(i) >= 0 ? paths[near(i)]! : null;
-    tracks.push({ el, at: (y) => ({ transform: p ? `translate(${p(y).rx}px, ${p(y).ry}px)` : "none", opacity: 1 - smooth((p ? p(y).s : 1 - y / last) / 0.6) }) });
+    if (!row[i]) return;
+    if (!paths[i]) lone.add(el);
+    if (el === word) return;
+    const own = (): void => {
+      if (paths[i] && !cut[i]) return el.style.setProperty("visibility", "hidden");
+      const p = cut[i] ? paths[i] : el === more && fromMore ? fromMore : near(i) >= 0 ? paths[near(i)]! : null;
+      add(el, (y) => ({ transform: p ? `translate(${p(y).rx}px, ${p(y).ry}px)` : "none", opacity: 1 - smooth((p ? p(y).s : 1 - y / last) / 0.6) }));
+    };
+    if (isSep(el)) seps.push(() => fromNeighbour(el, i) || own());
+    else own();
   });
   // The row's ground and reading line leave with the last part to leave it.
   const ground = document.createElement("div");
@@ -202,25 +233,28 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     if (el) tracks.push({ el, at: (y) => ({ opacity: clamp(y / last) }) });
   }
 
-  // The title: out of the row's word along an arc, down first and across
-  // later so it never crosses the path's words; scaled, never resized.
+  // The title: out of the row's word, scaled, never resized. It drops
+  // straight until its top clears the row's foot and then travels across,
+  // so it never crosses the path's words and never turns back.
   let rule: HTMLElement | null = null;
   if (title && titleLine && label && wordLine) {
     const h = title.getBoundingClientRect();
     const l: Box = { x: titleLine.left, y: titleLine.top + y0, w: titleLine.width, h: titleLine.height, size: size(title) };
     const w: Box = { x: wordLine.left, y: wordLine.top, w: wordLine.width, h: wordLine.height, size: size(label) };
-    // From where its first line meets the row, so the arc never crosses
-    // the path. The zone reaches past it for a title of several lines, which
-    // stays in the row until then.
-    const clock = Math.max(8, Math.min(zone, l.y + l.h - rowHeight));
-    breaks.push(clock * (1 - WORD_OUT), clock * (1 - TITLE_IN));
+    const clock = titleClock;
     const k0 = w.size / l.size;
+    const down = (s: number): number =>
+      w.y + w.h / 2 + (l.y - clock * (1 - s) + l.h / 2 - (w.y + w.h / 2)) * (1 - (1 - s) * (1 - s));
+    // Growing in place would swing its far end out and back, so it keeps the
+    // word's size until it travels.
+    let clear = 0;
+    while (clear < 1 && down(clear) - (k0 * l.h) / 2 < rowHeight) clear += 1 / 128;
+    if (clear >= 1) clear = 0;
+    breaks.push(clock * (1 - WORD_OUT), clock * (1 - TITLE_IN), clock * (1 - clear));
     const arc = (y: number) => {
       const s = clamp(1 - y / clock);
-      const k = k0 + (1 - k0) * s;
-      const x = w.x + (l.x - w.x) * s * s;
-      const c = w.y + w.h / 2 + (l.y - y + l.h / 2 - (w.y + w.h / 2)) * (1 - (1 - s) * (1 - s));
-      return { s, k, x, c };
+      const u = clamp((s - clear) / (1 - clear));
+      return { s, x: w.x + (l.x - w.x) * u, k: k0 + (1 - k0) * u, c: down(s) };
     };
     title.setAttribute("data-row-morph-title", "");
     // The rule under the title belongs to the page: a copy of it stays.
@@ -237,8 +271,8 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
       const a = arc(y);
       return { transformOrigin: wordOrigin, transform: `translate(${a.x - w.x}px, ${a.c - (w.y + w.h / 2)}px) scale(${a.k / k0})`, opacity: 1 - smooth(a.s / WORD_OUT) };
     } });
-    const sep = word!.previousElementSibling as HTMLElement | null;
-    if (sep) tracks.push({ el: sep, at: (y) => ({ opacity: 1 - smooth(arc(y).s / WORD_OUT) }) });
+    // The separator before the word fades with it and stays where it is.
+    trackOf.set(word!, (y) => ({ opacity: 1 - smooth(arc(y).s / WORD_OUT) }));
     if (hideRule.borderBottomColor) {
       rule = document.createElement("div");
       rule.className = "moss-row-morph-rule";
@@ -246,9 +280,29 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
       document.body.append(rule);
     }
   } else if (word) {
-    const sep = word.previousElementSibling as HTMLElement | null;
-    for (const el of [word, sep]) if (el) tracks.push({ el, at: (y) => ({ opacity: clamp(y / last) }) });
+    add(word, (y) => ({ opacity: clamp(y / last) }));
   }
+
+  // A separator moves with the crumb it introduces. It comes and goes with
+  // that crumb when it is on one side only, or else, when the separator
+  // itself is on one side only, with the crumb it follows. One on both sides
+  // keeps its own path, unless in the row it introduces the row's word.
+  function fromNeighbour(sep: HTMLElement, i: number): boolean {
+    const step = (n: Element | null, next: boolean): HTMLElement | null => {
+      while (n && !shown(n)) n = next ? n.nextElementSibling : n.previousElementSibling;
+      return n as HTMLElement | null;
+    };
+    const both = !!paths[i];
+    if (both && step(copies[i].nextElementSibling, true) !== word) return false;
+    const next = step(sep.nextElementSibling, true);
+    const partner = [next, both ? null : step(sep.previousElementSibling, false)].find((n) => n && lone.has(n));
+    const fade = partner && trackOf.get(partner);
+    if (!fade) return false;
+    const move = (next && trackOf.get(next)) || fade;
+    tracks.push({ el: sep, at: (y) => ({ ...move(y), opacity: fade(y).opacity ?? 1 }) });
+    return true;
+  }
+  for (const resolve of seps) resolve();
 
   const timeline = typeof ScrollTimeline === "function" ? new ScrollTimeline({ source: document.scrollingElement, axis: "block" }) : null;
   let max = 0;

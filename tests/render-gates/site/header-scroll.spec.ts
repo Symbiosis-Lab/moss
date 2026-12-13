@@ -700,3 +700,25 @@ test('back at rest from a row that folded the path into …, the path folds as a
   expect(rests.length).toBeGreaterThan(0);
   for (const words of rests) expect(words).toBe(top);
 });
+
+for (const path of [TRAIL, `http://localhost:${gatePort('header-scroll:en')}${SHAPE_PAGE}`]) {
+  test(`morph at 390 on ${path}: a separator is drawn only beside a crumb`, async ({ page }) => {
+    await open(page, path, 390);
+    await showRow(page);
+    const zone = await zoneOf(page);
+    await frame(page, Math.ceil(zone) + 2);
+    await walkUp(page, Math.floor(zone) - 1, 1, 3, async (y) => {
+      const lone = await page.evaluate(() => {
+        const drawn = [...document.querySelectorAll('body > header .nav-left > *, .moss-row-stand-in .nav-left > *')]
+          .filter((e) => e.getClientRects().length)
+          .map((e) => {
+            const b = e.getBoundingClientRect();
+            const style = getComputedStyle(e);
+            return { sep: e.matches('.breadcrumb-separator'), x0: b.left, x1: b.right, c: (b.top + b.bottom) / 2, o: style.visibility === 'hidden' ? 0 : Number(style.opacity) };
+          });
+        return drawn.filter((s) => s.sep && s.o > 0.5 && !drawn.some((n) => !n.sep && n.o > 0.05 && n.x0 >= s.x1 - 2 && n.x0 <= s.x1 + 30 && Math.abs(n.c - s.c) < 14)).length;
+      });
+      expect(lone, `at ${y}`).toBe(0);
+    });
+  });
+}
