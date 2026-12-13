@@ -14,6 +14,7 @@ import { holdPageScroll } from "./viewport";
 // Registers its listeners first, so Escape closes an open submenu before the mobile-menu handler below sees it.
 import "./nav/submenu";
 import { readStored, writeStored } from "./safe-storage";
+import { announceSignIn } from "./subscribe/reader";
 
 // Expose toggle functions globally for onclick handlers
 declare global {
@@ -118,6 +119,7 @@ document.addEventListener("click", (event: MouseEvent) => {
   event.preventDefault();
   fetch("/_moss/account/signout", { method: "POST" }).finally(() => location.reload());
 });
+if (document.querySelector("[data-moss-signout]")) announceSignIn();
 
 /**
  * Toggle theme: light ↔ dark.
