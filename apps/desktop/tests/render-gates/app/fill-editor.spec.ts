@@ -29,12 +29,13 @@ const MARK = '⟦moss-picture-';
 // `replaces`: a pasted selection-wide HTML swaps the whole content, so the same HTML leaves it byte-identical.
 // `late`: the draft arrives this many ms after the empty editor, as LinkedIn's does from its server.
 // `deaf`: the editor never takes the page's selection, so a paste lands at its own caret.
-type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean };
+// `blocks`: a pasted file becomes a block of its own before the paragraph it replaced the text of, which is left empty, as ProseMirror's does.
+type Editor = { files: boolean | 'preview'; refuses?: boolean; draft?: string; replaces?: boolean; late?: number; deaf?: boolean; blocks?: boolean };
 
-async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false }: Editor): Promise<void> {
+async function editor(page: Page, { files, refuses = false, draft, replaces = false, late = 0, deaf = false, blocks = false }: Editor): Promise<void> {
   await page.setContent('<meta charset="utf-8"><textarea id="title"></textarea><div id="ed" contenteditable="true"></div>');
   await page.evaluate(
-    ({ files, refuses, draft, replaces, late, deaf, script }) => {
+    ({ files, refuses, draft, replaces, late, deaf, blocks, script }) => {
       const ed = document.getElementById('ed')!;
       let own: Range | null = null;
       const load = (html: string) => {
@@ -75,6 +76,13 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
           img.alt = file.name;
           if (files === 'preview') img.src = 'data:image/png;base64,';
           range.deleteContents();
+          const para = blocks ? (range.startContainer as Element).closest?.('p') ?? range.startContainer.parentElement!.closest('p') : null;
+          if (para) {
+            const figure = document.createElement('figure');
+            figure.append(img);
+            para.before(figure);
+            return;
+          }
           put(range, img);
           return;
         }
@@ -85,7 +93,7 @@ async function editor(page: Page, { files, refuses = false, draft, replaces = fa
       const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
       (window as unknown as { fill: (job: string) => Promise<string> }).fill = new AsyncFunction('job', script);
     },
-    { files, refuses, draft, replaces, late, deaf, script: SCRIPT },
+    { files, refuses, draft, replaces, late, deaf, blocks, script: SCRIPT },
   );
 }
 
@@ -144,6 +152,17 @@ test('each picture lands where it was, between the text around it, and no mark i
   expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
   expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('Sub'));
   expect(html.indexOf('Sub')).toBeLessThan(html.indexOf('alt="b.png"'));
+});
+
+test('a picture the editor makes a block of leaves no empty paragraph under it, and the paragraph after it stays', async ({ page }) => {
+  await editor(page, { files: true, blocks: true });
+  const answer = await fill(page, { editor: target, parts: [{ html: '<p>before</p>' }, picture('a.png'), { html: '<p>after</p>' }], picture_ms: 2000 });
+  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
+  const html = await body(page);
+  expect(html).toContain('after');
+  expect(html).not.toMatch(/<p>\s*(<br>)?\s*<\/p>/);
+  expect(html.indexOf('before')).toBeLessThan(html.indexOf('alt="a.png"'));
+  expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('after'));
 });
 
 test('an editor and a contenteditable title holding a previous article are replaced, not appended to', async ({ page }) => {

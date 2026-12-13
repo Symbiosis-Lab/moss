@@ -286,6 +286,29 @@ function unmark(el, marks) {
   });
 }
 
+// The block a mark sits in, when that block holds nothing but the mark.
+function markBlock(el, mark) {
+  var node = getSelection().rangeCount ? getSelection().getRangeAt(0).startContainer : null;
+  var blk = node && (node.nodeType === 1 ? node : node.parentElement);
+  while (blk && blk !== el && blk.parentElement !== el && !/^(P|DIV|LI|H[1-6])$/.test(blk.tagName)) blk = blk.parentElement;
+  return blk && blk !== el && blk.textContent === mark ? blk : null;
+}
+
+// The mark's paragraph is left empty once its picture stands elsewhere, which
+// shows as a blank line under the picture. It is selected whole and deleted by
+// the editor's own delete; a collapsed forward delete would eat the next
+// paragraph's first letter. A block the editor already dropped, or one holding
+// anything, stays, and a delete that changed the text is undone.
+function dropEmpty(el, blk) {
+  if (!blk || !el.contains(blk) || blk === el || !blk.nextElementSibling) return;
+  if (blk.textContent.trim() || blk.querySelector("img,video,iframe,figure")) return;
+  var text = el.textContent, range = document.createRange();
+  range.selectNode(blk);
+  select(el, range);
+  edit(function () { document.execCommand("delete"); });
+  if (el.textContent !== text) edit(function () { document.execCommand("undo"); });
+}
+
 // Where the host drops a picture: its mark's place, which the mark leaves first,
 // since a drop inside its text would cut it in two. A drop the page itself leaves
 // alone does nothing: WebKit would open the file over the draft. For the
@@ -295,6 +318,7 @@ function spot(job) {
   if (!el || !selectText(el, job.mark)) return {};
   getSelection().getRangeAt(0).startContainer.parentElement.scrollIntoView({ block: "center", behavior: "instant" });
   var r = getSelection().getRangeAt(0).getBoundingClientRect(), x = r.left + 2, y = r.top + r.height / 2;
+  window.__mossMarkBlock = job.caret ? null : markBlock(el, job.mark);
   unmark(el, [job.mark]);
   if (job.caret) { select(el, getSelection().getRangeAt(0)); return { x: x, y: y }; }
   var hit = document.elementFromPoint(x, y);
@@ -314,7 +338,10 @@ function spot(job) {
 async function took(job) {
   var hosted = function (all) { return all.filter(function (src) { return !local(src); }).length; };
   var now = await settled(job.target, job.held, local);
-  return { placed: now.length > job.held.length && hosted(now) > hosted(job.held) };
+  var placed = now.length > job.held.length && hosted(now) > hosted(job.held);
+  if (placed) dropEmpty(document.querySelector(job.target), window.__mossMarkBlock);
+  window.__mossMarkBlock = null;
+  return { placed: placed };
 }
 
 async function gone(el, needle, ms) {
@@ -399,6 +426,7 @@ async function fill(job) {
       var m = mark(i + 1);
       var picture = pictures[i];
       if (takes && selectText(body, m)) {
+        var blk = markBlock(body, m);
         await sleep(SELECT_MS);
         var shown = body.innerHTML;
         paste(body, { file: { name: picture.name, type: picture.type, base64: picture.base64 } });
@@ -406,7 +434,7 @@ async function fill(job) {
         // An upload can take a while once the editor has shown it began.
         var took = takes && await gone(body, m, job.picture_ms || 15000);
         answer.pastes.push(took ? "placed" : takes ? "slow" : "ignored");
-        if (took) { answer.placed++; continue; }
+        if (took) { dropEmpty(body, blk); answer.placed++; continue; }
       } else answer.pastes.push(takes ? "no-mark" : "skipped");
       // The host drops what a paste leaves, or puts it in through the editor's
       // picture control, and the rest go to it at once.
