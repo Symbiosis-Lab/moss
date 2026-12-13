@@ -30,9 +30,11 @@ fn same_picture(url: &str, base: &Option<Url>) -> Option<String> {
 }
 
 /// The picture above the text, as markdown that points at `cover` (the
-/// resolved `og:image`, so the body and `cover:` share one download). `None`
-/// unless the page itself shows that picture inside its article before any
-/// body text, and the body does not already hold it.
+/// resolved `og:image`, so the body and `cover:` share one download). When the
+/// page's own feature figure is another file than the share image, the
+/// markdown points at that file instead. `None` unless the page shows a
+/// picture inside its article before any body text, and the body does not
+/// already hold it.
 pub(crate) fn above_the_text(html: &str, cover: &str, body: &str, base_url: &str) -> Option<String> {
     let base = Url::parse(base_url).ok();
     let wanted = same_picture(cover, &base)?;
@@ -42,7 +44,18 @@ pub(crate) fn above_the_text(html: &str, cover: &str, body: &str, base_url: &str
     let doc = Html::parse_document(html);
     let containers = Selector::parse("article, main").expect("static selector");
     let container = doc.select(&containers).next()?;
-    let img = first_before_text(container, |img| renditions(img).any(|src| same_picture(src, &base).as_deref() == Some(&wanted)))?;
+    let (img, target) = match first_before_text(container, |img| renditions(img).any(|src| same_picture(src, &base).as_deref() == Some(&wanted))) {
+        Some(img) => (img, cover.to_string()),
+        None => {
+            let img = first_before_text(container, |img| img.ancestors().filter_map(ElementRef::wrap).any(|a| a.value().name() == "figure"))?;
+            let src = img.value().attr("src").or_else(|| renditions(img).last())?;
+            let own = same_picture(src, &base)?;
+            if extract_image_urls_in_markdown(body).iter().any(|b| same_picture(b, &base).as_deref() == Some(&own)) {
+                return None;
+            }
+            (img, resolve_url(src, &base)?)
+        }
+    };
     let alt = img.value().attr("alt").unwrap_or("");
     let caption = img
         .ancestors()
@@ -56,8 +69,8 @@ pub(crate) fn above_the_text(html: &str, cover: &str, body: &str, base_url: &str
     // An italic line under a picture is its caption; with none, a closing `|`
     // keeps the alt text from being shown as one.
     Some(match caption {
-        Some(caption) => format!("![{}]({cover})\n*{caption}*", alt_text(alt)),
-        None => format!("![{}|]({cover})", alt_text(alt)),
+        Some(caption) => format!("![{}]({target})\n*{caption}*", alt_text(alt)),
+        None => format!("![{}|]({target})", alt_text(alt)),
     })
 }
 
@@ -160,6 +173,17 @@ mod tests {
         let og = art.metadata.og_image.clone().expect("og:image");
         assert!(md.contains(&format!("]({og})")), "{md}");
         assert_eq!(art.media_urls.len(), 1, "{:?}", art.media_urls);
+    }
+
+    #[test]
+    fn a_feature_picture_that_is_another_file_than_the_share_image_is_kept_in_the_body() {
+        let og = format!("{BASE}/size/w1200/2025/06/issue-one-1.jpg");
+        let html = post(&og, &figure(&format!("{BASE}/size/w1920/2025/07/issue-one.jpg"), ""), TEXT);
+        let art = extract_article(&html, "https://journal.example/gallery-style/");
+        let md = &art.markdown;
+        assert!(md.find("![A grey interface").is_some_and(|i| i < md.find("If you build").unwrap_or(0)), "{md}");
+        assert!(md.contains("2025/07/issue-one.jpg"), "{md}");
+        assert_eq!(images(md), 1, "{md}");
     }
 
     #[test]
