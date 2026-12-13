@@ -765,6 +765,34 @@ describe("PublicationManager", () => {
           expect(callsOf('post_again')).toEqual([]);
         });
 
+        test("the lamp stays on while the draft the send took waits in its editor", async () => {
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          const badge = () => linkedin().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape;
+          const lit = badge();
+          const intent = (manager as unknown as { linkedinIntent: { target: typeof target } }).linkedinIntent;
+          manager.consumeDraft('/site/posts/hello.md', intent.target);
+          expect(badge()).toBe(lit);
+          expect(linkedin().classList.contains('already-out')).toBe(false);
+          expect(manager.isEnabled('linkedin')).toBe(false);
+        });
+
+        test("a press on the lamp the waiting draft keeps on turns it off", async () => {
+          await shown(false);
+          linkedin().click();
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['linkedin']));
+          const badge = () => linkedin().querySelector<HTMLElement>('.channel-icon-badge')?.dataset.shape;
+          const lit = badge();
+          const intent = (manager as unknown as { linkedinIntent: { target: typeof target } }).linkedinIntent;
+          manager.consumeDraft('/site/posts/hello.md', intent.target);
+          const asked = callsOf('connect_account').length;
+          linkedin().click();
+          await vi.waitFor(() => expect(badge()).not.toBe(lit));
+          expect(callsOf('connect_account')).toHaveLength(asked);
+          expect(linkedin().getAttribute('aria-pressed')).toBe('false');
+        });
+
         test("sign-in happens on enable once and disabling never asks or sends", async () => {
           account = { state: 'signed-out', name: null };
           await shown(false);

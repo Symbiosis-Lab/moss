@@ -115,6 +115,8 @@ export class PublicationManager {
   /** Copy channels whose press is being answered: they read as going while the write settles. */
   private readonly resending = new Set<string>();
   private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
+  /** The draft the running send took from the person's choice: it stays marked on while it is that channel's draft. */
+  private takenDraft?: ResumeDraft;
   private choices = new ChannelChoices({
     page: () => this.choicePage(),
     paint: (choices) => this.paintChoices(choices),
@@ -637,8 +639,9 @@ export class PublicationManager {
     }
     const choice = this.choices.of(platform);
     if (choice && linkedinToggle(choice)) {
-      if (this.isEnabled(platform)) {
+      if (this.isEnabled(platform) || this.waitsTaken(choice)) {
         this.linkedinIntent = undefined;
+        this.takenDraft = undefined;
         this.state[platform] = false;
         this.applyStates();
         void this.choices.toggle(platform, false);
@@ -930,6 +933,7 @@ export class PublicationManager {
     }
     const choice = this.choices.of(platform);
     if (this.resending.has(platform)) return { lamp: 'pending' };
+    if (choice && this.waitsTaken(choice)) return { lamp: 'pending' };
     if ((linkedinToggle(choice) || unsure(choice)) && !this.isEnabled(platform)) return { lamp: 'off' };
     if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
     if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
@@ -1231,9 +1235,15 @@ export class PublicationManager {
     return this.state[platform] ?? false;
   }
 
+  /** The channel's unsent draft is the one the running send took: it reads as on, and a press turns it off. */
+  private waitsTaken(choice: ChannelChoice): boolean {
+    return !!choice.resume_draft && sameDraft(choice.resume_draft, this.takenDraft);
+  }
+
   consumeDraft(source: string | null, selected: ResumeDraft): void {
     if (this.currentSourcePath === source && this.linkedinIntent?.target === selected) {
       this.linkedinIntent = undefined;
+      this.takenDraft = selected;
       this.applyStates();
     }
   }
