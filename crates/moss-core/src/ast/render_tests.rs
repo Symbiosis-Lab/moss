@@ -1879,3 +1879,10 @@ fn a_block_id_inside_a_code_fence_stays_code() {
     assert!(html.contains("code ^nodes"), "{html}");
     assert!(!html.contains(r#"id="nodes""#), "{html}");
 }
+
+#[test]
+fn a_block_id_ending_a_callout_line_names_that_paragraph() {
+    let html = page_html("> [!note]\n> text ^id\n");
+    assert!(html.contains(r#"<p id="id">text</p>"#), "{html}");
+    assert!(!html.contains("^id"), "{html}");
+}

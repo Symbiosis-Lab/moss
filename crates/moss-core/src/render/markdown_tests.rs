@@ -159,6 +159,11 @@ fn each_moss_block_has_its_plain_form() {
 }
 
 #[test]
+fn a_block_id_ending_a_callout_line_is_not_text_in_the_copy() {
+    assert_eq!(copy("> [!note]\n> text ^id\n"), "> **Note**\n>\n> text\n");
+}
+
+#[test]
 fn raw_html_and_comments_never_pass() {
     assert_eq!(copy("Before <!-- secret --> after."), "Before  after.\n");
     assert_eq!(copy("Before.\n\n<!-- secret -->\n\nAfter."), "Before.\n\nAfter.\n");
