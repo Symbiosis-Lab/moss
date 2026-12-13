@@ -58,7 +58,8 @@ class PageSource {
   /** The preview confirmed it shows `urlPath`; the bus is owed this page's answer. */
   navigate(urlPath: string, isReload: boolean): Promise<Answer | null> {
     this.invalidate(urlPath);
-    this.owed = { isReload };
+    // A rebuild's reload landing before the bus has heard this navigation leaves it a navigation.
+    this.owed = { isReload: isReload && (this.owed?.isReload ?? true) };
     // A rebuild can change the answer, so a reload always asks afresh.
     if (!isReload && this.flight) return this.flight;
     if (!isReload && this.current && !this.failures) {

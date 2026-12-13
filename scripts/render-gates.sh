@@ -381,9 +381,10 @@ if [ "$needs_bin" = true ]; then
 fi
 
 # One launch per engine before any gate: a browser that cannot start refuses
-# the run in seconds, not once per test.
+# the run in seconds, not once per test. RENDER_GATES_LAUNCH_PROBE swaps the
+# probe for tests that stub Playwright and install no browser.
 # shellcheck disable=SC2086
-node scripts/browser-launch-probe.mjs ${PROJECT:-chromium webkit firefox} || {
+node "${RENDER_GATES_LAUNCH_PROBE:-scripts/browser-launch-probe.mjs}" ${PROJECT:-chromium webkit firefox} || {
   echo "a browser above cannot launch; run the others with --project <engine>" >&2
   exit 1
 }

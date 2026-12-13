@@ -23,8 +23,10 @@ echo "start $g $w $$ $MOSS_BIN" >> "${log}"; [ "$g" = "$KILL_LANE" ] && kill -9 
 [ "$g" = "${red}" ] && exit 1; exit 0
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, 'getconf'), '#!/bin/bash\necho "${STUB_CPUS:-16}"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'probe.mjs'), '');
   const env = {
     ...process.env, PATH: `${dir}:${process.env.PATH}`, MOSS_BIN: '/usr/bin/true', RENDER_GATES_MEM_GB: '32',
+    RENDER_GATES_LAUNCH_PROBE: path.join(dir, 'probe.mjs'),
     RENDER_GATES_TIMES: path.join(dir, 'times.tsv'), RENDER_GATES_LOGS: path.join(dir, 'logs'),
     // Run from inside a slot, its grant would otherwise reach the script under test.
     MOSS_SLOT_HELD: '', MOSS_SLOT_LIMIT_SEC: '', RENDER_GATES_WORKERS: '',

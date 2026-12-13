@@ -210,7 +210,6 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-header-height` | `html` | `4.5rem until measured` | The header's height in px, written by the site runtime on a site with `[site].header_scroll` set; the root's `scroll-padding-top` is this plus a small gap, so a heading reached by a link is not left under the sticky header. Not a theme hook. |
 | `--moss-callout-fold-duration` | `details.callout` | `0.4s` | How long a folded callout's answer takes to open or close. Browsers without animated `<details>` content, and readers who ask for reduced motion, get no motion at all. |
 | `--moss-callout-fold-ease` | `details.callout` | `cubic-bezier(0.19, 1, 0.22, 1)` | The easing of that motion, any CSS timing function: an expo ease-out by default. |
-| `--moss-nav-island-display` | `moss-nav-island` | `block` | `none` takes the floating nav island away, at some widths only when set inside a media query; the header then scrolls away and nothing replaces it. The island is off unless `[site].floating_nav = true`, so this is for a site that has it on. The island is as wide as the header's row, `--moss-nav-width`. |
 | `--moss-controls-display` | `.nav-icons` | `flex` | `none` takes away the controls (search, language links, theme toggle) that stand loose at the top of a `chrome: none` page or a site with no header, and the room the title's first line keeps for them: `body[data-chrome="none"] { --moss-controls-display: none; }`. Hiding `.nav-icons` itself leaves that room empty. |
 | `--moss-sidenote-reserve` | `body` | `0px` | Width of the gutter kept on the right for margin sidenotes, which is the width of the note column. The page gives up only what the window is short of fitting it: nothing from about 1316px up, where a centred column has margin enough. On a site with footnotes moss sets it on a wide screen, on every page except the front page, full-width pages and sidebar pages, where notes open from the bottom of the window at any width. Set it to widen or narrow the note column. On a site without footnotes it keeps a gutter nothing fills. |
 | `--moss-eyebrow-separator` | `.moss-eyebrow` | `" · "` | The text drawn between the fields of the eyebrow line above a page title, as a CSS string. The markup puts only a space between fields, which this string's own spaces absorb, so give it spaces on both sides: `" / "` for a slash, or `" "` for a plain space. |
@@ -224,6 +223,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-grid-scroll-peek` | `moss-grid` | `2.5rem` | Exact width of the next card's visible slice at the edge of a scrolling row (`:::grid N {scroll}`) — how much of it shows, not an approximation. moss solves the row's `grid-auto-columns` so `data-columns` cards fit fully and precisely this much of the next one peeks past the edge. Raise it for a more insistent hint, lower it toward `0` to hide the cue. |
 | `--moss-container-padding-narrow` | `:root` | `1.5rem` | The page's side gutter below 48rem, a phone. `--moss-container-padding` (`2rem`) is the gutter from 48rem up; below it moss uses this value instead. Set this, on `:root`, to change the phone gutter alone (`1rem` for 16px) without touching the desktop gutter. Setting `--moss-container-padding` itself still changes the gutter at every width. |
 | `--moss-font-section` | `article` | `var(--moss-font-body)` | Face of the section headings in a page's text (`#`, `##`, `###` in the body). They use the body face; `--moss-font-heading` sets the page's title, a folder's title and a card's title. Set this to give the section headings a face of their own, for example `var(--moss-font-heading)` for serif sections. |
+| `--moss-font-reading` | `article` | `unset (the article inherits the page's face)` | Face of a page's running text: its paragraphs, lists, quotes, tables and captions. Unset, the article inherits the page's face; set this for a reading face apart from the interface, for example `var(--moss-font-heading)` for a serif text under a sans interface. The date line, byline, cards, forms and section headings keep their own faces. |
 | `--moss-collage-gap` | `moss-grid` | `6px` | Gap between the tiles of a collage (`:::grid {collage}`), the same in both directions at every width. |
 | `--moss-collage-lead` | `moss-grid` | `6fr (4fr for an upright lead)` | Width of a collage's lead column on a wide screen, against six `1fr` columns for the other tiles. Unset, it is `6fr`, half the collage, or `4fr` when the lead cell is `data-upright` (a picture taller than wide). Setting it fixes the width whatever the lead holds. |
 | `--moss-collage-row` | `moss-grid` | `216px (160px at 8 or 9 tiles, 180px under 1024px, 300px at 3 or 4)` | Least height of each collage row on a wide screen. A row is never shorter; it grows only when a quote or other text in it needs more room, never for a picture, whose media is absolutely placed. |
@@ -277,6 +277,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-sheet-away` | `moss-footnotes-lifted` | `1` | How far the lifted footnote sheet is from its place at the end of the page: 1 is away, 0 is in place. moss's script sets it as the page scrolls and removes it when the sheet closes. Not a theme hook: a hand-set value is overwritten. |
 | `--moss-nav-toggle-size` | `:root` | `2.25rem` | The box of the header's search, language and theme buttons (the language toggle takes its height only). On a phone a breadcrumb header holds each of its rows at this height too, so the trail and the links stay the buttons' height and moving the buttons up beside the trail shifts nothing below; a theme that resizes the buttons sets it here rather than on each button. |
 | `--moss-nav-link-gap` | `.nav-links` | `var(--_nav-link-gap)` | Space between the header's links, and how far the logo's spacer reaches back over it. Unset, it grows with the window from `--moss-space-sm` to `--moss-space-md`, and 19px on a phone or touch screen. Set it on `:root`, inside a media query for some widths only, rather than the links' `column-gap`, which leaves the spacer misplaced. |
+| `--moss-nav-menu` | `:root` | `sheet below 20rem, unset above` | `sheet` folds the header's links into a sheet behind a menu button. moss sets it below 20rem; a theme turns the sheet on at its own breakpoint with one line in its own media query, `@media (max-width: 48rem) { :root { --moss-nav-menu: sheet; } }`, or off with any other value, and writes no sheet rules. A browser without style queries keeps the links in the header row. |
 | `--moss-nav-phone` | `.nav-content` | `unset` | `1` where the header is wider than 20rem and narrower than 48rem, unset elsewhere: there moss first tries to keep the header on one row by drawing its gaps in. Not a theme hook. |
 | `--moss-nav-width` | `.main-nav` | `var(--moss-site-max-width)` | Width of the header and floating navigation, including the gutters. Defaults to the site maximum. To align navigation with each page's reading column, use `body { --moss-nav-width: var(--moss-content-width); }` in the theme. |
 | `--moss-escape` | `[data-width]` | `100%` | Width a `data-width` block escapes to. moss sets it per keyword (`wide`, `page`, `screen`); set it directly for a width the keywords do not cover. Always clamped by `min(…, 100cqi)`, so a narrow viewport stays safe. Under vertical typesetting the tokens are inert: every band stays in the column, which is already the full measure. |
@@ -302,16 +303,19 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `--moss-section-text-light` | `body` | `var(--moss-color-text)` | The light-theme variant of `--moss-section-text`, written by moss as an inline style on `<body>` and on a listing card, beside `--moss-section-color`, when a folder's home page declares `color:`. The default stylesheet copies the variant for the current theme into `--moss-section-text`; a theme should read `--moss-section-text` instead of this. |
 | `--moss-section-text-dark` | `body` | `var(--moss-color-text)` | The dark-theme variant of `--moss-section-text`, written by moss as an inline style on `<body>` and on a listing card, beside `--moss-section-color`, when a folder's home page declares `color:`. The default stylesheet copies the variant for the current theme into `--moss-section-text`; a theme should read `--moss-section-text` instead of this. |
 | `--moss-sidenote-inset` | `body` | `0px` | How much width the page gives up on the right for the sidenote gutter, worked out from `--moss-sidenote-reserve` and applied as `<body>` padding. The places explorer's full-width figure adds it back, so the map still reaches the window's edge. Not a theme hook: set `--moss-sidenote-reserve` instead. |
-| `--moss-nav-island-edge` | `body` | `0px` | The floating nav island bar's border width, 0 since the bar is a borderless row on the page's own ground. Declared on `body` with the bar's other geometry so the headerless controls that stand in the bar's end slot are placed from the same numbers. Not a theme hook. |
-| `--moss-nav-island-pad-block` | `body` | `calc((3rem - var(--moss-size-lg) - var(--moss-nav-island-control-pad)) / 2)` | The floating nav island bar's padding above and below its controls, which makes the bar one 48px row. Declared on `body`, beside `--moss-nav-island-edge`, for the same reason. Not a theme hook. |
-| `--moss-nav-island-pad-end` | `body` | `0px` | The floating nav island bar's padding at its end edge, before its last control or the headerless controls' slot. Declared on `body`, beside `--moss-nav-island-edge`. Not a theme hook. |
-| `--moss-nav-island-control-pad` | `body` | `12px` | The island's sections button padding, both sides together; with its 1em glyph at `--moss-size-lg` it sets the bar's height, and the headerless controls are centred on that. Not a theme hook. |
-| `--moss-nav-island-controls` | `body` | `2.25rem` | How wide the controls (`.nav-icons`) of a page with no header are in a row: the slot the floating bar keeps free at its end for them, and the room the first line of the page title keeps for them at the top. Measured and set by moss's script. Not a theme hook. |
+| `--moss-nav-controls` | `body` | `2.25rem` | How wide the controls (`.nav-icons`) of a page with no header are in a row: the room the first line of the page title keeps for them at the top. Measured and set by moss's script. Not a theme hook. |
 | `--moss-nav-title-line` | `body` | `unset` | Where the centre of the page title's first line is, in px, on a page with no header: at the top of the page the controls (`.nav-icons`) stand centred on it. Measured and set by moss's script; unset on a page with no title. Not a theme hook. |
-| `--moss-nav-island-controls-guess` | `body` | `3rem` | The room the page title's first line keeps for the headerless controls before the site runtime has measured them, or without scripting: 3rem for each control (one, two or three), more than any of them takes. Not a theme hook. |
+| `--moss-nav-controls-guess` | `body` | `3rem` | The room the page title's first line keeps for the headerless controls before the site runtime has measured them, or without scripting: 3rem for each control (one, two or three), more than any of them takes. Not a theme hook. |
+| `--moss-row-flow` | `body > header` | `auto` | The header's height at rest, in px, which it keeps in the page's flow while it returns as a row on scroll up, so the page does not jump. Measured and set by moss's script. Not a theme hook. |
+| `--moss-row-start` | `body > header` | `var(--moss-container-padding)` | Where the header's words start, in px from the window's left edge, while the header returns as a row on scroll up: the row keeps them where the page had them. Measured and set by moss's script. Not a theme hook. |
+| `--moss-row-end` | `body > header` | `var(--moss-container-padding)` | How far the header's words end from the window's right edge, in px, while the header returns as a row on scroll up. Measured and set by moss's script. Not a theme hook. |
+| `--moss-row-ground` | `body > header` | `var(--moss-color-bg)` | The returning row's background: the header's own when it is opaque, else the page's. Read and set by moss's script. Not a theme hook: style the header's background instead. |
 | `--moss-contents-inset` | `body` | `32px` | How far the contents ruler stands from the window's left edge (its dashes start one `--moss-contents-pad` further in, where the headerless controls under the ruler start too). The lens's fade is placed from it. Not a theme hook. |
 | `--moss-contents-pad` | `body` | `8px` | The contents ruler list's own side padding, which its hit strips reach back across. Not a theme hook. |
-| `--moss-contents-dash` | `body` | `10px` | The length of a contents ruler dash at rest (and of a sections panel row's dash). Not a theme hook. |
+| `--moss-contents-dash` | `body` | `18px` | The length of a section's dash on the contents ruler and in the sections panel. Not a theme hook. |
+| `--moss-contents-sub-dash` | `body` | `8px` | The length of a sub-section's dash on the contents ruler and in the sections panel. Not a theme hook. |
+| `--moss-contents-indent` | `body` | `12px` | How far a sub-section steps in on the open contents ruler and in the sections panel. Not a theme hook. |
+| `--moss-sub-step` | `moss-nav-island-menu` | `0px` | How far a row of the sections panel steps in, set by moss to `--moss-contents-indent` on a sub-section's row. Not a theme hook. |
 | `--moss-contents-lane` | `body` | `unset` | The room kept free at the window's left edge for the contents list on a page with `contents: pictures`. Set only on a window at least 64rem wide with a mouse or trackpad, on a horizontal, left-to-right page; the page's column narrows to leave it free. Not a theme hook. |
 | `--moss-page-inline` | `main > *` | `100vw` | The width of `main`, set by moss; outside `main` it is 100vw. Not a theme hook. |
 | `--moss-contents-column` | `body` | `unset` | The page column before the contents list's lane narrows it: `--moss-content-width` as `body` resolves it, copied so the children of `body` can take the smaller of it and the room the lane leaves. Set only where `--moss-contents-lane` is. Not a theme hook. |
@@ -332,16 +336,17 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 | `body` | `data-path` | (free-form) | The page's published address, with a leading and trailing slash, exactly as the sitemap and links spell it: `/` on the front page, `/contact/` for a page at that address, `/zh-hans/about/` for a language edition. It is the address as moss writes it, so a folder named `Film & Sound` is `/film-and-sound/`, and characters outside ASCII appear as written, not percent-encoded. It is for a script that needs to know where it runs, not for layout: a theme rule keyed on an address picks a layout the page's writer cannot see, and it breaks when the page is renamed. Write the choice in the page (a shortcode option, `content_width`) and style the structure moss emits. |
 | `body` | `data-section` | (free-form) | The url path segment of the folder whose home page sets `color:` for this page: `work` for every page under `/work/`, the nearest coloured folder when they nest. An ordinary page's own `color:` does not change it; only on a page outside any coloured folder is it the page's own name. Absent on pages with no colour at all, and on a site-wide colour set by the front page. Style every coloured section at once with a valueless `body[data-section]` and the section tokens, `var(--moss-section-color)` and `var(--moss-section-text)`, never by a folder's name: `body[data-section="work"]`, like `body[data-path^="/work/"]`, breaks when the folder is renamed, and `moss doctor --surface` reports both. |
 | `blockquote` | `cite` | (free-form) | The address of the record a quotation comes from, set when the blockquote's last paragraph begins with an em dash and links to an `http` or `https` address (a grid quote cell takes it from its italic source line). Only the attribute is added: the markup and the source line are as before. Style the cited ones with `blockquote[cite]`. |
-| `body` | `data-chrome` | `none` | The page's `chrome: none`: it is drawn without the site's header, floating nav island, footer and skip link. The controls (search, language, theme) stay at the top of the page and the colophon after it; a theme that wants neither sets `--moss-controls-display: none` on `body[data-chrome="none"]` and hides `body[data-chrome="none"] .moss-colophon`. |
+| `body` | `data-chrome` | `none` | The page's `chrome: none`: it is drawn without the site's header, footer and skip link. The controls (search, language, theme) stay at the top of the page and the colophon after it; a theme that wants neither sets `--moss-controls-display: none` on `body[data-chrome="none"]` and hides `body[data-chrome="none"] .moss-colophon`. |
 | `html` | `data-moss-color-scheme` | `light`, `dark` | The site's fixed `[site].color_scheme`. Absent in auto mode. Fixed pages omit the theme toggle and ignore the reader's stored theme, OS preference and preview shell theme. |
 | `html` | `data-theme` | `light`, `dark` | The resolved colour scheme, set on `<html>` before the first paint by an inline script, from `[site].color_scheme` when fixed to `light` or `dark`, otherwise from the reader's stored choice or their OS preference. So `[data-theme="dark"]` alone is sufficient for dark-mode rules — do not also write an `@media (prefers-color-scheme: dark)` block, which ignores the toggle and will disagree with it. |
 | `article > [data-width]` | `data-width` | `body`, `wide`, `page`, `screen` | Set by block shortcodes, and by a fenced div that carries a width word (`::: {screen}`), to escape the text column. The width resolves through `--moss-escape`, clamped by `min(…, 100cqi)` so a narrow viewport stays safe. |
+| `div[data-text-align]` | `data-text-align` | `center` | Set by a fenced div written `::: {center}`: its words are centred. It sets no width, so it combines with a width word (`::: {wide center}`) or stands alone at the reading width. |
 | `body > header` | `data-header` | `over` | Present on the site header when it lies over the block that opens the page: a hero with `header=over`, or a `screen` band written `::: {screen header=over}`. The header leaves the flow, has no band of its own and passes the pointer through except on its own controls. `data-header-ink` and `data-header-ink-night` (`light` or `dark`) name the ink the build found over the block's pictures in each theme; neither means white over a stronger wash. |
 | `body` | `data-typesetting` | `vertical` | Present as `vertical` when the page is set in vertical CJK writing mode, from `[site] typesetting` in `.moss/config.toml` or a page's `typesetting:` frontmatter. Absent means horizontal. It reorients roughly 50 rules — nav, article flow, scroll direction — so a theme for a vertical site scopes to `body[data-typesetting="vertical"]` rather than reinventing the mode. |
 | `body` | `data-content-width` | `wide`, `full` | Present when a page widens its column via `content_width:` frontmatter; absent at the default reading measure. Use it to target the wider column. Navigation keeps the site width unless the theme explicitly ties it to the column. |
-| `main :is(div, h1, h2, h3, h4, h5, h6)` | `data-contents-end` | (free-form) | Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The nav island's sections panel still lists every heading, and the island ignores the marker. |
-| `main :is(h1, h2, h3, h4, h5, h6)` | `data-contents-label` | (free-form) | The section's short name, from `{contents-label="Short name"}` at the end of its heading (with `{#id}` and `contents=end` in any order). The contents ruler, the nav island's section name and its sections panel show it instead of the heading's text; the heading itself is unchanged. A name too long for its row is cut at its end with an ellipsis. |
-| `body` | `data-contents` | `pictures` | Present as `pictures` when a page asks, with `contents: pictures` in its frontmatter, for pictures in its contents list: on a wide screen the ruler in the left margin stays the ruler of dashes, and hovering it opens the rows around the pointer like a wheel, each section that has an image showing a small picture of it beside its title; the nav island's sections panel carries the same pictures. Absent keeps the plain ruler. |
+| `main :is(div, h1, h2, h3, h4, h5, h6)` | `data-contents-end` | (free-form) | Present on the element an author marked as the end of the page's main sections, with `contents=end` on a fenced div (`::: {screen contents=end}`) or on a heading (`## Proposals {contents=end}`). The contents ruler lists only the sections before it and steps aside once the element's top passes the middle of the window, and returns when the reader scrolls back above it. The sections panel still lists every heading. |
+| `main :is(h1, h2, h3, h4, h5, h6)` | `data-contents-label` | (free-form) | The section's short name, from `{contents-label="Short name"}` at the end of its heading (with `{#id}` and `contents=end` in any order). The contents ruler and the sections panel show it instead of the heading's text; the heading itself is unchanged. A name too long for its row is cut at its end with an ellipsis. |
+| `body` | `data-contents` | `pictures` | Present as `pictures` when a page asks, with `contents: pictures` in its frontmatter, for pictures in its contents list: on a wide screen the ruler in the left margin stays the ruler of dashes, and hovering it opens the rows around the pointer like a wheel, each section that has an image showing a small picture of it beside its title; the sections panel carries the same pictures. Absent keeps the plain ruler. |
 | `.moss-eyebrow > span, .moss-subtitle, .moss-key-figure, .moss-facts > div, .moss-field-group > [data-field]` | `data-field` | (free-form) | The declared field's name, on each element a placed field draws: each eyebrow span, the subtitle, each key figure and each facts row, and each part of a declared group. Scope one field with `[data-field="ja"]` rather than a selector on the page's address. |
 | `.moss-eyebrow > span, .moss-subtitle, .moss-key-figure, .moss-facts > div, .moss-field-group > [data-field]` | `data-value` | (free-form) | On an element a placed `choice` field draws (beside its `data-field`): the slug of the choice's key as written in config, whatever language its label is shown in. Select a page by it with `article:has([data-field="mark"][data-value="wanted"])`. Other field types carry none. |
 | `.moss-credit` | `data-term` | (free-form) | The key of the term kind a listing-card credit belongs to (`marks` for `[terms.marks]`), on each credit of a kind with `cards = true`. Pair it with `data-value`. |
@@ -351,7 +356,7 @@ Properties moss's stylesheets read as `var(--moss-x, fallback)` and never declar
 
 Every `moss-*` class moss emits, with its kind, accepted attributes, and example usage.
 
-Total entries: **439**.
+Total entries: **433**.
 
 ### `.moss-cards`
 
@@ -842,7 +847,7 @@ A card's own link after its meta, beside the title link (`.moss-card-link`): an 
 
 **Parent:** `.moss-card-meta`
 
-A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field="mark"][data-value="wanted"])` selects the cards of one value.
+A declared field with `card = true`, drawn on a listing card or row of a page that has a value for it, in the meta after the date and the term credits, in the fields' declaration order. With `card = "kicker"` it is drawn instead as the first child of the card's title, inside `.moss-card-kicker`, on a grid or summary card (a row has no slot for it), and no longer in the meta. Never a link: a url field with `text` and a web address is drawn as a `.moss-card-action` instead. A text value keeps inline emphasis (`<em>`, `<strong>`, `<code>`) and drops a markdown link's target. `data-field` is the field's name; `data-value` is the slug of a choice's key in config (the text is its label), as on a placed choice, and for any other type the text itself without markup, so `.moss-card:has(.moss-card-field[data-field="mark"][data-value="wanted"])` selects the cards of one value.
 
 **HTML:**
 
@@ -870,7 +875,7 @@ The role after a credited name: the field's label, lowercased, after a comma. A 
 
 **Parent:** `.moss-card`
 
-Eyebrow / overline above the title inside `.moss-card`.
+Eyebrow / overline above the title inside `.moss-card`. A declared field with `card = "kicker"` draws its `.moss-card-field` here as the first child of `.moss-card-title`, a block by default; `.moss-card-title > .moss-card-kicker { display: inline; }` runs it into the title's first line. On a card with action links it comes before the title link, never inside it.
 
 **HTML:**
 
@@ -3171,7 +3176,7 @@ Excerpt slot inside `.moss-preview-popup` (auto-extracted from the linked articl
 
 **Kind:** chrome | **Status:** Confirmed | **Since:** 0
 
-First focusable element in `<body>`, before the nav island and header. Visually hidden until it receives keyboard focus, then jumps to `<main id="main-content">` (WCAG 2.4.1). Themes may restyle it but should keep it off-screen at rest and visible on `:focus`.
+First focusable element in `<body>`, before the header. Visually hidden until it receives keyboard focus, then jumps to `<main id="main-content">` (WCAG 2.4.1). Themes may restyle it but should keep it off-screen at rest and visible on `:focus`.
 
 **HTML:**
 
@@ -3720,7 +3725,7 @@ One ancestor link in the nav-left breadcrumb trail, used in place of `.site-name
 
 **Parent:** `.main-nav`
 
-Right-hand icon cluster in the nav bar (search, theme toggle, and similar). Stationary chrome, present whether or not the site has nav links. Under `[site].header = "none"` it is the next sibling of `.moss-nav-island`, placed by the island's state (see its `data-header`).
+Right-hand icon cluster in the nav bar (search, theme toggle, and similar). Stationary chrome, present whether or not the site has nav links. On a `chrome: none` page it stands alone at the end of the title's first line.
 
 **HTML:**
 
@@ -3762,7 +3767,7 @@ Right group of the nav bar: the mobile menu button, the nav links, and the icon 
 
 **Parent:** `.nav-right`
 
-The nav link list. The link for the page currently being viewed carries the bare class `active` — style `.nav-links .active`, not a `moss-` class — and `aria-current="page"`. Below 20rem (320px) the list becomes a full-screen sheet under the header, opened by `.mobile-menu-button`; set `--moss-menu-bg`, `--moss-menu-ink` and `--moss-menu-link-size` to restyle it rather than its selectors. Under `[site] header = "nav"` the list always opens with an unstyled Home link ahead of the site's own nav items. That mode drops the breadcrumb trail, so a nav item whose section contains the page being viewed — without being that exact page — carries `active` and `aria-current="true"` instead of `"page"`, the one remaining cue for which section a deep page is under.
+The nav link list. The link for the page currently being viewed carries the bare class `active` — style `.nav-links .active`, not a `moss-` class — and `aria-current="page"`; the entry of the folder that page is in, at any depth, carries `active` and `aria-current="true"`. Below 20rem (320px) the list becomes a full-screen sheet under the header, opened by `.mobile-menu-button`; set `--moss-menu-bg`, `--moss-menu-ink` and `--moss-menu-link-size` to restyle it rather than its selectors. Under `[site] header = "nav"` the list always opens with an unstyled Home link ahead of the site's own nav items.
 
 **HTML:**
 
@@ -3986,105 +3991,13 @@ A link to another edition of the same page. Carries `hreflang`, so `[hreflang="e
 <a href="/en/" class="nav-lang-link" hreflang="en" lang="en">EN</a>
 ```
 
-### `.moss-nav-island`
-
-**Kind:** chrome | **Status:** Emerging | **Since:** 0
-
-Floating navigation island: a one-line bar, aligned to the header, revealed on scroll-up once the masthead has left the screen. Opt-in — a site gets none until it sets `[site].floating_nav = true` (the Services-tab toggle writes that key), or `[site].header = "none"`, which pins it instead (see `data-header`). On a site that opted in, every page with a breadcrumb trail has it. It carries the sections button where the page's sections are worth listing, decided by the build from the page's text: at least two sections at the shallowest heading level the page uses (`##`, or `###` without one) each hold 80 words of paragraphs, quotes, callouts and list items, a CJK character counting as half a word (grids, card listings, buttons and embeds do not count). `contents: pictures` brings the island and the button regardless. `--moss-nav-island-display: none` forces it off from CSS, media query included.
-
-**Attributes:**
-
-| Attribute | Values | Default | Description |
-|---|---|---|---|
-| `data-shown` | `false`, `true` | `false` | Whether the island is currently revealed. Written by the site runtime; ABSENT in the emitted HTML, which is what keeps the island invisible with JavaScript off. |
-| `data-header` | `none` | `` | Present as `none` under `[site].header = "none"`. That island is the page's only chrome: it has no trail, carries the site's name and the section button, is emitted on every page, and shows from the first section heading to the end of the page instead of on scroll-up, except where the contents ruler is on screen. On a page with fewer than two sections, or whose sections hold too little text to list (fewer than two hold 80 words of paragraphs, quotes and list items), it carries no section button and shows the controls alone, from the start. The controls (`.nav-icons`: search, language, theme) are its next sibling, one element placed by the island's state: at the end of the bar's place at the top of the page (`data-top`), in a column at the foot of the window under the contents ruler where the ruler is on screen (`data-ruler` `on` or `lane`), and in a slot the bar keeps free at its end otherwise. |
-| `data-nameless` | (free-form) | `` | Present on a window too narrow to give the sections button its section name and still show the breadcrumb trail; the button is then the glyph alone. Written by the site runtime. |
-| `data-ruler` | `off`, `on`, `lane` | `off` | Whether the contents ruler is on screen (`on`), or away from a lane its page reserves for it (`lane`: a `contents: pictures` page where `--moss-contents-lane` is set and the list fits the window's height), or neither (`off`). Written by the site runtime; while it is not `off` the whole island is hidden and inert, so the page never offers two contents lists at once, and a headerless page's controls stand at the foot of the window under the list. |
-| `data-top` | (free-form) | `` | Present on an island with `data-header="none"` while the reader is at the top of the page, where the theme toggle that follows the island still has its place in view. Written by the site runtime. |
-
-**HTML:**
-
-```html
-<div class="moss-nav-island" data-shown="true"><div class="moss-nav-island-bar">…</div></div>
-```
-
-### `.moss-nav-island-bar`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island`
-
-The visible rounded bar. It follows the header width setting, capped at the site maximum.
-
-**HTML:**
-
-```html
-<div class="moss-nav-island-bar">…trail, actions, progress…</div>
-```
-
-### `.moss-nav-island-trail`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-bar`
-
-The breadcrumb inside the island. Same segment classes as the masthead's, plus the current page as a final crumb. It never wraps: ancestors fold into `.moss-nav-island-more` until the row fits.
-
-**HTML:**
-
-```html
-<nav class="moss-nav-island-trail" aria-label="Breadcrumb">…</nav>
-```
-
-### `.moss-nav-island-current`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-trail`
-
-The page you are on, as the trail's last crumb. The only crumb permitted to truncate — an ancestor either fits whole or folds away.
-
-**HTML:**
-
-```html
-<span class="breadcrumb-segment moss-nav-island-current" aria-current="page">末代燈塔人</span>
-```
-
-### `.moss-nav-island-more`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-trail`
-
-The button that stands for the ancestor pages the trail has no room for. It names them on hover and lists them when pressed.
-
-**HTML:**
-
-```html
-<button class="moss-nav-island-more" aria-expanded="false">…</button>
-```
-
-### `.moss-nav-island-actions`
-
-**Kind:** instance | **Status:** Emerging | **Since:** 0
-
-**Parent:** `.moss-nav-island-bar`
-
-Button cluster at the island's end edge. Holds the sections button only, and is absent without one — theme, language and search stay in the masthead. Under `[site].header = "none"` there is no masthead: the sections button sits directly in the bar after the site's name, and the `.nav-icons` cluster that carries those controls follows the island.
-
-**HTML:**
-
-```html
-<span class="moss-nav-island-actions">…</span>
-```
-
 ### `.moss-nav-island-sections`
 
 **Kind:** instance | **Status:** Emerging | **Since:** 0
 
-**Parent:** `.moss-nav-island-actions`
+**Parent:** `.nav-icons`
 
-Opens this page's section list. Present in an emitted island unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler, and the button's name is its `aria-label`. The site runtime hides the button while the contents ruler is on screen (not under `[site].header = "none"`, where the island stays).
+Opens this page's section list. Present in the header wherever it returns as a row, unless the page's sections are too short to list, and shown only on a page with two or more sections, so it always has something to open. The glyph is a small ruler, and the button's name is its `aria-label`. The site runtime hides the button while the contents ruler is on screen.
 
 **HTML:**
 
@@ -4096,15 +4009,15 @@ Opens this page's section list. Present in an emitted island unless the page's s
 
 **Kind:** instance | **Status:** Emerging | **Since:** 0
 
-**Parent:** `.moss-nav-island`
+**Parent:** `.nav-content`
 
-Popover opened by `.moss-nav-island-more`, by a folder's word in the trail (`data-path-menu`) or by `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.
+Popover opened by `.moss-nav-island-sections`. In the sections menu every row leads with a short dash (darker once read, a long accent dash for the current section) in a gutter all rows reserve, so the labels line up in one column whether or not a row is current.
 
 **Attributes:**
 
 | Attribute | Values | Default | Description |
 |---|---|---|---|
-| `data-island-menu` | `levels`, `sections` | `levels` | Which of the two menus this is: the trail's own (`levels`: the folded ancestor levels, or a folder's pages), or the page's sections. The site runtime makes the first; it is absent from emitted HTML. |
+| `data-island-menu` | `sections` | `sections` | The page's sections panel, written by the build wherever the contents button is. |
 
 **HTML:**
 
@@ -4140,9 +4053,9 @@ Popover of the masthead's trail: the folded ancestor levels, opened by `.moss-br
 
 **Kind:** instance | **Status:** Emerging | **Since:** 0
 
-**Parent:** `.moss-nav-island-bar`
+**Parent:** `.nav-content`
 
-Reading-progress track along the island's own bottom edge — not a separate bar across the window. Currently measures document scroll.
+Reading-progress line along the bottom edge of the header's returning row, shown only while the row is on screen. Measures document scroll.
 
 **HTML:**
 

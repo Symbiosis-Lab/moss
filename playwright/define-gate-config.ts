@@ -150,6 +150,9 @@ export function defineGateConfig(options: GateConfigOptions) {
     // RENDER_GATES_WORKERS caps a parallel gate's browsers; render-gates.sh sets it.
     workers: fullyParallel ? (Number(process.env.RENDER_GATES_WORKERS) || undefined) : 1,
     reporter: 'list',
+    // On a pull request Playwright otherwise runs `git fetch --depth=1 origin <base>` in the checkout for a
+    // report diff we never read, turning a full clone shallow for every later step that walks history.
+    captureGitInfo: { commit: false, diff: false },
     outputDir: options.outputDir ?? `../target/test-tmp/playwright-${options.gate}`,
     ...(options.timeout ? { timeout: options.timeout } : {}),
     use: options.use ?? {},

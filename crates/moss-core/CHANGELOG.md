@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.
+
+## [0.31.0] - 2026-12-13
+
 ### Added
 
 - `ast::shortcode_extract::old_forms::{cleaner, clean_openers}`: a block opener written in an older form and the form that replaced it, which the parser reads and `moss migrate` writes, so a migrated page builds as it did. `:::grid {.summary}`, `:::grid {summary}` and `cols=` are its forms.
@@ -17,24 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FrontMatter::sections` and its `BUILTIN_FIELDS` row: `true` splits a page's body into a `<section>` per `##` heading. The component contract lists the class those sections carry, `moss-section`.
 - `FrontMatter::block_width` and its `BUILTIN_FIELDS` row: the width (`body`, `wide`, `page` or `screen`) a page's top-level grids and fenced-div bands take when they carry no width word.
 - `fields::card::card_slots` reads a page's declared fields as a listing card draws them (meta spans, kicker, action links), and `fields::config::read` is the one reader of a `[fields]` table (`CoreConfig::field_decls`). The text a field draws as (`value_text`, `text_html`, `link_name`, `decimal_mark`) moved from the build to `fields::text`. A preview listing draws a card's declared kicker, meta fields and actions as the build does.
-
-### Changed
-
-- **BREAKING:** `RenderHooks::render_image` takes one `ImageAttrs` (title, `img_style`, the figure's `width`, and `pixels`, the size the author wrote, which replaces the image's intrinsic `width`/`height` attributes) where it took three loose arguments. An `impl RenderHooks` that overrides `render_image` changes its signature to `(&self, out, src, alt, attrs: ImageAttrs<'_>)` and forwards `attrs` whole. `ImageRenderOptions` gains a `pixels` field.
-- **BREAKING:** `Inline::Image` gains `size: Option<media::PictureSize>`. A struct literal names it (`size: None`); a pattern that lists every field adds it or ends in `..`.
-- **BREAKING:** `contract::sizes::sizes_in_screen_block(sizes)` is now `sizes_in_widened_block(sizes, width)`, which restates a picture for a block widened to `wide`, `page` or `screen`. Pass `"screen"` for the old result.
-- **BREAKING:** `SiteBundle::declared_fields` is `Vec<FieldDecl>`, not `Vec<(String, FieldDefinition)>`, so a bundle's JSON for it changes shape: each entry is a whole declaration (`card`, `text`, `until`, `of`, `in`, `place`). `SiteInputs` gains `field_decls`, and `CoreConfig::declared_definitions` is replaced by `CoreConfig::field_decls`.
-- **BREAKING:** `ConfigValue::Table` holds a `ConfigTable`, the entries in the order the file writes them, where it held a `BTreeMap`; `parse_gazetteer` takes a `&ConfigTable`. `[fields]` declarations, `[terms]` kinds and a `[fields.<name>] of` table now keep the file's order in every host, and a `label` table still reads sorted by tag.
-- **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.
-
-### Removed
-
-- **BREAKING:** `ast::attrs::AttrBlock::summary` and `AttrBlock::grid_class_string`, with the grid's `summary` flag in `contract::shortcodes`: `{summary}` on a `:::grid` is an old form of `1`.
-
-## [0.31.0] - 2026-12-08
-
-### Added
-
 - `contract::retired::RetiredKind::Command`, a `moss <name>` command that was renamed; its first row is `deploy`, now `publish`. `moss describe --json` gives it a null `migration`, since no file in a folder holds it.
 - `fields::field_key` makes a field name from the words a person typed: lower case, each run of anything but letters and digits one `_` (`Catalogue Number` → `catalogue_number`); `name_label` reads it back. `FieldDecl::definition` gives the editor's `FieldDefinition` for a `[fields.<name>]` declaration, on the widgets moss already has, and `None` for a group.
 - `contract::describe::token_table` gives the token table by group. `tokens::TokenEntry` derives `Serialize` and `Deserialize` (and, with the `specta` feature, `specta::Type`) in the shape `moss describe` lists, so the editor's boot payload carries it. **BREAKING:** `DescribePayload` loses its lifetime parameter and `describe::TokenJson` is gone, replaced by `TokenEntry`.
@@ -58,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `RenderHooks::render_image` takes one `ImageAttrs` (title, `img_style`, the figure's `width`, and `pixels`, the size the author wrote, which replaces the image's intrinsic `width`/`height` attributes) where it took three loose arguments. An `impl RenderHooks` that overrides `render_image` changes its signature to `(&self, out, src, alt, attrs: ImageAttrs<'_>)` and forwards `attrs` whole. `ImageRenderOptions` gains a `pixels` field.
+- **BREAKING:** `Inline::Image` gains `size: Option<media::PictureSize>`. A struct literal names it (`size: None`); a pattern that lists every field adds it or ends in `..`.
+- **BREAKING:** `contract::sizes::sizes_in_screen_block(sizes)` is now `sizes_in_widened_block(sizes, width)`, which restates a picture for a block widened to `wide`, `page` or `screen`. Pass `"screen"` for the old result.
+- **BREAKING:** `SiteBundle::declared_fields` is `Vec<FieldDecl>`, not `Vec<(String, FieldDefinition)>`, so a bundle's JSON for it changes shape: each entry is a whole declaration (`card`, `text`, `until`, `of`, `in`, `place`). `SiteInputs` gains `field_decls`, and `CoreConfig::declared_definitions` is replaced by `CoreConfig::field_decls`.
+- **BREAKING:** `ConfigValue::Table` holds a `ConfigTable`, the entries in the order the file writes them, where it held a `BTreeMap`; `parse_gazetteer` takes a `&ConfigTable`. `[fields]` declarations, `[terms]` kinds and a `[fields.<name>] of` table now keep the file's order in every host, and a `label` table still reads sorted by tag.
 - **BREAKING (emitted HTML):** `render_heading` puts a heading's last run of text and its permalink mark in `<span class="moss-heading-end">`, so a flex or grid heading has no extra item. A heading that ends in another element keeps the mark as its own child.
 - **`schema::compose_schema` takes the site's `[fields.<name>]` declarations, as `(name, FieldDefinition)` pairs, as its second argument**, so an editor offers them and no longer calls them unknown fields. A declaration never replaces a name the schema already has, and comes before any plugin's field of the same name. Pass `&[]` to compose as before. `SiteBundle` carries them as `declared_fields`, read by `CoreConfig::declared_definitions`, so a page check from the bundle knows the site's own fields too; a choice written as a table of labels lists its values by name there.
 - **BREAKING:** `page::preview_document` takes a `masthead` after the page, drawn above the article, and a `footer` after it, drawn below the main content; pass `""` for none.
@@ -80,14 +73,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `schema::AppliesWhen` gains `In(folder)`, filled from a declared field's `in`. `fields::folders_of` lists the folders a page is in, as `In` spells them.
 - **BREAKING:** `frontmatter::member_cascade::MemberCascade` is `frontmatter::source_policy::SourcePolicy`.
 
+### Removed
+
+- **BREAKING:** `ast::attrs::AttrBlock::summary` and `AttrBlock::grid_class_string`, with the grid's `summary` flag in `contract::shortcodes`: `{summary}` on a `:::grid` is an old form of `1`.
+- **BREAKING:** `resolve::editor::FolderEmbedInfo` and the `folder` field of `EditorReferenceResolution`, with `urls::FolderFacts` and `ChildCounts` that filled them: nothing read the counts or the title once a folder embed became one line of text. A folder embed's `resolved_path` now comes from `ArticleMapIndex::folder_index_source`. `UrlMap` loses `page_titles` and `Article` loses `frontmatter`, which only the counts read.
+
 ### Fixed
 
 - Source lines after a fenced div (`::: {.class}`) are the author's lines; they were two lines late, one inside the div.
 - A note transcluded inside a callout, blockquote, list item or task item (`> ![[note]]`, `- ![[note]]`, `- [ ] ![[note]]`) is spliced inside it; the page showed nothing there. A transcluded note is a block of its own, with a blank line between it and a neighbouring line, so a `---` under it no longer turns its last paragraph into a heading; `moss expand` writes a note out the same way.
-
-### Removed
-
-- **BREAKING:** `resolve::editor::FolderEmbedInfo` and the `folder` field of `EditorReferenceResolution`, with `urls::FolderFacts` and `ChildCounts` that filled them: nothing read the counts or the title once a folder embed became one line of text. A folder embed's `resolved_path` now comes from `ArticleMapIndex::folder_index_source`. `UrlMap` loses `page_titles` and `Article` loses `frontmatter`, which only the counts read.
 
 ## [0.30.0] - 2026-11-27
 
