@@ -67,7 +67,7 @@ export function initHeaderRow(): void {
   let rowCentre = 0;
   let wordsCentre = 0;
   let iconsFoot = 0;
-  // Where the header's foot and the title's first line's foot are in the page.
+  // Where the header's foot and the title's last line's foot are in the page.
   let headerFoot = 0;
   let titleFoot = 0;
   let rowHeight = 48;
@@ -103,7 +103,7 @@ export function initHeaderRow(): void {
     iconsFoot = top.bottom + window.scrollY;
     headerFoot = box.bottom + window.scrollY;
     const title = pageTitle();
-    const line = title && firstLine(title);
+    const line = title && firstLine(title, true);
     titleFoot = line ? line.bottom + window.scrollY : 0;
     const ground = getComputedStyle(header!).backgroundColor;
     const opaque = !/rgba|transparent/.test(ground) || /,\s*1\)$/.test(ground);
@@ -227,7 +227,7 @@ export function initHeaderRow(): void {
    *  a panel open gives way at the flip instead. */
   const morphs = (): boolean =>
     !reduced.matches && !icons && header!.dataset.header !== "over" && !header!.querySelector('[aria-expanded="true"]');
-  // From where the title's first line comes out from under the row, or where
+  // From where the title's last line comes out from under the row, or where
   // the header's last part meets the row's line, whichever is lower.
   const zone = (): number => Math.max(wordsCentre - rowCentre, titleFoot - rowHeight, headerFoot - rowHeight / 2);
   let morph: Morph | null = null;

@@ -42,11 +42,12 @@ export function pageTitle(): HTMLElement | null {
   return ([...lead.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)")) as HTMLElement) ?? null;
 }
 
-/** The first line's box of a block's text, in the window. */
-export function firstLine(el: Element): DOMRect | null {
+/** The first or last line's box of a block's text, in the window. */
+export function firstLine(el: Element, last = false): DOMRect | null {
   const range = document.createRange();
   range.selectNodeContents(el);
-  return range.getClientRects()[0] ?? null;
+  const lines = range.getClientRects();
+  return lines[last ? lines.length - 1 : 0] ?? null;
 }
 
 /** An inert copy of the row, fixed where the row is: what only the row has
@@ -162,6 +163,10 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     return -1;
   };
 
+  // A word the row cut short (an ellipsis) would cover its neighbour at full
+  // length: the cut copy travels with it and gives way to it.
+  const cut = parts.map((_, i) => !!paths[i] && row[i]!.w < rest[i]!.w * (row[i]!.size / rest[i]!.size) - 2);
+
   // Parts at rest that folded into the row's `…` come out of it.
   const moreBox = more ? box(more) : null;
   let fromMore: Path | null = null;
@@ -169,7 +174,8 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     const q = rest[i];
     if (paths[i]) {
       const p = paths[i]!;
-      tracks.push({ el, at: (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})` }) });
+      const fade = cut[i] ? (y: number) => ({ opacity: smooth((p(y).s - 0.3) / 0.7) }) : () => ({});
+      tracks.push({ el, at: (y) => ({ transformOrigin: "0 0", transform: `translate(${p(y).dx}px, ${p(y).dy}px) scale(${p(y).k})`, ...fade(y) }) });
     } else if (q && moreBox && el.parentElement?.matches(".nav-left")) {
       const p = path(moreBox, q, clockOf(moreBox, q));
       fromMore ??= p;
@@ -183,9 +189,9 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   });
   // What only the row has rides its neighbour out of the stand-in and fades.
   copies.forEach((el, i) => {
-    if (paths[i]) return el.style.setProperty("visibility", "hidden");
+    if (paths[i] && !cut[i]) return el.style.setProperty("visibility", "hidden");
     if (!row[i] || (word && (el === word || el.nextElementSibling === word))) return;
-    const p = el === more && fromMore ? fromMore : near(i) >= 0 ? paths[near(i)]! : null;
+    const p = cut[i] ? paths[i] : el === more && fromMore ? fromMore : near(i) >= 0 ? paths[near(i)]! : null;
     tracks.push({ el, at: (y) => ({ transform: p ? `translate(${p(y).rx}px, ${p(y).ry}px)` : "none", opacity: 1 - smooth((p ? p(y).s : 1 - y / last) / 0.6) }) });
   });
   // The row's ground and reading line leave with the last part to leave it.
@@ -203,6 +209,9 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     const h = title.getBoundingClientRect();
     const l: Box = { x: titleLine.left, y: titleLine.top + y0, w: titleLine.width, h: titleLine.height, size: size(title) };
     const w: Box = { x: wordLine.left, y: wordLine.top, w: wordLine.width, h: wordLine.height, size: size(label) };
+    // From where its first line meets the row, so the arc never crosses
+    // the path. The zone reaches past it for a title of several lines, which
+    // stays in the row until then.
     const clock = Math.max(8, Math.min(zone, l.y + l.h - rowHeight));
     breaks.push(clock * (1 - WORD_OUT), clock * (1 - TITLE_IN));
     const k0 = w.size / l.size;

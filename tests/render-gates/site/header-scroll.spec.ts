@@ -547,7 +547,8 @@ const zoneOf = (page: Page) =>
     const h1 = document.querySelector('main > article h1')!;
     const range = document.createRange();
     range.selectNodeContents(h1);
-    return range.getClientRects()[0].bottom + window.scrollY - 48;
+    // A title stays in the row until its last line is out from under it.
+    return [...range.getClientRects()].pop()!.bottom + window.scrollY - 48;
   });
 
 async function frame(page: Page, y: number): Promise<void> {
