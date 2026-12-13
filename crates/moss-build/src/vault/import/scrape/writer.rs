@@ -223,6 +223,8 @@ pub(crate) struct OutputPaths {
     /// Pages the folder already had, and whether this import wrote them: an
     /// import adds only the fields they lack.
     kept: HashMap<String, bool>,
+    /// Where the scope root's page lands: the home page of this import.
+    home: Option<String>,
     scope: UrlScope,
 }
 
@@ -260,7 +262,9 @@ impl OutputPaths {
         }
         let mut reserved = HashMap::new();
         let mut kept = HashMap::new();
+        let mut home = None;
         for (page, desired) in pages.iter().zip(&desired) {
+            let is_home = scope.path_on_site(&page.source).as_deref() == Some("/");
             let existing = page.identity().and_then(|key| held.get(&key));
             let relative = match existing {
                 Some(held) => {
@@ -269,11 +273,22 @@ impl OutputPaths {
                 }
                 None => match page.identity().and_then(|key| held.stub_path(&key)) {
                     Some(stub) => stub.to_string(),
-                    None => available_path(desired, |candidate| {
-                        folder.join(candidate).exists() || occupied.contains(&normalize_path(candidate))
-                    }),
+                    None => {
+                        let taken = |candidate: &str| folder.join(candidate).exists() || occupied.contains(&normalize_path(candidate));
+                        // Another page holds the folder's root `index.md`: this home
+                        // is named after its host, not numbered.
+                        let desired = if is_home && desired == "index.md" && taken(desired) {
+                            format!("{}.md", moss_core::slug::generate_slug(&scope.bare_host().replace('.', " ")))
+                        } else {
+                            desired.clone()
+                        };
+                        available_path(&desired, taken)
+                    }
                 },
             };
+            if is_home {
+                home = Some(relative.clone());
+            }
             occupied.insert(normalize_path(&relative));
             if let Some(key) = source_key(&page.source) {
                 reserved.insert(key, relative);
@@ -288,11 +303,16 @@ impl OutputPaths {
                 }
             }
         }
-        Ok(Self { pages: reserved, kept, scope: scope.clone() })
+        Ok(Self { pages: reserved, kept, home, scope: scope.clone() })
     }
 
     pub fn get(&self, source: &str) -> Option<&String> {
         self.pages.get(&source_key(source)?)
+    }
+
+    /// The home page's file, when the crawl reached the scope root.
+    pub fn home(&self) -> Option<&str> {
+        self.home.as_deref()
     }
 
     /// Whether `path` is a page the folder had before these pages were placed.

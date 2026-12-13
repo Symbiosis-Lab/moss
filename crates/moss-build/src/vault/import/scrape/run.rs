@@ -764,7 +764,7 @@ pub(crate) async fn scrape_into(
     // The address table already names each listing's final path.
     let listings: std::collections::HashSet<String> =
         listing_urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect();
-    super::finalize::finalize_written_pages(out_dir, &written, &listings)?;
+    super::finalize::finalize_written_pages(out_dir, &written, &listings, paths.home())?;
     super::design::lift_repeated_tail(out_dir, &written, &mut chrome)?;
 
     on_progress(ScrapeProgress {

@@ -605,6 +605,63 @@ async fn a_reimport_keeps_plain_names_and_a_query_variant_is_one_file() {
     assert_eq!(index.matches("](./assets/imported/score.pdf)").count(), 2, "{index}");
 }
 
+/// Two sites imported into one folder: the second site's home is named after
+/// its host, not numbered like a clash between two pages of one site, and it
+/// stays the home page there (its title is the site's name, kept). A clash
+/// between two other pages is still numbered, and a re-import adds no file.
+#[tokio::test]
+async fn a_second_sites_home_is_named_after_its_host() {
+    async fn page(server: &mut mockito::ServerGuard, path: &str, title: &str, links: &str) -> mockito::Mock {
+        server
+            .mock("GET", path)
+            .with_status(200)
+            .with_header("content-type", "text/html")
+            .with_body(format!(
+                "<html><head><title>{title}</title></head><body><article><h1>{title} {path}</h1>\
+                 <p>Real page body for {path}, long enough to be extracted as content.</p>{links}</article></body></html>"
+            ))
+            .create_async()
+            .await
+    }
+    let mut newsletter = test_server().await;
+    let mut portfolio = test_server().await;
+    let _mocks = [
+        page(&mut newsletter, "/", "Letters", "<a href=\"/blog/\">Blog</a>").await,
+        page(&mut newsletter, "/blog/", "Letters", "").await,
+        page(&mut portfolio, "/", "Studio Name", "<a href=\"/blog/\">Blog</a><a href=\"/about\">About</a>").await,
+        page(&mut portfolio, "/blog/", "Studio Name", "").await,
+        page(&mut portfolio, "/about", "Studio Name", "").await,
+    ];
+    let public = crate::system::address::AddressClass::Public;
+    crate::vault::import::scrape::fetch::test_name_as("newsletter.example", &newsletter, public);
+    crate::vault::import::scrape::fetch::test_name_as("www.portfolio.example", &portfolio, public);
+    let at = |name: &str, server: &mockito::ServerGuard| format!("http://{name}:{}/", server.socket_address().port());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let names = || {
+        let mut names: Vec<String> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md"))
+            .collect();
+        names.sort();
+        names
+    };
+    let expected = ["about.md", "blog 2.md", "blog.md", "index.md", "portfolio-example.md"];
+    for (step, base) in [at("newsletter.example", &newsletter), at("www.portfolio.example", &portfolio), at("www.portfolio.example", &portfolio)].into_iter().enumerate() {
+        let mut config = ScrapeConfig::new(base, tmp.path());
+        config.recursive = true;
+        scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+        if step > 0 {
+            assert_eq!(names(), expected, "after import {}", step + 1);
+        }
+    }
+    let home = std::fs::read_to_string(tmp.path().join("portfolio-example.md")).unwrap();
+    assert!(home.contains("title: \"Studio Name\"\n"), "the second home keeps the site's name: {home}");
+    let index = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(index.contains("Letters"), "{index}");
+}
+
 /// Images and the cover on a nested page are named relative to that page, the
 /// same as files — not only found again by moss's search fallback.
 #[tokio::test]
