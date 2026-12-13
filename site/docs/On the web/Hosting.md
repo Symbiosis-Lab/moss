@@ -26,7 +26,7 @@ Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.lig
 
 The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
-What moss hosting costs is under [Pricing](/pricing/).
+moss hosting remains free during the beta.
 
 ## Change the host
 
@@ -34,7 +34,7 @@ Your site, and everything your readers send, is kept in your folder. The host on
 
 <!-- providers:hosting -->
 <ul class="providers">
-<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
+<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><span>moss</span><span class="state">Ready</span></li>
 <li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github">GitHub Pages</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs">IPFS</a><span class="state">In preview</span></li>
 <li data-state="preview"><span class="mark" aria-hidden="true">O</span><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/onionpress">OnionPress (Tor)</a><span class="state">In preview</span></li>

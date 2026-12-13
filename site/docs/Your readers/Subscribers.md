@@ -57,7 +57,7 @@ Your list is kept in your folder. The service only sends the mail, so you can ch
 
 <!-- providers:newsletter -->
 <ul class="providers">
-<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><a href="/pricing/">moss</a><span class="state">Ready</span></li>
+<li data-state="ready"><img class="on-light" src="/assets/providers/moss.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/moss-dark.svg" alt="" width="20" height="20"><span>moss</span><span class="state">Ready</span></li>
 <li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid">SendGrid</a><span class="state">In preview</span></li>
 </ul>
 

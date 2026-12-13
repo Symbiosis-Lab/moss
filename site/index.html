@@ -324,6 +324,7 @@
   #col { opacity: calc(1 - var(--xf)); }
   #c4 .scene-text { color: color-mix(in srgb, var(--text), white calc(var(--xf) * 100%)); }
   #c4 .lede { color: inherit; }
+  #c4 .lede a { color: inherit; text-underline-offset: 3px; }
   /* faded to nothing is not gone: settled on the close, the page behind it is
      made inert so no control of scenes 1-4 can still be clicked or tabbed into */
   .page[inert] { pointer-events: none; }
@@ -394,7 +395,8 @@
   #closing-film { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #101110; }
   #five-in { z-index: 1; width: min(1000px, calc(100% - 144px)); padding: 72px 0; }
   #five h2 { max-width: 22ch; margin-inline: auto; }
-  .closing-lede { max-width: 48ch; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
+  #five-headline span { display: inline-block; }
+  .closing-lede { max-width: 60ch; text-wrap: balance; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
   .closing-lede a { color: #fff; }
   #downloads, #routes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   #downloads .moss-btn, #routes a { min-width: 44px; min-height: 44px; justify-content: center; }
@@ -575,7 +577,7 @@
     </div></section>
     <section class="scene" id="c4"><div class="scene-text">
       <h2>Publish to your internet,<br>your way.</h2>
-      <p class="lede">Choose your host and sync the same content to multiple channels. Write your own plugin or install one from the registry, from email newsletters to IPFS and Nostr.</p>
+      <p class="lede">Choose your host and sync the same content to multiple channels. Write your own plugin or install one from the registry, from email newsletters to IPFS and Nostr. AI companies are asked not to train on your site, unless you'd rather they did. <a href="/docs/on-the-web/ai/">How to change this →</a></p>
       <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/get-started/extend/">Writing a plugin →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">moss registry</a></div>
     </div></section>
     <section class="scene" id="c5" aria-hidden="true"><div class="edge"></div></section>
@@ -589,8 +591,8 @@
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
     <noscript><style>.signup, [data-copy] { display: none; }</style><p>To subscribe for updates, enable JavaScript. Downloads and installation commands work without it.</p></noscript>
-    <h2 id="five-headline">Free during the beta.</h2>
-    <p class="closing-lede">Already have a site? Bring it from Squarespace, WordPress or Ghost.<br>AI companies are asked not to train on your site, unless you'd rather they did.<br><a href="/docs/ai/">How to change this →</a></p>
+    <h2 id="five-headline">Make the thing.<br><span>moss takes it</span> <span>to your readers.</span></h2>
+    <p class="closing-lede">Already have a site? <a href="/docs/your-folder/import/">Bring it from Squarespace, WordPress or Ghost →</a></p>
     <div id="install">
       <div id="downloads" aria-label="Download moss">
         <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="Download moss for macOS (universal DMG)" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 or later</small></div>

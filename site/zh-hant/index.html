@@ -324,6 +324,7 @@
   #col { opacity: calc(1 - var(--xf)); }
   #c4 .scene-text { color: color-mix(in srgb, var(--text), white calc(var(--xf) * 100%)); }
   #c4 .lede { color: inherit; }
+  #c4 .lede a { color: inherit; text-underline-offset: 3px; }
   /* faded to nothing is not gone: settled on the close, the page behind it is
      made inert so no control of scenes 1-4 can still be clicked or tabbed into */
   .page[inert] { pointer-events: none; }
@@ -394,7 +395,8 @@
   #closing-film { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: #101110; }
   #five-in { z-index: 1; width: min(1000px, calc(100% - 144px)); padding: 72px 0; }
   #five h2 { max-width: 22ch; margin-inline: auto; }
-  .closing-lede { max-width: 48ch; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
+  #five-headline span { display: inline-block; }
+  .closing-lede { max-width: 60ch; text-wrap: balance; margin: 0 auto 30px; color: rgba(255,255,255,.82); font-size: 17px; line-height: 1.55; }
   .closing-lede a { color: #fff; }
   #downloads, #routes { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
   #downloads .moss-btn, #routes a { min-width: 44px; min-height: 44px; justify-content: center; }
@@ -575,7 +577,7 @@
     </div></section>
     <section class="scene" id="c4"><div class="scene-text">
       <h2>用你的方式，<br>發布到你的網路。</h2>
-      <p class="lede">選擇網站代管服務，將同一份內容同步到多個管道。自行編寫外掛，或從外掛目錄安裝，連接電子報、IPFS 與 Nostr。</p>
+      <p class="lede">選擇網站代管服務，將同一份內容同步到多個管道。自行編寫外掛，或從外掛目錄安裝，連接電子報、IPFS 與 Nostr。AI 公司會被告知，不使用你的網站訓練模型；除非，你願意如此。<a href="/zh-hant/docs/on-the-web/ai/">如何變更 →</a></p>
       <div class="btns"><a class="moss-btn" data-role="secondary" data-track="cta-plugin" href="/zh-hant/docs/make-it-yours/plugins/">編寫外掛 →</a><a class="moss-btn" data-role="secondary" data-track="cta-registry" href="https://github.com/Symbiosis-Lab/moss-registry" target="_blank" rel="noopener">青苔外掛目錄</a></div>
     </div></section>
     <section class="scene" id="c5" aria-hidden="true"><div class="edge"></div></section>
@@ -589,8 +591,8 @@
   <div id="closing-film" aria-hidden="true"><video id="loop" muted playsinline loop preload="none" tabindex="-1"></video><div id="scrim"></div></div>
   <div id="five-in">
     <noscript><style>.signup, [data-copy] { display: none; }</style><p>要訂閱更新，請啟用 JavaScript。下載和安裝指令無需 JavaScript 即可使用。</p></noscript>
-    <h2 id="five-headline">公測期間免費。</h2>
-    <p class="closing-lede">已經有網站？可以從 Squarespace、WordPress 或 Ghost 搬過來。<br>AI 公司會被告知，不使用你的網站訓練模型；除非，你願意如此。<br><a href="/docs/ai/">如何變更 →</a></p>
+    <h2 id="five-headline">只管創作。<br><span>青苔把它帶到</span><span>讀者面前。</span></h2>
+    <p class="closing-lede">已經有網站？<a href="/zh-hant/docs/your-folder/import/">可以從 Squarespace、WordPress 或 Ghost 搬過來 →</a></p>
     <div id="install">
       <div id="downloads" aria-label="下載青苔">
         <div class="download-choice"><a class="moss-btn" data-role="primary" data-platform="macos" data-track="download-macos" title="下載適用於 macOS 的青苔（通用 DMG）" href="https://github.com/Symbiosis-Lab/moss/releases/latest/download/moss.dmg" target="_blank" rel="noopener">macOS</a><small class="availability">macOS 12 或更新版本</small></div>
