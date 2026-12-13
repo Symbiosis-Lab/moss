@@ -1028,7 +1028,7 @@ async fn download_to(
         {
             return Ok(Downloaded::TooLarge);
         }
-        let filename = name(&url_clone, &assets_dir, response.content_type());
+        let content_type = response.content_type().to_string();
 
         // A response without a content-length is buffered up to the cap.
         let mut bytes = Vec::new();
@@ -1040,6 +1040,10 @@ async fn download_to(
         if bytes.len() as u64 > max_bytes {
             return Ok(Downloaded::TooLarge);
         }
+        // A picture served under no picture type is named by what its bytes are.
+        let sniffed = (content_type_to_extension(&content_type) == "bin")
+            .then(|| image::guess_format(&bytes).ok()).flatten().map(|format| format.to_mime_type());
+        let filename = name(&url_clone, &assets_dir, sniffed.unwrap_or(&content_type));
 
         // Made with its first file: an import with no media leaves no empty folder.
         fs::create_dir_all(&assets_dir)

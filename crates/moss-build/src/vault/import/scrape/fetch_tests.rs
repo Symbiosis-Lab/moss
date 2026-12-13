@@ -1111,3 +1111,22 @@ fn a_picture_is_named_by_its_address_else_its_alt_text() {
     assert_eq!(named("https://cdn.example/0f3a9c2be41d.webp", ""), None);
     assert_eq!(named("https://studio.example/", "   "), None);
 }
+
+/// A picture from an address with no extension, served as plain bytes, is
+/// named by what it is: here a GIF from a content-addressed gateway.
+#[tokio::test]
+async fn a_picture_served_with_no_picture_type_is_named_by_its_bytes() {
+    let mut server = test_server().await;
+    let _m = server
+        .mock("GET", "/ipfs/QmaExampleHash")
+        .with_status(200)
+        .with_header("content-type", "application/octet-stream")
+        .with_body(b"GIF89a\x01\x00\x01\x00\x00\x00\x00;".as_slice())
+        .create_async()
+        .await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let url = format!("{}/ipfs/QmaExampleHash", server.url());
+    let name = download_asset(&url, tmp.path(), &Client::no_own_site(), None).await.unwrap();
+    assert!(name.ends_with(".gif"), "{name}");
+}
