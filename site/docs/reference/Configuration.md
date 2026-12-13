@@ -151,7 +151,7 @@ fields = ["author", "editor"]
 - `order`: an integer placing the kind's nav entry among the pages by their `order:` (`weight` is its older name).
 - `landscape`: `"detail"` makes a place-typed kind draw from the pack in `.moss/maps/`.
 - `shapes`: a GeoJSON or TopoJSON file in the site, or a list of them, whose regions frame a place-typed kind's region pages.
-- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title.
+- `sort`: a list of term names, the order of the kind's root and of its bars; names left out follow by title. Without it, the order of its fields' `of`.
 
 ### `[services.forms]`
 
@@ -344,7 +344,7 @@ Declares a page setting of your own, such as a year, a role or a place, so moss 
 | Key | Meaning |
 |---|---|
 | `type` | Required. `text`, `number`, `date`, `url`, `choice`, `period`, `count`, `page`, `pages` or `group`. |
-| `of` | For a `choice`, the allowed values (a list, or a table of value = label). For a `group`, its parts in order: declared fields, `title` or `date`. |
+| `of` | For a `choice`, or a name-list field a `[terms]` kind reads, the allowed values (a list, or a table of value = label); a name list's values set its kind's root order and name its term pages. For a `group`, its parts in order: declared fields, `title` or `date`. |
 | `place` | Where moss draws it: `eyebrow`, `subtitle`, `facts`, `key-figure`, `end` (for `page` and `pages` only) or `none`. A `group` needs one. |
 | `label` | The name shown beside the value; a string, or a table with one per language. |
 | `text` | For a `url`, the link's text. |
