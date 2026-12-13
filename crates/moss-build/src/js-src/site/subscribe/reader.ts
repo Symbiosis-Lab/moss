@@ -24,6 +24,29 @@ export function subscribedHere(): void {
   document.documentElement.dataset.mossSubscribed = 'here';
 }
 
+// Carries only that a sign-in happened on this origin: no address, no token.
+const SIGNED_IN = 'moss-signed-in';
+
+/** Run by a page served with its members-only body, so a tab of this site waiting for the mailed link shows it too. */
+export function announceSignIn(): void {
+  if (typeof BroadcastChannel !== 'function') return;
+  const channel = new BroadcastChannel(SIGNED_IN);
+  channel.postMessage(1);
+  channel.close();
+}
+
+/**
+ * Reloads this tab when the mailed link signs in another tab of this browser.
+ * No polling: a link opened in a mail app's browser or on another device is
+ * seen by no tab here.
+ */
+export function reloadOnSignIn(): void {
+  if (waiting || typeof BroadcastChannel !== 'function') return;
+  waiting = new BroadcastChannel(SIGNED_IN);
+  waiting.onmessage = () => location.reload();
+}
+let waiting: BroadcastChannel | null = null;
+
 let asking: Promise<void> | null = null;
 
 /**

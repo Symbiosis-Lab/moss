@@ -17,7 +17,7 @@ import { COPY, langBucket, type Lang, type SubscribeCopy } from './i18n.js';
 import { claim, inPreview, lockSlotWidth, setState } from './hosted-form.js';
 import { solveCaptcha } from './captcha.js';
 import { answersOf, showAddress } from './questions.js';
-import { subscribedHere } from './reader.js';
+import { reloadOnSignIn, subscribedHere } from './reader.js';
 import { checkForm, clearField, goTo, markField, watchForm } from '../forms/fields.js';
 
 const POST_MS = 30000;
@@ -199,6 +199,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       showStatus(form, 'check-email', copy);
       if (asks) showAddress(form, email);
       setState(form, 'success', btn);
+      if (signIn) reloadOnSignIn();
     } catch {
       showStatus(form, 'error', copy);
       setState(form, 'error', btn);
