@@ -111,7 +111,7 @@ pub struct BackgroundContext {
     /// can't mutate this struct — video dispatch takes it by value and
     /// already reassigns `video_items` here the same way).
     pub carried_advisories: Vec<crate::advisory::Advisory>,
-    /// The build's one members policy, for the source copy.
+    /// The build's one members policy, for the media walk.
     pub source_policy: moss_core::frontmatter::source_policy::SourcePolicy,
     /// One hash per source file for this build's asset walk and media lanes.
     pub(crate) source_oids: std::sync::Arc<crate::build::cache::source_oids::SourceOids>,

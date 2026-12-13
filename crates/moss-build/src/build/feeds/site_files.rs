@@ -67,6 +67,8 @@ pub(crate) struct SiteFiles {
     never_made: HashMap<String, String>,
     /// Slices of the theme's Han fonts, encoded here so the first paint never waits on them.
     font_slices: Vec<crate::build::emit::font_slices::SliceJob>,
+    /// Set when the source files are published, so each markdown copy links to its own.
+    sources: Option<std::sync::Arc<crate::build::emit::source_copy::PublishedSource>>,
 }
 
 impl SiteFiles {
@@ -87,6 +89,7 @@ impl SiteFiles {
             sitemap_pages: BTreeSet::new(),
             folder: folder.to_path_buf(),
             never_made: HashMap::new(),
+            sources: None,
         }
     }
 
@@ -112,9 +115,15 @@ impl SiteFiles {
         self.declare(&[Kind::Llms]);
     }
 
+    /// The published source, when the site publishes it.
+    pub(crate) fn published_source(&self) -> Option<&crate::build::emit::source_copy::PublishedSource> {
+        self.sources.as_deref()
+    }
+
     /// A markdown copy of every page that `markdown::copy::settle` left one.
     /// GitHub Pages would run Jekyll over them, so it is told not to.
-    pub(crate) fn markdown_copies(&mut self, documents: &[ParsedDocument]) {
+    pub(crate) fn markdown_copies(&mut self, documents: &[ParsedDocument], sources: Option<std::sync::Arc<crate::build::emit::source_copy::PublishedSource>>) {
+        self.sources = sources;
         let pages = documents.iter().filter(|d| d.markdown_copy.is_some());
         self.markdown = pages.filter_map(|d| Some((ServedPath::for_markdown_copy(&d.url_path)?, d.url_path.clone()))).collect();
         if !self.markdown.is_empty() {
@@ -215,7 +224,7 @@ impl SiteFiles {
             return Ok(());
         }
         let site = crate::build::site_url::SiteUrl::parse(&self.site_url).ok().filter(|u| u.is_deployed()).map(|_| self.site_url.as_str());
-        let copies = crate::build::markdown::copy::Copies::of(documents, site, &self.dir_overrides);
+        let copies = crate::build::markdown::copy::Copies::of(documents, site, &self.dir_overrides, self.sources.as_deref());
         for (at, page) in &self.markdown {
             if let Some(text) = copies.text(page, at) {
                 write(at.clone(), text.into_bytes())?;

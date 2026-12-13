@@ -140,6 +140,9 @@ pub struct SiteConfig {
     pub ai: crate::build::feeds::robots::AiSettings,
     /// `[site].markdown`: whether each listed page has a markdown copy.
     pub markdown_copies: bool,
+    /// `[site].publish_source` (formerly `archival`): set when the source files
+    /// are published, to the site's own fields they keep.
+    pub publish_source: Option<std::collections::BTreeSet<String>>,
     /// `[site].me` and `[site].atproto_did`.
     pub identity: crate::config::site_identity::SiteIdentity,
     /// `[site].search` — full-text search, resolved at the construction site
@@ -270,6 +273,7 @@ impl Default for SiteConfig {
             blocks: Default::default(),
             public_data: Vec::new(),
             markdown_copies: false,
+            publish_source: None,
             plugins_skipped: false,
         }
     }

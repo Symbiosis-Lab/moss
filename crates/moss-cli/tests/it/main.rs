@@ -71,6 +71,7 @@ mod plain_tab_reload_test;
 mod plugin_hash_cli_test;
 mod publish_identity_dir_test;
 mod public_output_test;
+mod source_link_test;
 mod rename_help_test;
 mod render_cli_test;
 mod request_forms_test;

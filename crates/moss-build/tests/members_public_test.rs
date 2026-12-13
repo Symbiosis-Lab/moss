@@ -152,7 +152,7 @@ fn uncertain_members_frontmatter_exposes_no_metadata_or_preview() {
     for (path, source) in &sources {
         assert_eq!(fs::read_to_string(site.root.join(path)).unwrap(), *source);
         let archived = site.html(&format!("_moss/source/{path}"));
-        assert!(archived.contains("members: null"));
+        assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"), "{path}");
         let url = path.to_lowercase().replace(".md", "/index.html");
         assert!(!site.output(&format!("_gated/{url}")).exists());
     }
@@ -268,7 +268,8 @@ fn read_first_access_preserves_legacy_audiences_and_withholds_ambiguous_artifact
     site::build_sync(&site.root.to_string_lossy(), BuildTrigger::ContentOnly(vec![site.root.join("matched.md")])).unwrap();
     assert_public(&site);
     assert!(!site.output("_gated/matched/index.html").exists());
-    assert!(site.html("_moss/source/matched.md").contains("members: null"));
+    let archived = site.html("_moss/source/matched.md");
+    assert!(archived.contains("<!--members-only-->") && !archived.contains("members:"));
 }
 
 #[test]

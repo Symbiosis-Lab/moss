@@ -11,32 +11,58 @@ use crate::build::scan::path_collision::{logical_path, on_disk};
 use crate::build::served_path::ServedPath;
 use crate::build::types::ParsedDocument;
 use crate::types::content::ProjectStructure;
+use moss_core::frontmatter::source_policy::SourcePolicy;
 
-/// Extensions copied into the source folder: the pages and the data they use.
+/// Extensions copied into the source folder beside the pages. The build keeps
+/// no record of which page reads which data file, so every public one goes.
 const DATA_SOURCE_EXTENSIONS: &[&str] = &["csv", "tsv", "json", "yaml", "yml", "bib"];
 
 /// The README that says what the published files are.
 const SOURCE_README: &str = "_moss/source/README.md";
 
-/// Whether a page's source is for no visitor: a page the publish leaves out, or the welcome letter.
+/// Whether a page's source is for no visitor: a page the publish leaves out,
+/// the welcome letter, a guest's page, or a page meant only for those sent its
+/// address (out of search, itself or by its folder), whose path would give it away.
 fn private_source(doc: &ParsedDocument) -> bool {
     let letter = |path: &str| moss_core::source_edit::policy::language_tree_split(path).1 == crate::build::footer::WELCOME_EMAIL_FILE;
-    doc.is_draft() || doc.source_path.as_deref().is_some_and(letter)
+    doc.is_draft() || doc.guest || doc.hidden_from_search_engines() || doc.source_path.as_deref().is_some_and(letter)
 }
 
 /// A page's source as a visitor may read it: no members-only text, private comment or deleted text.
-fn public_text(source_policy: &moss_core::frontmatter::source_policy::SourcePolicy, path: &str, source: &str) -> String {
+fn public_text(source_policy: &SourcePolicy, path: &str, source: &str) -> String {
     let public = source_policy.public_source(path, source);
     let body = moss_core::frontmatter::body(&public);
     let head = public.strip_suffix(body).unwrap_or_default();
-    format!("{head}{}", moss_core::resolve::prepare_markdown_source(body, 0).0)
+    format!("{head}{}", without_html_comments(&moss_core::resolve::prepare_markdown_source(body, 0).0))
+}
+
+/// `body` without its HTML comments; code, and the members marker, are left as written.
+fn without_html_comments(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut at = 0;
+    for range in moss_core::inert_regions::InertRegions::scan(body).ranges() {
+        let text = body.get(range.clone()).unwrap_or_default();
+        if text.trim_start().starts_with("<!--") && text.trim() != moss_core::frontmatter::members::MARKER {
+            out.push_str(body.get(at..range.start).unwrap_or_default());
+            at = range.end;
+        }
+    }
+    out.push_str(body.get(at..).unwrap_or_default());
+    out
+}
+
+/// The site's own front matter fields a reader sees: those a page places or
+/// cards, and a term kind's name lists with their claims.
+pub fn site_fields(decls: &[moss_core::fields::FieldDecl], kinds: &[moss_core::terms::config::RawKind]) -> BTreeSet<String> {
+    let lists = kinds.iter().flat_map(|kind| &kind.fields).flat_map(|field| [field.clone(), moss_core::terms::claim_field_key(field)]);
+    moss_core::fields::shown(decls).into_iter().map(str::to_string).chain(lists).collect()
 }
 
 /// The files the source copy holds, relative to the site root, in composed
 /// name order. A map layer's source folder is out of the scanned structure but
 /// is source a rebuilt folder needs, so all its files join the copy here, scans
 /// included: the published site carries a scan only as warped tiles.
-fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontmatter::source_policy::SourcePolicy, documents: &[ParsedDocument]) -> Vec<String> {
+fn source_files(structure: &ProjectStructure, source_policy: &SourcePolicy, documents: &[ParsedDocument]) -> Vec<String> {
     let private: BTreeSet<String> = documents.iter().filter(|doc| private_source(doc)).filter_map(ParsedDocument::source_path_slashed).collect();
     let root = Path::new(&structure.root_path);
     let layer_files = crate::config::map_layers::declared_sources(root).into_iter().flat_map(|source| {
@@ -62,41 +88,91 @@ fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontma
     files
 }
 
+/// The published source, decided once before pages render: each file's path and
+/// the bytes written for it. A page's markdown copy links to its source only
+/// when this holds it, so a link never points at a file the build left out.
+#[derive(Default)]
+pub struct PublishedSource {
+    files: BTreeMap<String, Vec<u8>>,
+    /// Pages whose front matter could not be read, so they are left out.
+    unread: Vec<String>,
+    /// From [`site_fields`].
+    site_fields: BTreeSet<String>,
+}
+
+impl std::fmt::Debug for PublishedSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PublishedSource").field("files", &self.files.keys()).field("unread", &self.unread).finish_non_exhaustive()
+    }
+}
+
+impl PublishedSource {
+    pub fn read(structure: &ProjectStructure, documents: &[ParsedDocument], source_policy: &SourcePolicy, site_fields: BTreeSet<String>) -> Self {
+        let root = Path::new(&structure.root_path);
+        let mut out = Self { site_fields, ..Self::default() };
+        for rel in source_files(structure, source_policy, documents) {
+            // A file the sync client has not materialised yet is left out of this
+            // copy rather than failing the build.
+            let Ok(bytes) = std::fs::read(on_disk(root, &rel)) else { continue };
+            if ServedPath::for_source_copy(&rel).is_err() {
+                continue;
+            }
+            let bytes = if moss_core::source_edit::policy::is_page_path(Path::new(&rel)) {
+                let text = public_text(source_policy, &rel, &String::from_utf8_lossy(&bytes));
+                let Some(kept) = moss_core::frontmatter::kept::kept_fields(&text, |field| out.keeps(field)) else {
+                    out.unread.push(rel);
+                    continue;
+                };
+                kept.into_bytes()
+            } else { bytes };
+            out.files.insert(rel, bytes);
+        }
+        out
+    }
+
+    /// The address of `doc`'s source file in the published folder, when it is there.
+    pub(crate) fn link(&self, doc: &ParsedDocument) -> Option<ServedPath> {
+        let path = doc.source_path_slashed().filter(|path| self.files.contains_key(path))?;
+        ServedPath::for_source_copy(&path).ok()
+    }
+
+    /// Whether a top-level front matter field is published: a built-in one a
+    /// page shows, or one of the site's own a reader sees.
+    fn keeps(&self, field: &str) -> bool {
+        moss_core::schema_fields::shown_in_source(field) || self.site_fields.contains(field)
+    }
+}
+
 /// What the pipeline knows about the site when it writes the source copy.
 pub struct SiteFacts<'a> {
     pub structure: &'a ProjectStructure,
     pub documents: &'a [ParsedDocument],
     pub license: Option<String>,
-    pub source_policy: &'a moss_core::frontmatter::source_policy::SourcePolicy,
 }
 
-/// Write the source copy and its README into the stage when `enabled`.
-pub fn from_build(enabled: bool, site: SiteFacts<'_>, stage_dir: &Path, pending: &mut PendingManifest) -> std::io::Result<()> {
-    if !enabled {
-        return Ok(());
+/// Write the source copy and its README into the stage, when the source is published.
+pub fn from_build(published: Option<&PublishedSource>, site: SiteFacts<'_>, stage_dir: &Path, pending: &mut PendingManifest) -> std::io::Result<()> {
+    let Some(published) = published else { return Ok(()) };
+    for (rel, bytes) in &published.files {
+        let Ok(served) = ServedPath::for_source_copy(rel) else { continue };
+        BuildContext::for_render(stage_dir, pending).emit(&served, bytes, HashBucket::Files)?;
     }
-    let root = Path::new(&site.structure.root_path);
-    let mut copied = Vec::new();
-    for rel in source_files(site.structure, site.source_policy, site.documents) {
-        // A file the sync client has not materialised yet is left out of this
-        // copy rather than failing the build.
-        let Ok(bytes) = std::fs::read(on_disk(root, &rel)) else { continue };
-        let bytes = if moss_core::source_edit::policy::is_page_path(Path::new(&rel)) {
-            public_text(site.source_policy, &rel, &String::from_utf8_lossy(&bytes)).into_bytes()
-        } else { bytes };
-        let Ok(served) = ServedPath::for_source_copy(&rel) else { continue };
-        BuildContext::for_render(stage_dir, pending).emit(&served, &bytes, HashBucket::Files)?;
-        copied.push(rel);
+    if let Some(first) = published.unread.first() {
+        crate::build::cli_output::log_note!("{} source file(s) left out of the published source, as their front matter could not be read, the first {first}", published.unread.len());
     }
-    let readme = readme(root, &copied, site.documents, site.license.as_deref());
+    let unlisted: BTreeSet<String> = site.documents.iter().filter(|doc| doc.listed == Some(false)).filter_map(ParsedDocument::source_path_slashed).collect();
+    let mut listed: Vec<&String> = published.files.keys().filter(|rel| !unlisted.contains(*rel)).collect();
+    listed.sort_unstable_by(|a, b| crate::build::scan::path_collision::nfc_order(a, b));
+    let readme = readme(Path::new(&site.structure.root_path), &listed, &site, published);
     let served = ServedPath::from_cached(SOURCE_README).map_err(std::io::Error::other)?;
     BuildContext::for_render(stage_dir, pending).emit(&served, readme.as_bytes(), HashBucket::Files)
 }
 
-fn readme(root: &Path, files: &[String], documents: &[ParsedDocument], license: Option<&str>) -> String {
+/// The README: the files a reader is pointed to, and the kept fields.
+fn readme(root: &Path, files: &[&String], site: &SiteFacts<'_>, published: &PublishedSource) -> String {
     let mut fields: BTreeMap<&str, usize> = BTreeMap::new();
-    for document in documents.iter().filter(|doc| !private_source(doc)) {
-        for key in document.raw_frontmatter.keys() {
+    for document in site.documents.iter().filter(|doc| doc.source_path_slashed().is_some_and(|path| published.files.contains_key(&path))) {
+        for key in document.raw_frontmatter.keys().filter(|key| published.keeps(key)) {
             *fields.entry(key.as_str()).or_default() += 1;
         }
     }
@@ -113,7 +189,7 @@ fn readme(root: &Path, files: &[String], documents: &[ParsedDocument], license: 
         }
     }
     out.push_str(&layer_sections(root));
-    if let Some(license) = license {
+    if let Some(license) = &site.license {
         out.push_str(&format!("\n## Licence\n\n{license}\n"));
     }
     out

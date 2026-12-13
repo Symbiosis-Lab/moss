@@ -303,6 +303,8 @@ pub(crate) struct Copies<'a> {
     /// The site's own address, once it has one.
     site_url: Option<&'a str>,
     dir_overrides: &'a HashMap<String, String>,
+    /// Set when the source files are published: each copy ends with a link to its own.
+    sources: Option<&'a crate::build::emit::source_copy::PublishedSource>,
 }
 
 fn key(path: &str) -> String {
@@ -320,7 +322,7 @@ fn inside(path: &str) -> Option<url::Url> {
 }
 
 impl<'a> Copies<'a> {
-    pub(crate) fn of(documents: &'a [ParsedDocument], site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>) -> Self {
+    pub(crate) fn of(documents: &'a [ParsedDocument], site_url: Option<&'a str>, dir_overrides: &'a HashMap<String, String>, sources: Option<&'a crate::build::emit::source_copy::PublishedSource>) -> Self {
         let pages = documents.iter().filter(|d| d.markdown_copy.is_some()).map(|d| (key(&d.url_path), d)).collect();
         let mut neighbours = HashMap::new();
         for home in documents.iter().filter(|d| d.kind == moss_core::PageKind::Folder && series::chrome_on(*d)) {
@@ -332,7 +334,7 @@ impl<'a> Copies<'a> {
                 }
             }
         }
-        Self { pages, neighbours, site_url, dir_overrides }
+        Self { pages, neighbours, site_url, dir_overrides, sources }
     }
 
     /// The copy of the page at `url_path`, for the file at `at`: its own
@@ -381,6 +383,11 @@ impl<'a> Copies<'a> {
         if !body.is_empty() {
             out.push('\n');
             out.push_str(body);
+        }
+        let source = self.sources.and_then(|published| published.link(doc));
+        if let Some(file) = source.and_then(|served| inside(served.as_str())) {
+            let gap = if out.ends_with('\n') { "\n" } else { "\n\n" };
+            out.push_str(&format!("{gap}[{}]({})\n", crate::i18n::t(doc.lang, "source_file"), from_here(&file)));
         }
         Some(out)
     }

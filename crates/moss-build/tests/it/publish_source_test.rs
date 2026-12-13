@@ -144,13 +144,17 @@ fn the_source_copy_holds_the_authors_files_and_a_readme() {
     assert!(!copied.iter().any(|f| f.contains("secret") || f.contains("never")), "hidden files stay out: {copied:?}");
     assert!(!copied.iter().any(|f| f.starts_with(".moss") || f.contains("config.toml")), "{copied:?}");
 
+    let original = fs::read_to_string(site.root.join("index.md")).unwrap();
+    assert_eq!(fs::read_to_string(site.output("_moss/source/index.md")).unwrap(), original, "a file with nothing to take out is the author's");
+    // `mood` is no field moss knows, so it is left out.
     let original = fs::read_to_string(site.root.join("essays/slow-web.md")).unwrap();
-    assert_eq!(fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap(), original);
+    assert_eq!(fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap(), original.replace("mood: calm\n", ""));
 
     let readme = fs::read_to_string(site.output("_moss/source/README.md")).unwrap();
-    for field in ["title", "author", "date", "mood"] {
+    for field in ["title", "author", "date"] {
         assert!(readme.contains(&format!("`{field}`")), "front-matter field {field}: {readme}");
     }
+    assert!(!readme.contains("mood"), "{readme}");
     assert!(readme.contains("CC BY 4.0"), "licence: {readme}");
     assert!(readme.contains("essays/slow-web.md"), "{readme}");
 
@@ -196,7 +200,7 @@ fn the_source_copy_holds_no_draft_and_no_letter() {
 #[test]
 fn the_source_copy_holds_no_private_comment_and_no_deleted_text() {
     let site = Site::with_config("publish_source = true\n", FILES);
-    let before = "---\ntitle: The Slow Web\nnote: \"%%kept%%\"\n---\n\nOpen %%granite-sentinel%% words{>>marble-sentinel<<}{--basalt-sentinel--}.\n\n%%\nquartz-sentinel\n%%\n\n`%%code%%`\n";
+    let before = "---\ntitle: The Slow Web\ndescription: \"%%kept%%\"\n---\n\nOpen %%granite-sentinel%% words{>>marble-sentinel<<}{--basalt-sentinel--}.\n\n%%\nquartz-sentinel\n%%\n\n`%%code%%`\n";
     site.write("essays/slow-web.md", before);
     site.rebuild();
 
@@ -208,6 +212,76 @@ fn the_source_copy_holds_no_private_comment_and_no_deleted_text() {
         }
     }
     let copy = fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap();
-    assert!(copy.starts_with("---\ntitle: The Slow Web\nnote: \"%%kept%%\"\n---\n\nOpen  words.\n"), "{copy}");
+    assert!(copy.starts_with("---\ntitle: The Slow Web\ndescription: \"%%kept%%\"\n---\n\nOpen  words.\n"), "{copy}");
     assert!(copy.contains("`%%code%%`"), "{copy}");
+}
+
+#[test]
+fn the_source_copy_keeps_only_the_fields_a_page_shows() {
+    let site = Site::with_config("publish_source = true\n\n[fields.price]\ntype = \"text\"\nplace = \"subtitle\"\n", FILES);
+    site.write(
+        "essays/slow-web.md",
+        "---\ntitle: The Slow Web # working name\n# ask the editor first\nprice: Ten\nfee: opal-sentinel\nsyndicate:\n  - https://social.example/opal-sentinel\ntags:\n  - web # opal-sentinel\n  # opal-sentinel\n  - slow\n---\n\nText.\n",
+    );
+    site.write("essays/club.md", "---\ntitle: Club\nmembers: subscribers\n---\n\nOpen.\n\n<!--members-only-->\n\nClosed.\n");
+    site.rebuild();
+
+    let copy = fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap();
+    assert_eq!(copy, "---\ntitle: The Slow Web\nprice: Ten\ntags:\n  - web\n  - slow\n---\n\nText.\n");
+    let club = fs::read_to_string(site.output("_moss/source/essays/club.md")).unwrap();
+    assert!(club.starts_with("---\ntitle: Club\n---\n") && !club.contains("Closed"), "{club}");
+    let readme = fs::read_to_string(site.output("_moss/source/README.md")).unwrap();
+    assert!(readme.contains("`price`") && readme.contains("`tags`"), "{readme}");
+    for field in ["fee", "syndicate", "members"] {
+        assert!(!readme.contains(&format!("`{field}`")), "{field}: {readme}");
+    }
+}
+
+#[test]
+fn an_unlisted_page_is_copied_and_left_out_of_the_readme() {
+    let site = Site::with_config("publish_source = true\n", FILES);
+    site.write("essays/aside.md", "---\ntitle: Aside\nlisted: false\n---\n\nEmbedded elsewhere.\n");
+    site.rebuild();
+
+    assert!(site.output("_moss/source/essays/aside.md").is_file());
+    let readme = fs::read_to_string(site.output("_moss/source/README.md")).unwrap();
+    assert!(!readme.contains("essays/aside.md") && readme.contains("essays/slow-web.md"), "{readme}");
+}
+
+#[test]
+fn a_page_meant_only_for_those_sent_it_has_no_source_and_no_readme_line() {
+    let site = Site::with_config("publish_source = true\n\n[build]\nguest = [\"gifts\"]\n", FILES);
+    site.write("essays/for-friends.md", "---\ntitle: For friends\nsearch_engines: false\n---\n\njade-sentinel\n");
+    site.write("letters/index.md", "---\ntitle: Letters\nsearch_engines: false\n---\n\nonyx-sentinel\n");
+    site.write("letters/one.md", "---\ntitle: One\ndate: 2026-01-05\n---\n\nonyx-sentinel\n");
+    site.write("gifts/index.md", "---\ntitle: Gifts\n---\n\nLeave one.\n");
+    site.write("gifts/lantern.md", "---\ntitle: Lantern\ndate: 2026-01-06\n---\n\npearl-sentinel\n");
+    site.rebuild();
+
+    let source = site.output("_moss/source");
+    let copied = files_under(&source);
+    assert!(copied.contains(&"index.md".to_string()), "{copied:?}");
+    let readme = fs::read_to_string(source.join("README.md")).unwrap();
+    for (path, word) in [("for-friends", "jade"), ("letters", "onyx"), ("gifts/lantern", "pearl")] {
+        assert!(!copied.iter().any(|f| f.contains(path)), "{path}: {copied:?}");
+        assert!(!readme.contains(path), "{path}: {readme}");
+        let word = format!("{word}-sentinel");
+        for file in &copied {
+            assert!(!fs::read_to_string(source.join(file)).unwrap_or_default().contains(&word), "{word} in {file}");
+        }
+    }
+}
+
+#[test]
+fn the_source_copy_holds_no_html_comment_and_keeps_code_as_written() {
+    let site = Site::with_config("publish_source = true\n", FILES);
+    site.write(
+        "essays/slow-web.md",
+        "---\ntitle: The Slow Web\n---\n\nOpen <!-- jade-sentinel --> words.\n\n<!--\nonyx-sentinel\n-->\n\n```html\n<!-- shown -->\n```\n\n`<!-- inline -->`\n",
+    );
+    site.rebuild();
+
+    let copy = fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap();
+    assert!(!copy.contains("jade-sentinel") && !copy.contains("onyx-sentinel"), "{copy}");
+    assert!(copy.contains("Open  words.") && copy.contains("```html\n<!-- shown -->\n```") && copy.contains("`<!-- inline -->`"), "{copy}");
 }

@@ -38,7 +38,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `ai_answers` | bool | unset | Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`. |
-| `publish_source` | bool | `false` | Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts and members-only text are left out. Replaces `archival`. |
+| `publish_source` | bool | `false` | Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts, members-only text, private comments, pages out of search and front matter fields no page shows are left out. Replaces `archival`. |
 | `ai_policy` | string | `standard` | A name for a state of the three switches: "standard" (search engines and AI answers allowed, AI training asked not to), "unrestricted" (all allowed) or "restricted" (all asked not to). A site that sets none of `search_engines`, `ai_answers` and `ai_training` keeps the robots.txt this name has always written; "restricted" also stops llms.txt. |
 | `ai_training` | bool | unset | Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |

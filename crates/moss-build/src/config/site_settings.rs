@@ -32,7 +32,7 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         name: "publish_source",
         r#type: "bool",
         default: Some("false"),
-        description: "Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts and members-only text are left out. Replaces `archival`.",
+        description: "Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts, members-only text, private comments, pages out of search and front matter fields no page shows are left out. Replaces `archival`.",
     },
     SiteSettingInfo {
         name: "ai_policy",

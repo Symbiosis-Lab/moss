@@ -1469,6 +1469,9 @@ fn build_inner(
     for sentence in withheld {
         crate::build::cli_output::log_warn_problem!(target: "plugin", "{sentence}");
     }
+    // `archival` is the former name of `publish_source`.
+    let publish_source = site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false)
+        .then(|| crate::build::emit::source_copy::site_fields(&listing_field_decls, &cfg.as_ref().map(|c| c.terms_kinds()).unwrap_or_default()));
     let site_config = crate::build::render::SiteConfig {
         lang: site_lang.clone(),
         lang_declared: site_lang_declared,
@@ -1530,6 +1533,7 @@ fn build_inner(
         declared_redirects: cfg.as_ref().map(|c| c.declared_redirects()).unwrap_or_default(),
         ai: crate::build::feeds::robots::AiSettings::from_config(cfg.as_ref()),
         markdown_copies: crate::build::feeds::robots::AiSettings::publishes_markdown(cfg.as_ref()),
+        publish_source,
         identity: crate::config::site_identity::SiteIdentity::from_config(cfg.as_ref(), &[enabled_plugins.as_slice(), untrusted.as_slice()].concat(), root.path()),
         // One switch: the per-site Services-tab toggle, absent key = off
         // (graduated out of `experimental.preview_features` 2026-08-31).
@@ -1619,15 +1623,9 @@ fn build_inner(
         None => ResolvedSlots::empty(),
     };
     crate::build::emit::listing_style::apply(&documents, project_structure, &site_result.term_index, &listing_field_decls, &stage_dir, &mut pending, &mut resolved_slots, build_now);
-    // `[site] publish_source`: off by default; `archival` is its former name.
     crate::build::emit::source_copy::from_build(
-        site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false),
-        crate::build::emit::source_copy::SiteFacts {
-            structure: project_structure,
-            documents: &documents,
-            license: site_str("license"),
-            source_policy: &background_ctx.source_policy,
-        },
+        background_ctx.site_files.as_ref().and_then(|files| files.published_source()),
+        crate::build::emit::source_copy::SiteFacts { structure: project_structure, documents: &documents, license: site_str("license") },
         &stage_dir,
         &mut pending,
     )

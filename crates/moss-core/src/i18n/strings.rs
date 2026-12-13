@@ -118,6 +118,8 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         // Collection counter (singular)
         "article_counter_singular" => ["article", "Artikel", "篇", "篇"],
 
+        // The last line of a page's markdown copy, linking the file the author wrote.
+        "source_file" => ["Source file", "Quelldatei", "源文件", "原始檔"],
         // Navigation
         "toggle_dark_mode" => ["Toggle dark mode", "Dunkelmodus umschalten", "切换深色模式", "切換深色模式"],
         "nav_menu" => ["Menu", "Menü", "菜单", "選單"],
