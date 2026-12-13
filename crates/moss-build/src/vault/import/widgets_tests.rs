@@ -177,6 +177,10 @@ fn page_without_widgets_is_returned_untouched() {
         "/tests/fixtures/scrape/paywalled-news-article.html"
     ))
     .unwrap();
+    // Its one widget is a video; the page without it has none.
+    const VIDEO: &str = r#"<video autoplay muted controls src="https://news.example.com/wp-content/uploads/2024/03/ferry-first-sailing.mp4"></video>"#;
+    assert!(html.contains(VIDEO));
+    let html = html.replace(VIDEO, "");
     let base = Url::parse(PAGE).unwrap();
     let (out, count) = carry_widgets(&html, &base);
     assert_eq!(out, html);
@@ -254,6 +258,18 @@ fn an_images_alt_text_stays_alt_text_not_a_caption() {
     );
     let md = run(&html).0;
     assert!(md.contains("![mural painting city wall commission|](https://site.example/img/mural.jpg)"), "{md}");
+}
+
+/// A video whose file is named only on its `<source>`, inside a page
+/// builder's module, is carried as moss's embed of that file.
+#[test]
+fn a_video_named_on_its_source_is_carried() {
+    let html = page(
+        "",
+        r#"<p>Intro text.</p><smp-content data-module="video"><div class="smp-video"><video controls playsinline loop autoplay><source src="/media/walkthrough.mp4" type="video/mp4"></video></div></smp-content><p>More text.</p>"#,
+    );
+    let md = run(&html).0;
+    assert!(md.contains("walkthrough.mp4]]"), "{md}");
 }
 
 #[test]

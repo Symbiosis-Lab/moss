@@ -214,6 +214,7 @@ fn contains_ci(html: &str, needle: &str) -> bool {
 /// skips the parse entirely so its output is untouched.
 fn may_hold_widget(html: &str) -> bool {
     contains_ci(html, "<iframe")
+        || contains_ci(html, "<video")
         || GALLERY_CONTAINER_CLASSES.iter().any(|t| contains_ci(html, t))
         || LINK_CARD_CLASSES.iter().any(|r| contains_ci(html, r.card))
         || MAP_BLOCK_CLASSES.iter().any(|t| contains_ci(html, t))
@@ -239,6 +240,7 @@ enum Kind {
     Code,
     Custom,
     Iframe,
+    Video,
     Form,
     Token(&'static Row),
 }
@@ -289,6 +291,7 @@ fn kind_of(el: &Element) -> Option<Kind> {
     }
     match el.name() {
         "iframe" => return Some(Kind::Iframe),
+        "video" => return Some(Kind::Video),
         "form" => return Some(Kind::Form),
         _ => {}
     }
@@ -601,6 +604,28 @@ fn map_outcome(node: NodeRef<Node>) -> Outcome {
     }
 }
 
+fn embed_html(url: &str) -> String {
+    format!("<{EMBED_TAG} data-url=\"{}\"></{EMBED_TAG}>", moss_core::media::html_escape_attr(url))
+}
+
+/// A video file becomes moss's embed of that file, which the import downloads.
+/// Its address may be on the element, lazy, or on its first `<source>`.
+fn video_outcome(node: NodeRef<Node>, el: &Element, base: &Url) -> Outcome {
+    let sources = node.children().filter_map(|c| match c.value() {
+        Node::Element(s) if s.name() == "source" => Some(attr(s, "src")),
+        _ => None,
+    });
+    let raw = std::iter::once("src")
+        .chain(LAZY_SRC_ATTRS.iter().copied())
+        .map(|a| attr(el, a))
+        .chain(sources)
+        .find(|v| !v.is_empty() && !v.starts_with("data:"));
+    match raw.and_then(|raw| http_url(base, raw)) {
+        Some(url) => Outcome::Replace(embed_html(url.as_str())),
+        None => Outcome::Dropped(vec!["video".into()]),
+    }
+}
+
 fn iframe_outcome(el: &Element, base: &Url) -> Outcome {
     let raw = std::iter::once("src")
         .chain(LAZY_SRC_ATTRS.iter().copied())
@@ -615,10 +640,7 @@ fn iframe_outcome(el: &Element, base: &Url) -> Outcome {
     }
     let row = host_row(&[EmbedHost, IframeSrcHost], url.host_str().unwrap_or(""));
     match row.map(|r| r.role) {
-        Some(Embed) => Outcome::Replace(format!(
-            "<{EMBED_TAG} data-url=\"{}\"></{EMBED_TAG}>",
-            moss_core::media::html_escape_attr(&embed_target(&url))
-        )),
+        Some(Embed) => Outcome::Replace(embed_html(&embed_target(&url))),
         Some(Chrome) => Outcome::Leave,
         Some(Carry) | None => Outcome::Carried(frame_html(el, row, &url)),
     }
@@ -886,6 +908,7 @@ pub fn carry_widgets(html: &str, base_url: &Url) -> (String, WidgetCount) {
             Kind::Code => code_outcome(node, base_url),
             Kind::Custom => custom_outcome(node, el),
             Kind::Iframe => iframe_outcome(el, base_url),
+            Kind::Video => video_outcome(node, el, base_url),
             Kind::Form => form_outcome(node, el, base_url, &doc, &found),
             Kind::Token(row) => token_outcome(el, row, base_url),
         };
