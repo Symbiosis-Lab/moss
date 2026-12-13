@@ -15,6 +15,7 @@
 //! `frontmatter_range` records the byte offsets of the `---` delimiters
 //! so callers can do surgical replacement without re-serializing.
 
+pub mod kept;
 pub mod members;
 pub mod plain_folders;
 pub mod plain_text;

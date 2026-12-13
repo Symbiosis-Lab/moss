@@ -122,6 +122,12 @@ impl FieldDecl {
 /// Field name → its declared `label` as `(language tag, label)` pairs.
 pub type FieldLabels = std::collections::BTreeMap<String, Vec<(String, String)>>;
 
+/// The declared fields a reader sees: placed on the page, drawn on cards, or drawn by a placed group.
+pub fn shown(decls: &[FieldDecl]) -> std::collections::BTreeSet<&str> {
+    let placed = decls.iter().filter(|decl| decl.place.is_some() || decl.card.is_some());
+    placed.flat_map(|decl| std::iter::once(decl.name.as_str()).chain(decl.of.iter().map(String::as_str))).collect()
+}
+
 /// A declared name drawn as a label when it has none: `_` read as a space, first letter capitalised (`angabe_ort` → "Angabe ort").
 pub fn name_label(name: &str) -> String {
     let spaced = name.replace('_', " ");

@@ -128,6 +128,20 @@ pub struct BuiltinField {
     /// Where the field can change a page; see `FieldDefinition::applies_when`.
     /// `None` means everywhere.
     pub applies_when: Option<&'static [When]>,
+    /// Whether a published source file keeps this field: `Shown` when a page
+    /// or its markup shows it, `Private` when it addresses, admits or names
+    /// people, or runs the publish. Every top-level field decides; a test
+    /// refuses `Undecided`.
+    pub source: Source,
+}
+
+/// See [`BuiltinField::source`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Shown,
+    Private,
+    /// The default, so a new field is refused until someone decides it.
+    Undecided,
 }
 
 /// The const form of [`AppliesWhen`], so the table can name a field by `&'static str`.
@@ -175,6 +189,7 @@ const FIELD_DEFAULTS: BuiltinField = BuiltinField {
     name_list: false,
     term_claim: false,
     applies_when: None,
+    source: Source::Undecided,
 };
 
 /// Union members for `children`: a boolean toggle OR a single wikilink/path
@@ -366,6 +381,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // Core content identity fields. Frequency 5 = always used; Importance 5 = essential.
     BuiltinField {
         name: "title",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=5, Importance=5 → score = 100 - (5*6 + 5*4) = 100 - 50 = 50
@@ -379,6 +395,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "description",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextArea,
         // Frequency=5, Importance=5 → score=10 (same tier as title)
@@ -390,6 +407,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "subtitle",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=2, Importance=3 → score=76
@@ -402,6 +420,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "date",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::DatePicker,
         format: Some("date"),
@@ -414,6 +433,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "author",
+        source: Source::Shown,
         // OneOf like `byline` (see the note there): a name string OR a list of
         // names for co-authors. Chip-list widget (the list form is structural,
         // not prose to split) — shared with every other name-list field
@@ -431,6 +451,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "byline",
+        source: Source::Shown,
         // OneOf, but NOT the union WIDGET. The type is a union because the
         // field genuinely accepts a string or a list of strings, and the
         // validator would otherwise flag the list form on a valid file. The
@@ -449,6 +470,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "colophon",
+        source: Source::Shown,
         // Same shape as `byline` (see the note there on OneOf + TextArea).
         field_type: FieldType::OneOf,
         widget: Widget::TextArea,
@@ -462,6 +484,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "publisher",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=2, Importance=2 → score = 100 - (2*6 + 2*4) = 100 - 20 = 80
@@ -473,6 +496,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "cover",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::FilePicker,
         // Frequency=5, Importance=4 → score = 100 - (5*6 + 4*4) = 100 - 46 = 54
@@ -485,6 +509,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "cover_type",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         description: "Cover type override: image, video, or iframe (auto-detected if omitted)",
@@ -493,6 +518,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "tags",
+        source: Source::Shown,
         field_type: FieldType::Array,
         widget: Widget::TagInput,
         items_type: Some(FieldType::String),
@@ -506,6 +532,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "author_page",
+        source: Source::Shown,
         // OneOf like `children`: `true` (claim the name equal to this page's
         // title) OR the claimed name as a string. Widget is the bool-branch
         // toggle; the union chip editor offers both forms.
@@ -522,6 +549,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: crate::fields::IN_REPLY_TO,
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::WikilinkPicker,
         // Frequency=1, Importance=3 → score = 82
@@ -533,6 +561,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "tag_page",
+        source: Source::Shown,
         // Same union as `author_page`, in the tags/ namespace.
         field_type: FieldType::OneOf,
         widget: Widget::Checkbox,
@@ -547,6 +576,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "editor",
+        source: Source::Shown,
         // Same union shape as `author`: one name string, or a list for
         // co-editors. A declared [terms.<key>] kind naming "editor" moves it
         // out of the built-in `editors` namespace into that kind's own.
@@ -563,6 +593,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "location",
+        source: Source::Shown,
         // Same union shape as `author`/`editor`/`jury`: a place name, or a
         // list, naming an entry in `.moss/places.toml` by its display name —
         // slugged the same way `derive_terms` slugs any other name-list value.
@@ -579,6 +610,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "route",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         score: 79,
@@ -589,6 +621,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "jury",
+        source: Source::Shown,
         // Same union shape as `author`/`editor`.
         field_type: FieldType::OneOf,
         widget: Widget::TagInput,
@@ -603,6 +636,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "editor_page",
+        source: Source::Shown,
         // Same union as `author_page`, claiming a name in the kind that
         // carries the `editor` field.
         field_type: FieldType::OneOf,
@@ -619,6 +653,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "jury_page",
+        source: Source::Shown,
         // Same union as `editor_page`, for the `jury` field.
         field_type: FieldType::OneOf,
         widget: Widget::Checkbox,
@@ -635,6 +670,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "place_page",
+        source: Source::Shown,
         // Same union as `jury_page`, for the `location` field.
         field_type: FieldType::OneOf,
         widget: Widget::Checkbox,
@@ -649,6 +685,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "url",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=5, Importance=4 → score=54 (same tier as cover)
@@ -661,6 +698,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "external_url",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=3, Importance=2 → score = 100 - (3*6 + 2*4) = 100 - 26 = 74
@@ -672,6 +710,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "origin",
+        source: Source::Private,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=2, Importance=3 → score = 100 - (2*6 + 3*4) = 100 - 24 = 76
@@ -685,6 +724,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // A page becomes an event by carrying `start`. `date` stays the posted date.
     BuiltinField {
         name: "start",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         format: Some("event-time"),
@@ -697,6 +737,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "end",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         format: Some("event-time"),
@@ -710,6 +751,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "timezone",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=1, Importance=3 → score = 100 - (1*6 + 3*4) = 100 - 18 = 82
@@ -722,6 +764,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "status",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["cancelled", "postponed", "moved-online", "rescheduled"]),
@@ -735,6 +778,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "tickets",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=1, Importance=2 → score = 100 - (1*6 + 2*4) = 100 - 14 = 86
@@ -747,6 +791,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "online",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=1, Importance=2 → score = 100 - (1*6 + 2*4) = 100 - 14 = 86; +1 so it sorts after tickets
@@ -759,6 +804,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "lang",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=5, Importance=4 → score=54
@@ -770,6 +816,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "order",
+        source: Source::Shown,
         field_type: FieldType::Integer,
         widget: Widget::NumberInput,
         // Frequency=3, Importance=2 → score=74
@@ -781,6 +828,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "nav_label",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         score: 76,
@@ -791,6 +839,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "nav_cta",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         score: 40,
@@ -801,6 +850,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "members",
+        source: Source::Private,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["public", "subscribers", "paid"]),
@@ -811,6 +861,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "draft",
+        source: Source::Private,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=0, Importance=2 → score = 100 - (0*6 + 2*4) = 100 - 8 = 92
@@ -822,6 +873,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "listed",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=0, Importance=2 → score=92
@@ -833,6 +885,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "search_engines",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         score: 93,
@@ -843,6 +896,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "partial",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         score: 94,
@@ -853,6 +907,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "slot",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=0, Importance=1 → score = 100 - (0*6 + 1*4) = 96
@@ -864,6 +919,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "comments",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=0, Importance=1 → score=96
@@ -875,6 +931,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "syndicate",
+        source: Source::Private,
         field_type: FieldType::OneOf,
         widget: Widget::TagInput,
         one_of_members: Some(SYNDICATE_MEMBERS),
@@ -885,6 +942,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "map",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=0, Importance=1 → score=96
@@ -896,6 +954,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "country_map",
+        source: Source::Shown,
         field_type: FieldType::Object,
         widget: Widget::CodeEditor,
         score: 95,
@@ -906,6 +965,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "breadcrumb",
+        source: Source::Shown,
         field_type: FieldType::OneOf,
         widget: Widget::Union,
         one_of_members: Some(BREADCRUMB_MEMBERS),
@@ -919,6 +979,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "typesetting",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["horizontal", "vertical"]),
@@ -933,6 +994,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "content_width",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["wide", "full", "screen"]),
@@ -946,6 +1008,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "block_width",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["body", "wide", "page", "screen"]),
@@ -958,6 +1021,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "sections",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         score: 79,
@@ -969,6 +1033,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "title_block",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["after-picture", "beside-picture"]),
@@ -983,6 +1048,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "chrome",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["site", "none"]),
@@ -997,6 +1063,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "contents",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["pictures"]),
@@ -1010,6 +1077,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "reader_controls",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=1, Importance=1 → score=90
@@ -1021,6 +1089,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "color",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=1, Importance=1 → score=90
@@ -1033,6 +1102,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "layout",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["page", "article"]),
@@ -1046,6 +1116,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "translationKey",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=0, Importance=2 → score=92
@@ -1058,6 +1129,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "also_in",
+        source: Source::Shown,
         field_type: FieldType::Array,
         widget: Widget::TagInput,
         items_type: Some(FieldType::String),
@@ -1071,6 +1143,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "inferred",
+        source: Source::Private,
         field_type: FieldType::Array,
         widget: Widget::TagInput,
         items_type: Some(FieldType::String),
@@ -1080,6 +1153,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "review_of",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=0, Importance=1 → score=96
@@ -1093,6 +1167,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "rating",
+        source: Source::Shown,
         field_type: FieldType::Integer,
         widget: Widget::NumberInput,
         // Frequency=0, Importance=1 → score=96
@@ -1107,6 +1182,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // ── Child Pages ──────────────────────────────────────────────────────
     BuiltinField {
         name: "children",
+        source: Source::Shown,
         field_type: FieldType::OneOf,
         widget: Widget::Union,
         one_of_members: Some(CHILDREN_MEMBERS),
@@ -1120,6 +1196,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_source",
+        source: Source::Private,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         skip_schema: true,
@@ -1128,6 +1205,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "sort",
+        source: Source::Shown,
         // OneOf, but NOT the union WIDGET — same reasoning as `byline`. The
         // type is a union because the field genuinely accepts an axis name or
         // a list of child stems; the widget stays a select over the four axes
@@ -1148,6 +1226,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "series",
+        source: Source::Shown,
         field_type: FieldType::OneOf,
         widget: Widget::Union,
         one_of_members: Some(SERIES_MEMBERS),
@@ -1161,6 +1240,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "sidebar",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=0, Importance=1 → score=96
@@ -1174,6 +1254,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // ── Child Styles ─────────────────────────────────────────────────────
     BuiltinField {
         name: "children_style",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&crate::page::listing_style::CARD_STYLE_IDS),
@@ -1189,6 +1270,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_group",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["year", "none", "upcoming"]),
@@ -1203,6 +1285,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_depth",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["direct", "all"]),
@@ -1217,6 +1300,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_listed",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["everywhere", "here"]),
@@ -1230,6 +1314,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_in",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["body", "sidebar"]),
@@ -1244,6 +1329,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_limit",
+        source: Source::Shown,
         field_type: FieldType::Integer,
         widget: Widget::NumberInput,
         // Frequency=2, Importance=2 → score=80
@@ -1257,6 +1343,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_count",
+        source: Source::Shown,
         field_type: FieldType::OneOf,
         widget: Widget::Union,
         one_of_members: Some(CHILDREN_COUNT_MEMBERS),
@@ -1270,6 +1357,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_more",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=1, Importance=2 → score=86
@@ -1283,6 +1371,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_covers",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["only"]),
@@ -1297,6 +1386,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_when",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["past", "upcoming"]),
@@ -1311,6 +1401,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_motion",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::Select,
         enum_values: Some(&["marquee"]),
@@ -1324,6 +1415,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "children_pictures",
+        source: Source::Shown,
         field_type: FieldType::Integer,
         widget: Widget::NumberInput,
         score: 86,
@@ -1336,6 +1428,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "_from_sidebar_alias",
+        source: Source::Private,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         skip_schema: true,
@@ -1344,6 +1437,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "cascade",
+        source: Source::Private,
         field_type: FieldType::Object,
         widget: Widget::CodeEditor,
         // Frequency=0, Importance=1 → score=96
@@ -1359,6 +1453,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // These fields are read from the homepage only and affect the whole site.
     BuiltinField {
         name: "logo",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::FilePicker,
         // Frequency=3, Importance=3 → score=70
@@ -1372,6 +1467,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "tagline",
+        source: Source::Shown,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Frequency=2, Importance=3 → score=76
@@ -1385,6 +1481,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "nav",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=2, Importance=3 → score=76
@@ -1396,6 +1493,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "footer",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         // Frequency=1, Importance=2 → score=86
@@ -1407,6 +1505,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "home",
+        source: Source::Shown,
         field_type: FieldType::Boolean,
         widget: Widget::Checkbox,
         description: "Mark this file as its folder's home page (survives folder rename)",
@@ -1417,6 +1516,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     // ── Skip schema (internal / site-level) ─────────────────────────────
     BuiltinField {
         name: "analytics",
+        source: Source::Private,
         field_type: FieldType::Object,
         widget: Widget::CodeEditor,
         description: "Analytics configuration (site-level, read from homepage only)",
@@ -1425,6 +1525,7 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
     },
     BuiltinField {
         name: "uid",
+        source: Source::Private,
         field_type: FieldType::String,
         widget: Widget::TextInput,
         // Published through `moss describe --json`: it must never call the
@@ -1464,6 +1565,16 @@ pub fn term_claim_fields() -> impl Iterator<Item = &'static str> {
 /// The built-in field a declaration with this name redeclares, if any.
 pub fn builtin_field(name: &str) -> Option<&'static BuiltinField> {
     BUILTIN_FIELDS.iter().find(|f| f.name == name)
+}
+
+/// Spellings serde reads as a shown field (`FrontMatter`, `SortSpec`). A
+/// private field's spelling needs no row: what isn't named is left out.
+const SHOWN_ALIASES: &[(&str, &str)] = &[("weight", "order"), ("source_url", "external_url"), ("also", "also_in")];
+
+/// Whether a published source file keeps the built-in field `name`.
+pub fn shown_in_source(name: &str) -> bool {
+    let name = SHOWN_ALIASES.iter().find(|(alias, _)| *alias == name).map_or(name, |(_, field)| field);
+    builtin_field(name).is_some_and(|f| f.source == Source::Shown)
 }
 
 /// The built-in fields a site may give a `place`: page text a reader would
