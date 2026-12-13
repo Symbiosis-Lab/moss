@@ -105,7 +105,19 @@ export function initHeaderRow(): void {
     header!.style.setProperty("--moss-row-ground", opaque ? ground : "var(--moss-color-bg)");
   }
 
-  const overflows = (el: HTMLElement | null): boolean => !!el && el.scrollWidth > el.clientWidth + 1;
+  /** An in-flow element reaches past the content box. Not `scrollWidth`: a
+   *  control's invisible 44 px hit area hangs past the end and would count. */
+  const overflows = (el: HTMLElement): boolean => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const start = box.left + el.clientLeft + parseFloat(style.paddingLeft);
+    const end = box.left + el.clientLeft + el.clientWidth - parseFloat(style.paddingRight);
+    return [...el.querySelectorAll("*")].some((child) => {
+      if (/absolute|fixed/.test(getComputedStyle(child).position)) return false;
+      const r = child.getBoundingClientRect();
+      return r.width > 0 && (r.right > end + 1 || r.left < start - 1);
+    });
+  };
   /** The path's words shrink rather than overflow, so the room the path
    *  needs is read from their natural widths. */
   const pathNeed = (): number =>

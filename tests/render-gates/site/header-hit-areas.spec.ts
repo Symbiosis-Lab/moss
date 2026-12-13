@@ -470,15 +470,27 @@ const focusedInView = (page: Page) =>
     return hit && (el.contains(hit) || hit.contains(el)) ? "visible" : `${el.className || el.tagName} covered`;
   });
 
+/** The page has stopped scrolling: two reads a frame apart agree. */
+async function scrollSettled(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const a = window.scrollY;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        return window.scrollY === a;
+      }),
+    )
+    .toBe(true);
+}
+
 /** Space on the focused language link, then Tab: focus lands on something visible. */
 async function spaceThenTab(page: Page, tab: string): Promise<void> {
   const y = await page.evaluate(() => window.scrollY);
   await page.keyboard.press("Space");
   await expect.poll(() => page.evaluate(() => window.scrollY), { message: "Space scrolls the page" }).toBeGreaterThan(y);
-  await page.waitForTimeout(600);
+  await scrollSettled(page);
   await page.keyboard.press(tab);
-  await page.waitForTimeout(300);
-  expect(await focusedInView(page)).toBe("visible");
+  await expect.poll(() => focusedInView(page)).toBe("visible");
 }
 
 /** The translated home page, lengthened so Space has somewhere to go. */
@@ -490,10 +502,16 @@ async function openLong(page: Page, width: number): Promise<void> {
   });
 }
 
+/** Scroll down, then up, until the row shows. */
+async function showRow(page: Page): Promise<void> {
+  await scrollAndSettle(page, 400);
+  await scrollAndSettle(page, 300);
+  await expect(page.locator("body > header")).toHaveAttribute("data-row", "shown");
+}
+
 // WebKit's Tab skips links; Option+Tab doesn't.
 const tabKey = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
 
-// The row folds the tools, the language link with them, into its menu: the link is only ever pressed at the top.
 for (const width of [1440, 390]) {
   test(`from the top at ${width}px, Space on the language link and then Tab lands on something visible`, async ({ page, browserName }) => {
     await openLong(page, width);
@@ -501,3 +519,22 @@ for (const width of [1440, 390]) {
     await spaceThenTab(page, tabKey(browserName));
   });
 }
+
+test("in the row at 1440px, Space on the language link and then Tab lands on something visible", async ({ page, browserName }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  // Start inside the row: a Tab from the top of the document passes the skip link, which scrolls back to the top.
+  await page.locator("body > header .nav-search-btn").focus();
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.locator("body > header .nav-lang-link")).toBeFocused();
+  await spaceThenTab(page, tabKey(browserName));
+});
+
+test("at 1440 the row has room for its tools: nothing folds, and the language link and theme toggle show", async ({ page }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  const header = page.locator("body > header");
+  await expect(header).not.toHaveAttribute("data-fold", /\S/);
+  await expect(page.locator("body > header .nav-lang-link")).toBeVisible();
+  await expect(page.locator("body > header .nav-theme-btn")).toBeVisible();
+});
