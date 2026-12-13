@@ -59,6 +59,7 @@ export async function buildDemo() {
 <html lang="en" data-theme="light" data-chrome-theme="light">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex">
 <title>moss editor</title>
 <style>${text('.css')}</style>
 </head>

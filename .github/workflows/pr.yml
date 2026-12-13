@@ -470,6 +470,9 @@ jobs:
       - name: Ratchet tool tests (accept/tighten --path)
         run: node --test scripts/__tests__/ratchet.test.mjs
 
+      - name: The docs app's frames stay out of the sitemap
+        run: node --test scripts/__tests__/docs-app-pages-noindex.test.mjs
+
       - name: Comments carry no private process labels or ticket ids
         run: |
           node --test scripts/__tests__/check-public-comments.test.mjs
