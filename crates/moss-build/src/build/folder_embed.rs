@@ -437,7 +437,7 @@ fn is_own_listing_spot(
     all_docs: &[ParsedDocument],
     place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
 ) -> bool {
-    let bare = ParsedMarker { path: parsed.path, from: parsed.from, ..Default::default() } == *parsed;
+    let bare = ParsedMarker { path: parsed.path, from: parsed.from, lazy_cards: parsed.lazy_cards, ..Default::default() } == *parsed;
     bare && target_doc.is_some_and(|target| {
         all_docs.iter().find(|d| d.source_path.as_deref() == Some(from)).is_some_and(|host| {
             host.url_path == target.url_path
@@ -912,12 +912,7 @@ pub(crate) fn select_children_by_slug<'a>(
 
 enum Listed<'a> {
     Iframe(String),
-    Pages {
-        folder_slug: String,
-        target_doc: Option<&'a ParsedDocument>,
-        is_flatten: bool,
-        pages: Vec<&'a ParsedDocument>,
-    },
+    Pages(shown::Chosen<'a>),
 }
 
 /// An embed's target resolved: an app to frame, or the pages it selects
@@ -1040,7 +1035,7 @@ fn list_pages<'a>(
         all_docs,
         project,
     );
-    Ok(Listed::Pages { folder_slug: folder_id_slug, target_doc, is_flatten, pages })
+    Ok(Listed::Pages(shown::Chosen { folder_slug: folder_id_slug, target_doc, is_flatten, pages }))
 }
 
 /// The marker's own style and group win over the ones detected from its pages.
@@ -1085,49 +1080,44 @@ fn render_one(
     // page-level `from_md_path` is a safe fallback when older markers omit it.
     let from = if parsed.from.is_empty() { from_md_path } else { parsed.from };
     let drawn_as = shown::Drawn::of(parsed);
-    match drawn_as {
-        shown::Drawn::Levels => return Ok(maps::render_levels(parsed, all_docs)),
-        shown::Drawn::Map if !parsed.path.ends_with('/') => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
-        shown::Drawn::Map => if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
-            return Ok(html);
-        },
-        _ => {}
+    if let (shown::Drawn::Map, Some(html)) = (drawn_as, place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps))) {
+        return Ok(html);
     }
-    let (folder_id_slug, target_doc, is_flatten, folder_docs) =
-        match list_pages(parsed, from, all_docs, project, dir_overrides, now)? {
-            Listed::Iframe(html) => return Ok(html),
-            Listed::Pages { folder_slug, target_doc, is_flatten, pages } => (folder_slug, target_doc, is_flatten, pages),
-        };
-    members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
-    // A count is text in the sentence that holds it: the number of pages the
-    // listing keeps, before `limit` and `repeat:none`, which only shape a drawing.
-    match drawn_as {
-        shown::Drawn::Count => return Ok(folder_docs.len().to_string()),
-        shown::Drawn::Bars => return bars::draw(parsed, from, target_doc, &folder_docs, all_docs, project, run.terms, site_lang, now),
-        _ => {}
+    let own_spot_open = is_embed && !run.own_listing_placed.get();
+    let selected = shown::select(parsed, from, own_spot_open, all_docs, project, dir_overrides, place_maps, &|url| host.urls.borrow().contains(url), now)?;
+    if !matches!(selected, shown::Selection::Iframe(_) | shown::Selection::Levels | shown::Selection::CountryMap) {
+        members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
     }
-    let folder_docs = if parsed.skip_repeats { host.not_yet_drawn(folder_docs) } else { folder_docs };
-
-    if is_embed && !run.own_listing_placed.get() && is_own_listing_spot(parsed, target_doc, from, all_docs, place_maps) {
-        run.own_listing_placed.set(true);
-        return Ok(OWN_LISTING_PLACEHOLDER.to_string());
-    }
+    let (chosen, is_map) = match selected {
+        shown::Selection::Iframe(html) => return Ok(html),
+        shown::Selection::Levels => return Ok(maps::render_levels(parsed, all_docs)),
+        shown::Selection::CountryMap => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
+        shown::Selection::Count(count) => return Ok(count.to_string()),
+        shown::Selection::Bars(chosen) => {
+            return bars::draw(parsed, from, chosen.target_doc, &chosen.pages, all_docs, project, run.terms, site_lang, now)
+        }
+        shown::Selection::Own => {
+            run.own_listing_placed.set(true);
+            return Ok(OWN_LISTING_PLACEHOLDER.to_string());
+        }
+        shown::Selection::Map(chosen) => (chosen, true),
+        shown::Selection::Pages(chosen) => (chosen, false),
+    };
+    let shown::Chosen { folder_slug: folder_id_slug, target_doc, is_flatten, pages: folder_docs } = chosen;
     if folder_docs.is_empty() {
         return Ok(String::new());
     }
 
-    if drawn_as == shown::Drawn::Map {
-        if let Some(map) = place_maps.filter(|map| map.is_place_key(&folder_id_slug)) {
-            // A `style:map` embed is a listing card — always `route: false`,
-            // same as any other aggregate/listing surface (rule: listing
-            // cards never draw a route).
-            if let Some(svg) = map.render_term_map(&folder_id_slug, folder_docs.iter().copied(), from, ordinal, false, true) {
-                return Ok(place_map_with_placement(svg, &parsed.placement, parsed.caption.as_deref()));
-            }
-            warn_map_fallback_once(parsed.path, "has no coordinate-bearing places");
-        } else {
-            warn_map_fallback_once(parsed.path, "is not a place term");
+    if is_map {
+        // A `style:map` embed is a listing card — always `route: false`,
+        // same as any other aggregate/listing surface (rule: listing
+        // cards never draw a route).
+        if let Some(svg) = place_maps.and_then(|map| map.render_term_map(&folder_id_slug, folder_docs.iter().copied(), from, ordinal, false, true)) {
+            return Ok(place_map_with_placement(svg, &parsed.placement, parsed.caption.as_deref()));
         }
+        warn_map_fallback_once(parsed.path, "has no coordinate-bearing places");
+    } else if drawn_as == shown::Drawn::Map {
+        warn_map_fallback_once(parsed.path, "is not a place term");
     }
 
     let members::Ordered { resolved, style: style_resolved, group: effective_group, pre_ordered, limited, truncated, .. } =

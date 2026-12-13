@@ -205,20 +205,22 @@ impl PageMarkdown {
         let markers: Vec<(usize, String)> =
             self.places.iter().enumerate().filter_map(|(i, p)| match p { Place::Listing(m) => Some((i, m.clone())), _ => None }).collect();
         let from = doc.source_path.clone().unwrap_or_else(|| doc.url_path.clone());
+        // The page's own listing is drawn by a fresh host, so the pages other
+        // listings drew do not thin it.
+        let own_shown = |(from, marker): (String, String)| {
+            pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut BTreeSet::new(), site.now)
+        };
         let mut drawn = BTreeSet::new();
         for (at, marker) in markers {
             let shown = match pages_shown(&marker, &from, own.is_some(), all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now) {
-                PagesShown::Own => own.take().map(|(from, marker)| {
-                    pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now)
-                }),
+                PagesShown::Own => own.take().map(own_shown),
                 shown => Some(shown),
             };
             let rows = shown.map(|shown| self.rows(shown)).unwrap_or_default();
             self.put_listing(at, &rows);
         }
-        if let Some((from, marker)) = own {
-            let shown = pages_shown(&marker, &from, false, all, site.project, site.dir_overrides, site.place_maps, &mut drawn, site.now);
-            let rows = self.rows(shown);
+        if let Some(own) = own {
+            let rows = self.rows(own_shown(own));
             if !rows.is_empty() {
                 let gap = if self.text.is_empty() { "" } else { "\n" };
                 self.text = format!("{}{gap}{}\n", self.text, rows.join("\n"));

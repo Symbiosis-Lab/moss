@@ -8,7 +8,7 @@
 use moss_core::ast::{Block, ButtonItem, ButtonsShortcode, Inline, Shortcode, Url, UrlKind};
 use moss_core::resolve::embed_renderer::folder_list::{listing_marker, marker_body};
 
-use super::{list_pages, members, parse_marker_body, warn_unknown_options, Listed};
+use super::{list_pages, members, parse_marker_body, shown, warn_unknown_options, Listed};
 use crate::build::components::child_list::explicit_card_text;
 use crate::build::components::event_meta;
 use crate::build::types::ParsedDocument;
@@ -103,7 +103,7 @@ fn first_page<'a>(
     let target = parsed.path;
 
     let (folder_slug, target_doc, is_flatten, pages) = match list_pages(&parsed, page_path, documents, project, dir_overrides, now) {
-        Ok(Listed::Pages { folder_slug, target_doc, is_flatten, pages }) => (folder_slug, target_doc, is_flatten, pages),
+        Ok(Listed::Pages(shown::Chosen { folder_slug, target_doc, is_flatten, pages })) => (folder_slug, target_doc, is_flatten, pages),
         Ok(Listed::Iframe(_)) => {
             crate::build::cli_output::log_warn_problem!("[{page_path}] hero from '{target}' names an app, not a listing");
             return None;

@@ -109,7 +109,7 @@ fn each_kind_of_content_reads_as_plain_markdown() {
         &[
             ("index.md", page("title: Harbor", "Welcome.")),
             ("note.md", page("title: Note\ndate: 2026-01-01", &body)),
-            ("notes/index.md", page("title: Notes", "")),
+            ("notes/index.md", page("title: Notes\nchildren_listed: here", "")),
             ("notes/Other Page.md", page("title: Other Page\ndate: 2026-01-02", "Opening.\n\n## A part\n\nPart words.\n\n## Rest\n\nLast.")),
         ],
         &[
@@ -304,4 +304,70 @@ fn a_count_reads_as_its_number_and_a_bar_chart_as_a_link_to_the_page() {
         assert!(!copy.contains(title), "{title}: {copy}");
     }
     assert!(copy.contains("[Report]("), "{copy}");
+}
+
+/// The page names in each stretch of `text` between the fences `fence1` .. `fence5`.
+fn names_between_fences(text: &str, names: &[&str]) -> Vec<Vec<String>> {
+    let body = text.split("fence0").nth(1).expect("the first fence");
+    body.split("fence").map(|stretch| {
+        let mut found: Vec<(usize, &str)> = names.iter().flat_map(|name| stretch.match_indices(name).map(move |(at, _)| (at, *name))).collect();
+        found.sort();
+        found.into_iter().map(|(_, name)| name.to_string()).collect()
+    }).collect()
+}
+
+/// `markers` written one after another on a page, each followed by a fence word.
+fn fenced(markers: &[&str]) -> String {
+    let mut body = String::from("fence0");
+    for (n, marker) in markers.iter().enumerate() {
+        body.push_str(&format!("\n\n![[{marker}]]\n\nfence{}", n + 1));
+    }
+    body
+}
+
+/// What each marker of the page at `html` / `copy` lists, as the pages' names.
+fn listed_at_each_marker(built: &Built, page: &str, names: &[&str]) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
+    let html = built.read(&format!("{page}/index.html").trim_start_matches('/'));
+    let in_html = names_between_fences(html.split("<main").nth(1).expect("the page body"), names);
+    (in_html, names_between_fences(&built.read(&format!("{page}/index.md").trim_start_matches('/')), names))
+}
+
+#[test]
+fn the_copy_and_the_html_listing_pick_the_same_pages_at_each_marker() {
+    let names = ["Postfour", "Postthree", "Posttwo", "Postone", "Articleone", "Articletwo", "Notealpha", "Notebeta"];
+    let own = ["posts/|limit:1", "notes/|repeat:none", "./", "writing/|repeat:none", "posts/|when:past,limit:2,repeat:none"];
+    let map = ["notes/|style:map"];
+    let built = site(&[
+        ("index.md", page("title: Harbor", &fenced(&own))),
+        ("posts/index.md", page("title: Posts\nchildren_listed: here", "")),
+        ("posts/one.md", page("title: Postone\ndate: 2026-01-01", "One.")),
+        ("posts/two.md", page("title: Posttwo\ndate: 2026-01-02\nmembers: subscribers", "Two.")),
+        ("posts/three.md", page("title: Postthree\ndate: 2026-01-03\ndraft: true", "Three.")),
+        ("posts/four.md", page("title: Postfour\ndate: 2026-01-04", "Four.")),
+        ("writing/one.md", page("title: Articleone\ndate: 2026-03-01", "A.")),
+        ("writing/two.md", page("title: Articletwo\ndate: 2026-03-02", "B.")),
+        ("notes/index.md", page("title: Notes\nchildren_listed: here", "")),
+        ("notes/a.md", page("title: Notealpha\ndate: 2026-02-01", "A.")),
+        ("notes/b.md", page("title: Notebeta\ndate: 2026-02-02", "B.")),
+        ("atlas.md", page("title: Atlas\ndescription: Places", &fenced(&map))),
+        ("areas/index.md", page("title: Areas", "")),
+        ("areas/northfield/index.md", page("title: Northfield", "")),
+        ("areas/northfield/a.md", page("title: Pier", "A.")),
+        ("areas/southmere/index.md", page("title: Southmere", "")),
+        ("areas/southmere/b.md", page("title: Dock", "B.")),
+        ("tally.md", page("title: Tally", "Articles: ![[writing/|style:count]]\n\n![[areas/|style:bars]]")),
+    ]);
+    for (host, markers) in [("", &own[..]), ("atlas", &map[..])] {
+        let (in_html, in_copy) = listed_at_each_marker(&built, host, &names);
+        for (n, marker) in markers.iter().enumerate() {
+            assert_eq!(in_copy[n], in_html[n], "{host}: ![[{marker}]]: the copy is on the left, the HTML listing on the right");
+        }
+    }
+    let html = built.read("tally/index.html");
+    let copy = built.read("tally/index.md");
+    assert!(html.contains("Articles: <span class=\"moss-count\">2</span>"), "{html}");
+    assert!(copy.contains("Articles: 2"), "{copy}");
+    assert!(html.contains("moss-bars"), "{html}");
+    assert!(copy.contains("[Tally]("), "{copy}");
+    assert!(["Northfield", "Southmere"].iter().all(|name| !copy.contains(name)), "bars are a link in the copy: {copy}");
 }

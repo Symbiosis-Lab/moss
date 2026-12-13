@@ -21,7 +21,7 @@ pub(crate) enum PagesShown<'a> {
 }
 
 /// What a listing's `style` draws in place of a list of pages: the one
-/// dispatch [`super::render_one`] and [`pages_shown`] both read.
+/// dispatch [`select`] and [`super::render_one`] read.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Drawn {
     Levels,
@@ -43,13 +43,79 @@ impl Drawn {
     }
 }
 
-/// The pages the listing of `marker` shows, in order: the selection
-/// [`super::render_one`] draws. `drawn` holds what the listings above it showed.
+/// The pages a listing resolved to.
+pub(super) struct Chosen<'a> {
+    pub folder_slug: String,
+    pub target_doc: Option<&'a ParsedDocument>,
+    pub is_flatten: bool,
+    pub pages: Vec<&'a ParsedDocument>,
+}
+
+/// What a listing marker stands for: the one decision the HTML listing and
+/// the markdown copy both read, so they cannot pick different pages.
+pub(super) enum Selection<'a> {
+    Iframe(String),
+    /// A `style:levels` drawing, made from the pages' own data.
+    Levels,
+    /// A country map of a path that is not a folder, made from the pages' own data.
+    CountryMap,
+    /// The number of pages the listing keeps, before `limit` and `repeat:none`.
+    Count(usize),
+    /// Every kept page, before `limit` and `repeat:none`.
+    Bars(Chosen<'a>),
+    /// The spot where the page draws its own listing.
+    Own,
+    /// A place term's map, drawn from the pages it holds.
+    Map(Chosen<'a>),
+    /// What is left once `repeat:none` has dropped what `drawn` says is shown above.
+    Pages(Chosen<'a>),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn select<'a>(
+    parsed: &ParsedMarker<'_>,
+    from: &str,
+    own_spot_open: bool,
+    all_docs: &'a [ParsedDocument],
+    project: &ProjectStructure,
+    dir_overrides: &std::collections::HashMap<String, String>,
+    place_maps: Option<&crate::build::place_map::PlaceMapRenderContext>,
+    drawn: &dyn Fn(&str) -> bool,
+    now: chrono::NaiveDateTime,
+) -> Result<Selection<'a>, String> {
+    let drawn_as = Drawn::of(parsed);
+    if drawn_as == Drawn::Levels {
+        return Ok(Selection::Levels);
+    }
+    if drawn_as == Drawn::Map && !parsed.path.ends_with('/') {
+        return Ok(Selection::CountryMap);
+    }
+    let mut chosen = match list_pages(parsed, from, all_docs, project, dir_overrides, now)? {
+        Listed::Iframe(html) => return Ok(Selection::Iframe(html)),
+        Listed::Pages(chosen) => chosen,
+    };
+    match drawn_as {
+        Drawn::Count => return Ok(Selection::Count(chosen.pages.len())),
+        Drawn::Bars => return Ok(Selection::Bars(chosen)),
+        _ => {}
+    }
+    if parsed.skip_repeats {
+        chosen.pages.retain(|d| !drawn(&d.url_path));
+    }
+    if own_spot_open && is_own_listing_spot(parsed, chosen.target_doc, from, all_docs, place_maps) {
+        return Ok(Selection::Own);
+    }
+    let draws_map = drawn_as == Drawn::Map && place_maps.is_some_and(|maps| maps.is_place_key(&chosen.folder_slug) || parsed.path.trim_matches('/') == maps.namespace());
+    Ok(if draws_map { Selection::Map(chosen) } else { Selection::Pages(chosen) })
+}
+
+/// The pages the listing of `marker` shows, in order, for the markdown copy.
+/// `drawn` holds what the listings above it showed.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pages_shown<'a>(
     marker: &str,
     from_md_path: &str,
-    own_listing_open: bool,
+    own_spot_open: bool,
     all_docs: &'a [ParsedDocument],
     project: &ProjectStructure,
     dir_overrides: &std::collections::HashMap<String, String>,
@@ -58,33 +124,20 @@ pub(crate) fn pages_shown<'a>(
     now: chrono::NaiveDateTime,
 ) -> PagesShown<'a> {
     let Some(parsed) = parse_marker_body(marker) else { return PagesShown::Nothing };
-    let drawn_as = Drawn::of(&parsed);
-    if matches!(drawn_as, Drawn::Levels | Drawn::Map) {
-        return PagesShown::Elsewhere;
-    }
     let from = if parsed.from.is_empty() { from_md_path } else { parsed.from };
-    let (folder_slug, target_doc, is_flatten, mut pages) = match list_pages(&parsed, from, all_docs, project, dir_overrides, now) {
-        Ok(Listed::Pages { folder_slug, target_doc, is_flatten, pages }) => (folder_slug, target_doc, is_flatten, pages),
-        Ok(Listed::Iframe(_)) => return PagesShown::Elsewhere,
-        Err(_) => return PagesShown::Nothing,
-    };
-    match drawn_as {
-        Drawn::Count => return PagesShown::Count(pages.len()),
-        Drawn::Bars => return PagesShown::Elsewhere,
-        _ => {}
+    let selected = select(&parsed, from, own_spot_open, all_docs, project, dir_overrides, place_maps, &|url| drawn.contains(url), now);
+    match selected {
+        Err(_) => PagesShown::Nothing,
+        Ok(Selection::Iframe(_) | Selection::Levels | Selection::CountryMap | Selection::Bars(_) | Selection::Map(_)) => PagesShown::Elsewhere,
+        Ok(Selection::Count(count)) => PagesShown::Count(count),
+        Ok(Selection::Own) => PagesShown::Own,
+        Ok(Selection::Pages(chosen)) if chosen.pages.is_empty() => PagesShown::Nothing,
+        Ok(Selection::Pages(chosen)) => {
+            let shown = order_listed(&parsed, &chosen.pages, chosen.target_doc, &chosen.folder_slug, chosen.is_flatten, now).limited;
+            drawn.extend(shown.iter().map(|d| d.url_path.clone()));
+            PagesShown::Pages(shown)
+        }
     }
-    if parsed.skip_repeats {
-        pages.retain(|d| !drawn.contains(&d.url_path));
-    }
-    if own_listing_open && is_own_listing_spot(&parsed, target_doc, from, all_docs, place_maps) {
-        return PagesShown::Own;
-    }
-    if pages.is_empty() {
-        return PagesShown::Nothing;
-    }
-    let shown = order_listed(&parsed, &pages, target_doc, &folder_slug, is_flatten, now).limited;
-    drawn.extend(shown.iter().map(|d| d.url_path.clone()));
-    PagesShown::Pages(shown)
 }
 
 /// The source path a page's own listing is drawn from. A `children_source`
