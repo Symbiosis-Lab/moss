@@ -1,127 +1,15 @@
 //! Windows platform implementations.
 
-pub fn apply_dock_visibility(_visible: bool) -> Result<bool, String> {
-    Ok(false)
-}
-
-/// Best-effort cookie clear: the cross-platform per-cookie `delete_cookie` loop
-/// (deletes non-server cookies only — server httpOnly cookies survive, the
-/// limitation the macOS `WKWebsiteDataStore` path fixes). moss is macOS-primary.
-pub fn clear_cookies_for_domains(
-    app: &tauri::AppHandle,
-    domains: &[String],
-) -> Result<(), String> {
-    crate::plugins::cookie_store::clear_cookies_delete_loop(app, domains)
-}
-
-/// No NSServices equivalent on this platform.
-pub fn register_services(_app: &tauri::AppHandle) -> Result<(), String> {
-    Ok(())
-}
-
-/// No Services registry on this platform — nothing to re-scan.
-pub fn refresh_services_registration() {}
-
-/// No AppKit terminate delegate on this platform.
-pub fn install_terminate_delegate(_app: &tauri::AppHandle) {}
-
-/// The divider drag stays on the shell's relayed moves here.
-pub fn install_divider_drag(_app: &tauri::AppHandle) {}
-
-pub fn divider_drag_phase(_app: &tauri::AppHandle, _phase: crate::events::DividerPointerPhase) {}
-
-/// No zone over a web page here yet: its side of the line takes no press.
-pub fn place_divider_grab(_app: &tauri::AppHandle, _zone: Option<crate::system::utils::LogicalFrame>) {}
-
-pub fn divider_shell_write_goes_through(_commit: bool) -> bool {
-    true
-}
-
-/// Native swipe phase stream is a macOS (NSEvent) capability; elsewhere the
-/// shell falls back to the bridge's wheel-heuristic detector.
-pub fn start_swipe_phase_stream(
-    _app: &tauri::AppHandle,
-    _sink: impl Fn(crate::system::swipe_stream::SwipePhaseEvent) + Send + Sync + 'static,
-) -> Result<(), String> {
-    Err("native swipe phase stream is macOS-only".to_string())
-}
-
-/// No panel probe on this platform: report "present" so the folder-picker
-/// verify-then-wait never fail-fasts a dialog it cannot observe.
-pub fn open_panel_on_screen() -> bool {
-    true
-}
-
-/// No process-info source on this platform; the heartbeat reports these as unknown.
-pub fn physical_memory_mb() -> u64 {
-    0
-}
-
-pub fn os_version() -> String {
-    "unknown".into()
-}
-
-pub fn thermal_state() -> &'static str {
-    "unknown"
-}
-
-pub fn low_power_mode() -> bool {
-    false
-}
-
-/// No dataless fail-fast policy on this platform (no Windows equivalent to
-/// macOS's `setiopolicy_np`) — a known gap.
-/// OneDrive/Dropbox Files-On-Demand reads still block-then-succeed as before.
-pub fn set_dataless_fail_fast() -> bool {
-    false
-}
-
-/// Nothing to opt in to. Windows Cloud Filter placeholders (OneDrive, Dropbox
-/// Files-On-Demand) hydrate on a real read already, and there is no fail-fast
-/// policy here to override — so the prefetch worker's ordinary read is the
-/// whole mechanism, exactly as it is on macOS once the policy is lifted.
-pub fn materialize_on_this_thread() -> bool {
-    false
-}
-
-/// No native window-button cluster on this platform — the chrome reconciler's
-/// traffic-light path is macOS-only (see platform/macos/traffic_lights.rs).
-pub fn adopt_traffic_lights(
-    _container_ptr: usize,
-    _button_ptrs: [usize; 3],
-    _view_frame: (f64, f64, f64, f64),
-    _slot_frames: [(f64, f64, f64, f64); 3],
-) -> crate::platform::TrafficLightAdoption {
-    crate::platform::TrafficLightAdoption::default()
-}
-
-/// No native window-button cluster on this platform — nothing to hand back.
-pub fn release_traffic_lights(_container_ptr: usize, _button_ptrs: [usize; 3]) {}
-
-/// Not available on this platform — the caller falls back to reading the file.
-///
-/// Windows placeholders are hydrated by the ordinary read the caller falls
-/// back to; there is no coordination API to route through.
-pub fn materialize_whole_file(_path: &std::path::Path) -> Result<(), String> {
-    Err("file coordination is macOS-only".to_string())
-}
+pub use super::stubs::*;
 
 // ---------------------------------------------------------------------------
 // Snap Layouts overlay.
 //
-// `pub(crate)`, not `pub fn` like every capability above: this is not a seam
-// function `platform_siblings_expose_the_same_functions` polices (see
-// `src/platform.rs`'s own doc). Its entry point takes a live
-// `tauri::Window` and drives a native child HWND with no macOS/Linux
-// analogue to answer symmetrically — the same reasoning
-// `platform/macos/traffic_light_inset.rs` gives for staying `pub(crate)`
-// instead of forcing a capability nobody has designed onto the other two
-// siblings. `system/window_controller.rs` reaches it directly as
-// `crate::platform::sync_overlay`, gated `#[cfg(target_os = "windows")]` at
-// the call site. The pure geometry it uses, `overlay_rect`/`CaptionButton`,
-// lives in `system/window_chrome.rs` instead of here — see that file's own
-// note for why (it must run as a host test on every platform, not only
-// Windows).
+// `pub(crate)`, unlike the capabilities in `stubs.rs`: it is not a seam
+// function, since it drives a native child HWND from a live `tauri::Window`
+// and has no macOS/Linux analogue. `system/window_controller.rs` calls it
+// under `#[cfg(target_os = "windows")]`. Its geometry lives in
+// `system/window_chrome.rs` so it runs as a host test on every platform.
 
 use crate::system::window_chrome::{
     caption_owner_label, overlay_press_decision, overlay_rect, overlay_release_decision,
@@ -464,39 +352,8 @@ unsafe extern "system" fn snap_overlay_wndproc(
     }
 }
 
-/// The starter picker's start print needs a native webview snapshot, which only
-/// macOS implements; the frontend crossfades instead and never asks.
-pub fn snapshot_preview_rect(_app: &tauri::AppHandle, _rect: crate::platform::SnapshotRect) -> Result<Vec<u8>, String> {
-    Err("snapshot_preview_rect is only implemented on macOS".to_string())
-}
-
 /// Whether [`call_async_script`] works here.
 pub const FILLS_EDITORS: bool = false;
-
-/// Run `body` as an async function of `job` in webview `label`; only macOS has the call.
-pub fn call_async_script(_app: &tauri::AppHandle, _label: &str, _body: &str, _job: &str, _timeout: std::time::Duration) -> Result<String, String> {
-    Err("filling an editor in the panel is only available on macOS".to_string())
-}
-
-/// Only macOS probes a webview's content process; elsewhere the preview
-/// watchdog has nothing to watch.
-pub fn probe_webview_liveness(
-    _app: &tauri::AppHandle,
-    _label: &str,
-    _probe: std::sync::Arc<crate::platform::LivenessProbe>,
-    _seq: u64,
-) -> bool {
-    false
-}
-
-/// Bookmarks are macOS-only; a site here is known by its path alone.
-pub fn make_bookmark(_path: &std::path::Path) -> Option<Vec<u8>> {
-    None
-}
-
-pub fn resolve_bookmark(_data: &[u8]) -> Option<crate::platform::ResolvedBookmark> {
-    None
-}
 
 /// Place a child webview of a window. AppKit and WebView2 honour `set_bounds`
 /// directly; the Linux sibling has to work around GTK.
@@ -627,11 +484,6 @@ pub fn read_window_button_layout() -> Option<String> {
     None
 }
 
-/// Links dragged onto the launcher are read on macOS only.
-pub fn dragged_link() -> Option<String> {
-    None
-}
-
 /// Read the main-frame URL, so a same-document change (history.pushState,
 /// a hash) reaches the address. Called only inside `with_webview`, on the UI thread.
 pub fn idle_webview_url(native: &tauri::webview::PlatformWebview) -> Option<String> {
@@ -651,20 +503,6 @@ pub fn idle_webview_url(native: &tauri::webview::PlatformWebview) -> Option<Stri
         url.filter(|url| !url.is_empty())
     }
 }
-
-pub fn isolate_page_from_user_fonts(_native: &tauri::webview::PlatformWebview) {}
-
-/// No out-of-sight state that keeps a page running, and no native click yet:
-/// the caller hides the page and clicks with a script.
-/// A page out of sight would stall here, so a panel asked to show after its
-/// fill shows on load.
-pub fn webview_parks() -> bool { false }
-
-pub fn park_webview(_native: &tauri::webview::PlatformWebview, _parked: bool) {}
-
-pub fn click_webview(_native: &tauri::webview::PlatformWebview, _x: f64, _y: f64) {}
-
-pub fn drag_webview(_native: &tauri::webview::PlatformWebview, _drag: super::FileDrag) {}
 
 /// The webview's own teardown releases its page here.
 pub(super) fn close_webview_page(_native: &tauri::webview::PlatformWebview) {}

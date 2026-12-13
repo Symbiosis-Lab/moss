@@ -11,4 +11,4 @@ export const commands = mockCommands as any;
 export const engine = commands;
 
 // Re-export types (erased at runtime, resolved from real bindings)
-export type { ContentSchema, JsonValue } from '../../bindings';
+export type { JsonValue } from '../../bindings';

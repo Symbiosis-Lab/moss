@@ -560,12 +560,9 @@ pub use secrets::{clear_plugin_secret, set_plugin_secret};
 
 #[allow(unused_imports)]
 pub use super::plugin_config::{
-    get_bundled_plugin_icon,
     get_plugin_state,
     get_installed_plugin_configs,
-    read_plugin_file,
     write_plugin_file,
-    plugin_file_exists,
     read_project_file,
     read_site_file,
     list_project_files,

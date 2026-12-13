@@ -197,8 +197,6 @@ When we sit with ourselves long enough, something shifts.
           source: title !== null ? 'Title' : 'Filename',
         }};
       },
-      async getSchema() { return { status: 'ok', data: MOCK_SCHEMA }; },
-      async getProjectPath() { return { status: 'ok', data: '/mock/mira-vale' }; },
 
       // ── Composer-specific commands ───────────────────────────────────────
       async getArticleEmailDefaults(_projectPath, _articleId) {

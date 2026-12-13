@@ -58,7 +58,7 @@ pub use moss_core::page::content_hash;
 /// Everything the editor webview needs for first paint, in one IPC round trip.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct EditorBootstrap {
-    /// Composed content schema (builtin + plugin fields) — same source as `get_schema`.
+    /// Composed content schema (builtin + plugin fields) — same source as `validate_content`.
     pub schema: moss_core::schema::ContentSchema,
     /// Project root, or None when no project is open (the editor still boots;
     /// the file tree is skipped).

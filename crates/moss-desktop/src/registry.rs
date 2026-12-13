@@ -103,7 +103,6 @@ macro_rules! command_list {
             system::stack_install::install_channel_stack,
             system::stack_install::ensure_onionpress_ready,
             system::stack_install::onionpress_stack_status,
-            system::stack_install::onionpress_uninstall,
             system::stack_install::onionpress_name_suggest,
             system::stack_install::onionpress_name_check,
             system::stack_install::onionpress_name_register,
@@ -133,12 +132,9 @@ macro_rules! command_list {
             plugins::commands::site_secret::plugin_site_secret_status,
             plugins::commands::credential_prompt::submit_credential_prompt,
             plugins::commands::credential_prompt::abandon_credential_prompts,
-            plugins::plugin_config::get_bundled_plugin_icon,
             plugins::plugin_config::get_plugin_state,
             plugins::plugin_config::get_installed_plugin_configs,
-            plugins::plugin_config::read_plugin_file,
             plugins::plugin_config::write_plugin_file,
-            plugins::plugin_config::plugin_file_exists,
             plugins::plugin_config::read_project_file,
             plugins::plugin_config::read_site_file,
             plugins::plugin_runtime::fetch_url,
@@ -157,7 +153,6 @@ macro_rules! command_list {
             plugins::plugin_runtime::set_plugin_cookie,
             plugins::plugin_runtime::clear_plugin_cookies,
             plugins::plugin_runtime::open_action_panel,
-            plugins::plugin_runtime::browser::fill_browser_panel,
             plugins::plugin_runtime::open_system_browser,
             plugins::plugin_runtime::close_action_panel,
             plugins::plugin_runtime::browser_chrome_action,
@@ -181,15 +176,10 @@ macro_rules! command_list {
             plugins::plugin_config::install_builtin_channel,
             plugins::plugin_config::uninstall_builtin_channel,
             plugins::plugin_config::is_builtin_channel_installed,
-            domain::commands::search_domains,
-            domain::commands::suggest_domains,
             domain::commands::suggest_domains_fast,
             domain::commands::suggest_domains_extended,
-            domain::commands::get_user_domains,
-            domain::commands::check_domain_availability,
             domain::commands::initiate_domain_purchase,
             domain::commands::complete_domain_purchase,
-            domain::commands::verify_crypto_payment,
             domain::commands::configure_domain_dns,
             domain::commands::get_stored_payment_method,
             domain::commands::charge_saved_for_domain,
@@ -201,8 +191,6 @@ macro_rules! command_list {
             identity::commands::check_email_verification,
             identity::commands::request_reverify,
             domain::commands::get_domain_status,
-            domain::commands::get_dns_zone,
-            domain::commands::ensure_domain_fully_ready_cmd,
             domain::setup_commands::deployment_setup_get_snapshot,
             domain::setup_commands::deployment_setup_recheck,
             domain::setup_commands::deployment_setup_dismiss,
@@ -280,11 +268,9 @@ macro_rules! command_list {
             app_config::set_app_locale,
             app_config::set_shell_theme,
             log_report::send_logs,
-            editor::commands::get_schema,
             editor::commands::open_editor,
             editor::panel::close_editor_panel,
             editor::commands::open_email_composer,
-            editor::commands::get_project_path,
             editor::commands::reveal_entry,
             editor::commands::copy_files_to_project,
             editor::engine_host::engine_invoke,
@@ -410,8 +396,6 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         .typ::<plugins::DeployResult>()
         .typ::<plugins::Toast>()
         .typ::<plugins::ToastOutcome>()
-        .typ::<domain::types::DomainSearchResult>()
-        .typ::<domain::types::OwnedDomain>()
         .typ::<domain::types::PaymentIntent>()
         .typ::<domain::types::DomainPurchaseResult>()
         .typ::<domain::types::StoredPaymentMethod>()

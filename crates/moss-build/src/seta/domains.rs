@@ -13,66 +13,6 @@ pub use wire::*;
 impl MossSetaClient {
     // ========== Public (Unauthenticated) Domain Endpoints ==========
 
-    /// Search for domain availability (public, no auth required).
-    ///
-    /// The `phase` parameter controls which TLDs to search:
-    /// - `SearchPhase::Popular`: Search 14 popular TLDs (com, net, org, io, etc.)
-    /// - `SearchPhase::Extended`: Search 14 extended TLDs (online, site, store, etc.)
-    /// - `SearchPhase::All`: Search all 28 TLDs
-    ///
-    /// This endpoint does not require authentication. It can be called
-    /// with either an authenticated or unauthenticated client.
-    pub async fn search_domains(
-        &self,
-        query: &str,
-        phase: &SearchPhase,
-    ) -> Result<DomainSearchResponse, SetaError> {
-        let url = self.secure_url("/api/domains/search");
-
-        let response = self.client
-            .get(url)
-            .query(&[("q", query), ("phase", &phase.to_string())])
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        let mut result: DomainSearchResponse = response.json().await
-            .map_err(|e| SetaError::Parse(e.to_string()))?;
-
-        // Fill in defaults for backward compatibility with old API
-        if result.phase.is_empty() {
-            result.phase = phase.to_string();
-        }
-        if result.available_count.is_none() {
-            result.available_count = Some(result.results.iter().filter(|r| r.available).count() as u32);
-        }
-
-        Ok(result)
-    }
-
-    /// Search for domain suggestions using NAME_SUGGEST API (public, no auth required).
-    ///
-    /// Returns both exact-match availability (lookup) and AI-generated
-    /// alternatives (suggestions) in a single API call.
-    pub async fn suggest_domains(&self, query: &str) -> Result<DomainSuggestResponse, SetaError> {
-        let url = self.secure_url("/api/domains/suggest");
-
-        let response = self.client
-            .get(url)
-            .query(&[("q", query)])
-            .send()
-            .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        response.json().await.map_err(|e| SetaError::Parse(e.to_string()))
-    }
-
     /// Fast domain suggestions - popular TLDs only (~1s response, public, no auth required).
     ///
     /// Returns suggestions for popular TLDs (com, net, org, io, dev, app, ai).
@@ -105,33 +45,6 @@ impl MossSetaClient {
             .query(&[("q", query)])
             .send()
             .await?;
-
-        if !response.status().is_success() {
-            return Err(SetaError::from_failed_response(response).await);
-        }
-
-        response.json().await.map_err(|e| SetaError::Parse(e.to_string()))
-    }
-
-    /// Check domain availability using authoritative LOOKUP (public, no auth required).
-    ///
-    /// This is more reliable than NAME_SUGGEST as it queries the actual registry.
-    /// Use this before showing the payment form to ensure the domain is available.
-    ///
-    /// # Arguments
-    /// * `domain` - The full domain name to check (e.g., "example.com")
-    pub async fn check_domain_availability(&self, domain: &str) -> Result<DomainAvailabilityResult, SetaError> {
-        let url = self.secure_url("/api/domains/check-availability");
-
-        log::debug!(target: "seta", "GET {} domain={}", url, domain);
-
-        let response = self.client
-            .get(&url)
-            .query(&[("domain", domain)])
-            .send()
-            .await?;
-
-        log::debug!(target: "seta", "Response status: {}", response.status());
 
         if !response.status().is_success() {
             return Err(SetaError::from_failed_response(response).await);
@@ -210,13 +123,6 @@ impl MossSetaClient {
         }
         let envelope: Envelope = self.get_json("/api/payment/methods").await?;
         Ok(envelope.payment_methods)
-    }
-
-    /// Get user's owned domains.
-    ///
-    /// Returns all domains associated with the authenticated user's email.
-    pub async fn get_domains(&self) -> Result<UserDomainsResponse, SetaError> {
-        self.get_json("/api/domains").await
     }
 
     /// Register a domain after payment is confirmed.

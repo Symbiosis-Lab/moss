@@ -1016,7 +1016,7 @@ export class DeploymentSection implements SettingsSection {
       this.comboSearch = new ComboSearchController({
         fetchOwned: () => fetchAssignableDomains(),
         // Decision: the dropdown uses NAME_SUGGEST (suggest_domains_fast/extended),
-        // not the LOOKUP-only search_domains command. NAME_SUGGEST returns creative
+        // not the LOOKUP-only domain search. NAME_SUGGEST returns creative
         // available alternatives so the dropdown always has something for the user
         // to pick even when popular TLDs are all taken.
         searchRemote: async (query, phase) => {

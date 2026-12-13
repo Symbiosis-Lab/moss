@@ -36,9 +36,7 @@
  *   per-project (it drops OnionPress from THIS project's
  *   `.moss/plugins/`); it does not stop the shared Docker/Colima stack at
  *   `~/.moss/stacks/onionpress`, since that stack is a single machine-wide
- *   resource another project could still be using. `onionpress_uninstall()`
- *   in `stack_install.rs` is the correct primitive for that teardown once
- *   it's scoped to check no other project still points at the stack.
+ *   resource another project could still be using.
  *
  * The Address row stays here rather than following the rest away because it is
  * the PUBLISH OUTCOME. It belongs in the deploy tab, in the same place a

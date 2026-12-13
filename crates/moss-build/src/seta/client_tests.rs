@@ -343,7 +343,7 @@ async fn a_challenge_response_reaches_the_caller_as_challenge() {
     let server = challenge().await;
     let client = MossSetaClient::with_url(&server.url());
     let err = client
-        .search_domains("example", &crate::seta::domains::SearchPhase::Popular)
+        .suggest_domains_fast("example")
         .await
         .expect_err("a 403 challenge must fail");
 
@@ -549,8 +549,8 @@ fn only_a_client_with_a_loaded_key_can_sign() {
 #[test]
 fn test_unauthenticated_client_secure_url() {
     let client = MossSetaClient::with_url("https://test.example.com");
-    let url = client.secure_url("/api/domains/search");
-    assert_eq!(url, "https://test.example.com/api/domains/search");
+    let url = client.secure_url("/api/domains/suggest/fast");
+    assert_eq!(url, "https://test.example.com/api/domains/suggest/fast");
 }
 
 #[test]
@@ -1493,7 +1493,6 @@ signed_call! {
     charge_saved_for_domain_is_signed: "POST" "/api/payment/domains/charge-saved" => |c| c.charge_saved_for_domain("pm_1", "example.com", 1);
     get_payment_method_billing_is_signed: "GET" "/api/payment/methods/pm_1/billing" => |c| c.get_payment_method_billing("pm_1");
     list_payment_methods_is_signed: "GET" "/api/payment/methods" => |c| c.list_payment_methods();
-    get_domains_is_signed: "GET" "/api/domains" => |c| c.get_domains();
     register_domain_is_signed: "POST" "/api/domains/register" => |c| c.register_domain("example.com", "pi_1", &crate::seta::domains::RegistrantContact {
         name: "A B".into(), phone: "+1.5555550100".into(), address1: "1 Main St".into(), country: "US".into(), city: None,
     }, Some("s1"));

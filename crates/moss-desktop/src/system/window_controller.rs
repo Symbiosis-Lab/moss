@@ -537,10 +537,9 @@ pub const PLUGIN_HOSTING_LABELS: [&str; 1] = [crate::plugins::commands::BROWSER_
 /// Tauri command (`plugins::commands::secrets::set_plugin_secret`), but that
 /// command is the SETTINGS PAGE writing on a plugin's behalf and is
 /// `require_app_shell`-gated to `preview` only, so it stays off this list too.
-/// `plugin-storage.ts` (`read_plugin_file`, `write_plugin_file`,
-/// `plugin_file_exists`) is the same shape: the engine's host functions serve
-/// plugins, and the same-named Tauri commands serve moss's settings page,
-/// which is app UI and never passes through this gate.
+/// `plugin-storage.ts`'s `write_plugin_file` is the same shape: the engine's
+/// host function serves plugins, and the same-named Tauri command serves
+/// moss's settings page, which is app UI and never passes through this gate.
 ///
 /// Exhaustive BY CONSTRUCTION: [`guard_plugin_hosting_caller`] refuses any
 /// command not named here, so a command added anywhere in the tree starts

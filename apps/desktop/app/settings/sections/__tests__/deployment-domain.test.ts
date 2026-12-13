@@ -17,11 +17,6 @@ const mockProbeDomain = vi.hoisted(() => {
 });
 const mockGetAssignableDomains = vi.hoisted(() => vi.fn());
 const mockAssignDomain = vi.hoisted(() => vi.fn());
-const mockSearchDomains = vi.hoisted(() => {
-  const f = vi.fn();
-  f.mockResolvedValue({ status: 'ok', data: { results: [], has_more: false, available_count: 0 } });
-  return f;
-});
 // NAME_SUGGEST commands used by the dropdown adapter. Default empty responses
 // so tests that don't set them up don't error on undefined return.
 const mockSuggestDomainsFast = vi.hoisted(() => {
@@ -63,7 +58,6 @@ vi.mock('../../../bindings', async (orig) => {
       probeDomain: (...a: unknown[]) => mockProbeDomain(...a),
       getAssignableDomains: (...a: unknown[]) => mockGetAssignableDomains(...a),
       assignDomain: (...a: unknown[]) => mockAssignDomain(...a),
-      searchDomains: (...a: unknown[]) => mockSearchDomains(...a),
       suggestDomainsFast: (...a: unknown[]) => mockSuggestDomainsFast(...a),
       suggestDomainsExtended: (...a: unknown[]) => mockSuggestDomainsExtended(...a),
       checkSubscriptionStatus: (...a: unknown[]) => mockCheckSubscriptionStatus(...a),

@@ -593,21 +593,6 @@ async onionpressStackStatus() : Promise<Result<StackStatus, string>> {
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Remove moss's staged OnionPress app, stopping it first.
- * 
- * Deleting a running stack's binary would strand the menubar app, the
- * containers and the Colima VM with no way left to stop them, so the quit
- * path runs first and a stack that refuses to stop aborts the uninstall.
- */
-async onionpressUninstall() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("onionpress_uninstall") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async onionpressNameSuggest() : Promise<Result<NameSuggestion, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("onionpress_name_suggest") };
@@ -1020,27 +1005,6 @@ async abandonCredentialPrompts() : Promise<Result<null, string>> {
 }
 },
 /**
- * Get the icon SVG content for a bundled plugin
- * 
- * Returns the raw SVG content from the embedded binary.
- * This works for plugins that aren't installed yet.
- * 
- * # Arguments
- * * `plugin_id` - ID of the bundled plugin
- * 
- * # Returns
- * * `Ok(String)` - SVG content
- * * `Err(String)` - Error message if plugin or icon not found
- */
-async getBundledPluginIcon(pluginId: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_bundled_plugin_icon", { pluginId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Get plugin state
  * 
  * Returns the current state of a plugin including configuration.
@@ -1079,25 +1043,9 @@ async getInstalledPluginConfigs() : Promise<Result<PluginConfigInfo[], string>> 
     else return { status: "error", error: e  as any };
 }
 },
-async readPluginFile(pluginName: string, relativePath: string) : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("read_plugin_file", { pluginName, relativePath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async writePluginFile(pluginName: string, relativePath: string, content: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("write_plugin_file", { pluginName, relativePath, content }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async pluginFileExists(pluginName: string, relativePath: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("plugin_file_exists", { pluginName, relativePath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1291,17 +1239,6 @@ async clearPluginCookies(pluginName: string) : Promise<Result<null, string>> {
 async openActionPanel(url: string | null, title: string | null, reveal: PanelReveal | null) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_action_panel", { url, title, reveal }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * moss's own UI may fill for any plugin; a plugin's page in the panel only for itself.
- */
-async fillBrowserPanel(pluginName: string, fill: EditorFill) : Promise<Result<JsonValue, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("fill_browser_panel", { pluginName, fill }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1593,40 +1530,6 @@ async isBuiltinChannelInstalled(channelId: string) : Promise<Result<boolean, str
 }
 },
 /**
- * Search for available domains
- * 
- * Queries domain availability and pricing via the backend.
- * This is a public endpoint that does NOT require authentication or identity.
- * 
- * The `phase` parameter controls which TLDs to search:
- * - "popular" (default): Search 14 popular TLDs (com, net, org, io, etc.)
- * - "extended": Search 14 extended TLDs (online, site, store, etc.)
- * - "all": Search all 28 TLDs
- */
-async searchDomains(query: string, phase: SearchPhase | null) : Promise<Result<DomainSearchResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("search_domains", { query, phase }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Search for domain suggestions using NAME_SUGGEST API
- * 
- * Returns both exact-match availability (lookup) and AI-generated
- * alternatives (suggestions) in a single API call.
- * This is a public endpoint that does NOT require authentication or identity.
- */
-async suggestDomains(query: string) : Promise<Result<DomainSuggestResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("suggest_domains", { query }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Fast domain suggestions - popular TLDs only (~1s response)
  * 
  * Returns suggestions for popular TLDs (com, net, org, io, dev, app, ai).
@@ -1657,38 +1560,6 @@ async suggestDomainsExtended(query: string) : Promise<Result<DomainSuggestRespon
 }
 },
 /**
- * Get user's owned domains
- * 
- * Returns all domains owned by the user, tied to their email address.
- * Fetches from the backend, which maintains the authoritative list.
- */
-async getUserDomains() : Promise<Result<OwnedDomain[], string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_user_domains") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Check domain availability using authoritative LOOKUP
- * 
- * This performs a real-time availability check using OpenSRS LOOKUP API,
- * which is more reliable than the cached NAME_SUGGEST results.
- * Use this BEFORE showing the payment form to ensure the domain is
- * actually available for registration.
- * 
- * Returns `DomainAvailabilityResult` with `available` boolean and optional error.
- */
-async checkDomainAvailability(domain: string) : Promise<Result<DomainAvailabilityResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("check_domain_availability", { domain }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Initiate domain purchase
  * 
  * Creates a payment intent via the backend and returns details for frontend payment processing.
@@ -1709,19 +1580,6 @@ async initiateDomainPurchase(request: DomainPurchaseRequest) : Promise<Result<Pa
 async completeDomainPurchase(paymentId: string, domain: string, registrant: RegistrantContact) : Promise<Result<DomainPurchaseResult, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("complete_domain_purchase", { paymentId, domain, registrant }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Verify cryptocurrency payment status
- * 
- * Checks blockchain for payment confirmation.
- */
-async verifyCryptoPayment(paymentId: string, txHash: string) : Promise<Result<boolean, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("verify_crypto_payment", { paymentId, txHash }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1876,40 +1734,6 @@ async requestReverify(email: string) : Promise<Result<string, string>> {
 async getDomainStatus() : Promise<Result<DomainDeploymentConfig, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_domain_status") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get live DNS zone records for a domain
- * 
- * Fetches current DNS records from the registrar via the backend.
- * Requires domain ownership (authenticated via identity).
- */
-async getDnsZone(domain: string) : Promise<Result<DnsZoneResponse, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_dns_zone", { domain }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Tauri command: unified domain lifecycle orchestrator.
- * 
- * This is the single entry point for all domain readiness operations from the
- * frontend. Replaces both `ensure_domain_ready_cmd` and `configure_domain_for_deployment`.
- * 
- * Idempotent, self-healing. Configures DNS + platform, then spawns background polling.
- * Returns immediately after configuration; polling emits `show-toast` event when
- * the site responds with HTTP 200.
- * 
- * See [`crate::domain::orchestrator`] module docs for guiding principles.
- */
-async ensureDomainFullyReadyCmd() : Promise<Result<DomainReadyResult, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("ensure_domain_fully_ready_cmd") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2907,21 +2731,6 @@ async sendLogs() : Promise<Result<string, string>> {
 }
 },
 /**
- * Get the composed content schema (builtin + plugin-contributed fields).
- * 
- * Returns the schema that drives the frontmatter form and validation.
- * Plugin-contributed fields are merged with the builtin schema at runtime,
- * following the VS Code `contributes.configuration` pattern.
- */
-async getSchema() : Promise<Result<ContentSchema, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_schema") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Open the editor action panel, warm when a pre-warmed panel exists.
  * 
  * Common path: the pre-warmed hidden editor panel exists → present it
@@ -2968,17 +2777,6 @@ async closeEditorPanel() : Promise<Result<null, string>> {
 async openEmailComposer(articleId: string, deployedUrl: string | null) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_email_composer", { articleId, deployedUrl }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Get the current project root path from AppState.
- */
-async getProjectPath() : Promise<Result<string, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("get_project_path") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -4117,23 +3915,6 @@ export type AppOp =
  */
 "DownloadTool"
 /**
- * One condition under which a field takes effect.
- * Serialized as `{"position": "folder"}`, `{"set": "start"}` or `{"in": "Housing"}`.
- */
-export type AppliesWhen = 
-/**
- * The page sits in this position.
- */
-{ position: PagePosition } | 
-/**
- * The page's frontmatter sets this other field to a non-empty value.
- */
-{ set: string } | 
-/**
- * The page is in this folder, one of [`crate::fields::folders_of`] its path.
- */
-{ in: string }
-/**
  * Default subject and preview text for an article email.
  */
 export type ArticleEmailDefaults = { title: string; preview: string; article_path: string; 
@@ -4746,7 +4527,6 @@ fonts: string[];
  * What the source's look states that no moss token expresses, one line each.
  */
 residuals: string[] }
-export type CodeRule = "paragraphs"
 export type CommentSyncError = { kind: CommentSyncErrorKind; detail: string }
 /**
  * Why a comment sync failed, classified where the typed transport error is
@@ -4800,26 +4580,6 @@ export type ConnectionState = "connecting" | "connected" |
  * A state this moss does not know yet; it asks for a key.
  */
 "other"
-/**
- * The top-level content schema.
- */
-export type ContentSchema = { 
-/**
- * Generator that produced this schema (e.g. "moss").
- */
-generator: string; 
-/**
- * Schema format version.
- */
-version: string; 
-/**
- * Frontmatter field definitions.
- */
-frontmatter: FrontmatterSchema; 
-/**
- * Optional shortcode definitions.
- */
-shortcodes: ShortcodeSchema | null }
 /**
  * Input for setting a cookie on a plugin's domain
  */
@@ -5392,38 +5152,6 @@ export type DnsTarget = {
  */
 records: DnsRecord[] }
 /**
- * A DNS record returned by the zone GET endpoint.
- */
-export type DnsZoneRecord = { type: string; subdomain: string; value: string; priority: number | null }
-/**
- * Response from DNS zone GET endpoint.
- */
-export type DnsZoneResponse = { domain: string; records: DnsZoneRecord[] }
-/**
- * Result of authoritative domain availability check
- */
-export type DomainAvailabilityResult = { 
-/**
- * The domain that was checked
- */
-domain: string; 
-/**
- * Whether the domain is available for registration
- */
-available: boolean; 
-/**
- * Price in USD (if available from registrar)
- */
-price?: number | null; 
-/**
- * Currency code (e.g., "USD")
- */
-currency?: string | null; 
-/**
- * Error message if the check failed
- */
-error?: string | null }
-/**
  * The flat per-project view of deployment state that every caller reads and
  * writes — NOT the persisted shape. `get_domain_config` composes it from
  * [`DeploymentState`] (project-scoped fields + the ACTIVE target's
@@ -5627,85 +5355,6 @@ export type DomainPurchaseResult =
  */
 { status: "error"; error: string; error_type: DomainErrorType; refunded?: boolean; canceled?: boolean }
 /**
- * Result of the `ensure_domain_ready` idempotent orchestrator.
- * 
- * Describes the current state of domain + DNS readiness for a project.
- */
-export type DomainReadyResult = 
-/**
- * No domain is configured for this project.
- */
-{ status: "no_domain" } | 
-/**
- * Domain is set but no deployment (and thus no DNS target) exists yet.
- */
-{ status: "needs_deployment"; domain: string } | 
-/**
- * The user's identity has no verified email — required for DNS operations.
- */
-{ status: "needs_email_verification"; domain: string } | 
-/**
- * DNS records were just configured (they were missing/stale).
- */
-{ status: "dns_configured"; domain: string } | 
-/**
- * DNS records already match the expected configuration.
- */
-{ status: "ready"; domain: string } | 
-/**
- * DNS configuration was attempted but failed.
- */
-{ status: "dns_config_failed"; domain: string; error: string } | 
-/**
- * DNS is configured and platform is set up, but site has not responded to HTTP polling yet.
- * The domain should become available within a few minutes.
- */
-{ status: "dns_propagating"; domain: string }
-/**
- * Domain search response with phase metadata
- */
-export type DomainSearchResponse = { 
-/**
- * Search results
- */
-results: DomainSearchResult[]; 
-/**
- * Current search phase
- */
-phase?: SearchPhase; 
-/**
- * Whether more results are available (can search extended TLDs)
- */
-has_more?: boolean; 
-/**
- * Count of available domains in results
- */
-available_count?: number }
-/**
- * Domain search result from availability lookup
- */
-export type DomainSearchResult = { 
-/**
- * The full domain name (e.g., "example.com")
- */
-domain: string; 
-/**
- * Whether the domain is available for registration
- */
-available: boolean; 
-/**
- * Price in USD (if available)
- */
-price: number | null; 
-/**
- * Pricing period (e.g., "yr" for yearly)
- */
-currency: string | null; 
-/**
- * Whether this is a premium domain
- */
-premium: boolean }
-/**
  * DNS and TLS certificate status for an owned domain.
  */
 export type DomainStatus = { 
@@ -5821,52 +5470,6 @@ export type DropVerdict =
  */
 { kind: "DocumentInOpenSite"; name: string; site: string } | { kind: "Unsupported"; name: string } | { kind: "Several"; count: number }
 /**
- * What `fillEditor` puts where; mirrors moss-api's `EditorFill`.
- */
-export type EditorFill = { editor: EditorFillTarget; title?: string | null; parts: EditorFillPart[]; rules?: EditorFillRules | null; timeout_ms?: number | null; picture_ms?: number | null; 
-/**
- * Another fill follows: a panel opened to show after its fill stays out of sight.
- */
-more: boolean; cover?: EditorFillCover | null }
-/**
- * An editor's own control that takes one picture: `open` it, give `field` the
- * picture, click `confirm`, and wait for one more `done`. Each is a CSS selector
- * or `text:<words>` (`control` in `fill_editor.js`).
- */
-export type EditorFillControl = { open: string; field: string; confirm?: string | null; done: string }
-/**
- * The article's cover, placed through the editor's own control before the body.
- */
-export type EditorFillCover = ({ open: string; field: string; confirm?: string | null; done: string }) & { picture: EditorFillPicture }
-export type EditorFillPart = { html: string } | { picture: EditorFillPicture }
-export type EditorFillPicture = { url: string; name: string; type: string; base64: string }
-/**
- * Which of moss's reshapings the editor needs.
- */
-export type EditorFillRules = { headings?: HeadingsRule | null; tables?: TablesRule | null; code?: CodeRule | null }
-/**
- * The editor's elements on the network's page, as CSS selectors.
- */
-export type EditorFillTarget = { body: string; title?: string | null; ready?: string | null; 
-/**
- * A file field that takes the pictures before the editor appears.
- */
-upload?: string | null; 
-/**
- * The network keeps pasted pictures at addresses of its own, so one left at
- * the site's address was not taken.
- */
-rehosts: boolean; 
-/**
- * What the editor's addresses begin with. Nothing is put in anywhere else.
- */
-at?: string[] | null; 
-/**
- * The editor's own control for a picture at the caret, for an editor that
- * only previews a pasted one.
- */
-picture?: EditorFillControl | null }
-/**
  * One targetable email audience: a wire `scope` (top-level folder name, or `""`
  * for the root/default) and the language code `lang` used to render its label
  * in the UI (`langName()`).
@@ -5882,10 +5485,6 @@ export type EmailSendMode = { mode: "all" } | { mode: "scope"; value: string } |
 export type EngineMode = "local" | "attached" | "unresponsive"
 export type EngineView = { mode: EngineMode; preview_port: number | null; engine_version: string | null; health_version: string | null }
 export type Exclusion = { base: Audience; addresses: string[] }
-/**
- * The render family a non-folder, non-link target belongs to, by extension.
- */
-export type ExtKind = "Image" | "Iframe" | "Pdf" | "Video" | "Audio" | "Model" | "Transclusion" | "Notebook" | "Table" | "Other"
 /**
  * Result of cookie extraction from a webview
  */
@@ -5938,114 +5537,6 @@ body_base64: string;
  * Content-Type header from response
  */
 content_type: string | null }
-/**
- * A single field definition in the frontmatter schema.
- */
-export type FieldDefinition = { 
-/**
- * The data type of the field.
- */
-type: FieldType; 
-/**
- * Which UI widget to render for this field.
- * `None` for sub-definitions (e.g. array item types) that have
- * no direct UI representation.
- */
-widget?: Widget | null; 
-/**
- * Whether this field is required.
- */
-required?: boolean; 
-/**
- * Default value for the field.
- */
-default?: JsonValue | null; 
-/**
- * Format hint (e.g. "date" for YYYY-MM-DD).
- */
-format?: string | null; 
-/**
- * Allowed values for select/enum fields.
- */
-enum_values?: string[] | null; 
-/**
- * What an editor shows for a value in `enum_values`: value → language tag
- * → label. A value without an entry is shown as it is.
- */
-enum_labels?: { [key in string]: { [key in string]: string } } | null; 
-/**
- * Item definition for array fields.
- */
-items?: JsonValue | null; 
-/**
- * Member variants for a `OneOf` union field. Each member is a full
- * `FieldDefinition` carrying its own `field_type` + `widget`. Only set
- * when `field_type == OneOf`. The specta override mirrors `items` to dodge
- * the self-referential type (the chip bar reads members structurally from
- * JSON; it needs no nominal TS type).
- */
-one_of?: JsonValue[] | null; 
-/**
- * Human-readable description of the field.
- */
-description?: string | null; 
-/**
- * Optional human-readable label for the chip bar. When `None`, the frontend
- * falls back to using the field key.
- */
-label?: string | null; 
-/**
- * The site's own label for a field it declares: language tag → label.
- */
-labels?: { [key in string]: string } | null; 
-/**
- * i18n key for the chip bar label, resolved by the TypeScript registry.
- * `None` when no key is registered (frontend falls back to field name).
- */
-label_key?: string | null; 
-/**
- * Display score for chip bar ordering and add-property search list ordering.
- * Lower values appear first / sort higher in the list.
- * Formula: score = 100 - (Frequency*6 + Importance*4); see schema_fields.rs.
- * 0 means unset (skip-schema or plugin-contributed fields, sort to end).
- * Serialized as "priority" for backwards compatibility with the frontend.
- */
-priority?: number; 
-/**
- * Source of this field definition.
- * `None` for builtin fields, `Some("review")` for plugin-contributed fields.
- * Used by the frontend to group fields by source in the editor form.
- */
-source?: string | null; 
-/**
- * UI group name for the add-property dropdown (e.g. "Common", "Children").
- * `None` for plugin-contributed fields (shown in "Other" group).
- */
-group?: string | null; 
-/**
- * For `Widget::FilePicker` fields, the extension kinds the picker should
- * restrict search results to (e.g. `cover` -> image/video, `logo` ->
- * image only). `None` means unrestricted. Mirrors
- * `schema_fields::BuiltinField::file_kinds` — see that field's doc comment.
- */
-file_kinds?: ExtKind[] | null; 
-/**
- * Where this field can change a page: it applies when any condition holds.
- * `None` means everywhere, an empty list nowhere. An editor reads it to
- * leave out of its add list a field that would do nothing on the open page.
- */
-applies_when?: AppliesWhen[] | null }
-/**
- * Supported field types.
- */
-export type FieldType = "string" | "boolean" | "integer" | "number" | "array" | "object" | 
-/**
- * A union of member variants (see `FieldDefinition::one_of`). The authored
- * value matches exactly one member. Used for fields like `children`
- * (bool | wikilink) and `series` (bool | wikilink-list) whose real value
- * space the older scalar types could not express.
- */
-"oneof"
 /**
  * File change event for live development mode.
  * 
@@ -6205,27 +5696,6 @@ export type FromMossAbout = "sender" |
  */
 "other"
 /**
- * Frontmatter schema: a map of field name to definition.
- */
-export type FrontmatterSchema = { 
-/**
- * Field definitions keyed by field name.
- */
-fields: { [key in string]: FieldDefinition }; 
-/**
- * Field names that exist in the build pipeline's `FrontMatter` struct
- * but are not surfaced in the editor form (the `skip_schema: true`
- * entries from `BUILTIN_FIELDS`). The editor uses this list to filter
- * unknown values it shouldn't render as chips — auto-generated fields,
- * build-only fields, and site-level config.
- * 
- * Empty for plugin-contributed schemas loaded from JSON (they have no
- * notion of internal fields). `#[serde(default)]` keeps backward
- * compatibility with externally-loaded schema JSON that predates this
- * field.
- */
-internal_fields?: string[] }
-/**
  * A picture whose host answered that it is gone.
  */
 export type GonePicture = ({ 
@@ -6282,7 +5752,6 @@ unread: boolean;
  * later send fills it again where nothing can read it. moss's word too.
  */
 unseen: boolean }
-export type HeadingsRule = "two-levels"
 /**
  * Why a copy was left for a later run.
  */
@@ -7143,34 +6612,6 @@ seta: SetaNewsletter | null }
 export type OnionOpenOutcome = { opened_with: string }
 export type OutboxOp = { op: "add"; id: string; ts: number; email: string; scope: string } | { op: "remove"; id: string; ts: number; email: string } | { op: "set_scope"; id: string; ts: number; email: string; scope: string } | { op: "import"; id: string; ts: number; rows: ImportRow[]; mode: ImportMode }
 /**
- * User's owned domain
- */
-export type OwnedDomain = { 
-/**
- * The full domain name
- */
-domain: string; 
-/**
- * When the domain was purchased (ISO 8601)
- */
-purchased_at: string; 
-/**
- * When the domain expires (ISO 8601)
- */
-expires_at: string; 
-/**
- * Whether DNS is configured and active
- */
-dns_configured: boolean; 
-/**
- * Whether auto-renewal is enabled
- */
-auto_renew: boolean; 
-/**
- * Domain status: active, expiring, expired, redemption
- */
-status?: string }
-/**
  * One page that did not import.
  */
 export type PageFailure = { url: string; kind: FailureKind; reason: string; 
@@ -7191,12 +6632,6 @@ no_content: boolean }
  * or the source file's name for a local import) and what each lost widget was.
  */
 export type PageGap = { page: string; kinds: string[] }
-/**
- * Where a page sits in its site: an ordinary page, a folder's index, or a
- * home (the site root's index, or the root index of a language tree such as
- * `en/`).
- */
-export type PagePosition = "page" | "folder" | "home"
 /**
  * What happened to one page since the last publish.
  * 
@@ -9007,22 +8442,6 @@ rate_limited_hosts: RateLimitedHost[];
  */
 chrome: ChromeSummary; error: string | null }
 /**
- * Search phase for progressive TLD loading
- */
-export type SearchPhase = 
-/**
- * Popular TLDs (com, net, org, io, etc.)
- */
-"popular" | 
-/**
- * Extended TLDs (online, site, store, etc.)
- */
-"extended" | 
-/**
- * All TLDs
- */
-"all"
-/**
  * Why the service's last use of the value failed.
  */
 export type SecretError = 
@@ -9633,50 +9052,6 @@ export type Severity =
 "Blocking"
 export type ShellTheme = "light" | "dark"
 /**
- * A single shortcode definition.
- */
-export type ShortcodeDefinition = { 
-/**
- * Display name.
- */
-name: string; 
-/**
- * Whether the shortcode wraps content.
- */
-has_content?: boolean; 
-/**
- * Parameter definitions.
- */
-params?: ShortcodeParam[] }
-/**
- * A shortcode parameter.
- */
-export type ShortcodeParam = { 
-/**
- * Parameter name.
- */
-name: string; 
-/**
- * Whether the parameter is required.
- */
-required?: boolean; 
-/**
- * Default value.
- */
-default?: string | null }
-/**
- * Shortcode schema: delimiters and named definitions.
- */
-export type ShortcodeSchema = { 
-/**
- * (open_delimiter, close_delimiter) pair.
- */
-delimiters: [string, string]; 
-/**
- * Named shortcode definitions.
- */
-definitions: { [key in string]: ShortcodeDefinition } }
-/**
  * How the person signs in to the plugin's account. One per plugin, whatever
  * parts it serves.
  */
@@ -10177,7 +9552,6 @@ swipe_tracking_enabled: boolean; direction_inverted_from_device: boolean }
  */
 export type SyncFailure = { kind: "unreachable"; message: string } | { kind: "refused"; words: string }
 export type SyncResult = { applied: string[]; rejected: RejectedOp[]; partial: PartialResult[]; state: Subscriber[] }
-export type TablesRule = "rows"
 /**
  * The whole recipe. `files` are written in order and the LAST one is the
  * page the editor opens afterwards — the claim file for a term, the home
@@ -10627,23 +10001,6 @@ video_fraction: number;
  * Progress fraction across all videos (0.0..1.0)
  */
 overall_fraction: number }
-/**
- * UI widget types.
- */
-export type Widget = "text-input" | "text-area" | "date-picker" | "number-input" | "checkbox" | "select" | "tag-input" | "file-picker" | "code-editor" | 
-/**
- * Parent dispatcher for a `OneOf` field: reads `one_of` and renders the
- * active branch's UI. Never falls through to value-type inference.
- */
-"union" | 
-/**
- * Single wikilink/path picker with folder autocomplete (e.g. `children`).
- */
-"wikilink-picker" | 
-/**
- * Ordered list of wikilinks (e.g. `series` explicit order).
- */
-"wikilink-list-picker"
 /**
  * Window identifier for multi-window task isolation. Wraps a `String` so
  * callers can pass either a Tauri `WebviewWindow::label()` (already

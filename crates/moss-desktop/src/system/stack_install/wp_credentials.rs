@@ -35,8 +35,8 @@ use moss_build::system::stack_exec::layout::stacks_root;
 /// stacks root. Kept so a re-provision reuses the same login instead of minting
 /// a new one the user has never seen.
 ///
-/// A SIBLING of the stack dir, never a file inside it. `onionpress_uninstall`
-/// does `remove_dir_all(stack_dir)` while deliberately PRESERVING
+/// A SIBLING of the stack dir, never a file inside it. Removing moss's staged
+/// app is `remove_dir_all(stack_dir)` while deliberately PRESERVING
 /// `~/.onionpress` — the WordPress database, the uploads, the Tor keys. A
 /// credentials file inside the stack dir is therefore destroyed by an uninstall
 /// that keeps the very site it unlocks, and the lockout that follows is
@@ -472,8 +472,8 @@ mod tests {
     }
 
     #[test]
-    fn credentials_live_outside_the_directory_uninstall_removes() {
-        // The lockout bug: uninstall does `remove_dir_all(stack_dir)` while
+    fn credentials_live_outside_the_stack_dir() {
+        // The lockout: removing the staged app is `remove_dir_all(stack_dir)` while
         // preserving ~/.onionpress, so anything inside stack_dir is destroyed
         // alongside a site that survives — and the password is unrecoverable.
         let root = Path::new("/home/u/.moss/stacks");

@@ -842,21 +842,6 @@ pub(crate) async fn fill_panel_for_plugin(
     Ok(answer)
 }
 
-/// moss's own UI may fill for any plugin; a plugin's page in the panel only for itself.
-#[tauri::command]
-#[specta::specta]
-pub async fn fill_browser_panel(
-    app: tauri::AppHandle,
-    webview: tauri::Webview,
-    state: tauri::State<'_, crate::state::AppState>,
-    plugin_name: String,
-    fill: EditorFill,
-) -> Result<serde_json::Value, String> {
-    crate::plugins::plugin_config::require_plugin_caller(&webview, &plugin_name)?;
-    let project_path = state.require_project_path()?.to_string_lossy().to_string();
-    fill_panel_for_plugin(app, &project_path, &plugin_name, fill).await.map_err(FillError::why)
-}
-
 #[cfg(test)]
 #[path = "browser_tests.rs"]
 mod tests;

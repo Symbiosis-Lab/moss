@@ -199,7 +199,6 @@ vi.mock("../bindings", () => mocks.bindings({
   getInstalledPluginConfigs: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
   getSyndicatorPlugins: vi.fn().mockResolvedValue({ status: "ok", data: [] }),
   getPluginState: vi.fn().mockResolvedValue({ status: "ok", data: { config: '{}' } }),
-  readPluginFile: vi.fn().mockResolvedValue({ status: "error", error: "not found" }),
   getDeploymentStatus: vi.fn().mockResolvedValue({ status: "ok", data: { has_deployment: false, url: null, deployed_at: null, dns_target: null } }),
   getDomainStatus: vi.fn().mockResolvedValue({ status: "ok", data: { domain: null, dns_configured: false, dns_configured_at: null, deploy_method: null, last_deployment_url: null, last_deployment_at: null, dns_target: null } }),
   installBuiltinChannel: vi.fn().mockResolvedValue({ status: "ok", data: null }),

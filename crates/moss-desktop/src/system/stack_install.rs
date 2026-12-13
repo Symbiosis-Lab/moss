@@ -21,8 +21,8 @@
 //!
 //! moss owns the outcome the user asked for (the site is live), installing the
 //! stack, publishing to it and removing its staged copy; it does not own the
-//! stack's ordinary lifecycle, so there is no Stop command (see the note above
-//! [`onionpress_uninstall`]). Only once the stack has demonstrably failed to
+//! stack's ordinary lifecycle, so there is no Stop command (see the note on
+//! `onionpress_stop` below). Only once the stack has demonstrably failed to
 //! recover its own serving state may moss drive a recovery, through the verbs
 //! OnionPress already exposes: [`recover`], whose entire surface is
 //! [`recovery_argv`]. The policy that decides when lives in
@@ -51,9 +51,9 @@
 //!   a full pipe buffer; waiting without a deadline hangs the Tauri command
 //!   that called it; and killing only the direct child leaves a grandchild
 //!   holding the pipes open forever.
-//! - **The admin password outlives an uninstall.** It is stored beside the
-//!   stack dir, never inside it, because uninstall removes the stack dir while
-//!   preserving the site. See [`wp_credentials_path_in`].
+//! - **The admin password outlives the staged app.** It is stored beside the
+//!   stack dir, never inside it, because removing the stack dir must preserve
+//!   the site. See [`wp_credentials_path_in`].
 //!
 //! Everything I/O + macOS-specific (hdiutil, cp, subprocess) is gated behind the
 //! live path; the pure pieces (manifest parse, path derivation, re-discovery,
@@ -343,8 +343,8 @@ mod timeouts {
     pub const PROVISION: Duration = Duration::from_secs(10 * 60);
     /// `quit` stops the menubar app, the containers (each with docker's own
     /// SIGTERM grace) and finally the Colima VM. Five minutes covers a slow,
-    /// orderly teardown; past that the teardown is wedged, and uninstall must
-    /// be able to give up rather than hang.
+    /// orderly teardown; past that the teardown is wedged, and a bundle
+    /// replacement must be able to give up rather than hang.
     pub const QUIT: Duration = Duration::from_secs(5 * 60);
     /// One `onionname` invocation. The CLI talks to the registry over Tor,
     /// which can retry internally for a long time; unbounded, a hung call
@@ -358,18 +358,15 @@ mod timeouts {
 // Live install pipeline (integration path)
 // ============================================================================
 
-/// Serializes every command that touches the staged stack: install,
-/// ensure-ready and uninstall.
+/// Serializes every command that touches the staged stack: install and
+/// ensure-ready.
 ///
-/// All three are separately dispatched from the frontend, at any moment, and all
-/// three act on the SAME machine-scoped paths — one `.part` in the cache, one
+/// Both are separately dispatched from the frontend, at any moment, and both
+/// act on the SAME machine-scoped paths — one `.part` in the cache, one
 /// staged `OnionPress.app`, one running Colima VM. Run concurrently they corrupt
-/// each other, and the sharpest case is not two installs but an install and an
-/// uninstall: `remove_dir_all(stack_dir)` firing in the middle of a `cp -R`
-/// leaves a half-copied bundle that [`is_installed`] (a directory-exists check)
-/// then reports as installed forever. The teardown side needs it for the same
-/// reason pointed the other way — `quit` needs the binary that a concurrent
-/// install is mid-replacement of. There is no per-caller state that would make
+/// each other: a half-copied bundle is one that [`is_installed`] (a
+/// directory-exists check) reports as installed forever, and `quit` needs the
+/// binary that a concurrent install is mid-replacement of. There is no per-caller state that would make
 /// interleaving safe, so the second caller simply WAITS.
 ///
 /// Taken INSIDE each command's `spawn_blocking`, never across an `.await`: the
@@ -389,11 +386,7 @@ fn install_lock_queued(
     stack_activity::StackActivity::machine()?.hold(verb, stack_activity::LOCK_WAIT, queued)
 }
 
-fn install_lock(verb: &str) -> Result<stack_activity::Held, String> {
-    install_lock_queued(verb, || {})
-}
-
-/// True while any install / ensure-ready / uninstall / recovery holds the
+/// True while any install / ensure-ready / recovery holds the
 /// machine lock — in THIS process or another one. The serving watchdog
 /// consults this: a receiver that is down BECAUSE an update is rotating its
 /// bundle must not be "recovered" — the queued quit+start would bounce the
@@ -977,7 +970,7 @@ enum ProvisionError {
     /// comes up, publish works, the install is declared a success, and the only
     /// copy of the admin password was never written. Its owner finds out weeks
     /// later, at wp-admin, with no way back in: the same permanent lockout the
-    /// credentials file was moved out of the uninstall path to prevent. So
+    /// credentials file lives outside the stack dir to prevent. So
     /// [`bring_up`] refuses to excuse this one, whatever the receiver says.
     CredentialsLost(String),
 }
@@ -1183,9 +1176,9 @@ fn quit_stack(stack_dir: &Path) -> Result<ReceiverProbe, String> {
         ));
     }
     log::info!("[stack-stop] running `onionpress quit` (menubar, containers, Colima VM)");
-    // Bounded: `onionpress_uninstall` waits on this, so an unbounded `quit`
+    // Bounded: a bundle replacement waits on this, so an unbounded `quit`
     // that wedges — a container that will not stop, a Colima VM stuck shutting
-    // down — hangs the uninstall command with nothing left to cancel it.
+    // down — hangs it with nothing left to cancel it.
     let mut cmd = launcher_command(&bin);
     cmd.arg("quit");
     let out = run_bounded(&mut cmd, timeouts::QUIT, "onionpress quit")?;
@@ -1573,59 +1566,8 @@ fn parse_receiver_status(body: &str) -> ReceiverProbe {
 // above). A Stop command here made moss a SECOND owner of a process it does
 // not supervise: moss's settings badge went stale the moment the menu bar was
 // used, and two Stop buttons raced one Colima VM. moss still tears the stack
-// down internally — `quit_stack` runs before an uninstall and before replacing
-// a staged bundle — because those are moss's own operations on its own copy of
+// down internally — `quit_stack` runs before replacing a staged bundle — because those are moss's own operations on its own copy of
 // the app, not a lifecycle surface handed to the user.
-
-/// Remove moss's staged OnionPress app, stopping it first.
-///
-/// Deleting a running stack's binary would strand the menubar app, the
-/// containers and the Colima VM with no way left to stop them, so the quit
-/// path runs first and a stack that refuses to stop aborts the uninstall.
-#[tauri::command]
-#[specta::specta]
-pub async fn onionpress_uninstall() -> Result<(), String> {
-    let stack_dir = onionpress_stack_dir()?;
-    tokio::task::spawn_blocking(move || {
-        // Under the install lock: `remove_dir_all` landing in the middle of an
-        // install's `cp -R` is what leaves a half-deleted stack dir that
-        // `is_installed` reports as installed forever.
-        let _serialized = install_lock("removing the OnionPress stack")?;
-        // Guard on the binary rather than `is_installed`: a half-removed stack
-        // (dir present, binary gone) has nothing to quit and must still be
-        // removable.
-        if stack_binary_path(&stack_dir).exists() {
-            quit_stack(&stack_dir)?;
-        }
-
-        // Remove ONLY moss's staged copy under `~/.moss/stacks/onionpress`.
-        //
-        // NEVER touch `~/.onionpress`. That directory is the USER'S SITE DATA
-        // — the WordPress database, their uploads, and the Tor hidden-service
-        // keys that own their .onion address. Removing moss's staged app must
-        // not delete their WordPress content: uninstalling the program is not
-        // consent to destroy what was written with it, and the .onion keys are
-        // unrecoverable. A later reinstall re-adopts that data as it stands.
-        match std::fs::remove_dir_all(&stack_dir) {
-            Ok(()) => {
-                log::info!("[stack-uninstall] removed staged app at {}", stack_dir.display());
-                Ok(())
-            }
-            // Already gone — uninstall is idempotent, the end state is what
-            // was asked for.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                log::info!(
-                    "[stack-uninstall] nothing to remove at {} — already gone",
-                    stack_dir.display()
-                );
-                Ok(())
-            }
-            Err(e) => Err(format!("remove {}: {e}", stack_dir.display())),
-        }
-    })
-    .await
-    .map_err(|e| format!("uninstall task join failed: {e}"))?
-}
 
 // There is no `onionpress_wp_credentials` command either, and no wp-admin URL
 // builder left to serve one.

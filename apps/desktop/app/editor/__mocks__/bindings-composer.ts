@@ -8,7 +8,6 @@ export const engine = commands;
 
 // Re-export types (erased at runtime)
 export type {
-  ContentSchema,
   JsonValue,
   EmailAudience,
   Subscriber,

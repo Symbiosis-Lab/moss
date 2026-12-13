@@ -110,8 +110,9 @@ fn platform_siblings_expose_the_same_functions() {
     }
 
     let macos = public_fns("src/platform/macos.rs");
-    let windows = public_fns("src/platform/windows.rs");
-    let other = public_fns("src/platform/other.rs");
+    let stubs = public_fns("src/platform/stubs.rs");
+    let windows = &public_fns("src/platform/windows.rs") | &stubs;
+    let other = &public_fns("src/platform/other.rs") | &stubs;
 
     for (name, set) in [("windows.rs", &windows), ("other.rs", &other)] {
         let missing: Vec<_> = macos.difference(set).collect();

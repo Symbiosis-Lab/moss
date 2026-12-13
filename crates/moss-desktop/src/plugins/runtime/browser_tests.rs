@@ -145,15 +145,6 @@ fn moss_api_s_fill_reads_as_typed_and_goes_to_the_script_as_it_came() {
     assert!(serde_json::from_value::<EditorFill>(serde_json::json!({ "editor": {}, "parts": [] })).is_err(), "an editor needs its body");
 }
 
-/// A fill types into a signed-in editor, so it checks its caller before anything else.
-#[test]
-fn a_fill_checks_its_caller_first() {
-    let src = include_str!("browser.rs");
-    let body = &src[src.find("pub async fn fill_browser_panel(").unwrap()..];
-    let check = body.find("require_plugin_caller(&webview, &plugin_name)?").unwrap_or(usize::MAX);
-    assert!(check < body.find("fill_panel_for_plugin(").unwrap(), "fill_browser_panel must check its caller first");
-}
-
 fn shown_for(plugin: &str, instance: u64) -> PanelRecord {
     let mut record = PanelRecord { load: PanelLoad::Absent, url: None, login: None, title: None, identity: chrome::Identity::new(), watch: 0, filled: None, seen: false };
     let _ = record.hand_to(Some(plugin.into()), Some(plugin), |r| r.open(Some("https://example.social/editor".into()), None, None));

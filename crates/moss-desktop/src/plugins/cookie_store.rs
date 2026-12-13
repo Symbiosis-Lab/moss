@@ -136,7 +136,7 @@ fn write_cookies_to_webview(
 /// Pure domain match shared by the clear path — EXACT semantics of
 /// `window::extract_for_domain` (`d == domain` or a `.domain` subdomain suffix;
 /// leading-dot cookie domains like `.matters.town` match via the suffix arm).
-/// The fill fence (`runtime::browser::fill_browser_panel`) asks the same of the panel's host.
+/// The fill fence (`runtime::browser::fill_panel_for_plugin`) asks the same of the panel's host.
 pub(crate) fn cookie_on_domain(cookie_domain: Option<&str>, domain: &str) -> bool {
     match cookie_domain {
         Some(d) => d == domain || d.ends_with(&format!(".{domain}")),

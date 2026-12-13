@@ -1,7 +1,6 @@
 //! Validation helpers — schema composition and diagnostic generation.
 //!
-//! `compose_schema` is called by the `get_schema` Tauri command in
-//! `commands.rs`; `diagnose` is the whole body of `validate_content`, which
+//! `compose_schema` resolves the editor's schema; `diagnose` is the whole body of `validate_content`, which
 //! keeps only the read and the schema resolution.
 
 pub use moss_core::validation::EditorDiagnostic;

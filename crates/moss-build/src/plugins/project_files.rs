@@ -257,7 +257,6 @@ pub async fn write_plugin_file_impl(
 /// # Returns
 /// * `Ok(bool)` - true if file exists, false otherwise
 /// * `Err(String)` - Error message if check fails
-/// Shared body for plugin_file_exists — called by the Tauri command and the engine arm.
 pub async fn plugin_file_exists_impl(
     project_path: &str,
     plugin_name: &str,

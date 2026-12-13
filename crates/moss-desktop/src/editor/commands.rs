@@ -48,24 +48,8 @@ pub(crate) use super::content::run_safely;
 
 // ── Commands ───────────────────────────────────────────────────────────────
 
-/// Get the composed content schema (builtin + plugin-contributed fields).
-///
-/// Returns the schema that drives the frontmatter form and validation.
-/// Plugin-contributed fields are merged with the builtin schema at runtime,
-/// following the VS Code `contributes.configuration` pattern.
-#[tauri::command]
-#[specta::specta]
-pub fn get_schema(
-    state: State<'_, crate::state::AppState>,
-    plugin_state: State<'_, std::sync::Arc<crate::plugins::manager::ManagerCache>>,
-) -> Result<moss_core::schema::ContentSchema, String> {
-    run_safely("get_schema", move || Ok(resolve_schema(&state, &plugin_state)))
-}
-
 /// The ONE schema resolution: composed (builtin + plugin-contributed) when the
-/// open project's plugin manager is reachable, builtin otherwise. Both the
-/// form (`get_schema`) and validation (`validate_content`) call this, so what
-/// the editor displays and what it validates against cannot diverge.
+/// open project's plugin manager is reachable, builtin otherwise.
 pub(crate) fn resolve_schema(
     state: &crate::state::AppState,
     plugin_state: &crate::plugins::manager::ManagerCache,
@@ -392,17 +376,6 @@ pub async fn open_email_composer(
     let url = build_composer_url(base, &article_id, deployed_url.as_deref());
     open_editor_surface(app, url, crate::system::utils::PanelOccupant::Composer).await
 }
-
-/// Get the current project root path from AppState.
-#[tauri::command]
-#[specta::specta]
-pub fn get_project_path(state: State<'_, AppState>) -> Result<String, String> {
-    run_safely("get_project_path", move || {
-        let path = state.require_project_path()?;
-        Ok(path.to_string_lossy().to_string())
-    })
-}
-
 
 /// Reveal `target` in the OS file manager. Containment is the caller's:
 /// [`reveal_entry`] validates a vault-relative path first, and the history
