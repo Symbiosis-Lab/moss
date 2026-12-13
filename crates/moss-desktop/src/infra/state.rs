@@ -250,6 +250,38 @@ impl AppState {
         Some(change_set)
     }
 
+    /// Mark `folder`'s standing change set stale because a seal of
+    /// `generation_id` exists that deploy has not adopted yet. Touches no
+    /// counts, so the stash still pairs with `current_sealed_manifest`; the
+    /// tail's `apply_change_set` replaces the whole set and with it the mark.
+    ///
+    /// A seal of the adopted generation (a save that changed no output) leaves
+    /// the set alone. Hands back the set to push, or `None` when nothing
+    /// changed.
+    pub async fn mark_change_set_pending(
+        &self,
+        folder: &Path,
+        generation_id: &str,
+    ) -> Option<crate::build::manifest::change_set::ChangeSet> {
+        let adopted_same = self
+            .current_sealed_manifest
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|m| m.generation_id() == generation_id);
+        if adopted_same {
+            return None;
+        }
+        let folder = normalized(folder);
+        let mut slot = self.current_change_set.lock().await;
+        let (stashed, set) = slot.as_mut()?;
+        if *stashed != folder || set.pending {
+            return None;
+        }
+        set.pending = true;
+        Some(set.clone())
+    }
+
     /// Drop `folder`'s stashed change set.
     ///
     /// For the one moment the pairing rule does not cover: a publish LANDED

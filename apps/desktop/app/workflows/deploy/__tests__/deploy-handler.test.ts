@@ -3456,6 +3456,28 @@ describe("DeployHandler", () => {
       vi.useRealTimers();
     });
 
+    test("an edit after a publish enables Publish before the seal tail classifies it", async () => {
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { enabledPlatforms: ["website"] });
+      await vi.waitFor(() => { expect(mockButton.disabled).toBe(false); });
+      await new Promise((r) => setTimeout(r, 0));
+      const set = {
+        classified: true, added: 0, edited: 0, deleted: 0, restyled: 0,
+        assets: 0, removed_assets: 0, flat_upload: 0, flat_remove: 0, pages: [], removed: [], pending: false,
+      };
+      fireMossEvent("PublishChangeSet", set);
+      expect(mockButton.getAttribute("data-tooltip")).toBe("Nothing to publish");
+
+      // The backend marks the standing empty set stale when an edit seals.
+      fireMossEvent("PublishChangeSet", { ...set, pending: true });
+      expect(mockButton.getAttribute("data-tooltip")).not.toBe("Nothing to publish");
+      expect(mockButton.disabled).toBe(false);
+
+      // The tail's own set replaces the mark.
+      fireMossEvent("PublishChangeSet", { ...set, edited: 1 });
+      expect(mockButton.getAttribute("data-tooltip")).not.toBe("Nothing to publish");
+    });
+
     test("a site with nothing new still names the copies a publish would send", async () => {
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       const state = { enabledPlatforms: ["website", "bluesky"], isOnArticle: true, articleSourcePath: "posts/a.md" };

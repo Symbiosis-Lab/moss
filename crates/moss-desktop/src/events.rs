@@ -198,6 +198,15 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
             }
         }
     }
+
+    async fn note_unadopted_seal(&self, project_root: &std::path::Path, generation_id: &str) {
+        use tauri::Manager;
+        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
+            if let Some(cs) = s.mark_change_set_pending(project_root, generation_id).await {
+                emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
+            }
+        }
+    }
 }
 
 /// The desktop app's [`Spawner`](crate::build::ports::spawner::Spawner) — dispatches

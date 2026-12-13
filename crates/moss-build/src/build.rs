@@ -2263,6 +2263,9 @@ async fn advertise_sealed(
         media_rerender_owed,
         parse: crate::build::parse_cache::take_for_seal(std::path::Path::new(folder_path)),
     };
+    // The standing change set describes the adopted generation; say it is
+    // stale now, since the tail that replaces it may be a debounce away.
+    if pending.verdict == crate::build::ship::ShipVerdict::Ship { ports.announcer.note_unadopted_seal(mp.project_root(), pending.sealed.generation_id()).await; }
     // Under the guard, so within one folder session the lane's requests
     // arrive in lock order and its last is the newest render's.
     #[cfg(test)]

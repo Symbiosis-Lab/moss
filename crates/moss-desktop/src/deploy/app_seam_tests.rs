@@ -773,3 +773,36 @@ fn a_publish_streams_each_stage_once() {
         ["publish.stage stage=preparing total=0", "publish.stage stage=uploading total=3", "publish.stage stage=complete total=0"]
     );
 }
+
+#[tokio::test]
+async fn an_edit_after_a_publish_marks_the_empty_set_stale_without_new_counts() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = sealed(&[("a.md", "a.html", "h1", b"one")]);
+    let edited = sealed(&[("a.md", "a.html", "h2", b"two")]);
+    let state = state_with(folder.path(), Some(live)).await;
+    let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
+    state.apply_change_set(folder.path(), Some(empty)).await;
+    assert!(state.change_set_for_active_folder().await.is_empty(), "premise: nothing to publish");
+
+    let pushed = state.mark_change_set_pending(folder.path(), edited.generation_id()).await.expect("a differing seal is pushed");
+
+    assert!(pushed.pending);
+    assert!(!state.change_set_for_active_folder().await.is_empty());
+    assert_eq!(state.change_set_for_active_folder().await.edited, 0, "no counts are written at seal");
+    let landed = crate::build::manifest::change_set::ChangeSet { classified: true, edited: 1, ..Default::default() };
+    state.apply_change_set(folder.path(), Some(landed)).await;
+    assert!(!state.change_set_for_active_folder().await.pending, "the tail's set replaces the mark");
+}
+
+#[tokio::test]
+async fn a_seal_of_the_adopted_generation_leaves_the_empty_set_standing() {
+    let folder = tempfile::tempdir().unwrap();
+    let live = sealed(&[("a.md", "a.html", "h1", b"one")]);
+    let same = live.generation_id().to_string();
+    let state = state_with(folder.path(), Some(live)).await;
+    let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
+    state.apply_change_set(folder.path(), Some(empty)).await;
+
+    assert!(state.mark_change_set_pending(folder.path(), &same).await.is_none());
+    assert!(state.change_set_for_active_folder().await.is_empty());
+}

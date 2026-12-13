@@ -132,7 +132,8 @@ const SHIP_SEAL_WATCHDOG_MS = 90_000;
  */
 function toCompositionCounts(cs: ChangeSet): CompositionCounts {
   return {
-    classified: cs.classified,
+    // A stale set (a newer seal not yet classified) claims nothing, like an unclassified one.
+    classified: cs.classified && !cs.pending,
     added: cs.added,
     edited: cs.edited,
     deleted: cs.deleted,
@@ -2135,7 +2136,7 @@ export class DeployHandler {
   private applyChangeSet(cs: ChangeSet): void {
     const counts = toCompositionCounts(cs);
     this.changeSet = counts;
-    this.changedPages = cs.classified ? new Set(cs.pages.map((p) => p.source_path)) : null;
+    this.changedPages = cs.classified && !cs.pending ? new Set(cs.pages.map((p) => p.source_path)) : null;
     // Gate on the RING, not on `shipInProgress`: the latter clears as soon as
     // the last channel settles, but the ship ring stays mounted for another
     // 1200ms. A seal landing in that window would paint the resting arcs over

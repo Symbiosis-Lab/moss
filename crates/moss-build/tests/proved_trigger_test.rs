@@ -693,6 +693,7 @@ fn inputs_a_build_moves_itself_still_let_the_next_build_prove() {
 #[derive(Default)]
 struct Heard {
     change_sets: Mutex<Vec<Option<moss_build::build::manifest::change_set::ChangeSet>>>,
+    unadopted: Mutex<Vec<String>>,
     stage_ready: std::sync::atomic::AtomicUsize,
     completed_on: Mutex<Vec<Option<u16>>>,
     page_ticks: std::sync::atomic::AtomicUsize,
@@ -725,6 +726,9 @@ impl moss_build::build::ports::announcer::SealAnnouncer for Ear {
     async fn adopt_sealed(&self, _sealed: moss_build::build::manifest::SealedManifest) {}
     async fn publish_change_set(&self, _project_root: &Path, change_set: Option<moss_build::build::manifest::change_set::ChangeSet>) {
         self.0.change_sets.lock().unwrap().push(change_set);
+    }
+    async fn note_unadopted_seal(&self, _project_root: &Path, generation_id: &str) {
+        self.0.unadopted.lock().unwrap().push(generation_id.to_string());
     }
 }
 
@@ -841,6 +845,19 @@ fn a_settle_render_counts_no_pages_to_the_host_where_a_full_render_does() {
     assert!(count(&record, "pages_rendered") > 0, "premise: the settle rendered pages: {record}");
     assert_eq!(ticks(&settle), 0, "a settle render announced itself");
     assert_eq!(settle.stage_ready.load(std::sync::atomic::Ordering::SeqCst), full.stage_ready.load(std::sync::atomic::Ordering::SeqCst), "the settle still hands its stage to the server");
+}
+
+/// A seal tells the host about its generation before the debounced tail
+/// classifies it, so a change set standing from the last publish can be marked
+/// stale in the window between an edit and that tail.
+#[test]
+fn a_seal_names_its_generation_to_the_host_before_its_tail_speaks() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (site, cell) = served_site();
+    let (_, heard) = serve_as(site.root(), &cell, BuildTrigger::Full);
+    let named = heard.unadopted.lock().unwrap().clone();
+    assert_eq!(named.len(), 1, "one seal, one notice: {named:?}");
+    assert!(!named[0].is_empty());
 }
 
 /// The stopped open publishes the change set a proved open would: the same

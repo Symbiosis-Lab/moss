@@ -4574,7 +4574,13 @@ pages: ChangedPage[];
  * filled in degraded mode too: it needs only a record to compare files
  * against, not a page-level baseline. See [`removed_addresses`].
  */
-removed: RemovedAddress[] }
+removed: RemovedAddress[]; 
+/**
+ * A newer seal has been built but not yet classified, so every other field
+ * describes the previous generation. The UI treats it like an unclassified
+ * set; the next classified set replaces it.
+ */
+pending: boolean }
 export type ChangedPage = { source_path: string; verb: PageVerb }
 export type ChannelChoice = { channel: string; on: boolean; origin: ChoiceOrigin; reason?: string | null; 
 /**

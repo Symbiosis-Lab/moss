@@ -503,6 +503,10 @@ pub struct ChangeSet {
     /// filled in degraded mode too: it needs only a record to compare files
     /// against, not a page-level baseline. See [`removed_addresses`].
     pub removed: Vec<RemovedAddress>,
+    /// A newer seal has been built but not yet classified, so every other field
+    /// describes the previous generation. The UI treats it like an unclassified
+    /// set; the next classified set replaces it.
+    pub pending: bool,
 }
 
 impl ChangeSet {
@@ -515,6 +519,7 @@ impl ChangeSet {
     /// built to avoid. An unclassified set is never empty; it is unknown.
     pub fn is_empty(&self) -> bool {
         self.classified
+            && !self.pending
             && self.added == 0
             && self.edited == 0
             && self.deleted == 0
