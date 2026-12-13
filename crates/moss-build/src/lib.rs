@@ -62,6 +62,10 @@ pub mod vault;
 #[path = "../tests/it/skipped.rs"]
 pub(crate) mod skipped;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../tests/it/finder_alias.rs"]
+pub(crate) mod finder_alias;
+
 /// Crate-wide mutex serializing every test that mutates process-global env vars
 /// (`MOSS_ENV`, `MOSS_SETA_URL`, `STRIPE_PUBLISHABLE_KEY`, `MOSS_MATTERS_*`).
 /// Module-local mutexes don't serialize across modules in the same test binary.

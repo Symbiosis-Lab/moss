@@ -833,30 +833,13 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn resolves_real_finder_alias() {
-        // Use osascript to create a real Finder alias — most reliable way to
-        // produce valid bookmark data without writing the format ourselves.
         let (_tmp, source, _output) = make_fixture(&[
             ("target", FileSpec::Dir),
             ("target/file.txt", FileSpec::File("hi")),
         ]);
         let target_path = source.join("target");
-        let alias_path = source.join("target alias");
+        let alias_path = crate::finder_alias::finder_alias(&target_path, &source, None);
 
-        let script = format!(
-            r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-            target_path.display(),
-            source.display()
-        );
-        let status = std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .status();
-        if status.map(|s| !s.success()).unwrap_or(true) {
-            // osascript not available or denied — skip rather than fail
-            eprintln!("skipping test: osascript unavailable");
-            return;
-        }
-
-        // Finder will have named it "target alias" (with trailing " alias")
         assert!(is_bookmark_alias_file(&alias_path));
         let resolved = try_resolve_alias(&alias_path).expect("alias should resolve");
         // The resolved path should canonicalize to our target dir
@@ -1199,40 +1182,7 @@ mod tests {
             ("Resources/CitiesHeatMapApp/index.html", FileSpec::File("<h1>app</h1>")),
         ]);
         let target_path = source.join("Resources/CitiesHeatMapApp");
-
-        let script = format!(
-            r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-            target_path.display(),
-            source.display()
-        );
-        let ok = std::process::Command::new("osascript")
-            .args(["-e", &script])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !ok {
-            eprintln!("skipping test: osascript unavailable");
-            return;
-        }
-
-        // Find the alias Finder created (named "<target>" or "<target> alias").
-        let alias_path = {
-            let mut found = None;
-            for entry in fs::read_dir(&source).unwrap().flatten() {
-                let p = entry.path();
-                if is_bookmark_alias_file(&p) {
-                    found = Some(p);
-                    break;
-                }
-            }
-            match found {
-                Some(p) => p,
-                None => {
-                    eprintln!("skipping test: alias not created");
-                    return;
-                }
-            }
-        };
+        let alias_path = crate::finder_alias::finder_alias(&target_path, &source, None);
 
         let canonical_root = source.canonicalize().unwrap();
         let outcome = handle_alias_entry(&alias_path, &source, &canonical_root, &output)

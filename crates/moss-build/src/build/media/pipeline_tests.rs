@@ -348,43 +348,7 @@ fn copy_deferred_assets_resolves_finder_alias() {
     fs::create_dir_all(source.join("resources/app")).unwrap();
     fs::write(source.join("resources/app/index.html"), b"<h1>app</h1>").unwrap();
 
-    // Create a Finder Alias via osascript
-    let script = format!(
-        r#"tell application "Finder" to make alias to (POSIX file "{}" as alias) at (POSIX file "{}" as alias)"#,
-        source.join("resources/app").display(),
-        source.display()
-    );
-    let ok = std::process::Command::new("osascript")
-        .args(["-e", &script])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        eprintln!("skipping test: osascript unavailable");
-        return;
-    }
-    // Finder names it "<basename>" or "<basename> alias" depending on
-    // whether there's a naming conflict. Scan for any alias file created.
-    let alias_path = {
-        use crate::build::media::symlink::is_bookmark_alias_file;
-        let mut found = None;
-        if let Ok(entries) = fs::read_dir(&source) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if is_bookmark_alias_file(&p) {
-                    found = Some(p);
-                    break;
-                }
-            }
-        }
-        match found {
-            Some(p) => p,
-            None => {
-                eprintln!("skipping test: alias not created in source dir");
-                return;
-            }
-        }
-    };
+    let alias_path = crate::finder_alias::finder_alias(&source.join("resources/app"), &source, None);
 
     let ctx = crate::types::services::BackgroundContext {
         source_path: source.clone().to_string_lossy().to_string(),
