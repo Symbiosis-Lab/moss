@@ -53,3 +53,11 @@ fn a_test_that_cannot_run_names_its_skip() {
         found.join("\n")
     );
 }
+
+#[test]
+#[should_panic(expected = "cannot write to MOSS_SKIPPED_LOG")]
+fn a_skip_the_log_cannot_take_fails_the_test() {
+    let dir = tempfile::tempdir().unwrap();
+    // A directory cannot be opened for appending.
+    crate::skipped::append(dir.path(), "SKIPPED example\n");
+}

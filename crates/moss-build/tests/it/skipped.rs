@@ -20,8 +20,17 @@ pub fn skipped(reason: &str) {
     // A leading newline and one write: no other test's output lands inside it.
     let _ = std::io::stderr().write_all(format!("\n{line}").as_bytes());
     if let Some(log) = std::env::var_os("MOSS_SKIPPED_LOG") {
-        // One append-mode write per line, so parallel test processes don't interleave.
-        let file = std::fs::OpenOptions::new().create(true).append(true).open(log);
-        let _ = file.and_then(|mut f| f.write_all(line.as_bytes()));
+        append(log.as_ref(), &line);
+    }
+}
+
+/// Panics when the line cannot be written: under nextest the log is the only
+/// place a skip shows, so losing it would turn the skip into a pass.
+#[track_caller]
+pub fn append(log: &std::path::Path, line: &str) {
+    // One append-mode write per line, so parallel test processes don't interleave.
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(log);
+    if let Err(e) = file.and_then(|mut f| f.write_all(line.as_bytes())) {
+        panic!("cannot write to MOSS_SKIPPED_LOG ({e}): {line}");
     }
 }
