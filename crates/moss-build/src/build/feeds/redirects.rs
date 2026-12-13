@@ -318,18 +318,26 @@ pub fn emit_redirect_table(
     let project_root = paths.project_root();
     let probe = Probe { pending, source_root: project_root, written_later: &inputs.written_later };
     let table::Plan { entries: mut planned, folder_moves } = table::plan(candidates, &probe);
-    // A page kept by a redirect keeps its QR code's address too, as a copy of its target's code.
-    let kept_qr: Vec<Candidate> = planned
-        .iter()
-        .filter(|p| p.form == Form::Stub)
-        .filter_map(|p| match &p.to {
-            table::Target::Internal(t, _) => Some((qr_key_for_url_path(p.from.key()), qr_key_for_url_path(t.key()))),
-            table::Target::External(_) => None,
-        })
-        .filter(|(old_qr, new_qr)| previous.as_ref().is_some_and(|p| p.files.contains_key(old_qr)) && pending.is_registered(new_qr))
-        .map(|(old_qr, new_qr)| trusted(&old_qr, &new_qr))
-        .collect();
-    planned.extend(table::plan(kept_qr, &probe).entries);
+    // A page kept by a redirect keeps the address of what hangs off it: its QR
+    // code and its markdown copy, each a copy of its target's.
+    let mut keep_companion = |address: &dyn Fn(&str) -> Option<String>, made: &dyn Fn(&str) -> bool| {
+        let kept: Vec<Candidate> = planned
+            .iter()
+            .filter(|p| p.form == Form::Stub)
+            .filter_map(|p| match &p.to {
+                table::Target::Internal(t, _) => Some((address(p.from.key())?, address(t.key())?)),
+                table::Target::External(_) => None,
+            })
+            .filter(|(old, new)| previous.as_ref().is_some_and(|p| p.files.contains_key(old)) && made(new))
+            .map(|(old, new)| trusted(&old, &new))
+            .collect();
+        planned.extend(table::plan(kept, &probe).entries);
+    };
+    keep_companion(&|url_path| Some(qr_key_for_url_path(url_path)), &|key| pending.is_registered(key));
+    keep_companion(
+        &|url_path| Some(crate::build::served_path::ServedPath::for_markdown_copy(url_path)?.as_str().to_string()),
+        &|key| inputs.written_later.contains(key),
+    );
 
     let records = crate::system::build_records::records();
     let folder_key = project_root.to_string_lossy().into_owned();

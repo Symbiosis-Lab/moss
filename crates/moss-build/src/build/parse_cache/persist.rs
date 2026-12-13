@@ -25,7 +25,7 @@ use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 10);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 11);
 
 /// Which bytes of which data file hold each page's entry.
 #[derive(Serialize, Deserialize)]
@@ -125,6 +125,7 @@ struct Rest {
     title_block: Option<String>,
     members_full: Option<Box<SavedDoc>>,
     members_gate: Option<moss_core::frontmatter::members::Gate>,
+    markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     bare: bool,
     uid_derived: bool,
     contents_list: bool,
@@ -337,6 +338,7 @@ impl SavedDoc {
             title_block,
             members_full,
             members_gate,
+            markdown_copy,
             bare,
             contents_list,
             reader_controls,
@@ -425,6 +427,7 @@ impl SavedDoc {
                 title_block: title_block.clone(),
                 members_full,
                 members_gate: *members_gate,
+                markdown_copy: markdown_copy.clone(),
                 bare: bare.clone(),
                 uid_derived: *uid_derived,
                 contents_list: contents_list.clone(),
@@ -501,6 +504,7 @@ impl SavedDoc {
             title_block,
             members_full,
             members_gate,
+            markdown_copy,
             bare,
             uid_derived,
             contents_list,
@@ -571,6 +575,7 @@ impl SavedDoc {
         doc.title_block = title_block;
         doc.members_full = members_full.map(|m| Box::new(m.join()));
         doc.members_gate = members_gate;
+        doc.markdown_copy = markdown_copy;
         doc.bare = bare;
         doc.uid_derived = uid_derived;
         doc.contents_list = contents_list;
@@ -867,8 +872,9 @@ mod tests {
         let theirs = data_files(dir.path());
         let index = dir.path().join("parse-cache.json");
         let text = std::fs::read(&index).unwrap();
-        let body = text.splitn(2, |b| *b == b'\n').nth(1).unwrap().to_vec();
-        std::fs::write(&index, [b"moss-memo parse-cache 10 another-builder\n".to_vec(), body].concat()).unwrap();
+        let (header, body) = text.split_at(text.iter().position(|b| *b == b'\n').unwrap() + 1);
+        let ours = std::str::from_utf8(header).unwrap().trim_end().rsplit_once(' ').unwrap().0;
+        std::fs::write(&index, [format!("{ours} another-builder\n").into_bytes(), body.to_vec()].concat()).unwrap();
         assert!(read(dir.path(), "g").is_none());
         let written = write_locked(dir.path(), "g", &first).unwrap();
         assert!(written.fresh, "entries on another builder's file are not on ours");

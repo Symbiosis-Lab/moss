@@ -6,159 +6,24 @@ import {
 } from '../path-matcher';
 
 describe('pathMatchesCurrentPage', () => {
-  describe('.md to .html conversion', () => {
-    it('matches simple markdown to html', () => {
-      expect(pathMatchesCurrentPage('post.md', 'post.html')).toBe(true);
-    });
-
-    it('matches nested markdown to html', () => {
-      expect(pathMatchesCurrentPage('blog/post.md', 'blog/post.html')).toBe(true);
-    });
-
-    it('matches deeply nested paths', () => {
-      expect(pathMatchesCurrentPage('blog/2024/01/post.md', 'blog/2024/01/post.html')).toBe(true);
-    });
+  it('matches the same output key', () => {
+    expect(pathMatchesCurrentPage('blog/post/index.html', 'blog/post/index.html')).toBe(true);
+    expect(pathMatchesCurrentPage('images/photo.jpg', 'images/photo.jpg')).toBe(true);
   });
 
-  describe('index file inference', () => {
-    it('matches folder/index.md to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/index.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/index.md to folder/', () => {
-      expect(pathMatchesCurrentPage('blog/index.md', 'blog/')).toBe(true);
-    });
-
-    it('matches root index.md to index.html', () => {
-      expect(pathMatchesCurrentPage('index.md', 'index.html')).toBe(true);
-    });
-
-    it('matches root index.md to empty path', () => {
-      expect(pathMatchesCurrentPage('index.md', '')).toBe(true);
-    });
-
-    // README.md as index stem
-    it('matches folder/README.md to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/README.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/README.md to folder/', () => {
-      expect(pathMatchesCurrentPage('blog/README.md', 'blog/')).toBe(true);
-    });
-
-    it('matches root README.md to index.html', () => {
-      expect(pathMatchesCurrentPage('README.md', 'index.html')).toBe(true);
-    });
-
-    it('matches root README.md to empty path', () => {
-      expect(pathMatchesCurrentPage('README.md', '')).toBe(true);
-    });
-
-    // _index.md as index stem
-    it('matches folder/_index.md to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/_index.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/_index.md to folder/', () => {
-      expect(pathMatchesCurrentPage('blog/_index.md', 'blog/')).toBe(true);
-    });
-
-    it('matches root _index.md to index.html', () => {
-      expect(pathMatchesCurrentPage('_index.md', 'index.html')).toBe(true);
-    });
-
-    it('matches root _index.md to empty path', () => {
-      expect(pathMatchesCurrentPage('_index.md', '')).toBe(true);
-    });
-
-    // main.md as index stem
-    it('matches folder/main.md to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/main.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/main.md to folder/', () => {
-      expect(pathMatchesCurrentPage('blog/main.md', 'blog/')).toBe(true);
-    });
-
-    it('matches root main.md to index.html', () => {
-      expect(pathMatchesCurrentPage('main.md', 'index.html')).toBe(true);
-    });
-
-    it('matches root main.md to empty path', () => {
-      expect(pathMatchesCurrentPage('main.md', '')).toBe(true);
-    });
-
-    // Case insensitivity
-    it('matches folder/readme.md (lowercase) to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/readme.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/Readme.md (mixed case) to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/Readme.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/MAIN.md (uppercase) to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/MAIN.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches folder/INDEX.md (uppercase) to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/INDEX.md', 'blog/index.html')).toBe(true);
-    });
-
-    it('matches root Readme.md to index.html', () => {
-      expect(pathMatchesCurrentPage('Readme.md', 'index.html')).toBe(true);
-    });
-
-    it('matches root MAIN.md to index.html', () => {
-      expect(pathMatchesCurrentPage('MAIN.md', 'index.html')).toBe(true);
-    });
-
-    // Non-index .md files should NOT match index patterns
-    it('does not match folder/article.md to folder/index.html', () => {
-      expect(pathMatchesCurrentPage('blog/article.md', 'blog/index.html')).toBe(false);
-    });
-
-    it('does not match folder/about.md to folder/', () => {
-      expect(pathMatchesCurrentPage('blog/about.md', 'blog/')).toBe(false);
-    });
+  it('ignores leading slashes on either side', () => {
+    expect(pathMatchesCurrentPage('/blog/post.html', 'blog/post.html')).toBe(true);
+    expect(pathMatchesCurrentPage('blog/post.html', '/blog/post.html')).toBe(true);
   });
 
-  describe('direct matches', () => {
-    it('matches identical paths (for non-markdown files)', () => {
-      expect(pathMatchesCurrentPage('images/photo.jpg', 'images/photo.jpg')).toBe(true);
-    });
-
-    it('matches html files directly', () => {
-      expect(pathMatchesCurrentPage('about.html', 'about.html')).toBe(true);
-    });
+  it('does not take a markdown copy for its page', () => {
+    expect(pathMatchesCurrentPage('about/index.md', 'about/index.html')).toBe(false);
+    expect(pathMatchesCurrentPage('index.md', 'index.html')).toBe(false);
+    expect(pathMatchesCurrentPage('blog/post.md', 'blog/post.html')).toBe(false);
   });
 
-  describe('leading slash handling', () => {
-    it('matches with leading slash in source', () => {
-      expect(pathMatchesCurrentPage('/blog/post.md', 'blog/post.html')).toBe(true);
-    });
-
-    it('matches with leading slash in html path', () => {
-      expect(pathMatchesCurrentPage('blog/post.md', '/blog/post.html')).toBe(true);
-    });
-
-    it('matches with leading slashes in both', () => {
-      expect(pathMatchesCurrentPage('/blog/post.md', '/blog/post.html')).toBe(true);
-    });
-  });
-
-  describe('non-matches', () => {
-    it('does not match unrelated paths', () => {
-      expect(pathMatchesCurrentPage('blog/post.md', 'other/page.html')).toBe(false);
-    });
-
-    it('does not match different filenames', () => {
-      expect(pathMatchesCurrentPage('blog/article.md', 'blog/post.html')).toBe(false);
-    });
-
-    it('does not match partial paths', () => {
-      expect(pathMatchesCurrentPage('post.md', 'blog/post.html')).toBe(false);
-    });
+  it('does not match another key', () => {
+    expect(pathMatchesCurrentPage('blog/other.html', 'blog/post.html')).toBe(false);
   });
 });
 

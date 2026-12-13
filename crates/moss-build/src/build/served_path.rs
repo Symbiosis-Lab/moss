@@ -471,6 +471,18 @@ impl ServedPath {
         ServedPath("feed.json".to_string())
     }
 
+    /// The markdown copy of the page at `html`: `a/index.html` gives
+    /// `a/index.md`, so a relative address means the same in both.
+    pub fn for_markdown_copy(html: &str) -> Option<Self> {
+        html.strip_suffix(".html").map(|stem| ServedPath(format!("{stem}.md")))
+    }
+
+    /// Tells GitHub Pages to serve the site as built. It holds a line of text, because
+    /// an empty output reads as one still in the cloud (`io_utils::probe_path`).
+    pub fn for_nojekyll() -> Self {
+        ServedPath(".nojekyll".to_string())
+    }
+
     /// LLMs.txt. Path is fixed.
     pub fn for_llms_txt() -> Self {
         ServedPath("llms.txt".to_string())

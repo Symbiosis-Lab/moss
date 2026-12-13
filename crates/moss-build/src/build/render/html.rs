@@ -523,13 +523,7 @@ impl<'a> PageFacts<'a> {
             return content;
         };
         let term_listing = doc.term_listing.as_deref();
-        // A `children_source` host needs its real source path, so the
-        // listing's self-exclusion can match it.
-        let from_md_path = if term_listing.is_some() || is_folder_index {
-            if folder_path.is_empty() { "index.md".to_string() } else { format!("{}/index.md", folder_path) }
-        } else {
-            doc.source_path.clone().unwrap_or_else(|| format!("{}/index.md", folder_path))
-        };
+        let from_md_path = crate::build::folder_embed::own_listing_from(doc, &folder_path, is_folder_index);
 
         // An explorer root hosts no listing: the map is the page.
         let mut content = content;

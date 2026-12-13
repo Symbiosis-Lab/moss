@@ -233,7 +233,7 @@ impl PageChromeContext<'_, '_> {
             footer: (!bare).then(|| nav.generate_footer(self.show_rss_in_footer)),
             favicon: Some(paths.favicon_link()),
             apple_touch_icon: paths.apple_touch_icon_link(),
-            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
+            head_alternates: Some([self.assets.head_alternates.unwrap_or_default(), doc.and_then(crate::build::markdown::copy::head_link).as_deref().unwrap_or_default(), self.layout.profile_links.as_str(), doc.and_then(|d| self.layout.page_link(&d.url_path)).unwrap_or_default()]
                 .iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("\n    "))
                 .filter(|tags| !tags.is_empty()),
             analytics: analytics_home.and_then(|d| d.analytics.as_ref()).map(|a| a.to_script_tag()),

@@ -613,6 +613,12 @@ enum Baseline {
     Gone,
 }
 
+/// What `RefreshPlan::announce` reads as `on_stage`: the file is in `stage_dir`
+/// and this build did not find it stale.
+pub(crate) fn still_served<'a>(stage_dir: &'a std::path::Path, stale: &'a std::collections::HashSet<String>) -> impl Fn(&str) -> bool + 'a {
+    move |key| !stale.contains(key) && stage_dir.join(key).exists()
+}
+
 impl RefreshPlan {
     pub(crate) fn before_build(folder_path: &str, paths: &crate::moss_paths::MossPaths, asked: RefreshRequest) -> Self {
         let baseline = match crate::system::build_records::records().content_hashes(folder_path) {
@@ -626,10 +632,14 @@ impl RefreshPlan {
     /// Send `FileChanged` for `render`: what changed against the baseline
     /// (`on_disk` is the build's read of `hashes.json`), with its output list
     /// cut to the keys `written` says are already in staging. A key whose
-    /// bytes the background writes later is the seal tail's to announce.
+    /// bytes the background writes later is the seal tail's to announce, and
+    /// one still `on_stage` is still served, so it is not named deleted.
+    /// `on_stage` must leave out a page this build found stale: with no sweep
+    /// licensed it stays in staging though it is dead, and only this show can
+    /// say so ([`still_served`]).
     /// Sends nothing when nothing is left to say. Returns whether the preview
     /// reloads: a save that renders identically still sends its source change.
-    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, render: u64) -> bool {
+    pub(crate) fn announce(&self, new_hashes: &SiteHashes, on_disk: &SiteHashes, written: impl Fn(&str) -> bool, on_stage: impl Fn(&str) -> bool, render: u64) -> bool {
         let nothing = SiteHashes::default();
         let (baseline, from) = match &self.baseline {
             Baseline::Shown(stash) => (stash, "the shown render"),
@@ -639,6 +649,7 @@ impl RefreshPlan {
         let event = build_rebuild_event_with_renames(new_hashes, baseline, &self.asked.rename_pairs).and_then(|mut event| {
             let files = event.changed_output_files.take().unwrap_or_default();
             event.set_changed_output_files(files.into_iter().filter(|key| written(key)).collect());
+            event.deleted_paths = event.deleted_paths.take().map(|keys| keys.into_iter().filter(|key| !on_stage(key)).collect::<Vec<_>>()).filter(|keys| !keys.is_empty());
             (!event.is_empty()).then_some(event)
         });
         match event {

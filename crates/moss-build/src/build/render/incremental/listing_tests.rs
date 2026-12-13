@@ -284,6 +284,20 @@ fn a_child_text_count_change_leaves_the_digest_unchanged() {
     );
 }
 
+#[test]
+fn a_child_markdown_copy_change_leaves_the_digest_unchanged() {
+    let copy = |text: &str| serde_json::from_value(serde_json::json!({ "text": text, "places": [], "titled": false, "when": null })).unwrap();
+    let mut copied = vault();
+    copied[ALPHA].markdown_copy = Some(copy("one body"));
+    let before = digest(&copied, &key("writings"));
+    copied[ALPHA].markdown_copy = Some(copy("another body"));
+    assert_eq!(
+        digest(&copied, &key("writings")).contents,
+        before.contents,
+        "the copy is the page's own body, never shown on a card"
+    );
+}
+
 // ---- Gate 2: the card-only-projection trap (§4a-ii) ----------------------
 
 #[test]

@@ -2444,6 +2444,7 @@ fn collect_heading_id_slots<'a>(
             | Block::ThematicBreak
             | Block::SourceMark { .. } | Block::BlockId(_)
             | Block::Figure { .. }
+            | Block::Embed(_)
             | Block::Other(_) => {}
         }
     }

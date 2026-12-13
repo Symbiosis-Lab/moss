@@ -63,6 +63,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `selection_tools` | bool | `false` | When a reader selects text, offer Share (a picture of the passage with the page's QR code) and Copy (the passage with its source). false ships neither, and no QR codes. |
 | `link_preview` | bool | `true` | Show a preview popup when a reader hovers a link. false ships no preview script. |
 | `locator` | string | `none` | Small locator map after each place line: "align-right", or "none" to leave it off. |
+| `markdown` | bool | unset | Whether each listed page is also published as plain markdown, `index.md` beside its `index.html`, named in the page's head. Unset, it is on when the site allows both search engines and AI answers. A page that is unlisted, a draft or out of search by itself never has one. |
 | `math` | bool | `true` | Typeset math in pages. false turns math rendering off. |
 | `me` | string[] | unset | Profile addresses on other sites, e.g. `["https://social.example/@ana"]`. Each is written as `<link rel="me">` in the head of every page but media and notebook viewer pages, which is how Mastodon marks the site as verified on that profile. http and https only. |
 | `rss_footer` | bool | `false` | Show a link to the RSS feed in the footer, when the site has a feed. Unset is off. |

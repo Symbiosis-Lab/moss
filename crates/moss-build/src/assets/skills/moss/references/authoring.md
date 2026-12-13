@@ -1600,6 +1600,19 @@ Once a switch is set, robots.txt opens with two comment lines naming the three c
 
 `ai_policy` is a name for a state of the three: `"standard"` (the default: search engines and AI answers allowed, training asked not to), `"unrestricted"` (all allowed) or `"restricted"` (all asked not to). A switch you set wins over it, and an unset switch follows it. A site that sets none of the three keeps the robots.txt its `ai_policy` has always written, with no robots tag and no `tdmrep.json`; `llms.txt` follows the AI answers use either way, so a `"restricted"` site does not publish it. Removing all three switches stops `tdmrep.json`, and the publish gate reads that as your choice. A `robots.txt` of your own at the site root replaces the generated one.
 
+### A markdown copy of each page
+
+Each listed page is also published as plain markdown: `posts/hello/index.md` beside `posts/hello/index.html`. The page's head names the copy (`<link rel="alternate" type="text/markdown" …>`), so a markdown browser given the page's ordinary address finds it. `markdown` under `[site]` turns the copies and the head line on or off. Unset, they are on when the site allows both search engines and AI answers.
+
+```toml
+[site]
+markdown = false
+```
+
+A copy is the page's text with moss's own syntax resolved: a `[[link]]` becomes a link to the other page's copy, an embedded page's text stands in place, a listing becomes a list of links, and a form, a map or raw HTML becomes a link to the HTML page. Comments (`%%…%%`, `<!-- … -->`) are left out, and of the frontmatter only the title, description, author, date, address, picture and series neighbours are written.
+
+A members-only page's copy holds its public part alone. A draft, an unlisted page, a page with `search_engines: false` and a page in a hidden folder have no copy, also with `markdown = true`.
+
 ## Proving the site is yours
 
 To show Mastodon that your site belongs to your profile there, list the profile addresses in the `[site]` table of `.moss/config.toml`: `me = ["https://social.example/@ana", "https://bsky.example/profile/ana.example"]`. The build writes one `<link rel="me" href="…">` into the head of every page, which is what Mastodon looks for when it marks a profile link as verified (the profile must link back to your site too); other tools that read `rel="me"` links see them as well. Only http and https addresses are used; any other entry is dropped with a build warning naming `me`.
@@ -1623,7 +1636,7 @@ license = "CC BY 4.0"    # optional: stated on every page and in the source READ
 
 Every page then ends with a line such as `Edition 2026-10-21 · a1b2c3d` and a "Cite this page" block giving the author, the page title, the site title, the edition and the page's address. The author is the page's own `author:`, else `[site] author`; with neither the citation starts with the title. The address is absolute when the build knows the published site's address (`[site] url`, such as `url = "https://example.org/"`); a build without one, such as a local preview, cites no address and prints one `[NOTE]` saying so. When `license` is set, its text follows the citation on every page, so a statement that holds for the whole collection (a rights statement, a licence) is written once in the config and reaches each item. The head carries `<meta name="dcterms.modified">` and `<meta name="moss:edition">`. The date is the day of the build in the site's time zone (the home page's `cascade:` `timezone:`, else UTC), or the day `SOURCE_DATE_EPOCH` names in that zone when it is set, so a rebuild can be reproduced. The id is the first seven characters of a hash of the source files: the same source is the same id on any day, and a changed file is a new one. The label and the line follow the page's language.
 
-The build also publishes the site's source under `_moss/source/`: the Markdown pages and data files (`.csv`, `.tsv`, `.json`, `.yaml`, `.yml`, `.bib`) in their own folders, without `.moss/`, hidden files or the images and video already published elsewhere. `_moss/source/README.md` lists the files, the front matter fields the site uses and the licence when `license` is set, and each page's edition line links to it. The README is written in English whatever the site's language.
+The build also publishes the site's source under `_moss/source/`: the Markdown pages and data files (`.csv`, `.tsv`, `.json`, `.yaml`, `.yml`, `.bib`) in their own folders, without `.moss/`, hidden files, drafts, the welcome letter, members-only text, private comments (`%%…%%` and `{>>…<<}`), text marked as deleted (`{--…--}`) or the images and video already published elsewhere. `_moss/source/README.md` lists the files, the front matter fields the site uses and the licence when `license` is set, and each page's edition line links to it. The README is written in English whatever the site's language.
 
 ## Templates
 

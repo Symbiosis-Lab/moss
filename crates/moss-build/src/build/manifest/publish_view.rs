@@ -291,6 +291,17 @@ pub fn hold_back_for_tests(folder: &Path, generation: &str, outputs: &[&str]) ->
     std::fs::write(receipt_path(&generations, generation), serde_json::to_vec(outputs).map_err(std::io::Error::other)?)
 }
 
+/// The files of the generation at `dir` built for preview only. Read strictly:
+/// an unreadable list taken for an empty one would let every draft through.
+pub(crate) fn preview_only(dir: &Path) -> std::io::Result<BTreeSet<String>> {
+    let (Some(generations), Some(generation)) = (dir.parent(), dir.file_name()) else {
+        return Err(std::io::ErrorKind::NotFound.into());
+    };
+    // allow:raw_read regenerable build output
+    let receipt = std::fs::read(receipt_path(generations, &generation.to_string_lossy()))?;
+    Ok(serde_json::from_slice(&receipt)?)
+}
+
 /// The paths of `generation` that must not leave the machine; empty when the
 /// generation has no receipt (it holds no drafts).
 pub(crate) fn read_withheld(generations: &Path, generation: &str) -> BTreeSet<String> {

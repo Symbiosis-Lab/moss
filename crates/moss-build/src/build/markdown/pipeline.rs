@@ -995,13 +995,9 @@ pub fn process_markdown_file(
     // Both resolve streams, one surface. Each unresolved reference remains
     // a build problem as well as a log line.
     for diag in &resolution.diagnostics {
-        crate::build::cli_output::log_warn_problem!(
-            "Resolve: {} — ref '{}' in '{}'",
-            diag.message,
-            diag.reference,
-            diag.source_path
-        );
+        crate::build::cli_output::log_warn_problem!("Resolve: {} — ref '{}' in '{}'", diag.message, diag.reference, diag.source_path);
     }
+    let markdown_copy = crate::build::markdown::copy::print(&doc.blocks, &resolution.diagnostics, is_index_file, &parse_config);
     let outgoing_links = resolution.outgoing;
     // A page's own body may open with a wide picture that is its banner; a
     // slot or a footer keeps its picture where it is written.
@@ -1407,6 +1403,7 @@ pub fn process_markdown_file(
         title_block: frontmatter.title_block,
         members_full: None,
         members_gate: None,
+        markdown_copy: Some(markdown_copy.titled(is_index_file, heading_inputs, is_nav_page)),
         bare: frontmatter.chrome.as_deref() == Some("none"),
         contents_list: moss_core::ast::wants_contents_list(&doc.blocks),
         reader_controls: frontmatter.reader_controls,

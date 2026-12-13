@@ -57,9 +57,15 @@ fn renamed_folder_forwards(pages: &[(&str, &str)]) {
 
     let dry = deploy(&root, &home, &["--dry-run"]);
     assert!(!dry.contains("/river/"), "the old folder address is not reported going offline: {dry}");
-    let built = dry.lines().find_map(|l| l.split_once("Site generated at ").map(|(_, p)| p.trim().to_string())).expect(&dry);
-    let stub = std::fs::read_to_string(Path::new(&built).join("river/index.html")).unwrap();
+    let built = moss_build::moss_paths::MossPaths::new(&root.canonicalize().unwrap()).current_ptr();
+    let stub = std::fs::read_to_string(built.join("river/index.html")).unwrap();
     assert!(stub.contains("url=/stream/"), "river/ forwards to stream/: {stub}");
+    let copy = |rel: &str| std::fs::read_to_string(built.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    for (rel, title) in pages.iter().filter(|(rel, _)| *rel != "index.md") {
+        let old = copy(&format!("river/{}/index.md", rel.trim_end_matches(".md")));
+        assert!(old.contains(&format!("# {title}")), "the old copy's address holds the page: {old}");
+    }
+    assert!(copy("river/index.md").starts_with("---\n"));
 
     deploy(&root, &home, &[]);
     let saved: serde_json::Value =

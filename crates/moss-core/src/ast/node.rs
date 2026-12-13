@@ -211,6 +211,18 @@ pub struct CalloutHeading {
     pub numbered_from: Option<HeadingNumber>,
 }
 
+/// A file or web address the author embedded (`![[talk.mp4]]`) that moss draws
+/// as an element of its own: a film, a sound, a PDF, a frame, a 3D model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Embedded {
+    /// The address of the thing itself, query and fragment included.
+    pub href: String,
+    /// The author's caption or name for it, or its file name.
+    pub label: String,
+    /// The element that shows it on the page.
+    pub html: String,
+}
+
 /// A block-level AST node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -442,6 +454,8 @@ pub enum Block {
     /// list item under that container). The renderer hoists it out to the
     /// document's endnote section.
     FootnoteDefinition { label: String, children: Vec<Block> },
+    /// An embed alone in its paragraph, drawn without a `<p>` around it.
+    Embed(Embedded),
     /// Raw HTML passthrough: a `Tag::HtmlBlock` the author wrote, or a
     /// payload moss synthesized itself (the shortcode sentinel pass in
     /// `dispatch_wikilink_embeds`). Emitted verbatim. NOT a fallback for
@@ -556,6 +570,9 @@ pub enum Inline {
     /// leaves `Block::List`'s shape untouched and avoids a third vector parallel
     /// to `items` / `item_source_lines`.
     TaskMarker(bool),
+    /// An embed beside other content in a paragraph; its element is always
+    /// phrasing content.
+    Embed(Embedded),
     /// Raw inline HTML passthrough (`Event::Html` / `Event::InlineHtml`),
     /// plus the math node `math_text::math_inline` synthesizes.
     /// NOT a fallback for unmodeled pulldown constructs — see the module doc.

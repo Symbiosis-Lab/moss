@@ -502,20 +502,14 @@ pub async fn acquire_for_folder(folder: &Path, kind: HostKind, version: String, 
     }
 }
 
-/// The CLI's "build done" line. Under a preview server the pages are served
-/// from `staging` and `current` is only promoted after
-/// `seal_phase::IDLE` without edits, so naming `current` as the output would
-/// be false while a watch is running.
-pub(crate) fn generated_line(name: &str, current: &Path, staging: &Path, serving: bool) -> String {
+/// The CLI's "build done" line. It names no folder to upload: the generation
+/// holds files no other host may serve, and [`crate::ops`]'s last line names
+/// the folder without them.
+pub(crate) fn generated_line(name: &str, staging: &Path, serving: bool) -> String {
     if serving {
-        format!(
-            "📁 '{name}': Site built; the preview serves {}. {} follows after {} s without edits.",
-            staging.display(),
-            current.display(),
-            crate::build::seal_phase::IDLE.as_secs()
-        )
+        format!("📁 '{name}': Site built; the preview serves {}.", staging.display())
     } else {
-        format!("📁 '{name}': Site generated at {}", current.display())
+        format!("📁 '{name}': Site generated")
     }
 }
 

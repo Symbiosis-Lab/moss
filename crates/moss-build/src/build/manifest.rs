@@ -74,6 +74,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 pub(crate) mod preview_originals;
+pub(crate) mod public_output;
 pub(crate) mod publish_view;
 pub use publish_view::{last_publish_state, published_article, published_pages, gates, service_files, PublishState, PublishedPages, ServiceFiles};
 #[cfg(any(test, feature = "test-fixtures"))]

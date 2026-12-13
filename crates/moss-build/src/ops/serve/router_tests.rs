@@ -3131,6 +3131,30 @@ async fn reload_stream_tells_a_page_of_a_rebuild_and_nothing_else() {
     let _ = shutdown_tx.send(());
 }
 
+/// A seal tail that names only files no page loads (a markdown copy, the
+/// feeds, the sitemap) sends no frame: the show already reloaded every tab.
+#[test]
+fn a_change_naming_only_files_no_page_loads_reloads_no_tab() {
+    let _streams = viewer_signal_lock();
+    use crate::ops::serve::events;
+    use crate::types::events::{FileChangeEvent, MossEvent};
+    let named = |keys: &[&str]| {
+        let mut changed = FileChangeEvent::new();
+        changed.changed_output_files = Some(keys.iter().map(|k| k.to_string()).collect());
+        MossEvent::FileChanged(changed)
+    };
+
+    let mut rebuilt = events::reloads().subscribe();
+    events::publish(&named(&["index.md", "posts/a/index.md", "rss.xml", "feed.json", "sitemap.xml", "llms.txt", ".nojekyll"]));
+    assert!(!rebuilt.has_changed().unwrap(), "a tail of files no page loads reloaded the tabs");
+
+    events::publish(&named(&["index.md", "style.css"]));
+    assert!(rebuilt.has_changed().unwrap(), "a stylesheet a page loads must reload the tabs");
+    rebuilt.mark_unchanged();
+    events::publish(&named(&["index.html"]));
+    assert!(rebuilt.has_changed().unwrap(), "a page must reload the tabs");
+}
+
 /// An event stream counts while a browser holds it open and stops counting
 /// once it disconnects, and both moments are activity — the signal a host
 /// waits on to tell whether anyone is watching outside its own window.

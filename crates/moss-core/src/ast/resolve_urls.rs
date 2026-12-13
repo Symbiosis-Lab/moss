@@ -461,7 +461,7 @@ fn resolve_shortcode_image_urls(
         | Block::Figure { .. }
         | Block::CodeBlock { .. }
         | Block::ThematicBreak
-        | Block::SourceMark { .. } | Block::BlockId(_)
+        | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_)
         | Block::Other(_) => {}
     }
 }
@@ -777,7 +777,7 @@ where
                 walk_images_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -853,6 +853,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -931,7 +932,7 @@ where
                 walk_links_in_block(nested, f);
             }
         }
-        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Other(_) => {}
+        Block::CodeBlock { .. } | Block::ThematicBreak | Block::SourceMark { .. } | Block::BlockId(_) | Block::Embed(_) | Block::Other(_) => {}
     }
 }
 
@@ -1020,6 +1021,7 @@ where
         | Inline::LineBreak
         | Inline::FootnoteRef(_)
         | Inline::TaskMarker(_)
+        | Inline::Embed(_)
         | Inline::Other(_) => {}
     }
 }
@@ -1055,7 +1057,7 @@ fn gather_text_inline(inline: &Inline, out: &mut String) {
         // A marker is a pointer, not prose: it must not leak into a
         // description, a slug, or a numeric-column probe. A task checkbox is
         // the same — `- [x] Ship it` should summarize as "Ship it".
-        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => {}
+        Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Embed(_) | Inline::Other(_) => {}
     }
 }
 

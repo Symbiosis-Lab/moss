@@ -159,6 +159,10 @@ async fn put_record(dest: &dyn Destination, on_dest: &mut Option<Record>, record
 }
 
 #[cfg(test)]
+#[path = "direct/public_output_tests.rs"]
+mod public_output_tests;
+
+#[cfg(test)]
 #[path = "direct/publish_tests.rs"]
 mod publish_tests;
 

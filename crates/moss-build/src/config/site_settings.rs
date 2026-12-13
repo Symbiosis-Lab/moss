@@ -179,6 +179,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "Small locator map after each place line: \"align-right\", or \"none\" to leave it off.",
     },
     SiteSettingInfo {
+        name: "markdown",
+        r#type: "bool",
+        default: None,
+        description: "Whether each listed page is also published as plain markdown, `index.md` beside its `index.html`, named in the page's head. Unset, it is on when the site allows both search engines and AI answers. A page that is unlisted, a draft or out of search by itself never has one.",
+    },
+    SiteSettingInfo {
         name: "math",
         r#type: "bool",
         default: Some("true"),

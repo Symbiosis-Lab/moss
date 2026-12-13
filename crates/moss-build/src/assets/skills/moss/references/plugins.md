@@ -277,7 +277,7 @@ An OAuth sign-in runs in the person's own browser with `startBrowserSignIn()`: r
   during the build. Do not assume a file there is inert.
 - The source→output map (paths + uids), for correlating plugin data with
   generated pages, is `article-map.json` in the build output's root, the
-  folder above the `output` path `moss build --json` prints.
+  second folder above the `output` path `moss build --json` prints.
 - Core emits standard HTML5 landmarks (`<article>`, `<main>`, `<h1>`) and
   `data-*` attributes; enhance hooks target these.
 

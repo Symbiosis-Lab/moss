@@ -58,3 +58,6 @@ ureq = { version = "2", features = ["json"] }
 # lock — no new crate, no version bump.
 flate2 = "1"
 tar = "0.4"
+# Reads a markdown copy back as a CommonMark reader would; already in the lock.
+pulldown-cmark = "0.13"
+url = "2"

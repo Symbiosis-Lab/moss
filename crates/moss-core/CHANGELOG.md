@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `contract::sizes::sizes_in_screen_block(sizes)` is now `sizes_in_widened_block(sizes, width)`, which restates a picture for a block widened to `wide`, `page` or `screen`. Pass `"screen"` for the old result.
 - **BREAKING:** `SiteBundle::declared_fields` is `Vec<FieldDecl>`, not `Vec<(String, FieldDefinition)>`, so a bundle's JSON for it changes shape: each entry is a whole declaration (`card`, `text`, `until`, `of`, `in`, `place`). `SiteInputs` gains `field_decls`, and `CoreConfig::declared_definitions` is replaced by `CoreConfig::field_decls`.
 - **BREAKING:** `ConfigValue::Table` holds a `ConfigTable`, the entries in the order the file writes them, where it held a `BTreeMap`; `parse_gazetteer` takes a `&ConfigTable`. `[fields]` declarations, `[terms]` kinds and a `[fields.<name>] of` table now keep the file's order in every host, and a `label` table still reads sorted by tag.
+- **BREAKING:** an embedded film, sound, PDF, frame or 3D model is `ast::Block::Embed` (alone in its paragraph) or `ast::Inline::Embed` (beside other content), each holding an `ast::Embedded` with its `href`, `label` and `html`; it was a `Block::Other` or `Inline::Other` holding only the HTML, so a match over `Block` or `Inline` needs the new arm and one that read the HTML out of `Other` must read `Embedded::html`. `EmitKind::Html` and `EmitKind::HtmlFigure` carry an `Embedded`. A page's HTML does not change.
 
 ### Removed
 

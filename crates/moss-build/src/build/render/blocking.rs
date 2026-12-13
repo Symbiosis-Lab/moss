@@ -1008,7 +1008,7 @@ pub fn generate_blocking_content_for_build(
                     let doc = parse_session.recording(&file_info.path, &parse_answers, || {
                         let mut doc = parse(&content)?;
                         if let Some(gate) = access.gate().filter(|_| content != readable) {
-                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(Box::new);
+                            doc.members_full = parse(&crate::build::emit::members::with_sign_out(&readable, gate, site_lang)).map(|full| Box::new(ParsedDocument { markdown_copy: None, ..full }));
                             doc.members_gate = Some(gate);
                         }
                         Some(doc)
@@ -1768,6 +1768,7 @@ pub fn generate_blocking_content_for_build(
     pending.record_output_collisions(super::build_shared::verbatim_collisions(&documents, project_structure, &dir_overrides));
     pending.record_output_collisions(project_structure.path_collisions.clone());
     let owned_by_documents = super::build_shared::withhold_shadowed_bodies(&mut documents, project_structure, &dir_overrides);
+    crate::build::markdown::copy::settle(&mut documents, site_config.markdown_copies, &owned_by_documents, &crate::build::markdown::copy::Listings { project: project_structure, dir_overrides: &dir_overrides, place_maps: site_config.place_maps.as_ref(), now });
     // The resolved set now contains both authored and synthetic folders.
     // Stamp every explorer root once so its facade includes the shared places
     // asset URL that its own map markup renders below.
@@ -2446,6 +2447,7 @@ pub fn generate_blocking_content_for_build(
     // The feeds, llms.txt and sitemap.xml are written after the preview paints.
     let mut site_files = crate::build::feeds::site_files::SiteFiles::new(Path::new(source_path), site_url.as_str(), site_lang, &dir_overrides);
     site_files.theme_font_slices(theme_css.as_mut().map(|themed| std::mem::take(&mut themed.slices)).unwrap_or_default());
+    site_files.markdown_copies(&documents);
     // Only with a real https URL.
     if has_rss {
         let url = site_url.as_str();

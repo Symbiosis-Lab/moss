@@ -10,7 +10,7 @@
 //! the id, so an output hash would have to contain itself. The same source is
 //! the same edition on any day; a changed file is a new one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::Serialize;
@@ -73,11 +73,26 @@ pub(crate) struct Rendered {
 }
 
 
+/// Whether a page's source is for no visitor: a page the publish leaves out, or the welcome letter.
+fn private_source(doc: &ParsedDocument) -> bool {
+    let letter = |path: &str| moss_core::source_edit::policy::language_tree_split(path).1 == crate::build::footer::WELCOME_EMAIL_FILE;
+    doc.is_draft() || doc.source_path.as_deref().is_some_and(letter)
+}
+
+/// A page's source as a visitor may read it: no members-only text, private comment or deleted text.
+fn public_text(source_policy: &moss_core::frontmatter::source_policy::SourcePolicy, path: &str, source: &str) -> String {
+    let public = source_policy.public_source(path, source);
+    let body = moss_core::frontmatter::body(&public);
+    let head = public.strip_suffix(body).unwrap_or_default();
+    format!("{head}{}", moss_core::resolve::prepare_markdown_source(body, 0).0)
+}
+
 /// The files the source copy holds, relative to the site root, in composed
 /// name order. A map layer's source folder is out of the scanned structure but
 /// is source a rebuilt folder needs, so all its files join the copy here, scans
 /// included: the published site carries a scan only as warped tiles.
-fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontmatter::source_policy::SourcePolicy) -> Vec<String> {
+fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontmatter::source_policy::SourcePolicy, documents: &[ParsedDocument]) -> Vec<String> {
+    let private: BTreeSet<String> = documents.iter().filter(|doc| private_source(doc)).filter_map(ParsedDocument::source_path_slashed).collect();
     let root = Path::new(&structure.root_path);
     let layer_files = crate::config::map_layers::declared_sources(root).into_iter().flat_map(|source| {
         walkdir::WalkDir::new(on_disk(root, &source))
@@ -95,7 +110,7 @@ fn source_files(structure: &ProjectStructure, source_policy: &moss_core::frontma
         .map(|file| file.path.clone())
         .chain(layer_files)
         .filter(|path| !path.split('/').any(|segment| segment == "_moss" || segment == "node_modules"))
-        .filter(|path| crate::build::scan::members::file_access(source_policy, path).is_public())
+        .filter(|path| crate::build::scan::members::file_access(source_policy, path).is_public() && !private.contains(path))
         .collect();
     files.sort_unstable_by(|a, b| crate::build::scan::path_collision::nfc_order(a, b));
     files.dedup();
@@ -168,12 +183,12 @@ fn emit_source_copy(inputs: EditionInputs<'_>, stage_dir: &Path, pending: &mut P
     let root = Path::new(&inputs.structure.root_path);
     let mut inventory = String::new();
     let mut copied = Vec::new();
-    for rel in source_files(inputs.structure, inputs.source_policy) {
+    for rel in source_files(inputs.structure, inputs.source_policy, inputs.documents) {
         // A file the sync client has not materialised yet is left out of this
         // edition rather than failing the build.
         let Ok(bytes) = std::fs::read(on_disk(root, &rel)) else { continue };
         let bytes = if moss_core::source_edit::policy::is_page_path(Path::new(&rel)) {
-            inputs.source_policy.public_source(&rel, &String::from_utf8_lossy(&bytes)).into_owned().into_bytes()
+            public_text(inputs.source_policy, &rel, &String::from_utf8_lossy(&bytes)).into_bytes()
         } else { bytes };
         let Ok(served) = ServedPath::for_source_copy(&rel) else { continue };
         BuildContext::for_render(stage_dir, pending).emit(&served, &bytes, HashBucket::Files)?;
@@ -201,7 +216,7 @@ fn emit_source_copy(inputs: EditionInputs<'_>, stage_dir: &Path, pending: &mut P
 
 fn readme(root: &Path, files: &[String], documents: &[ParsedDocument], license: Option<&str>, date: &str, id: &str) -> String {
     let mut fields: BTreeMap<&str, usize> = BTreeMap::new();
-    for document in documents {
+    for document in documents.iter().filter(|doc| !private_source(doc)) {
         for key in document.raw_frontmatter.keys() {
             *fields.entry(key.as_str()).or_default() += 1;
         }

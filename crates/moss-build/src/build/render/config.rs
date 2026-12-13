@@ -138,6 +138,8 @@ pub struct SiteConfig {
     /// `ai_policy`, resolved: robots.txt, the robots meta tag, `llms.txt` and
     /// `tdmrep.json` all read this one value.
     pub ai: crate::build::feeds::robots::AiSettings,
+    /// `[site].markdown`: whether each listed page has a markdown copy.
+    pub markdown_copies: bool,
     /// `[site].me` and `[site].atproto_did`.
     pub identity: crate::config::site_identity::SiteIdentity,
     /// `[site].search` — full-text search, resolved at the construction site
@@ -267,6 +269,7 @@ impl Default for SiteConfig {
             derivations: None,
             blocks: Default::default(),
             public_data: Vec::new(),
+            markdown_copies: false,
             plugins_skipped: false,
         }
     }

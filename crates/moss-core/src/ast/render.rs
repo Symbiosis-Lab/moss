@@ -13,7 +13,7 @@
 use super::document::{BlockMeta, Document};
 use super::footnotes::{self, FootnoteCtx};
 use super::hooks::{escape_attr, escape_text, HeadingMarks, ImageAttrs, RenderHooks};
-use super::node::{Block, CalloutKind, ColumnAlignment, Fold, Inline};
+use super::node::{Block, CalloutKind, ColumnAlignment, Embedded, Fold, Inline};
 use super::url::Url;
 use crate::i18n::passage::{render_text, Passage, PassageMarks};
 
@@ -894,7 +894,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             }
             render_blocks_with(hooks, out, children, fnotes);
         }
-        Block::Other(html) => {
+        Block::Other(html) | Block::Embed(Embedded { html, .. }) => {
             if let Some(marks) = hooks.passages() {
                 marks.raw_html(html);
             }
@@ -1101,6 +1101,7 @@ pub(super) fn render_inline<H: RenderHooks + ?Sized>(
             });
         }
         Inline::LineBreak => out.push_str("<br />\n"),
+        Inline::Embed(embed) => out.push_str(&embed.html),
         Inline::Other(html) => {
             // A math node is an `Inline::Other` carrying the P1
             // escaped-source `<code class="moss-math">` payload. Route it

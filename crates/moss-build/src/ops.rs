@@ -216,11 +216,15 @@ impl BuildArgs {
     }
 }
 
-/// The last line of a build that ends: the generation it wrote, for a person
+/// The last line of a build that ends: the folder to upload, for a person
 /// on stderr and, under `--json`, as `{"output": ...}` on stdout.
 fn report_output(folder: &str, json: bool, unwritten: bool, code: i32) -> i32 {
     let paths = crate::moss_paths::MossPaths::new(std::path::Path::new(folder));
-    let output = paths.current_generation_id().ok().filter(|_| !unwritten).map(|id| paths.generation_dir(&id));
+    let generation = paths.current_generation_id().ok().filter(|_| !unwritten);
+    let output = match generation.map(|id| crate::build::manifest::public_output::public_output(&paths, &id)).transpose() {
+        Ok(output) => output,
+        Err(e) => return report_failure(&e, json),
+    };
     match (output, json) {
         (Some(output), true) => {
             println!("{}", serde_json::json!({ "output": output }));

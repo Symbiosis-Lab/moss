@@ -25,6 +25,7 @@
 //! `alt text=cover` from being mis-parsed as `text=cover`.
 
 use crate::asset_snapshot::AssetSnapshot;
+use crate::ast::Embedded;
 use crate::content_graph::ContentGraph;
 use crate::path_ext::path_extension;
 use crate::media::{
@@ -97,14 +98,14 @@ pub enum EmitKind {
     /// [`crate::ast::dispatch_wikilink_embeds`]'s mid-paragraph path splice
     /// it straight into a paragraph's inline stream. Example: iframe
     /// renderer, or any non-image embed with no caption.
-    Html(String),
+    Html(Embedded),
     /// Final HTML wrapping the embed in a captioned `<figure>`
     /// ([`crate::render::placement::wrap_embed_with_caption`]) — block-level,
     /// never phrasing content. Distinct from [`EmitKind::Html`] so a
     /// mid-paragraph splice site can refuse it by type instead of sniffing
     /// the string for a leading `<figure`; the block-level (lone-paragraph)
     /// path treats it exactly like `Html`.
-    HtmlFigure(String),
+    HtmlFigure(Embedded),
     /// A standard markdown link string. Used for non-embed wikilinks
     /// (`[[file]]` rather than `![[file]]`).
     Link(String),
@@ -370,8 +371,13 @@ fn dispatch_embed_form(
             &pothole,
             assets,
         );
+        let label = match &pothole {
+            PotholeContent::Alias(text) => extract_placement_from_alias(text).1,
+            _ => String::new(),
+        };
+        let label = if label.is_empty() { full_url.clone() } else { label };
         return WikilinkEmit {
-            output: EmitKind::Html(html),
+            output: EmitKind::Html(Embedded { href: full_url, label, html }),
             outgoing_link: None,
             diagnostics: vec![],
         };
@@ -528,11 +534,17 @@ fn dispatch_embed_form(
                 // which shape the HTML below actually is — see `EmitKind`'s
                 // doc for why the two are kept distinct rather than both
                 // emitted as `Html`.
+                let href = reassemble_url(&SplitDestUrl { file: &url, ..*split });
                 let output = match caption {
-                    Some(ref c) => EmitKind::HtmlFigure(
-                        crate::render::placement::wrap_embed_with_caption(&html, &placement, c),
-                    ),
-                    None => EmitKind::Html(html),
+                    Some(label) => {
+                        let html = crate::render::placement::wrap_embed_with_caption(&html, &placement, &label);
+                        EmitKind::HtmlFigure(Embedded { href, label, html })
+                    }
+                    None => {
+                        let named = params.get("title").or_else(|| params.get("label"));
+                        let label = named.map_or_else(|| split.file.to_string(), |name| name.to_string());
+                        EmitKind::Html(Embedded { href, label, html })
+                    }
                 };
                 return WikilinkEmit {
                     output,

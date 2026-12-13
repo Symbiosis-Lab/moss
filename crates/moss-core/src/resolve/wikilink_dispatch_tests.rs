@@ -405,7 +405,7 @@ fn dispatch_video_extension_routes_to_synth() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<video"), "expected <video>, got: {}", s);
             assert!(s.contains(r#"src="/clip.mp4""#), "expected src=, got: {}", s);
             assert!(s.contains("moss-embed-video"), "expected class, got: {}", s);
@@ -426,7 +426,7 @@ fn a_pdf_reads_title_and_size_like_a_frame() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"aria-label="Annual report""#), "got: {}", s);
             assert!(s.contains(r#"style="--moss-embed-height:100vh""#), "got: {}", s);
         }
@@ -448,7 +448,7 @@ fn dispatch_pdf_extension_routes_to_synth() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<object"), "expected <object>, got: {}", s);
             assert!(
                 s.contains(r#"data="/report.pdf""#),
@@ -477,7 +477,7 @@ fn dispatch_audio_extension_routes_to_synth() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<audio"), "expected <audio>, got: {}", s);
             assert!(s.contains(r#"src="/song.mp3""#), "expected src=, got: {}", s);
             assert!(
@@ -502,7 +502,7 @@ fn dispatch_iframe_extension_routes_to_synth() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<iframe"), "expected <iframe>, got: {}", s);
             assert!(
                 s.contains(r#"src="/widget.html""#),
@@ -526,7 +526,7 @@ fn dispatch_model_extension_routes_to_synth() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(
                 s.contains("<model-viewer"),
                 "expected <model-viewer>, got: {}",
@@ -548,7 +548,7 @@ fn dispatch_local_iframe_window_height_is_a_style_property_not_an_attribute() {
     let graph = build_graph(&["widget.html"]);
     let emit = dispatch_wikilink_embed("widget.html", Some("Tides|100%x100vh"), true, &graph, "index.md", &empty_snapshot());
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#" style="--moss-embed-height:100vh""#), "got: {}", s);
             assert!(!s.contains(" height="), "got: {}", s);
         }
@@ -570,7 +570,7 @@ fn dispatch_local_iframe_title_and_size_split() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"title="Sign-up form""#), "got: {}", s);
             assert!(s.contains(r#"width="420px""#), "got: {}", s);
             assert!(s.contains(r#"--moss-embed-height:620px"#), "got: {}", s);
@@ -595,7 +595,7 @@ fn dispatch_iframe_alias_carries_title() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"title="Embedded Widget""#), "got: {}", s);
         }
         other => panic!("expected Html, got: {:?}", other),
@@ -616,7 +616,7 @@ fn dispatch_video_sizing_alias_propagates_dims() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"width="640px""#), "got: {}", s);
             assert!(s.contains(r#"height="360px""#), "got: {}", s);
         }
@@ -1043,7 +1043,7 @@ fn dispatch_embed(file: &str, alias: Option<&str>) -> EmitKind {
 /// a caption reaching it as `Html` would be spliced straight into a `<p>`.
 fn expect_figure(emit: EmitKind) -> String {
     match emit {
-        EmitKind::HtmlFigure(s) => s,
+        EmitKind::HtmlFigure(Embedded { html: s, .. }) => s,
         other => panic!("expected HtmlFigure (captioned embed), got {other:?}"),
     }
 }
@@ -1052,7 +1052,7 @@ fn expect_figure(emit: EmitKind) -> String {
 /// figure-wrapped) — the mirror check to [`expect_figure`].
 fn expect_bare(emit: EmitKind) -> String {
     match emit {
-        EmitKind::Html(s) => s,
+        EmitKind::Html(Embedded { html: s, .. }) => s,
         other => panic!("expected Html (uncaptioned embed), got {other:?}"),
     }
 }
@@ -1160,7 +1160,7 @@ fn dispatch_external_url_youtube_emits_html() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<iframe"), "got: {s}");
             assert!(s.contains("https://www.youtube-nocookie.com/embed/"), "got: {s}");
             assert!(s.contains(r#"data-provider="youtube""#), "got: {s}");
@@ -1186,7 +1186,7 @@ fn dispatch_external_url_generic_emits_html() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains("<iframe"), "got: {s}");
             assert!(s.contains(r#"src="https://example.com/embed""#), "got: {s}");
             assert!(
@@ -1211,7 +1211,7 @@ fn dispatch_external_url_http_also_works() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => assert!(s.contains("<iframe"), "got: {s}"),
+        EmitKind::Html(Embedded { html: s, .. }) => assert!(s.contains("<iframe"), "got: {s}"),
         other => panic!("expected Html, got: {other:?}"),
     }
 }
@@ -1228,7 +1228,7 @@ fn dispatch_external_url_with_width_pothole() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => assert!(s.contains(r#"data-width="wide""#), "got: {s}"),
+        EmitKind::Html(Embedded { html: s, .. }) => assert!(s.contains(r#"data-width="wide""#), "got: {s}"),
         other => panic!("expected Html, got: {other:?}"),
     }
 }
@@ -1249,7 +1249,7 @@ fn dispatch_video_loop_alias_emits_ambient_set() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(" autoplay"), "missing autoplay, got: {}", s);
             assert!(s.contains(" muted"), "missing muted, got: {}", s);
             assert!(s.contains(" loop"), "missing loop, got: {}", s);
@@ -1282,7 +1282,7 @@ fn dispatch_video_loop_alias_case_insensitive() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(
                 s.contains(" autoplay"),
                 "missing autoplay on LOOP alias, got: {}",
@@ -1312,7 +1312,7 @@ fn dispatch_video_size_and_loop_alias_propagates_all() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"width="640px""#), "missing width, got: {}", s);
             assert!(
                 s.contains(r#"height="360px""#),
@@ -1345,7 +1345,7 @@ fn dispatch_video_loop_first_then_size() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"width="640px""#), "missing width, got: {}", s);
             assert!(
                 s.contains(r#"height="360px""#),
@@ -1372,7 +1372,7 @@ fn dispatch_video_sizing_alias_still_works_without_loop() {
         &empty_snapshot(),
     );
     match emit.output {
-        EmitKind::Html(s) => {
+        EmitKind::Html(Embedded { html: s, .. }) => {
             assert!(s.contains(r#"width="640px""#), "missing width, got: {}", s);
             assert!(
                 !s.contains(" autoplay"),

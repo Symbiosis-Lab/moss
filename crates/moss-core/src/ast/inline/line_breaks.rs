@@ -49,6 +49,7 @@ fn in_inlines(inlines: &mut Vec<Inline>) {
             | Inline::LineBreak
             | Inline::FootnoteRef(_)
             | Inline::TaskMarker(_)
+            | Inline::Embed(_)
             | Inline::Other(_) => {}
         }
     }

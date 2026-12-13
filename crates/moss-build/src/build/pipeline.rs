@@ -1529,6 +1529,7 @@ fn build_inner(
         site_url_override,
         declared_redirects: cfg.as_ref().map(|c| c.declared_redirects()).unwrap_or_default(),
         ai: crate::build::feeds::robots::AiSettings::from_config(cfg.as_ref()),
+        markdown_copies: crate::build::feeds::robots::AiSettings::publishes_markdown(cfg.as_ref()),
         identity: crate::config::site_identity::SiteIdentity::from_config(cfg.as_ref(), &[enabled_plugins.as_slice(), untrusted.as_slice()].concat(), root.path()),
         // One switch: the per-site Services-tab toggle, absent key = off
         // (graduated out of `experimental.preview_features` 2026-08-31).
@@ -1807,6 +1808,7 @@ fn build_inner(
     }
 
     crate::build::phase::record_value("served_staging", usize::from(publishable));
+    let stale_keys: std::collections::HashSet<String> = stale_html.iter().map(|(key, _)| key.clone()).collect();
     if has_output_changes {
         let stale_html = crate::build::lifecycle::StaleHtml::licence(sweep_permit.as_ref(), publishable, Path::new(folder_path), stale_html);
         remove_stale_html(&stage_dir, &stale_html, pending.blocking_keys());
@@ -1824,7 +1826,7 @@ fn build_inner(
         pending.note_shown();
         // A key the show names must already be bytes in staging: one registered
         // before it is written would be named early here and never by the tail.
-        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, seq)
+        refresh.announce(&content_hashes_for_watch, &previous_hashes, |key| pending.is_registered(key) && { debug_assert!(stage_dir.join(key).exists(), "the show names {key}, which is not in staging yet"); true }, super::watch::still_served(&stage_dir, &stale_keys), seq)
     });
     log::debug!(target: "timing", "[build] staging: switch_to_stage: {:?}", build_start.elapsed());
 

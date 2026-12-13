@@ -185,8 +185,8 @@ fn the_first_build_after_an_older_moss_names_the_folder_migrate_then_links() {
     assert!(!first.contains("no longer link"), "a folder never built before is not told");
 
     // The profile sits beside the build's output, wherever the folder's store is.
-    let current = first.lines().find_map(|l| l.split("Site generated at ").nth(1)).expect("the build names its output");
-    let profile = Path::new(current.trim()).parent().unwrap().join("profile.jsonl");
+    let output = first.lines().find_map(|l| l.strip_prefix("Output: ")).expect("the build names its output");
+    let profile = Path::new(output.trim()).ancestors().nth(2).unwrap().join("profile.jsonl");
     let mut records = std::fs::read_to_string(&profile).unwrap();
     records.push_str("{\"kind\":\"build\",\"moss_version\":\"0.15.29\"}\n");
     std::fs::write(&profile, records).unwrap();

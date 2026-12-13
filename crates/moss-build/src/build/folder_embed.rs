@@ -42,10 +42,12 @@ mod empty_section_note;
 mod generated;
 mod nav_note;
 mod repeat_note;
+mod shown;
 pub(crate) mod stream;
 pub(crate) use generated::generated_folder_listing;
 pub(crate) use nav_note::note_home_map_of_nav_root;
 pub(crate) use stream::is_stream_host;
+pub(crate) use shown::{marker_body, own_listing_from, own_listing_marker, pages_shown, PagesShown};
 pub(crate) use repeat_note::{note_repeated_child_listing, ListingCounts, ListingHost};
 use maps::place_map_with_placement;
 
@@ -1081,15 +1083,12 @@ fn render_one(
     let ordinal = run.ordinal.replace(run.ordinal.get() + 1);
     // Prefer the marker's `from=` (the original markdown source); the
     // page-level `from_md_path` is a safe fallback when older markers omit it.
-    let from = if parsed.from.is_empty() {
-        from_md_path
-    } else {
-        parsed.from
-    };
-    match parsed.style.as_deref() {
-        Some("levels") => return Ok(maps::render_levels(parsed, all_docs)),
-        Some("map") if !parsed.path.ends_with('/') => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
-        Some("map") => if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
+    let from = if parsed.from.is_empty() { from_md_path } else { parsed.from };
+    let drawn_as = shown::Drawn::of(parsed);
+    match drawn_as {
+        shown::Drawn::Levels => return Ok(maps::render_levels(parsed, all_docs)),
+        shown::Drawn::Map if !parsed.path.ends_with('/') => return Ok(maps::render(parsed, ordinal, all_docs, place_maps, now)),
+        shown::Drawn::Map => if let Some(html) = place_maps.and_then(|maps| maps::render_place_root(parsed, ordinal, from, all_docs, maps)) {
             return Ok(html);
         },
         _ => {}
@@ -1102,9 +1101,9 @@ fn render_one(
     members::warn_unknown_where_fields(from, &parsed.path, &parsed.wheres, all_docs);
     // A count is text in the sentence that holds it: the number of pages the
     // listing keeps, before `limit` and `repeat:none`, which only shape a drawing.
-    match parsed.style.as_deref() {
-        Some("count") => return Ok(folder_docs.len().to_string()),
-        Some("bars") => return bars::draw(parsed, from, target_doc, &folder_docs, all_docs, project, run.terms, site_lang, now),
+    match drawn_as {
+        shown::Drawn::Count => return Ok(folder_docs.len().to_string()),
+        shown::Drawn::Bars => return bars::draw(parsed, from, target_doc, &folder_docs, all_docs, project, run.terms, site_lang, now),
         _ => {}
     }
     let folder_docs = if parsed.skip_repeats { host.not_yet_drawn(folder_docs) } else { folder_docs };
@@ -1117,7 +1116,7 @@ fn render_one(
         return Ok(String::new());
     }
 
-    if parsed.style.as_deref() == Some("map") {
+    if drawn_as == shown::Drawn::Map {
         if let Some(map) = place_maps.filter(|map| map.is_place_key(&folder_id_slug)) {
             // A `style:map` embed is a listing card — always `route: false`,
             // same as any other aggregate/listing surface (rule: listing

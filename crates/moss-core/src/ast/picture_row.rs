@@ -293,7 +293,7 @@ fn line_breaks_in(inline: &Inline) -> usize {
         Inline::Text(s) => s.matches('\n').count(),
         Inline::Emphasis(c) | Inline::Strong(c) | Inline::Strikethrough(c) | Inline::Mark(c) => c.iter().map(line_breaks_in).sum(),
         Inline::Link { children, .. } => children.iter().map(line_breaks_in).sum(),
-        Inline::Image { .. } | Inline::Code(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Other(_) => 0,
+        Inline::Image { .. } | Inline::Code(_) | Inline::FootnoteRef(_) | Inline::TaskMarker(_) | Inline::Embed(_) | Inline::Other(_) => 0,
     }
 }
 

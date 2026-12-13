@@ -78,7 +78,8 @@ fn a_deploy_hook_reads_a_copy_of_exactly_the_published_files_that_is_gone_afterw
         report["listed"].as_array().unwrap().iter().map(|v| format!("./{}", v.as_str().unwrap())).collect();
     listed.sort();
     let seen = text("seen");
-    let found: Vec<&str> = seen.lines().filter(|l| l.starts_with("./")).collect();
+    let mut found: Vec<&str> = seen.lines().filter(|l| l.starts_with("./")).collect();
+    found.sort();
     assert_eq!(found, listed, "{report}");
     assert!(found.contains(&"./index.html") && !found.iter().any(|f| f.contains("wip")), "{report}");
     let generation: Vec<String> = walk(&MossPaths::new(&root).current_ptr());

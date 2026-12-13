@@ -1,5 +1,5 @@
 //! The site's derived files that no page on screen reads: the feeds,
-//! `llms.txt` and `sitemap.xml`, and the copies a redirect keeps of them at a
+//! `llms.txt`, `sitemap.xml` and the pages' markdown copies, and the copies a redirect keeps of them at a
 //! former address. The render declares them and promises them to the
 //! manifest; a background worker writes them after the preview paints. Both
 //! read the one declaration, so a file the worker stops writing leaves a
@@ -25,17 +25,27 @@ enum Kind {
     JsonFeed,
     Llms,
     Sitemap,
+    NoJekyll,
 }
 
 impl Kind {
+    const ALL: [Kind; 5] = [Kind::Rss, Kind::JsonFeed, Kind::Llms, Kind::Sitemap, Kind::NoJekyll];
+
     fn path(self) -> ServedPath {
         match self {
             Kind::Rss => ServedPath::for_rss("").expect("the root feed path is valid"),
             Kind::JsonFeed => ServedPath::for_json_feed(),
             Kind::Llms => ServedPath::for_llms_txt(),
             Kind::Sitemap => ServedPath::for_sitemap(),
+            Kind::NoJekyll => ServedPath::for_nojekyll(),
         }
     }
+}
+
+/// Whether no page loads the output at `key`: a markdown file or a declared
+/// kind.
+pub(crate) fn no_page_loads(key: &str) -> bool {
+    key.ends_with(".md") || Kind::ALL.iter().any(|k| k.path().as_str() == key)
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +53,8 @@ pub(crate) struct SiteFiles {
     kinds: Vec<Kind>,
     /// `(former address, the declared file it copies)`.
     copies: Vec<(ServedPath, String)>,
+    /// The pages with a markdown copy, and the copies kept at a former address.
+    markdown: Vec<(ServedPath, String)>,
     site_url: String,
     site_lang: crate::i18n::Language,
     dir_overrides: HashMap<String, String>,
@@ -67,6 +79,7 @@ impl SiteFiles {
         Self {
             kinds: Vec::new(),
             copies: Vec::new(),
+            markdown: Vec::new(),
             font_slices: Vec::new(),
             site_url: site_url.to_string(),
             site_lang,
@@ -99,6 +112,16 @@ impl SiteFiles {
         self.declare(&[Kind::Llms]);
     }
 
+    /// A markdown copy of every page that `markdown::copy::settle` left one.
+    /// GitHub Pages would run Jekyll over them, so it is told not to.
+    pub(crate) fn markdown_copies(&mut self, documents: &[ParsedDocument]) {
+        let pages = documents.iter().filter(|d| d.markdown_copy.is_some());
+        self.markdown = pages.filter_map(|d| Some((ServedPath::for_markdown_copy(&d.url_path)?, d.url_path.clone()))).collect();
+        if !self.markdown.is_empty() {
+            self.declare(&[Kind::NoJekyll]);
+        }
+    }
+
     /// Declared before the redirect table, which keeps copies only of what is
     /// declared; its pages are known only after the table ([`Self::list_in_sitemap`]).
     pub(crate) fn sitemap(&mut self) {
@@ -112,7 +135,8 @@ impl SiteFiles {
     /// The addresses of the declared files, for the redirect table, which
     /// counts them as served before they are written.
     pub(crate) fn addresses(&self) -> impl Iterator<Item = String> + '_ {
-        self.kinds.iter().map(|k| k.path().as_str().to_string()).chain(self.font_slices.iter().map(|s| s.path.as_str().to_string()))
+        let pages = self.markdown.iter().map(|(path, _)| path.as_str().to_string());
+        self.kinds.iter().map(|k| k.path().as_str().to_string()).chain(pages).chain(self.font_slices.iter().map(|s| s.path.as_str().to_string()))
     }
 
     pub(crate) fn theme_font_slices(&mut self, jobs: Vec<crate::build::emit::font_slices::SliceJob>) {
@@ -123,18 +147,20 @@ impl SiteFiles {
     pub(crate) fn keep_copy(&mut self, from: ServedPath, to: &str) {
         if self.kinds.iter().any(|k| k.path().as_str() == to) {
             self.copies.push((from, to.to_string()));
+        } else if let Some(page) = self.markdown.iter().find(|(path, _)| path.as_str() == to).map(|(_, page)| page.clone()) {
+            self.markdown.push((from, page));
         }
     }
 
     /// Every file the worker writes, which the render promises to the manifest.
     pub(crate) fn promise(&self, pending: &mut PendingManifest) {
         let slices = self.font_slices.iter().map(|s| s.path.clone());
-        for path in self.kinds.iter().map(|k| k.path()).chain(self.copies.iter().map(|(from, _)| from.clone())).chain(slices) {
+        for path in self.kinds.iter().map(|k| k.path()).chain(self.copies.iter().map(|(from, _)| from.clone())).chain(self.markdown.iter().map(|(path, _)| path.clone())).chain(slices) {
             pending.promise(&path);
         }
     }
 
-    /// The bytes of every declared file and copy, in memory.
+    /// The bytes of every declared file and copy, in memory. The markdown copies are not among them: [`Self::each_markdown`].
     fn render(&self, documents: &[ParsedDocument]) -> Vec<(ServedPath, Vec<u8>)> {
         let home = documents.iter().find(|d| d.url_path == "index.html");
         let site_title = home.map(|d| d.title.as_str()).unwrap_or(crate::i18n::t(self.site_lang, "site"));
@@ -162,6 +188,7 @@ impl SiteFiles {
                     &crate::build::feeds::sitemap::entries_for_pages(&self.sitemap_pages, documents),
                     url,
                 ),
+                Kind::NoJekyll => "Served as built, without Jekyll.\n".to_string(),
             };
             out.push((kind.path(), bytes.into_bytes()));
         }
@@ -182,6 +209,21 @@ impl SiteFiles {
         out
     }
 
+    /// Every markdown copy, made and handed to `write` one at a time.
+    fn each_markdown<E>(&self, documents: &[ParsedDocument], mut write: impl FnMut(ServedPath, Vec<u8>) -> Result<(), E>) -> Result<(), E> {
+        if self.markdown.is_empty() {
+            return Ok(());
+        }
+        let site = crate::build::site_url::SiteUrl::parse(&self.site_url).ok().filter(|u| u.is_deployed()).map(|_| self.site_url.as_str());
+        let copies = crate::build::markdown::copy::Copies::of(documents, site, &self.dir_overrides);
+        for (at, page) in &self.markdown {
+            if let Some(text) = copies.text(page, at) {
+                write(at.clone(), text.into_bytes())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Write every file now, for a caller with no background phase.
     pub(crate) fn write_now(
         &self,
@@ -189,12 +231,15 @@ impl SiteFiles {
         output_dir: &Path,
         pending: &mut PendingManifest,
     ) -> Result<(), String> {
-        for (path, bytes) in self.render(documents) {
+        let mut emit = |path: ServedPath, bytes: Vec<u8>| {
             crate::build::context::BuildContext::for_render(output_dir, pending)
                 .emit_held(&path, bytes, HashBucket::Files)
-                .map_err(|e| format!("Failed to emit {}: {}", path.as_str(), e))?;
+                .map_err(|e| format!("Failed to emit {}: {}", path.as_str(), e))
+        };
+        for (path, bytes) in self.render(documents) {
+            emit(path, bytes)?;
         }
-        Ok(())
+        self.each_markdown(documents, emit)
     }
 
     /// What the worker needs, taken at dispatch; `None` when nothing is declared.
@@ -204,7 +249,7 @@ impl SiteFiles {
         output: &Path,
         session: Option<Arc<FolderSession>>,
     ) -> Option<AfterPaint> {
-        (!self.kinds.is_empty() || !self.font_slices.is_empty()).then(|| AfterPaint {
+        (!self.kinds.is_empty() || !self.markdown.is_empty() || !self.font_slices.is_empty()).then(|| AfterPaint {
             files: self,
             documents: documents.clone(),
             output: output.to_path_buf(),
@@ -261,13 +306,16 @@ impl AfterPaint {
                 .blocking_send(EmitMessage::Superseded)
                 .map_err(|_| BuildError::Worker("site files coordinator closed".into()));
         }
-        for (path, bytes) in files {
+        let write = |path: ServedPath, bytes: Vec<u8>| {
             crate::build::io_utils::write_output_if_changed(&path.to_disk(&self.output), &bytes)
                 .map_err(|e| BuildError::Worker(format!("Failed to write {}: {e}", path.as_str())))?;
             tx.blocking_send(EmitMessage::Held { path, bytes, bucket: HashBucket::Files })
-                .map_err(|_| BuildError::Worker("site files coordinator closed".into()))?;
+                .map_err(|_| BuildError::Worker("site files coordinator closed".into()))
+        };
+        for (path, bytes) in files {
+            write(path, bytes)?;
         }
-        Ok(())
+        self.files.each_markdown(&self.documents, write)
     }
 }
 

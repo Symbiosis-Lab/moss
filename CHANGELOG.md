@@ -28,6 +28,7 @@ All notable changes to moss will be documented here.
 - For theme authors: the floating nav island is gone, and with it `.moss-nav-island`, `-bar`, `-trail`, `-current`, `-more` and `-actions`, its `data-shown`, `data-header`, `data-ruler` and `levels` menu values, and the `--moss-nav-island-*` properties (`--moss-nav-island-controls` and `-controls-guess` are now `--moss-nav-controls` and `--moss-nav-controls-guess`). Style `header` and `.main-nav`, which become the returning row; `header[data-row]` marks it. The contents button, its panel and the reading line keep their `moss-nav-island-` names. The build warns about a theme rule that names a removed one.
 - A page can be for some readers only: `access: everyone`, `subscribers` or the name of a list of email addresses you keep in `.moss/lists/<name>.csv` (an `email` column; the file is never published). Someone not on the list sees the page's public part and a sign-in box, and a form on such a page can be sent only by the people it admits. `members:` still works as before.
 - A domain bought through moss asks, in its Domain row, for the email confirmation the registrar needs, with the date the domain would pause and a Send again link, until the buyer confirms.
+- Each listed page is also published as plain markdown, `index.md` beside its `index.html` and named in the page's head, so a markdown browser can show your text. On by default when the site allows search engines and AI answers; `markdown = false` under `[site]` turns it off. Drafts, unlisted pages and pages out of search have no copy, and a members-only page's copy holds its public part alone.
 
 ### Changed
 
@@ -99,6 +100,9 @@ All notable changes to moss will be documented here.
 - A description cut from a page's text no longer stops at "Rev." before a name, as it already ran on past "Dr." and "Prof.".
 - A scrolling row with more cards than fit (`:::grid 3 {scroll}`) inside a narrow box on a wide screen, such as one half of a two-column grid, shows one card and a slice of the next, as on a phone, where it squeezed every card into the box and broke words mid-word. Rows 28rem wide and wider are unchanged.
 - Settings → Channels no longer shows the previous folder's channels when you open another folder while the first one's plugin list is still loading.
+- The folder `moss build` names holds only what every visitor may read, so it can be put on any host: members-only versions, letters to subscribers and drafts stay out of it. A site with none of these gets the same folder as before. If you uploaded a build by hand from a site with members-only pages, delete the folders `_gated` and `.moss-email` at the top of your site on your host. A script that copies a build folder by a path of its own should read `output` from `moss build --json`. Sites on mosspub.com are not affected.
+- A site with `[site] archival = true` no longer publishes drafts, the welcome letter, private comments (`%%…%%` and `{>>…<<}`) and text marked as deleted (`{--…--}`) in its source copy (`_moss/source/`). If your site has this setting and had any of these, publish it again.
+- `moss publish --prebuilt` given a folder that `moss build` made no longer puts the site's drafts online. If you published one this way, publish the site again without `--prebuilt`.
 
 ## [0.15.34] - 2026-12-08
 

@@ -30,7 +30,7 @@ Builds the site, serves it and rebuilds on every change, on port 8080, or the ne
 
 ## Diffing a build before and after a change
 
-Every sealed build lands in its own generation directory, and by default the newest 3 are kept (`[build].keep_generations`, floor 2), not only the latest. Note the `output` that `moss build <folder> --json` names, rebuild, and diff it against the new `output`; the old generation is still on disk, so nothing needs copying aside first. On APFS and other copy-on-write file systems a kept generation shares its files with the others, so `du` counts each generation at full size while the disk barely changes; measure with `df` before and after a build, never by deleting generations by hand.
+Every sealed build lands in its own generation directory, and by default the newest 3 are kept (`[build].keep_generations`, floor 2), not only the latest. Note the `output` that `moss build <folder> --json` names, rebuild, and diff it against the new `output`; the old generation is still on disk, so nothing needs copying aside first (a site with drafts or members-only pages is the exception: its `output` is a copy without them, which the next build replaces). On APFS and other copy-on-write file systems a kept generation shares its files with the others, so `du` counts each generation at full size while the disk barely changes; measure with `df` before and after a build, never by deleting generations by hand.
 
 ## Verify a preview before handing it off
 

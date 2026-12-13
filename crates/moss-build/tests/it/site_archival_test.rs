@@ -183,3 +183,40 @@ fn the_edition_id_follows_the_source_not_the_clock() {
     site.rebuild();
     assert_ne!(id_of(&site), first, "a changed source is a new edition");
 }
+
+#[test]
+fn the_source_copy_holds_no_draft_and_no_letter() {
+    let site = Site::with_config("archival = true\n", FILES);
+    site.write("essays/entwu\u{308}rfe.md", "---\ntitle: Plan\ndraft: true\nwhisper: yes\n---\n\ngranite-sentinel\n");
+    site.write("welcome-email.md", "---\nsubject: Hello\n---\n\nmarble-sentinel\n");
+    site.write("de/welcome-email.md", "---\nsubject: Hallo\n---\n\nmarble-sentinel\n");
+    // Published until now: turning a page into a draft takes its source away too.
+    site.write("essays/slow-web.md", "---\ntitle: The Slow Web\ndraft: true\n---\n\ngranite-sentinel\n");
+    site.rebuild();
+
+    let source = site.output("_moss/source");
+    assert_eq!(files_under(&source), ["README.md", "data/plants.csv", "de/index.md", "index.md"]);
+    let readme = fs::read_to_string(source.join("README.md")).unwrap();
+    for private in ["slow-web", "welcome-email", "whisper", "subject", "draft"] {
+        assert!(!readme.contains(private), "{private}: {readme}");
+    }
+}
+
+#[test]
+fn the_source_copy_holds_no_private_comment_and_no_deleted_text() {
+    let site = Site::with_config("archival = true\n", FILES);
+    let before = "---\ntitle: The Slow Web\nnote: \"%%kept%%\"\n---\n\nOpen %%granite-sentinel%% words{>>marble-sentinel<<}{--basalt-sentinel--}.\n\n%%\nquartz-sentinel\n%%\n\n`%%code%%`\n";
+    site.write("essays/slow-web.md", before);
+    site.rebuild();
+
+    for file in files_under(&site.output("")) {
+        let bytes = fs::read(site.output(&file)).unwrap();
+        for word in ["granite", "marble", "basalt", "quartz"] {
+            let word = format!("{word}-sentinel");
+            assert!(!bytes.windows(word.len()).any(|w| w == word.as_bytes()), "{word} in {file}");
+        }
+    }
+    let copy = fs::read_to_string(site.output("_moss/source/essays/slow-web.md")).unwrap();
+    assert!(copy.starts_with("---\ntitle: The Slow Web\nnote: \"%%kept%%\"\n---\n\nOpen  words.\n"), "{copy}");
+    assert!(copy.contains("`%%code%%`"), "{copy}");
+}

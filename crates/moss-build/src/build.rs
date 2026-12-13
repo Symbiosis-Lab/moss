@@ -1615,7 +1615,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 fn generated_message(config: &PipelineConfig, port: Option<u16>) -> String {
     use crate::ops::serve::ownership::{generated_line, preview_ready_line};
     let paths = crate::moss_paths::MossPaths::new(config.source());
-    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.current_ptr(), &paths.staging_dir(), port.is_some());
+    let generated = generated_line(config.root.name_opt().unwrap_or("unnamed-site"), &paths.staging_dir(), port.is_some());
     match port {
         Some(port) => format!("{generated}\n{}", preview_ready_line(&format!("http://localhost:{port}"))),
         None => generated,

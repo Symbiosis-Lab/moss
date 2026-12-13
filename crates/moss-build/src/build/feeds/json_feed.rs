@@ -57,7 +57,7 @@ fn item(article: &ParsedDocument, url: &str, content_html: &str, site_url: &str,
 
 /// A page's cover is a path from the site's root (or a full address), never
 /// from the page, so it is not resolved against the item's URL.
-fn cover_url(cover: &str, site_url: &str, dir_overrides: &HashMap<String, String>) -> String {
+pub(crate) fn cover_url(cover: &str, site_url: &str, dir_overrides: &HashMap<String, String>) -> String {
     if cover.starts_with("http://") || cover.starts_with("https://") {
         return cover.to_string();
     }

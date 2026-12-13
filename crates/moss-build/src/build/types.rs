@@ -748,6 +748,11 @@ pub struct ParsedDocument {
     #[serde(skip)]
     #[specta(skip)]
     pub title_block: Option<String>,
+    /// The text of the page's markdown copy. After `markdown::copy::settle` it
+    /// is set on exactly the pages that have one.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     /// A members page parsed from its whole source. Every other field holds
     /// the public part only; this is read by the members-only render alone
     /// and is never serialized.
@@ -893,6 +898,7 @@ impl ParsedDocument {
         ParsedDocument {
             members_full: None,
             members_gate: None,
+            markdown_copy: None,
             content: full.content.clone(),
             html_content: full.html_content.clone(),
             body_plan: full.body_plan.clone(),
@@ -967,6 +973,19 @@ impl ParsedDocument {
     /// `noindex`/share-card gating (use `is_indexable` / `is_public_page`).
     pub fn is_listable(&self) -> bool {
         self.is_listable_in("")
+    }
+
+    /// Named outside the site ([`Self::is_named_outside`]), and not a link out
+    /// to another site (`external_url`): its home is here.
+    pub fn is_home_here(&self) -> bool {
+        self.is_named_outside() && crate::build::scan::page_map::external_url(&self.raw_frontmatter).is_none()
+    }
+
+    /// Whether moss draws this page itself, at its own address: home here,
+    /// and not shadowed by a file of the folder that owns that address
+    /// (`owned_by_files`).
+    pub fn is_drawn_by_moss(&self, owned_by_files: &std::collections::HashSet<String>) -> bool {
+        self.is_home_here() && !owned_by_files.contains(&self.url_path)
     }
 
     /// The source path with `/` separators, which every comparison and split

@@ -57,4 +57,7 @@ fn a_deploy_plugin_is_handed_forward_slash_paths_without_a_nested_draft() {
     assert!(listed.iter().all(|f| !f.contains('\\')), "{listed:?}");
     assert!(listed.iter().any(|f| f.starts_with("notes/visible")), "{listed:?}");
     assert!(!listed.iter().any(|f| f.contains("plans")), "the draft is withheld: {listed:?}");
+    // A host that runs Jekyll on a branch would turn the copies into pages without it.
+    assert!(listed.iter().any(|f| f == ".nojekyll"), "{listed:?}");
+    assert!(listed.iter().any(|f| f == "notes/visible/index.md"), "the page's copy is sent: {listed:?}");
 }

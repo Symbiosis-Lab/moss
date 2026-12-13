@@ -89,6 +89,13 @@ const DERIVED: [&str; 8] = [
     "manifest.webmanifest",
 ];
 
+/// A page's markdown copy, registered with `emit_held` like the files above. It is
+/// not in [`DERIVED`] because there is one per page: [`derived_moved`] calibrates the
+/// files a site has once.
+fn is_markdown_copy(key: &str) -> bool {
+    key.ends_with(".md")
+}
+
 /// Whether an entry with no CAS object id is safe to ship from the stage by design.
 ///
 /// The edit-independent half of the guard: a fingerprint-only producer that the
@@ -109,6 +116,8 @@ fn ships_from_stage_by_design(key: &str) -> bool {
     (key.starts_with("_moss/") && content_named)
         // Config-derived (site URL, `ai_policy`, `[members]`): moves only on a config edit.
         || key == "robots.txt"
+        // The same line on every site.
+        || key == ".nojekyll"
         || key == crate::build::emit::members::MEMBERS_PATH
         || (key.starts_with("qr/") && key.ends_with(".svg"))
         // Moves only when the favicon source does; the root .ico is packed from those PNGs.
@@ -462,7 +471,7 @@ fn assert_every_stage_shipped_entry_is_classified(sealed: &SealedManifest) {
         .filter(|(_, entry)| crate::types::content::parse_entry(entry).0 == crate::types::content::MODE_FILE)
         .map(|(key, _)| key)
         .filter(|key| sealed.staged_oid(key).is_none())
-        .filter(|key| !DERIVED.contains(&key.as_str()) && !ships_from_stage_by_design(key))
+        .filter(|key| !DERIVED.contains(&key.as_str()) && !is_markdown_copy(key) && !ships_from_stage_by_design(key))
         .collect();
     assert!(
         unclassified.is_empty(),
@@ -512,7 +521,7 @@ async fn real_overlap_ships_every_generation_file_under_its_own_manifest_hash() 
 
     // The edit changed every class, so a class absent from `diverging` below is
     // protected, not untouched.
-    for probe in ["posts/a/index.html", "extra/index.html", "assets/data.txt", "images/pic.png", "images/pic.webp"] {
+    for probe in ["posts/a/index.html", "posts/a/index.md", "extra/index.html", "assets/data.txt", "images/pic.png", "images/pic.webp"] {
         assert!(o.drift.contains(probe), "the edit must change {probe}, or its absence below proves nothing: {:?}", o.drift);
     }
     // ...and every derived file, or one of them would quietly stop being tested.

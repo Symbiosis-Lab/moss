@@ -232,9 +232,18 @@ pub fn publish_named(name: &str, payload: serde_json::Value) {
     }
 }
 
+/// A tab reloads for any change to a page or what a page loads, so a change
+/// naming only files no page loads (a seal tail's feeds and markdown copies)
+/// would reload it a second time for one edit.
+fn wakes_a_tab(changed: &crate::types::events::FileChangeEvent) -> bool {
+    let none = |keys: Option<usize>| keys.unwrap_or(0) == 0;
+    let quiet = changed.changed_output_files.as_ref().is_some_and(|keys| !keys.is_empty() && keys.iter().all(|key| crate::build::feeds::site_files::no_page_loads(key)));
+    !(quiet && none(changed.deleted_paths.as_ref().map(Vec::len)) && none(changed.moved_output_paths.as_ref().map(Vec::len)))
+}
+
 /// Publish a `MossEvent` on the same channel name the Tauri bus uses.
 pub fn publish(event: &MossEvent) {
-    if matches!(event, MossEvent::FileChanged(_)) {
+    if matches!(event, MossEvent::FileChanged(changed) if wakes_a_tab(changed)) {
         reloads().send_replace(());
     }
     match serde_json::to_value(event) {
@@ -604,17 +613,10 @@ mod promoted_line_tests {
     use std::path::Path;
 
     #[test]
-    fn a_served_build_does_not_claim_current_was_written() {
-        let line = generated_line("s", Path::new("/s/.moss/build.nosync/current"), Path::new("/s/.moss/build.nosync/staging"), true);
-        assert!(line.contains("serves /s/.moss/build.nosync/staging"), "{line}");
-        assert!(line.contains("current follows after 20 s without edits"), "{line}");
-        assert!(!line.contains("generated at"), "{line}");
-    }
-
-    #[test]
-    fn a_one_shot_build_names_current() {
-        let line = generated_line("s", Path::new("/s/current"), Path::new("/s/staging"), false);
-        assert_eq!(line, "📁 's': Site generated at /s/current");
+    fn a_finished_build_names_no_folder_but_the_one_the_preview_serves() {
+        let staging = Path::new("/s/build/staging");
+        assert_eq!(generated_line("s", staging, true), "📁 's': Site built; the preview serves /s/build/staging.");
+        assert_eq!(generated_line("s", staging, false), "📁 's': Site generated");
     }
 
     #[test]

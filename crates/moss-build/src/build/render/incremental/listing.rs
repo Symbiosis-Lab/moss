@@ -285,6 +285,8 @@ fn project_child(
     stripped.uid = None;
     // The text count is read only by the page's own article header.
     stripped.article_text_count = 0;
+    // The page's own body as markdown: body-derived, and no card renders it.
+    stripped.markdown_copy = None;
 
     // The card's own facts, so the digest moves when the card does: a page
     // added two levels down re-renders every host of this card.

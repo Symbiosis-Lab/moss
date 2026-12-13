@@ -592,6 +592,13 @@ impl MossPaths {
         self.generations_dir().join(gen_id)
     }
 
+    /// `build_dir()/output/` — the folder `moss build` names when the generation
+    /// holds files no other host may serve: a copy without them
+    /// ([`crate::build::manifest::public_output`]).
+    pub fn public_output_dir(&self) -> PathBuf {
+        self.build_dir().join("output")
+    }
+
     /// The canonical directory of generation `gen_id`, or `None` unless the id
     /// has the form the build mints (16 hex digits) and the directory exists
     /// directly under [`generations_dir`](Self::generations_dir) once links
