@@ -755,8 +755,7 @@ async function inWindow(page, fn, arg) {
   }
 }
 
-const windowPath = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes(WINDOW_SCENE)
-  && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+const windowPath = (locale) => livePath(WINDOW_SCENE, locale);
 
 // The window's state as a reader sees it: what the editor holds, what the preview's page shows.
 const windowState = (page) => inWindow(page, ({ el, shell, editor, host, hostDoc, pane, editorText, paneText }) => {
@@ -1271,8 +1270,7 @@ const WINDOW_TESTS = {
   async 'editor-insert-menu'(browser, engine) {
     const catalog = readFileSync(new URL('../packages/moss-ui/src/ui/editor/cm-shortcode-catalog.ts', import.meta.url), 'utf8');
     const gridLabel = (locale) => catalog.slice(catalog.indexOf(locale === 'en' ? 'en: {' : `'${locale}': {`)).match(/'slash\.grid\.label': '([^']+)'/)[1];
-    const pageOf = (locale) => DEMO_PAGES.find(({ path, markers }) => markers.includes('insert-block')
-      && (locale === 'en' ? !/^\/zh-/.test(path) : path.startsWith(`/${locale}/`)))?.path;
+    const pageOf = (locale) => livePath('insert-block', locale);
     for (const locale of ['en', 'zh-hans']) {
       const path = pageOf(locale);
       assert(path, `[${engine}] no ${locale} page carries the insert-block demo`);
@@ -1325,7 +1323,7 @@ const WINDOW_TESTS = {
   async 'window-plugins-gate'(browser, engine) {
     const SCENE = 'settings-preview-features';
     for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      const path = livePath(SCENE, locale);
       assert(path, `[${engine}] no ${locale} page links ${SCENE}`);
       const page = await openPage(browser, { width, height: 900 }, { colorScheme });
       try {
@@ -1384,7 +1382,7 @@ const COMPOSER_TESTS = {
     const { text } = (await sceneData(COMPOSER_SCENE)).steps[0].write;
     for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
       const at = `[${engine}] ${locale} ${width} ${colorScheme}`;
-      const path = DEMO_PAGES.find(({ path: p, markers }) => markers.includes(COMPOSER_SCENE) && (locale === 'en' ? !/\/zh-han[st]\//.test(p) : p.includes(`/${locale}/`)))?.path;
+      const path = livePath(COMPOSER_SCENE, locale);
       assert(path, `${at}: no built page carries the ${COMPOSER_SCENE} scene`);
       const page = await openPage(browser, { width, height: 900 }, { colorScheme });
       try {
@@ -1456,7 +1454,9 @@ async function eachLive(browser, engine, tag, scene, reader, { slug, locales = L
     const page = await openPage(browser, { width, height: 900 });
     try {
       await page.goto(new URL(path, base).href, { waitUntil: 'load' });
-      await page.waitForSelector(`${tag} iframe`, { timeout: 15000 });
+      await page.waitForSelector(`${tag} iframe`, { state: 'attached', timeout: 15000 });
+      await page.locator(tag).scrollIntoViewIfNeeded();
+      await page.waitForSelector(`${tag} iframe`, { state: 'visible', timeout: 15000 });
       await page.evaluate(async (want) => {
         for (let guard = 0; document.documentElement.dataset.theme !== want && guard < 3; guard++) window.toggleTheme();
       }, theme);
@@ -1464,7 +1464,7 @@ async function eachLive(browser, engine, tag, scene, reader, { slug, locales = L
       await page.waitForFunction((t) => document.querySelector(`${t} iframe`)?.contentDocument?.documentElement?.dataset.ready === '1', tag, { timeout: 20000 });
       const was = await before?.(page, page.frameLocator(`${tag} iframe`));
       await page.locator(`moss-demo-marker[name="${scene}"] button`).click();
-      await page.waitForFunction((t) => document.querySelector(t).phase === 'done', tag, { timeout: await paceBoundMs(scene) });
+      await page.waitForFunction(([t, name]) => { const el = document.querySelector(t); return el.phase === 'done' && el.load?.name === name; }, [tag, scene], { timeout: await paceBoundMs(scene) });
       const box = await page.evaluate(([t, want]) => {
         const el = document.querySelector(t);
         const r = el.getBoundingClientRect();
