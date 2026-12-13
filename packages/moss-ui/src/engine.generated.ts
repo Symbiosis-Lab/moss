@@ -727,7 +727,7 @@ line: number | null }
  */
 export type EditorBootstrap = { 
 /**
- * Composed content schema (builtin + plugin fields) — same source as `get_schema`.
+ * Composed content schema (builtin + plugin fields) — same source as `validate_content`.
  */
 schema: ContentSchema; 
 /**
