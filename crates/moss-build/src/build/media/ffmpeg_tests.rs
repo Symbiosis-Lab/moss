@@ -826,18 +826,19 @@ fn to_params_carries_the_ladder_so_editing_a_rung_invalidates_the_cache() {
 #[cfg(unix)]
 #[test]
 fn test_background_command_sets_niceness() {
-    // `ps -o nice= -p $$` prints the shell's own niceness. Note: macOS BSD
-    // `nice` with no args does NOT print priority (verified), hence ps.
+    // `ps -o nice= -p $$` prints the shell's own niceness. macOS BSD `nice`
+    // with no args does not print the priority, hence ps.
     let out = background_command(Path::new("/bin/sh"))
         .args(["-c", "ps -o nice= -p $$"])
         .output()
         .expect("spawn sh");
-    assert!(out.status.success());
+    assert!(out.status.success(), "{:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
     // An unprivileged process cannot lower its priority, so a test run that
     // is already niced past 10 keeps its own niceness.
-    let nice = |out: std::process::Output| String::from_utf8_lossy(&out.stdout).trim().parse::<i32>().unwrap();
-    let own = std::process::Command::new("ps").args(["-o", "nice=", "-p", &std::process::id().to_string()]).output().unwrap();
-    assert_eq!(nice(out), nice(own).max(BACKGROUND_NICENESS));
+    // SAFETY: getpriority reads this process's own niceness and touches no memory.
+    let own = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+    let child = String::from_utf8_lossy(&out.stdout).trim().parse::<i32>().unwrap();
+    assert_eq!(child, own.max(BACKGROUND_NICENESS));
 }
 
 #[test]
