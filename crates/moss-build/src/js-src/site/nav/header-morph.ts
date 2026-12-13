@@ -100,6 +100,23 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   header.setAttribute("data-row-morph", "");
   // A row still sliding in would hold its parts off their place at rest.
   for (const a of header.getAnimations({ subtree: true })) a.finish();
+  // A transform skips an inline box (a plain name flowing beside the floated
+  // controls). On one line an inline block lays out the same; a part that
+  // wraps, or that the switch would move, keeps still and fades instead.
+  const lifted: HTMLElement[] = [];
+  const still = parts.map((e) => {
+    if (getComputedStyle(e).display !== "inline") return false;
+    const before = firstLine(e);
+    if (e.getClientRects().length !== 1 || !before) return true;
+    e.style.setProperty("display", "inline-block");
+    const after = firstLine(e)!;
+    if (Math.abs(after.left - before.left) > 0.5 || Math.abs(after.top - before.top) > 0.5) {
+      e.style.removeProperty("display");
+      return true;
+    }
+    lifted.push(e);
+    return false;
+  });
   const y0 = window.scrollY;
   const rest = parts.map((e) => box(e, y0));
   const title = wordLine ? pageTitle() : null;
@@ -125,7 +142,7 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   type Path = ReturnType<typeof path>;
   const paths: Array<Path | null> = parts.map((_, i) => {
     const r = row[i], q = rest[i];
-    if (!r || !q) return null;
+    if (!r || !q || still[i]) return null;
     const clock = clockOf(r, q);
     breaks.push(clock);
     return path(r, q, clock);
@@ -251,6 +268,7 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     },
     end(): void {
       for (const a of animations.splice(0)) a.cancel();
+      for (const e of lifted) e.style.removeProperty("display");
       frame.remove();
       rule?.remove();
       title?.removeAttribute("data-row-morph-title");

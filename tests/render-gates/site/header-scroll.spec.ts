@@ -483,26 +483,30 @@ test("check 3: the name doesn't jump when the row is taken off near the top", as
   await open(page, '/');
   await showRow(page);
   // Walk up to the top in small steps; at the step where the row is taken
-  // off, the name is where the row held it, within the step. The walk starts
-  // above the morph's zone: a jump into it lands at rest on purpose.
+  // off, the name is where the row held it, within the step. On the way to
+  // the top it moves at most twice the scroll, the steepest a part's path
+  // takes (down first, to meet the header at rest).
   const step = 3;
   let before: number | null = null;
-  const from = Math.ceil(await zoneOf(page)) + 9;
-  await scrollTo(page, from + 20);
-  for (let y = from; y >= 0; y -= step) {
+  let off = false;
+  for (let y = 120; y >= 0; y -= step) {
     await page.evaluate((to) => window.scrollTo(0, to), y);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const state = await row(page);
     const centre = await nameCentre(page);
-    if (state === null) {
+    if (state === null && !off) {
       expect(before, 'the row was shown on the way up').not.toBeNull();
-      expect(Math.abs(centre - before!)).toBeLessThanOrEqual(step + 1);
-      return;
+      expect(Math.abs(centre - before!), `taken off at ${y}`).toBeLessThanOrEqual(step + 1);
+      off = true;
+    } else if (state !== null) {
+      expect(off, `the row came back at ${y}`).toBe(false);
+      expect(state).toBe('shown');
+    } else {
+      expect(Math.abs(centre - before!), `at ${y}`).toBeLessThanOrEqual(2 * step + 1);
     }
-    expect(state).toBe('shown');
     before = centre;
   }
-  throw new Error('the row was never taken off on the way to the top');
+  expect(off, 'the row was taken off on the way to the top').toBe(true);
 });
 
 test('check 4: a mouse press on search, then Escape, then a scroll down hides the row', async ({ page }) => {
