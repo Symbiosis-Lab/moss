@@ -59,7 +59,7 @@ fn summary(form: &RequestForm) -> FormSummary {
 }
 
 fn questions(form: &RequestForm) -> Vec<FormQuestion> {
-    form.fields.iter().map(|name| FormQuestion { name: name.clone(), label: None, other_of: None }).collect()
+    form.fields.iter().map(|name| FormQuestion { name: name.clone(), label: form.labels.get(name).cloned(), other_of: None }).collect()
 }
 
 #[cfg(test)]
