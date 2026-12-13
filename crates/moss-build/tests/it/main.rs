@@ -212,6 +212,7 @@ mod term_listing_placement_test;
 mod simplify_test;
 mod site_children_count_test;
 mod term_root_embed_test;
+mod terms_folder_page_test;
 mod terms_nav_test;
 mod theme_asset_hash_test;
 mod theme_divider_test;

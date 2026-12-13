@@ -255,7 +255,7 @@ impl FolderIndexPlan {
     }
 }
 
-/// A page at a term's address that does not claim the term keeps the address,
+/// A page at a term's address that stands for another name keeps the address,
 /// so the term's generated page, the one listing the pages that name it, is
 /// not written. A namespace root is no term: its folder page is meant.
 fn warn_term_address_taken(terms: &TermIndex, key: &str) {
@@ -265,7 +265,7 @@ fn warn_term_address_taken(terms: &TermIndex, key: &str) {
         .and_then(|kind| kind.fields.first())
         .map_or_else(|| "<field>_page".to_string(), |field| moss_core::terms::claim_field_key(field));
     crate::build::cli_output::log_warn_problem!(
-        "the page at /{key}/ hides the term '{display}' and its list of pages: add `{claim}: true` to that page, or move the page"
+        "the page at /{key}/ hides the term '{display}' and its list of pages: add `{claim}: {display}` to that page, or move the page"
     );
 }
 

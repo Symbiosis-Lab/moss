@@ -13,6 +13,8 @@ All notable changes to moss will be documented here.
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
 - Sites with `archival` lose the edition line at the update, without the usual year of notice.
 - `[site] archival` is now `[site] publish_source`: it still publishes the site's source under `_moss/source/` at the same addresses, and `archival` keeps working with a note. Pages no longer show an edition line or a citation, and carry no `dcterms.modified` or `moss:edition` meta tags. The source README no longer names an edition. `moss migrate` rewrites the key. The published source now also leaves out pages out of search (by themselves or their folder), guests' pages, HTML comments and every front matter field no page shows, and a page's markdown copy ends with a link to its source file.
+- A page directly in a term kind's folder is the page for the name in its title, with no `<field>_page:` line: with `[terms.people]`, `people/ada.md` titled Ada Example lists every page that credits Ada Example, and every mention links to it. A page in the folder that nobody credits stays a plain page. A claim on a page elsewhere still wins, and the build names both pages.
+- On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
 
 ### Removed
 

@@ -113,6 +113,11 @@ impl TermKind {
         scope(if self.is_place { "" } else { edition }, &slugged_key(&self.slugs, &self.key, name))
     }
 
+    /// The folder `edition`'s term pages are served from (`de/partners`).
+    pub fn folder_in(&self, edition: &str) -> String {
+        scope(if self.is_place { "" } else { edition }, &self.key)
+    }
+
     /// The `sort` list as the order of the kind's root, matched the way a
     /// folder's own `sort:` list is: by each term page's address leaf.
     pub fn root_order(&self, edition: &str) -> Option<crate::sort::ResolvedSort> {
