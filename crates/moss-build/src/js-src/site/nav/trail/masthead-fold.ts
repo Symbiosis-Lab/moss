@@ -84,7 +84,12 @@ export function initMastheadFold(): void {
     stack.add(() => ro.disconnect());
   }
   stack.on(window, "resize", layout, { passive: true });
-  stack.on(document, "moss-header-rest", layout);
+  // Folded from the row's crumbs, the first pass keeps `…` that a pass from
+  // the rest's own crumbs drops; the morph reads the rest boxes right after.
+  stack.on(document, "moss-header-rest", () => {
+    layout();
+    layout();
+  });
   stack.on(document, "moss-header-row", layout);
 
   layout();

@@ -575,7 +575,7 @@ for (const width of [1440, 390]) {
     expect(await row(page)).toBeNull();
     expect(await page.locator('.moss-row-stand-in').count()).toBe(1);
     expect(Math.abs((await nameCentre(page)) - atRow)).toBeLessThanOrEqual(2);
-    // The switch moves nothing in the flow, so scroll anchoring has nothing to follow.
+    // Chromium's scroll anchoring must not move the page at the switch.
     expect(await page.evaluate(() => window.scrollY)).toBe(Math.floor(zone) - 1);
     await walkUp(page, Math.floor(zone) - 4, 1, 4, async (y) => {
       expect(await page.evaluate(() => window.scrollY), `at ${y}`).toBe(y);
@@ -623,6 +623,8 @@ test('morph at 390: the folders folded into … travel out of it, not from above
         .map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, c: r.top + r.height / 2 }; }));
   await frame(page, Math.ceil(zone) + 2);
   await frame(page, Math.floor(zone) - 1);
+  // Chromium's scroll anchoring must not move the page at the switch.
+  expect(await page.evaluate(() => window.scrollY)).toBe(Math.floor(zone) - 1);
   const start = await folded();
   expect(start.length).toBeGreaterThan(0);
   for (const p of start) {
