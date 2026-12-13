@@ -176,6 +176,21 @@ describe('hydrateSubscribeForm', () => {
     expect(checkEmail.textContent).toBe(COPY.en.checkEmail);
   });
 
+  test('a form written without field markup never sends an address that is not one', async () => {
+    const form = mount('en');
+    hydrateSubscribeForm(form);
+    const input = form.querySelector('input')!;
+    input.scrollIntoView = vi.fn(); // jsdom has none
+    input.value = 'invalid';
+
+    form.requestSubmit();
+    await Promise.resolve();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(form.dataset.state).toBe('idle');
+    expect(document.activeElement).toBe(input);
+  });
+
   test('sends the page it is on, so the mailed link brings the reader back here', async () => {
     window.history.replaceState(null, '', '/notes/first/?ref=x#comments');
     const form = mount('en');

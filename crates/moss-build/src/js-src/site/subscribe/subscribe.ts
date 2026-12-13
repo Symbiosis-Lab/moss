@@ -116,9 +116,11 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
 
     const email = (input.value ?? '').trim();
     if (!checkForm(form)) return;
-    // A form a theme wrote without the field markup still never sends an empty address.
-    if (!email) {
+    // A form a theme wrote without the field markup, which checkForm cannot see,
+    // still never sends an empty address or one that is not an address.
+    if (!input.checkValidity()) {
       goTo(input);
+      input.reportValidity();
       return;
     }
 
