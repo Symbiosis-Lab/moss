@@ -145,6 +145,28 @@ async fn an_untouched_earlier_stub_is_overwritten_when_its_page_loads_and_kept_w
     assert!(kept.contains("- gone.md") && !kept.contains("now.md"), "{report}");
 }
 
+/// Of two untouched stubs for one address, the page that loads is written over
+/// the shorter name, and the other, left on disk, is listed as kept.
+#[tokio::test]
+async fn a_second_untouched_stub_for_one_address_is_listed_as_kept() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/now/\">Now</a>."))).create_async().await;
+    let _now = serve_html(&mut server, "/now/", "Now the page loads.").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("now.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    std::fs::write(tmp.path().join("now-2.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    let now = std::fs::read_to_string(tmp.path().join("now.md")).unwrap();
+    assert!(now.contains("Now the page loads."), "{now}");
+    let report = report(tmp.path());
+    let (_, kept) = report.split_once("Earlier placeholder pages kept").unwrap_or_else(|| panic!("{report}"));
+    assert!(kept.contains("- now-2.md") && !kept.contains("- now.md"), "{report}");
+}
+
 /// A stub that an earlier import had to give a numbered name keeps its
 /// address: the page that loads now is written over it, not beside it.
 #[tokio::test]

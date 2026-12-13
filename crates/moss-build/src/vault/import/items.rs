@@ -47,8 +47,9 @@ pub(crate) struct ImportedPages {
     pages: HashMap<String, HeldPage>,
     /// Untouched placeholders, path by address key.
     stubs: HashMap<String, String>,
-    /// Placeholders the person has edited, by path.
-    edited_stubs: Vec<String>,
+    /// Placeholders always listed as kept, by path: those the person has
+    /// edited, and an untouched second one for an address that has one above.
+    listed_stubs: Vec<String>,
 }
 
 impl ImportedPages {
@@ -68,12 +69,16 @@ impl ImportedPages {
                     let Some(address) = field("external_url") else { continue };
                     let text = crate::build::cloud_readiness::read_input_if_present(path).ok().flatten();
                     if text.is_some_and(|text| super::earlier_stub::is_untouched(&text)) {
-                        if let Some(key) = origin_key(&address).filter(|key| held.stubs.get(key).is_none_or(|p| p.len() > relative.len())) {
-                            held.stubs.insert(key, relative);
+                        let Some(key) = origin_key(&address) else { continue };
+                        // Of two for one address, the shorter name is written over; the other is only listed.
+                        if held.stubs.get(&key).is_some_and(|p| p.len() <= relative.len()) {
+                            held.listed_stubs.push(relative);
+                        } else {
+                            held.listed_stubs.extend(held.stubs.insert(key, relative));
                         }
                         continue;
                     }
-                    held.edited_stubs.push(relative.clone());
+                    held.listed_stubs.push(relative.clone());
                     address
                 }
                 _ => continue,
@@ -122,12 +127,12 @@ impl ImportedPages {
         self.stubs.get(key).map(String::as_str)
     }
 
-    /// The placeholders this import leaves: those the person edited, and the
-    /// untouched ones whose page did not load this time.
+    /// The placeholders this import leaves: the listed ones, and the untouched
+    /// ones whose page did not load this time.
     pub fn kept_stubs(&self, pages: &[PendingPage]) -> Vec<String> {
         let loaded: HashSet<String> = pages.iter().filter_map(PendingPage::identity).collect();
         let mut kept: Vec<String> = self.stubs.iter().filter(|(key, _)| !loaded.contains(*key)).map(|(_, path)| path.clone())
-            .chain(self.edited_stubs.iter().cloned()).collect();
+            .chain(self.listed_stubs.iter().cloned()).collect();
         kept.sort();
         kept
     }
