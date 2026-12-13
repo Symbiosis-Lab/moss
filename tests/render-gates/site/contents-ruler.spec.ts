@@ -390,16 +390,20 @@ test.describe('when it shows', () => {
     await resize(page, seen.over, 720);
     g = await geometry(page);
     expect(g.textLeft - g.list.right, 'the dashes stand 48px clear').toBeGreaterThanOrEqual(48);
-    await page.mouse.move(g.dashes[0].x + 4, g.dashes[0].y);
+    // The fifth title is the long Latin one: the first is too short to reach the text.
+    await page.mouse.move(g.dashes[4].x + 4, g.dashes[4].y);
     await frames(page, 2);
-    const open = await ruler(page).evaluate((nav) => {
-      const label = nav.querySelector<HTMLElement>('.moss-contents-ruler-label')!;
+    // The title fades in: read it once it has settled.
+    await expect.poll(() => ruler(page).evaluate((nav) =>
+      getComputedStyle(nav.querySelectorAll<HTMLElement>('.moss-contents-ruler-label')[4]).opacity)).toBe('1');
+    const opened = await ruler(page).evaluate((nav) => {
+      const label = nav.querySelectorAll<HTMLElement>('.moss-contents-ruler-label')[4];
       const s = getComputedStyle(label);
       return { right: label.getBoundingClientRect().right, opacity: s.opacity, bg: s.backgroundColor };
     });
-    expect(open.right, 'the open title reaches over the text').toBeGreaterThan(g.textLeft);
-    expect(open.opacity).toBe('1');
-    expect(open.bg, 'on an opaque ground').not.toMatch(/^transparent$|rgba\(.*, 0\)$/);
+    expect(opened.right, 'the open title reaches over the text').toBeGreaterThan(g.textLeft);
+    expect(opened.opacity).toBe('1');
+    expect(opened.bg, 'on an opaque ground').not.toMatch(/^transparent$|rgba\(.*, 0\)$/);
     await page.mouse.move(0, 0);
 
     // A centred column at 768 leaves the dashes too little room: the contents
@@ -408,6 +412,33 @@ test.describe('when it shows', () => {
     await expect(ruler(page)).toBeHidden();
     expect(await page.evaluate(() => document.querySelector<HTMLElement>('body > header')!.dataset.ruler)).toBe('off');
   });
+
+  // The header redesign's accepted widths are 390, 768, 1100 and 1440. A default page keeps its
+  // titles beside the text at 1100, and where they must open over it (1000) the ruler stays up
+  // with its dashes two gutters clear, so the returning row never takes the contents button.
+  for (const [width, expected] of [[1100, 'beside'], [1000, 'over']] as const) {
+    test(`at ${width}px the ruler is ${expected} the text and the returning row has no contents button`, async ({ page }) => {
+      await open(page, width, 720);
+      await intoArticle(page);
+      const g = await geometry(page);
+      const state = await ruler(page).evaluate((el) =>
+        (el as HTMLElement).hidden ? 'off' : el.hasAttribute('data-over') ? 'over' : 'beside');
+      expect(state).toBe(expected);
+      if (expected === 'beside') {
+        expect(g.textLeft - 24 - g.labels[0].left, 'the titles have at least 96px').toBeGreaterThanOrEqual(96);
+      } else {
+        expect(g.textLeft - g.list.right, 'the dashes stand 48px clear of the text').toBeGreaterThanOrEqual(48);
+      }
+      await page.evaluate(() => window.scrollBy(0, -120));
+      await frames(page);
+      await expect.poll(() => isAway(page)).toBe(false);
+      const row = await page.evaluate(() => {
+        const el = document.querySelector<HTMLElement>('body > header')!;
+        return { ruler: el.dataset.ruler, sections: el.querySelector<HTMLElement>('.moss-nav-island-sections')!.checkVisibility() };
+      });
+      expect(row).toEqual({ ruler: 'on', sections: false });
+    });
+  }
 
   test('faded at the top over the cover, shown mid-article and to the foot of the page', async ({ page }) => {
     await open(page, 1600, 900);
