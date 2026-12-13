@@ -370,12 +370,7 @@ fn get_hooks_site_path() -> PathBuf {
 #[test]
 fn test_plugin_fixture_discovery() {
     let fixture_path = get_hooks_site_path();
-
-    // Skip if fixture doesn't exist (may not be present in all environments)
-    if !fixture_path.exists() {
-        eprintln!("Skipping test: hooks-site fixture not found at {:?}", fixture_path);
-        return;
-    }
+    assert!(fixture_path.exists(), "hooks-site fixture missing at {fixture_path:?}");
 
     // Discover plugins in the fixture
     let plugins = moss::plugins::bundled::discover_plugins(&fixture_path.to_string_lossy())
@@ -397,10 +392,7 @@ fn test_plugin_fixture_discovery() {
 fn test_plugin_fixture_hook_config() {
     let fixture_path = get_hooks_site_path();
 
-    if !fixture_path.exists() {
-        eprintln!("Skipping test: hooks-site fixture not found at {:?}", fixture_path);
-        return;
-    }
+    assert!(fixture_path.exists(), "hooks-site fixture missing at {fixture_path:?}");
 
     // Get hook configuration
     let hook_config = moss::plugins::discovery::get_hook_config(&fixture_path.to_string_lossy())
@@ -438,10 +430,7 @@ fn test_plugin_fixture_hook_config() {
 fn test_plugin_fixture_manifest_fields() {
     let fixture_path = get_hooks_site_path();
 
-    if !fixture_path.exists() {
-        eprintln!("Skipping test: hooks-site fixture not found at {:?}", fixture_path);
-        return;
-    }
+    assert!(fixture_path.exists(), "hooks-site fixture missing at {fixture_path:?}");
 
     let plugins = moss::plugins::bundled::discover_plugins(&fixture_path.to_string_lossy())
         .expect("Failed to discover plugins");

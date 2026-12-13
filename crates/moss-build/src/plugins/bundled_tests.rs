@@ -221,11 +221,8 @@ fn test_compute_installed_hash_deterministic() {
     let temp = tempdir().unwrap();
     let plugin_dir = temp.path().join("github");
 
-    let bundled_dir = bundled_set().root.get_dir("github");
-    if bundled_dir.is_none() {
-        return; // github not bundled in test builds
-    }
-    extract_plugin_dir(bundled_dir.unwrap(), &plugin_dir).unwrap();
+    let bundled_dir = bundled_set().root.get_dir("github").expect("github is in the bundled fixture");
+    extract_plugin_dir(bundled_dir, &plugin_dir).unwrap();
 
     let hash1 = compute_installed_hash("github", &plugin_dir);
     let hash2 = compute_installed_hash("github", &plugin_dir);
@@ -263,18 +260,15 @@ fn test_compute_installed_hash_different_content_different_hash() {
     // Directories with different code file content should produce different hashes
     let temp = tempdir().unwrap();
 
-    let bundled_dir = bundled_set().root.get_dir("github");
-    if bundled_dir.is_none() {
-        return; // github not bundled in test builds
-    }
+    let bundled_dir = bundled_set().root.get_dir("github").expect("github is in the bundled fixture");
 
     // Extract bundled plugin to dir_a
     let dir_a = temp.path().join("github-a");
-    extract_plugin_dir(bundled_dir.unwrap(), &dir_a).unwrap();
+    extract_plugin_dir(bundled_dir, &dir_a).unwrap();
 
     // Extract to dir_b and modify a code file
     let dir_b = temp.path().join("github-b");
-    extract_plugin_dir(bundled_dir.unwrap(), &dir_b).unwrap();
+    extract_plugin_dir(bundled_dir, &dir_b).unwrap();
     fs::write(dir_b.join("main.bundle.js"), "// MODIFIED CODE").unwrap();
 
     let hash_a = compute_installed_hash("github", &dir_a);
@@ -301,12 +295,8 @@ fn test_should_install_plugin_same_version_different_content() {
     fs::create_dir_all(&target).unwrap();
 
     // Get the bundled manifest version for github
-    let bundled_manifest = read_bundled_manifest("github");
-    if bundled_manifest.is_none() {
-        // If github isn't actually bundled in test builds, skip
-        return;
-    }
-    let bundled_version = bundled_manifest.unwrap().version;
+    let bundled_manifest = read_bundled_manifest("github").expect("github is in the bundled fixture");
+    let bundled_version = bundled_manifest.version;
 
     // Write a manifest with the SAME version as bundled
     let manifest = format!(
@@ -336,14 +326,10 @@ fn test_should_install_plugin_same_version_same_content() {
 
     // Get the bundled plugin directory and extract it to our temp dir
     // This gives us an exact copy of the bundled content
-    let bundled_dir = bundled_set().root.get_dir("github");
-    if bundled_dir.is_none() {
-        // If github isn't actually bundled in test builds, skip
-        return;
-    }
+    let bundled_dir = bundled_set().root.get_dir("github").expect("github is in the bundled fixture");
 
     // Extract the bundled plugin to target (creates exact copy)
-    extract_plugin_dir(bundled_dir.unwrap(), &target).unwrap();
+    extract_plugin_dir(bundled_dir, &target).unwrap();
 
     let result = should_install_plugin("github", &target, true).unwrap();
 
@@ -383,10 +369,7 @@ fn test_update_preserves_data_files() {
 
     // Run install (which is an update since dir exists)
     let result = install_bundled_plugin("github", project_path);
-    if result.is_err() {
-        // github may not be bundled in test builds — skip
-        return;
-    }
+    result.expect("the bundled github plugin installs");
 
     // Data files must survive the update
     assert!(
@@ -434,9 +417,7 @@ fn test_update_overwrites_code_files() {
     fs::write(plugin_dir.join("manifest.json"), manifest).unwrap();
 
     let result = install_bundled_plugin("github", project_path);
-    if result.is_err() {
-        return; // github not bundled in test builds
-    }
+    result.expect("the bundled github plugin installs");
 
     // Code files should be overwritten with bundle content
     let new_content = fs::read_to_string(plugin_dir.join("main.bundle.js")).unwrap();
@@ -460,9 +441,7 @@ fn test_fresh_install_works_without_existing_dir() {
     );
 
     let result = install_bundled_plugin("github", project_path);
-    if result.is_err() {
-        return; // github not bundled in test builds
-    }
+    result.expect("the bundled github plugin installs");
 
     assert!(
         plugin_dir.join("manifest.json").exists(),
@@ -482,13 +461,10 @@ fn test_compute_installed_hash_ignores_data_files() {
     let temp = tempdir().unwrap();
     let plugin_dir = temp.path().join("github");
 
-    let bundled_dir = bundled_set().root.get_dir("github");
-    if bundled_dir.is_none() {
-        return; // github not bundled in test builds
-    }
+    let bundled_dir = bundled_set().root.get_dir("github").expect("github is in the bundled fixture");
 
     // Extract bundled code files
-    extract_plugin_dir(bundled_dir.unwrap(), &plugin_dir).unwrap();
+    extract_plugin_dir(bundled_dir, &plugin_dir).unwrap();
 
     let hash_without_data = compute_installed_hash("github", &plugin_dir);
 
@@ -571,10 +547,7 @@ fn test_non_deployer_updated_when_already_installed() {
     let temp = tempdir().unwrap();
     let project_path = temp.path().to_str().unwrap();
 
-    let bundled_dir = bundled_set().root.get_dir("comment");
-    if bundled_dir.is_none() {
-        return; // comment not bundled in test builds
-    }
+    let bundled_dir = bundled_set().root.get_dir("comment").expect("comment is in the bundled fixture");
 
     // Pre-install comment plugin with STALE content but same version
     let comment_dir = temp.path().join(".moss/plugins/comment");
@@ -622,9 +595,7 @@ fn test_non_deployer_updated_when_already_installed() {
 #[test]
 fn test_comment_plugin_is_not_deployer() {
     // Verify comment plugin is classified as non-deployer
-    if bundled_set().root.get_dir("comment").is_none() {
-        return; // comment not bundled in test builds
-    }
+    bundled_set().root.get_dir("comment").expect("comment is in the bundled fixture");
     assert!(
         !is_deployer("comment"),
         "Comment plugin should NOT be a deployer"
@@ -639,13 +610,10 @@ fn test_should_not_trigger_update_when_only_data_files_differ() {
     let temp = tempdir().unwrap();
     let target = temp.path().join("github");
 
-    let bundled_dir = bundled_set().root.get_dir("github");
-    if bundled_dir.is_none() {
-        return; // github not bundled in test builds
-    }
+    let bundled_dir = bundled_set().root.get_dir("github").expect("github is in the bundled fixture");
 
     // Extract bundled plugin (exact copy)
-    extract_plugin_dir(bundled_dir.unwrap(), &target).unwrap();
+    extract_plugin_dir(bundled_dir, &target).unwrap();
 
     // Simulate user/plugin writing data files
     fs::write(target.join("config.toml"), "auto_commit = true").unwrap();
