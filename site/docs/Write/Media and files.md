@@ -58,12 +58,5 @@ For one page, set its **Cover**, or write `cover: photo.jpg` in its [[Page prope
 
 Use a landscape picture, 1200 × 630, JPG or PNG. It doesn't show on the page.
 
-## On the way
-
-<!-- row:visual-editing -->
-<ul class="providers">
-<li data-state="building"><span class="mark" aria-hidden="true">V</span><span>Visual editing</span><span class="state">Being built</span></li>
-</ul>
-<!-- /row -->
 
 Details: [[Writing syntax]]
