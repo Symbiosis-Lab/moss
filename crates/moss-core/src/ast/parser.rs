@@ -1668,9 +1668,15 @@ fn parse_inline(events: &[Event<'_>], start: usize) -> (Option<Inline>, usize) {
                     *link_type,
                     pulldown_cmark::LinkType::WikiLink { has_pothole: true }
                 );
+                // pulldown-cmark leaves the scheme off an email autolink.
+                let url = if matches!(*link_type, pulldown_cmark::LinkType::Email) {
+                    format!("mailto:{dest_url}")
+                } else {
+                    dest_url.to_string()
+                };
                 (
                     Some(Inline::Link {
-                        url: Url::unresolved(dest_url.to_string()),
+                        url: Url::unresolved(url),
                         title: title_opt,
                         children,
                         is_wikilink,

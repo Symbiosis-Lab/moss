@@ -601,6 +601,33 @@ fn parser_link_inherits_wikilink_from_pulldown_cmark() {
 }
 
 #[test]
+fn an_email_autolink_gets_a_mailto_url_and_bare_text() {
+    match first_block("<name@example.org>\n") {
+        Block::Paragraph(children) => match &children[0] {
+            Inline::Link { url, children, .. } => {
+                assert_eq!(url, &Url::unresolved("mailto:name@example.org".to_string()));
+                assert!(matches!(&children[0], Inline::Text(t) if t == "name@example.org"));
+            }
+            other => panic!("expected Link, got {other:?}"),
+        },
+        other => panic!("expected Paragraph, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_inline_email_link_keeps_its_url_as_written() {
+    match first_block("[x](a@b.org)\n") {
+        Block::Paragraph(children) => match &children[0] {
+            Inline::Link { url, .. } => {
+                assert_eq!(url, &Url::unresolved("a@b.org".to_string()));
+            }
+            other => panic!("expected Link, got {other:?}"),
+        },
+        other => panic!("expected Paragraph, got {other:?}"),
+    }
+}
+
+#[test]
 fn parses_link_with_title() {
     match first_block(r#"[t](u "the title")"#) {
         Block::Paragraph(children) => match &children[0] {

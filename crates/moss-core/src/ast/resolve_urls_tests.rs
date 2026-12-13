@@ -136,6 +136,19 @@ fn classifies_mailto() {
 }
 
 #[test]
+fn an_email_autolink_is_not_an_unresolved_target() {
+    let mut doc = parse("<name@example.org>");
+    let graph = graph_with(&["index.md"]);
+    let diagnostics = resolve_urls(&mut doc, &graph, "index.md").diagnostics;
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|d| d.message.contains("Unresolved link target")),
+        "unexpected diagnostics: {diagnostics:?}"
+    );
+}
+
+#[test]
 fn resolves_bare_filename_image_against_graph() {
     let mut doc = parse("![My Photo](photo.jpg)");
     let mut b = ContentGraphBuilder::new();
