@@ -162,3 +162,4 @@ header-scroll:hostile
 header-scroll:en
 header-scroll:de
 header-scroll:zh-hans
+header-scroll:trail

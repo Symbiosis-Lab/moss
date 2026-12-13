@@ -8,11 +8,12 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { COVER_PATH, PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
+import { COVER_PATH, PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID, TRAIL_PAGE } from '../../e2e/helpers/header-scroll-site';
 
 const WIDTHS = [390, 768, 1100, 1440];
 const STICKY = `http://localhost:${gatePort('header-scroll:sticky')}`;
 const HOSTILE = `http://localhost:${gatePort('header-scroll:hostile')}`;
+const TRAIL = `http://localhost:${gatePort('header-scroll:trail')}${TRAIL_PAGE}`;
 
 async function open(page: Page, path: string, width = 1100): Promise<void> {
   await page.setViewportSize({ width, height: 800 });
@@ -563,9 +564,9 @@ async function walkUp(page: Page, from: number, to: number, step: number, each: 
   }
 }
 
-for (const width of [1440, 390]) {
-  test(`morph at ${width}: the parts leave from the row and land at rest, and the page never moves`, async ({ page }) => {
-    await open(page, PATH_PAGE, width);
+for (const [width, path] of [[1440, PATH_PAGE], [390, PATH_PAGE], [390, TRAIL]] as const) {
+  test(`morph at ${width} on ${path}: the parts leave from the row and land at rest, and the page never moves`, async ({ page }) => {
+    await open(page, path, width);
     await showRow(page);
     const zone = await zoneOf(page);
     await frame(page, Math.ceil(zone) + 2);
@@ -670,4 +671,32 @@ test('morph under reduced motion: nothing travels; the row fades for 150 ms at t
     fades += r.fade;
   });
   expect(fades).toBeGreaterThan(0);
+});
+
+/** The path's words as drawn, `…` included. */
+const trailWords = () =>
+  [...document.querySelectorAll('body > header .nav-left > *')]
+    .filter((e) => e.getClientRects().length)
+    .map((e) => e.textContent!.trim())
+    .join(' ');
+
+test('back at rest from a row that folded the path into …, the path folds as at the top, in the same event', async ({ page }) => {
+  await open(page, TRAIL, 390);
+  const top = await page.evaluate(trailWords);
+  expect(top).not.toContain('…');
+  // Runs after the path's own fold, which the morph reads at once.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { rests: string[] }).rests = []);
+    document.addEventListener('moss-header-rest', () =>
+      seen.push([...document.querySelectorAll('body > header .nav-left > *')].filter((e) => e.getClientRects().length).map((e) => e.textContent!.trim()).join(' ')));
+  });
+  await showRow(page);
+  expect(await page.evaluate(trailWords)).toContain('…');
+  const zone = await zoneOf(page);
+  await frame(page, Math.ceil(zone) + 2);
+  await walkUp(page, Math.floor(zone) - 1, 0, 6, async () => {});
+  await frame(page, 0);
+  const rests = await page.evaluate(() => (window as unknown as { rests: string[] }).rests);
+  expect(rests.length).toBeGreaterThan(0);
+  for (const words of rests) expect(words).toBe(top);
 });

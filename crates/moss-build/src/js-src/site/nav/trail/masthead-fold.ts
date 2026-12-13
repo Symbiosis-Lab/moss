@@ -64,10 +64,7 @@ export function initMastheadFold(): void {
       moreBtn: moreBtn!,
       moreSep: moreSep!,
       // `.nav-left` takes the row's free space (flex-grow 999) and clips its
-      // overflow, so its own box IS the room on offer. applyFold reads this
-      // before unhiding anything — unhiding first can bounce `.nav-right`
-      // between rows and the measurement would chase a layout that stops
-      // existing the moment the fold is re-applied. Under vertical writing
+      // overflow, so its own box IS the room on offer. Under vertical writing
       // the trail's flex row runs top-to-bottom, so the room on offer is a
       // height, not a width — `inlineAvailableExtent` reads whichever one is
       // actually the trail's inline axis.
@@ -84,12 +81,7 @@ export function initMastheadFold(): void {
     stack.add(() => ro.disconnect());
   }
   stack.on(window, "resize", layout, { passive: true });
-  // Folded from the row's crumbs, the first pass keeps `…` that a pass from
-  // the rest's own crumbs drops; the morph reads the rest boxes right after.
-  stack.on(document, "moss-header-rest", () => {
-    layout();
-    layout();
-  });
+  stack.on(document, "moss-header-rest", layout);
   stack.on(document, "moss-header-row", layout);
 
   layout();

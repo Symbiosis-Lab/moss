@@ -117,6 +117,21 @@ export const HEADER_SCROLL_HOSTILE_GATE: ScratchSiteSpec = {
   },
 };
 
+/** A path that fits whole at rest on a phone, beside nothing, and folds into
+ *  `…` in the row: names long enough that the controls take a line of their
+ *  own at rest only when the path is whole. */
+export const TRAIL_PAGE = "/guide/folder/import/";
+export const HEADER_SCROLL_TRAIL_GATE: ScratchSiteSpec = {
+  name: "header-scroll-trail-gate",
+  files: {
+    "index.md": `---\ntitle: Tern\nuid: "hst00000"\n---\n\n${paragraphs(6)}\n`,
+    "guide/index.md": `---\ntitle: Guides and how-tos\nuid: "hst00001"\n---\n\n${paragraphs(6)}\n`,
+    "guide/folder/index.md": `---\ntitle: Your own folder on disk\nuid: "hst00002"\n---\n\n${paragraphs(6)}\n`,
+    "guide/folder/import.md": `---\ntitle: Bringing a site in\nuid: "hst00003"\n---\n\n${paragraphs(16)}\n`,
+    ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "en"\nname = "Tern"\nfloating_nav = true\nsearch = true\n`,
+  },
+};
+
 /** The row's three shapes in three languages: the home page has the menu
  *  words, `SHAPE_PAGE` has a path and the menu words; the spec strips the
  *  menu from it in the response for the path alone. */

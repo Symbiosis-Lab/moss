@@ -189,11 +189,9 @@ export interface FoldParts {
   /** The separator that follows the `…`, hidden with it. */
   moreSep: HTMLElement;
   /**
-   * The width the row offers the trail. Read BEFORE any crumb is unhidden:
-   * on the masthead, unhiding first changes what the flex line allocates to
-   * `.nav-left` (a folded trail can pull `.nav-right` back onto row 1), so a
-   * width read after unhiding answers a layout that no longer exists once
-   * the fold is re-applied — which oscillates.
+   * The width the row offers the trail, read with every crumb unhidden. On
+   * the masthead a folded trail can pull `.nav-right` back onto line 1 and
+   * narrow `.nav-left`, so a read from a folded trail keeps that fold.
    */
   available: () => number;
   /** The site's name may fold too, when the last word is the page's. */
@@ -210,9 +208,6 @@ export function applyFold(parts: FoldParts): void {
   const { trail, crumbs, moreBtn, moreSep } = parts;
   if (crumbs.length < 3) return;
 
-  // Read the row's offer first — see the doc on `FoldParts.available`.
-  const available = parts.available();
-
   // Measure from the unfolded state: what the row WOULD need is the question,
   // and a row that is already folded cannot answer it.
   crumbs.forEach((crumb) => {
@@ -224,6 +219,9 @@ export function applyFold(parts: FoldParts): void {
   });
   moreBtn.hidden = true;
   moreSep.hidden = true;
+  // The offer too: read from a folded trail it depends on the last fold, so
+  // two passes from two folds disagree.
+  const available = parts.available();
 
   const widths = crumbs.map(naturalWidth);
   const sampleSep = trail.querySelector<HTMLElement>(".breadcrumb-separator");
