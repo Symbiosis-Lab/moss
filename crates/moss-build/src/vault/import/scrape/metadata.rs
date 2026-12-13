@@ -19,6 +19,7 @@ use url::Url;
 use super::converter::{resolve_url, IMG_PATTERN};
 
 mod event;
+pub(crate) mod feature_picture;
 pub use event::{derive_event, EventMetadata};
 
 /// Metadata ready to drop into YAML frontmatter, with keys aligned to

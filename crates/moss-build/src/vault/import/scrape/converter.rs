@@ -163,6 +163,21 @@ pub fn extract_article_with_snapshot(
         },
     };
 
+    // og:image in the resolved form the download maps are keyed by
+    // (`Url::to_string` re-encodes paths and trailing slashes), so the cover
+    // `metadata::cover_source` picks is found in `remote_to_local`.
+    if let Some(ref og_url) = metadata.og_image {
+        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
+        metadata.og_image = Some(crate::vault::import::media::original_media_url(&abs).unwrap_or(abs));
+    }
+    let markdown = match (&metadata.og_image, own) {
+        (Some(cover), None) if !metadata.listing => match super::metadata::feature_picture::above_the_text(html, cover, &markdown, base_url) {
+            Some(picture) => format!("{picture}\n\n{markdown}"),
+            None => markdown,
+        },
+        _ => markdown,
+    };
+
     drop_contradicted_html_lang(&mut metadata, &markdown);
 
     let mut media_urls: HashSet<String> = HashSet::new();
@@ -196,20 +211,7 @@ pub fn extract_article_with_snapshot(
     for url in extract_localizable_embed_urls(&markdown) {
         media_urls.insert(url);
     }
-    // Ensure the og:image URL is queued for download so the cover chosen by
-    // `metadata::cover_source` can be found in `remote_to_local` after the asset
-    // loop. og:image is always an absolute URL — resolve against base anyway
-    // to normalise trailing slashes, but fall back to inserting it verbatim.
-    if let Some(ref og_url) = metadata.og_image {
-        let abs = resolve_url(og_url, &base).unwrap_or_else(|| og_url.clone());
-        let abs = crate::vault::import::media::original_media_url(&abs).unwrap_or(abs);
-        media_urls.insert(abs.clone());
-        // Keep og_image in the resolved form: the chosen cover is used as a
-        // lookup key into maps keyed by the
-        // resolved URL, and the two forms differ whenever Url::to_string
-        // normalizes (percent-encoding of non-ASCII paths, trailing slashes).
-        metadata.og_image = Some(abs);
-    }
+    media_urls.extend(metadata.og_image.clone());
 
     let members_only = scraper::Html::parse_document(html).select(&scraper::Selector::parse(LOCKED_POST).unwrap()).next().is_some();
     Article {

@@ -71,6 +71,9 @@ pub(crate) fn finalize_written_pages(
             if let Some(next) = with_children_off(&updated) {
                 updated = next;
             }
+            if let Some(next) = super::metadata::feature_picture::without_it(&updated) {
+                updated = next;
+            }
         }
         if let (Some(name), Some(title)) = (&site_name, &page.title) {
             let stripped = strip_site_name(title, &[name]);

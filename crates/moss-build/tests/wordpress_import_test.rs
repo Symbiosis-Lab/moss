@@ -63,7 +63,10 @@ fn an_export_alone_crawls_its_site_first_and_adds_what_the_crawl_cannot_see() {
     let _mocks = rt.block_on(serve(&mut server));
     let temp = tempfile::tempdir().unwrap();
     let export = temp.path().join("lantern-studio.WordPress.2024-03-09.xml");
-    fs::write(&export, fixture(&server.url())).unwrap();
+    // The crawled post has a featured image its text does not place.
+    let name = "<wp:post_name><![CDATA[first-light]]></wp:post_name>";
+    let featured = fixture(&server.url()).replace(name, &format!("{name}<wp:postmeta><wp:meta_key><![CDATA[_thumbnail_id]]></wp:meta_key><wp:meta_value><![CDATA[20]]></wp:meta_value></wp:postmeta>"));
+    fs::write(&export, featured).unwrap();
     let out = temp.path().join("site");
     fs::create_dir(&out).unwrap();
 
@@ -90,6 +93,7 @@ fn an_export_alone_crawls_its_site_first_and_adds_what_the_crawl_cannot_see() {
     assert!(!draft.contains("author:"), "a login is not a name: {draft}");
     assert!(read(&out, "studio-accounts.md").contains("draft: true"));
     assert!(read(&out, "members-prices.md").contains("draft: true"));
+    assert!(!result.report.iter().any(|l| l.starts_with("Featured images")), "a crawled body is the one the site showed: {:?}", result.report);
     let project = read(&out, "project/harbour-lantern.md");
     assert!(project.contains("A lantern for the harbour."), "{project}");
     assert!(project.contains("![The lantern on the quay](../assets/imported/") && project.contains("cover: \"../assets/imported/"), "{project}");
@@ -136,6 +140,22 @@ fn an_unreachable_site_is_written_from_the_export_and_said_so() {
     assert!(read(&out, "about.md").contains("Builder shortcodes stand here."));
     assert!(read(&out, "first-light.md").contains("The stored text of the first post.\n\nA second paragraph."));
     assert!(files(&out).iter().filter(|f| f.ends_with(".md")).all(|f| !read(&out, f).contains("scrape_error")), "no stub of the unreachable site is left");
+    assert!(!result.report.iter().any(|l| l.starts_with("Featured images")), "the project's text shows its cover: {:?}", result.report);
+}
+
+#[test]
+fn an_export_says_which_featured_images_are_in_cover_only() {
+    let rt = runtime();
+    let temp = tempfile::tempdir().unwrap();
+    let export = temp.path().join("export.xml");
+    let shown = r#"<!-- wp:image --><figure><img src="http://127.0.0.1:9/wp-content/uploads/2024/03/harbour.jpg" alt="The lantern on the quay"></figure><!-- /wp:image -->"#;
+    let xml = fixture("http://127.0.0.1:9");
+    assert!(xml.contains(shown));
+    fs::write(&export, xml.replace(shown, "")).unwrap();
+    let out = temp.path().join("site");
+    fs::create_dir(&out).unwrap();
+    let result = import(&rt, export.to_str().unwrap(), &out, None).unwrap();
+    assert!(result.report.iter().any(|l| l == "Featured images in cover: only, not shown on their page: 1."), "{:?}", result.report);
 }
 
 #[test]

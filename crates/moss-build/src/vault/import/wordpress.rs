@@ -83,6 +83,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     let mut types: BTreeMap<&str, usize> = BTreeMap::new();
     // Pages the folder lacks so far, for the count a person watches.
     let mut added = 0;
+    let mut cover_only = 0;
     for place in &places {
         let item = place.item;
         *types.entry(item.post_type.as_str()).or_default() += 1;
@@ -103,6 +104,8 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
             body: if fresh { convert(&item.content, &base)? } else { String::new() },
         };
         localize(&mut page, &media, &mut assets, &mut pacer, &place.source, &scope).await;
+        // A crawled page keeps the body the site showed, so only an export body counts.
+        cover_only += usize::from(fresh && page.cover_only());
         if place.published {
             let source = &place.source;
             rows.extend(item.meta.iter().filter(|(k, v)| k == "_wp_old_slug" && !v.is_empty()).map(|(_, slug)| (former(source, slug), source.to_string())));
@@ -119,6 +122,7 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
     if unplaced > 0 { report.push(format!("Items with no address of their own (a plugin's records), not imported: {unplaced}.")); }
     let comments: usize = export.items.iter().map(|i| i.comments).sum();
     if comments > 0 { report.push(format!("Comments counted, not imported: {comments}.")); }
+    report.extend(super::page::cover_only_line("Featured images", cover_only));
     let (result, paths) = write_items(folder, site.as_ref(), held, &pages, rows, report, scrape, progress)?;
     if !crawled && !menu.is_empty() {
         let written: HashMap<String, String> = pages.iter()

@@ -37,6 +37,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let mut pacer = HostPacer::default();
     let mut restricted = 0;
     let mut paid = 0;
+    let mut cover_only = 0;
     for post in posts {
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
@@ -65,6 +66,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             body: convert(html, &base)?,
         };
         localize(&mut page, &mut bundle, folder, &base, client, site.is_some(), &mut assets, &mut pacer, &mut report).await?;
+        cover_only += usize::from(page.cover_only());
         // Ghost's feed gives each entry its post id as the guid.
         if let (Some(uid), Some(id)) = (text(&post, "uuid"), text(&post, "id")) {
             ids.insert(source.to_string(), (uid.to_string(), id.to_string()));
@@ -105,6 +107,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         report.push(format!("{restricted} restricted posts retain their full source; builds publish only their public previews."));
     }
     if paid > 0 { report.push(format!("{paid} paid posts remain restricted; paid access is not available yet.")); }
+    report.extend(super::page::cover_only_line("Feature images", cover_only));
     report.push(match subscribers {
         Some(_) => "Reader files are waiting in private app data for Import a list after publishing; consume or discard them there.".into(),
         None => "No reader list was included.".into(),

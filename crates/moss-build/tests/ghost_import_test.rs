@@ -311,3 +311,23 @@ fn a_bundle_imported_again_writes_nothing_and_counts_every_page_as_the_folders()
     assert_eq!((again.scrape.total_pages, again.scrape.kept_pages), (0, 7));
     assert_eq!(again.report.last().map(String::as_str), Some("Pages written: 0; pages the folder already had, their text kept: 7."));
 }
+
+#[test]
+fn an_export_says_which_feature_images_are_in_cover_only() {
+    let line = "Feature images in cover: only, not shown on their page: 1.";
+    let rt = runtime();
+    let run = |bundle: &Path| {
+        let temp = tempfile::tempdir().unwrap();
+        let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+        rt.block_on(import_source(bundle.to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap().report
+    };
+    let shown = run(&fixture());
+    assert!(!shown.iter().any(|l| l.starts_with("Feature images")), "the post's text shows its cover: {shown:?}");
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let export = fs::read_to_string(bundle.join("export.json")).unwrap();
+    fs::write(bundle.join("export.json"), export.replace(r#"<img src=\"__GHOST_URL__/content/images/cover.svg\">"#, "")).unwrap();
+    let hidden = run(&bundle);
+    assert!(hidden.iter().any(|l| l == line), "{hidden:?}");
+}
