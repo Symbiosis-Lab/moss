@@ -11,6 +11,7 @@
 export {};
 
 import { holdPageScroll } from "./viewport";
+import { siteSheetApplies } from "./nav/sheet";
 // Registers its listeners first, so Escape closes an open submenu before the mobile-menu handler below sees it.
 import "./nav/submenu";
 import { readStored, writeStored } from "./safe-storage";
@@ -36,15 +37,10 @@ function syncMobileMenuInert(navLinks: HTMLElement, open: boolean): void {
   navLinks.inert = isMobileMenuActive(navLinks) && !open;
 }
 
-/**
- * True while site.css's sheet rules apply to `.nav-links`: they mark it with
- * `--_nav-sheet: on` (`--moss-nav-menu` itself is no answer, since it
- * computes to `sheet` in a browser without style queries too), or the
- * header's row has folded its words behind the menu button.
- */
+/** True while the links are a sheet: site.css's rules apply, or the header's
+ *  row has folded its words behind the menu button. */
 function isMobileMenuActive(navLinks: HTMLElement): boolean {
-  return navLinks.closest("header[data-menu-sheet]") !== null
-    || getComputedStyle(navLinks).getPropertyValue("--_nav-sheet").trim() === "on";
+  return navLinks.closest("header[data-menu-sheet]") !== null || siteSheetApplies(navLinks);
 }
 
 /**

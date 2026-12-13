@@ -538,3 +538,25 @@ test("at 1440 the row has room for its tools: nothing folds, and the language li
   await expect(page.locator("body > header .nav-lang-link")).toBeVisible();
   await expect(page.locator("body > header .nav-theme-btn")).toBeVisible();
 });
+
+test("at 1440 an open panel that reaches past the row's end does not fold its tools on a resize", async ({ page }) => {
+  await openLong(page, 1440);
+  await showRow(page);
+  // This fixture has no menu group, so stand in an open one: an absolute
+  // panel whose in-flow links run past the end of the row.
+  await page.locator("body > header .nav-content").evaluate((content) => {
+    const panel = Object.assign(document.createElement("ul"), { className: "moss-nav-sub" });
+    panel.style.cssText = "position:absolute;top:100%;left:auto;right:-400px;width:600px;display:block";
+    const link = Object.assign(document.createElement("a"), { href: "/", textContent: "Evening patrol rounds and incident reports" });
+    link.style.display = "block";
+    const item = document.createElement("li");
+    item.append(link);
+    panel.append(item);
+    content.append(panel);
+    // Synchronous, so the row has folded or not when the checks below run.
+    window.dispatchEvent(new Event("resize"));
+  });
+  const header = page.locator("body > header");
+  await expect(header).not.toHaveAttribute("data-fold", /\S/);
+  await expect(page.locator("body > header .nav-theme-btn")).toBeVisible();
+});
