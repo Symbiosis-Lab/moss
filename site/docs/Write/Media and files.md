@@ -48,7 +48,15 @@ The cursor goes to the picture's words in the editor. What you write shows under
 In moss
 : \+ after the chips above a page › Cover
 
-The cover is the picture or video that stands for the page in lists. A folder's home page also shows it beside its title. With no cover, lists use the page's first picture.
+The cover is the picture or video that stands for the page in lists and link previews. A folder's home page also shows it beside its title. With no cover, lists use the page's first picture.
+
+## Link preview picture
+
+The picture shown when a link to your site is shared. Name it `cover.jpg` or `cover.png` and put it in your site's top folder, next to the home page. A folder can have its own `cover.jpg` for the pages inside it.
+
+For one page, set its **Cover**, or write `cover: photo.jpg` in its [[Page properties|properties]].
+
+Use a landscape picture, 1200 × 630, JPG or PNG. It doesn't show on the page.
 
 ## On the way
 

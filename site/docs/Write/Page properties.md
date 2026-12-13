@@ -24,7 +24,7 @@ The page is now in your site's menu. To find a setting in the list, type part of
 ## What you can set
 
 - **Date**: when it was published.
-- **Description**: the summary in lists, search results and link previews.
+- **Description**: the summary in lists, search results and link previews. Its picture: [[Media and files#Link preview picture|Link preview picture]].
 - **Cover**: the picture that stands for it in lists ([[Media and files]]).
 - **Tags**: each tag gets a page that lists everything with it.
 - **URL**: a short address that stays when you rename the page.
