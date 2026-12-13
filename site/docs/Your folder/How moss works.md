@@ -15,7 +15,7 @@ Visits, subscribers and form responses come back into the folder, so your writin
 
 ## Open a folder
 
-Open moss, press **Open folder** and choose the folder.
+Right-click the folder in Finder and choose **Preview Website**. On Windows and Linux, open moss, press **Open folder** and choose the folder.
 
 <!-- capture (b): live launcher, Open folder. -->
 

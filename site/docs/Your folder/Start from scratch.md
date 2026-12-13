@@ -8,7 +8,7 @@ translationKey: docs-start-from-scratch
 cover: false
 ---
 
-Make a folder for your site. In moss, press **Open folder** and choose it.
+Make a folder for your site, right-click it in Finder and choose **Preview Website**. On Windows and Linux, press **Open folder** in moss and choose it.
 
 <!-- capture (b): live launcher, Open folder, the folder chosen. -->
 
