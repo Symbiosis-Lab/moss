@@ -2491,6 +2491,26 @@ fn a_link_preview_card_becomes_one_block_link() {
     assert_eq!(picture_link, "[![](a.jpg)](./second-draft.md)");
 }
 
+/// The caption a writer puts under a link-preview card is their own words, kept
+/// after the card with its inline links.
+#[test]
+fn a_link_preview_cards_caption_is_kept() {
+    let card = bookmark_card("https://other.example.test/guide", "FieldGuide", "A guide elsewhere.").replace(
+        "kg-bookmark-card\"",
+        "kg-bookmark-card kg-card-hascaption\"",
+    );
+    let card = card.replace("</a></figure>", r#"</a><figcaption>A short guide, <em>read it</em> with <a href="https://other.example.test/notes">the notes</a>.</figcaption></figure>"#);
+    let html = format!(
+        r#"<html><head><title>Example Notes</title></head><body><article><p>Intro paragraph, long enough to be extracted as content.</p>{card}</article></body></html>"#
+    );
+    let mut article = crate::vault::import::scrape::converter::extract_article(&html, "https://notes.example.test/first-light/");
+    let note = compose_note(&mut article, &HashMap::new(), None, "https://notes.example.test/first-light/", None).expect("a note");
+    assert!(
+        note.contains("A guide elsewhere.\n\nA short guide, *read it* with [the notes](https://other.example.test/notes)."),
+        "{note}"
+    );
+}
+
 /// A platform's outbound `?ref=<own host>` tag is dropped from every link;
 /// every other parameter, the fragment and a `ref` naming someone else stay.
 #[test]

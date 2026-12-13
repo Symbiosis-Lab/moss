@@ -703,11 +703,13 @@ fn img_src(el: &Element) -> Option<&str> {
 }
 
 /// A link-preview card as one paragraph holding one link around the
-/// thumbnail and the title, then the description as a paragraph of its own.
-/// A card with no link or no title is left for the converter.
+/// thumbnail and the title, then the description and the figure's caption as
+/// paragraphs of their own. A card with no link or no title is left for the
+/// converter.
 fn link_card_outcome(node: NodeRef<Node>, row: &LinkCardClasses) -> Outcome {
     let card = ElementRef::wrap(node).expect("an element node");
-    let part = |class: &str| card.select(&Selector::parse(&format!(".{class}")).expect("static selector")).next();
+    let part_by = |selector: &str| card.select(&Selector::parse(selector).expect("static selector")).next();
+    let part = |class: &str| part_by(&format!(".{class}"));
     let text = |class: &str| part(class).map(|e| label_text(&e.text().collect::<String>())).unwrap_or_default();
     let href = part(row.link).map_or("", |e| attr(e.value(), "href"));
     let title = text(row.title);
@@ -721,8 +723,9 @@ fn link_card_outcome(node: NodeRef<Node>, row: &LinkCardClasses) -> Outcome {
         .unwrap_or_default();
     let description = text(row.description);
     let description = if description.is_empty() { String::new() } else { format!("<p>{}</p>", moss_core::media::html_escape_text(&description)) };
+    let caption = part_by("figcaption").map(|c| format!("<p>{}</p>", c.inner_html())).unwrap_or_default();
     Outcome::Replace(format!(
-        "<p><a href=\"{}\">{thumbnail}{}</a></p>{description}",
+        "<p><a href=\"{}\">{thumbnail}{}</a></p>{description}{caption}",
         moss_core::media::html_escape_attr(href),
         moss_core::media::html_escape_text(&title)
     ))
