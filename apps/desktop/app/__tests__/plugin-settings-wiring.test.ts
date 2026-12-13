@@ -159,6 +159,7 @@ vi.mock("@symbiosis-lab/moss-ui/ui/editor/editor-panel-view", () => mocks.editor
 // Import AFTER all mocks
 import { MossApp } from "../app";
 import { commands } from "../bindings";
+import { getBuildConfig } from "../platform/build";
 import { eventBus } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { SETTINGS_TABS } from "../settings/settings-tabs";
 
@@ -290,6 +291,45 @@ describe("Plugin settings wiring", () => {
       expect(document.querySelector('.moss-settings-content [data-plugin-id="matters"]')).not.toBeNull();
     });
     modal.close();
+  });
+
+  test("a previous folder's listing that answers after a switch leaves Channels on the open folder", async () => {
+    const app = new MossApp();
+    await app.initialize();
+    const load = () => (app as unknown as { loadPluginSections(): Promise<void> }).loadPluginSections();
+    await load();
+
+    const listing = (data: PluginConfigInfo[]) => {
+      let answer!: () => void;
+      mockGetInstalledPluginConfigs.mockReturnValueOnce(
+        new Promise((resolve) => { answer = () => resolve({ status: "ok", data }); })
+      );
+      return answer;
+    };
+    const answerA = listing([channel("matters", "Matters")]);
+    const answerB = listing([channel("mastodon", "Mastodon")]);
+
+    const openFolder = vi.mocked(getBuildConfig);
+    const before = openFolder.getMockImplementation();
+    try {
+      openFolder.mockImplementation(() => ({ folder_path: "/folder/a" }) as never);
+      const loadA = load();
+      openFolder.mockImplementation(() => ({ folder_path: "/folder/b" }) as never);
+      const loadB = load();
+      answerB();
+      await loadB;
+      answerA();
+      await loadA;
+
+      await window.mossSettingsModal.open("channel-accounts");
+      const drawn = (id: string) => document.querySelector(`.moss-settings-content [data-plugin-id="${id}"]`);
+      await vi.waitFor(() => expect(drawn("mastodon") ?? drawn("matters")).not.toBeNull());
+      expect(drawn("matters")).toBeNull();
+      expect(drawn("mastodon")).not.toBeNull();
+    } finally {
+      window.mossSettingsModal.close();
+      openFolder.mockImplementation(before!);
+    }
   });
 
   test("Channels has no row until a channel is installed, and none after the last is removed", async () => {

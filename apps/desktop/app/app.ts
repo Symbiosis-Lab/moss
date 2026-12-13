@@ -1035,6 +1035,8 @@ export class MossApp {
       commands.getInstalledPluginConfigs(),
       commands.getSyndicatorPlugins(),
     ]);
+    // A folder switch does not wait for this listing, so an older one can answer last.
+    if ((this.currentFolderPath() ?? '') !== targetFolderPath) return;
 
     const configs: PluginConfigInfo[] =
       configsResult.status === "ok" ? configsResult.data : [];

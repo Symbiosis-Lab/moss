@@ -98,6 +98,7 @@ All notable changes to moss will be documented here.
 - The footer's subscribe form answers to `#subscribe`, so a button or a nav entry can link to it.
 - A description cut from a page's text no longer stops at "Rev." before a name, as it already ran on past "Dr." and "Prof.".
 - A scrolling row with more cards than fit (`:::grid 3 {scroll}`) inside a narrow box on a wide screen, such as one half of a two-column grid, shows one card and a slice of the next, as on a phone, where it squeezed every card into the box and broke words mid-word. Rows 28rem wide and wider are unchanged.
+- Settings → Channels no longer shows the previous folder's channels when you open another folder while the first one's plugin list is still loading.
 
 ## [0.15.34] - 2026-12-08
 
