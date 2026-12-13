@@ -379,6 +379,20 @@ test('print: the row goes back into the flow and the header gives up its held he
   expect(s).toEqual({ position: 'static', inHeader: true });
 });
 
+test('in a PDF of three pages or more, the header is on the first sheet only', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'page.pdf is Chromium only');
+  await open(page, '/');
+  await showRow(page);
+  const href = await page.evaluate(() => (document.querySelector('body > header a[href="/"]') as HTMLAnchorElement).href);
+  expect(await page.locator('main a[href="/"]').count(), "the name's link is the header's alone").toBe(0);
+  const pdf = (await page.pdf({ format: 'A4' })).toString('latin1');
+  // Each sheet the header is drawn on carries the name's link as an annotation.
+  const pages = pdf.match(/\/Type\s*\/Page\b(?!s)/g)?.length ?? 0;
+  const sheets = pdf.split(`/URI (${href})`).length - 1;
+  expect(pages).toBeGreaterThanOrEqual(3);
+  expect(sheets).toBe(1);
+});
+
 test('a vertical page gets no row', async ({ page }) => {
   await page.route('**/notes/long/', async (route) => {
     const response = await route.fetch();

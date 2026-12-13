@@ -449,3 +449,55 @@ test(".font-trigger and .font-pill button share the header's own focus-visible r
     ".font-pill button's ring must match .nav-theme-btn's exactly",
   ).toEqual(reference);
 });
+
+/** Tab until `sel` holds focus, so it is the keyboard's (`:focus-visible`). */
+async function tabTo(page: Page, sel: string, tab: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press(tab);
+    if (await page.evaluate((s) => document.activeElement?.matches(s) ?? false, sel)) return;
+  }
+  throw new Error(`Tab never reached ${sel}`);
+}
+
+/** The focused element is drawn inside the window and is what a press there would hit. */
+const focusedInView = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el || el === document.body) return "nothing";
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom <= 0 || r.top >= innerHeight) return `${el.className || el.tagName} off-screen`;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit && (el.contains(hit) || hit.contains(el)) ? "visible" : `${el.className || el.tagName} covered`;
+  });
+
+/** Space on the focused language link, then Tab: focus lands on something visible. */
+async function spaceThenTab(page: Page, tab: string): Promise<void> {
+  const y = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press("Space");
+  await expect.poll(() => page.evaluate(() => window.scrollY), { message: "Space scrolls the page" }).toBeGreaterThan(y);
+  await page.waitForTimeout(600);
+  await page.keyboard.press(tab);
+  await page.waitForTimeout(300);
+  expect(await focusedInView(page)).toBe("visible");
+}
+
+/** The translated home page, lengthened so Space has somewhere to go. */
+async function openLong(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 800 });
+  await page.goto("/", { waitUntil: "load" });
+  await page.locator("main").evaluate((main) => {
+    for (let i = 0; i < 40; i++) main.append(Object.assign(document.createElement("p"), { textContent: "Lorem ipsum dolor sit amet." }));
+  });
+}
+
+// WebKit's Tab skips links; Option+Tab doesn't.
+const tabKey = (browserName: string) => (browserName === "webkit" ? "Alt+Tab" : "Tab");
+
+// The row folds the tools, the language link with them, into its menu: the link is only ever pressed at the top.
+for (const width of [1440, 390]) {
+  test(`from the top at ${width}px, Space on the language link and then Tab lands on something visible`, async ({ page, browserName }) => {
+    await openLong(page, width);
+    await tabTo(page, ".nav-lang-link", tabKey(browserName));
+    await spaceThenTab(page, tabKey(browserName));
+  });
+}
