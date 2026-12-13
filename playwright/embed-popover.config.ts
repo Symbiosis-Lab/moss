@@ -8,6 +8,7 @@ const PORT = gatePort('embed-popover');
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export default defineConfig({
+  captureGitInfo: { commit: false, diff: false }, // see define-gate-config.ts
   testDir: '../tests/render-gates/site',
   testMatch: /embed-popover\.spec\.ts$/,
   workers: 1,
