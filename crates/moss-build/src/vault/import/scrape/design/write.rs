@@ -73,25 +73,32 @@ pub(super) fn write_menu(capture: &Capture<'_>) -> Result<(), String> {
     write_nav(capture, &targets, None, &mut ChromeSummary::default())
 }
 
+/// A written page a menu links to, and the words the menu gives it.
+struct NavTarget<'a> {
+    rel: &'a str,
+    label: &'a str,
+}
+
 /// The written pages a menu links to, in its order, home excluded.
-fn nav_targets<'a>(capture: &Capture<'a>, nav: &[NavEntry], home_note: Option<&str>) -> Vec<&'a str> {
-    let mut targets: Vec<&str> = Vec::new();
+fn nav_targets<'a>(capture: &Capture<'a>, nav: &'a [NavEntry], home_note: Option<&str>) -> Vec<NavTarget<'a>> {
+    let mut targets: Vec<NavTarget<'a>> = Vec::new();
     for entry in nav {
         let Some(rel) = norm_url(&entry.url).and_then(|k| capture.written.get(&k)) else {
             continue;
         };
-        if Some(rel.as_str()) != home_note && !targets.contains(&rel.as_str()) {
-            targets.push(rel);
+        if Some(rel.as_str()) != home_note && !targets.iter().any(|t| t.rel == rel) {
+            targets.push(NavTarget { rel, label: &entry.label });
         }
     }
     targets
 }
 
-/// `nav: true` and an ascending `order:` on each of `targets`, in order.
-/// Fewer than two is not a nav bar.
+/// `nav: true` and an ascending `order:` on each of `targets`, in order, and
+/// `nav_label:` where the menu's words are not the page's title. Fewer than
+/// two is not a nav bar.
 fn write_nav(
     capture: &Capture<'_>,
-    targets: &[&str],
+    targets: &[NavTarget<'_>],
     home_note: Option<&str>,
     summary: &mut ChromeSummary,
 ) -> Result<(), String> {
@@ -99,14 +106,17 @@ fn write_nav(
         // No menu to copy, but moss would still list every root-level page.
         return opt_out_of_auto_nav(capture, targets, home_note);
     }
-    for rel in targets {
+    for NavTarget { rel, label } in targets {
         let content = read_note(capture.out_dir, rel)?;
         // An author's `nav` or `order` (or its older name `weight`) stands:
         // writing the other half over it would break the order they chose.
         if ["nav", "order", "weight"].iter().any(|key| has_key(&content, key)) {
             continue;
         }
-        let fields = FrontMatter { nav: Some(true), order: Some((summary.nav_items + 1) as i32), ..Default::default() };
+        let title = moss_core::frontmatter::frontmatter_map(&content).get("title").and_then(moss_core::frontmatter::value_as_string);
+        let label = label.trim();
+        let nav_label = (!label.is_empty() && title.as_deref().map(str::trim) != Some(label)).then(|| label.to_string());
+        let fields = FrontMatter { nav: Some(true), order: Some((summary.nav_items + 1) as i32), nav_label, ..Default::default() };
         if let Some(next) = with_fields_absent(&content, &fields) {
             rewrite_note(capture.out_dir, rel, &next)?;
             summary.nav_items += 1;
@@ -125,7 +135,7 @@ fn write_nav(
 /// the original. The candidate test is moss's own.
 fn opt_out_of_auto_nav(
     capture: &Capture<'_>,
-    targets: &[&str],
+    targets: &[NavTarget<'_>],
     home_note: Option<&str>,
 ) -> Result<(), String> {
     let has_content_folders = capture.written.values().any(|rel| rel.contains('/'));
@@ -133,7 +143,7 @@ fn opt_out_of_auto_nav(
         let stem = Path::new(rel).file_stem().and_then(|s| s.to_str()).unwrap_or("");
         let is_home = Some(rel.as_str()) == home_note;
         let auto = is_navigational_page(!rel.contains('/'), is_home, stem, has_content_folders);
-        if !auto || targets.contains(&rel.as_str()) {
+        if !auto || targets.iter().any(|t| t.rel == rel) {
             continue;
         }
         let content = read_note(capture.out_dir, rel)?;
