@@ -110,7 +110,8 @@ header .nav-icons button { color: #fff; }
 export const HEADER_SCROLL_HOSTILE_GATE: ScratchSiteSpec = {
   name: "header-scroll-hostile-gate",
   files: {
-    "index.md": `---\ntitle: Harbour Notes\nuid: "hsh00001"\n---\n\n## Quays\n\n${paragraphs(12)}\n\n## Salt\n\n${paragraphs(12)}\n\n## Lamps\n\n${paragraphs(12)}\n`,
+    "index.md": `---\ntitle: Harbour Notes\nuid: "hsh00001"\nlogo: mark.svg\n---\n\n## Quays\n\n${paragraphs(12)}\n\n## Salt\n\n${paragraphs(12)}\n\n## Lamps\n\n${paragraphs(12)}\n`,
+    "mark.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="18" fill="#e8c26a"/></svg>`,
     ".moss/theme/style.css": HOSTILE_CSS,
     ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "en"\nname = "Alder Street Press"\nfloating_nav = true\nsearch = true\n`,
   },

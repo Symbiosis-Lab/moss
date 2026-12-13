@@ -53,14 +53,16 @@ export function initHeaderRow(): void {
   const left = content.querySelector<HTMLElement>(".nav-left");
   const fill = header.querySelector<HTMLElement>(".moss-nav-island-progress-fill");
   const icons = header.dataset.header === "none" ? content.querySelector<HTMLElement>(".nav-icons") : null;
+  /** What must not jump when the row gives way to the header at rest. */
+  const anchor = icons ?? content.querySelector<HTMLElement>(".site-name, .site-logo") ?? content;
 
   /** `held`: a theme holds the header where it is, so it never becomes the row. */
   type State = "rest" | "shown" | "hidden" | "held";
   let state: State = "rest";
-  /** The row's height once it stands, half of which is where it gives way to the header. */
-  let row = 0;
-  // Where the header's own line of words stands at rest, in page coordinates,
-  // and where the top ends: the header's foot, or the headerless controls'.
+  // The anchor's centre in the row and, at rest, in the page: the row gives
+  // way where the two meet. And where the top ends: the header's foot, or
+  // the headerless controls'.
+  let rowCentre = 0;
   let wordsCentre = 0;
   let iconsFoot = 0;
   const restFoot = (): number => (icons ? iconsFoot - window.scrollY : header!.getBoundingClientRect().bottom);
@@ -95,7 +97,7 @@ export function initHeaderRow(): void {
     header!.style.setProperty("--moss-row-flow", `${box.height}px`);
     header!.style.setProperty("--moss-row-start", `${words.left}px`);
     header!.style.setProperty("--moss-row-end", `${root.clientWidth - words.right}px`);
-    const top = icons ? icons.getBoundingClientRect() : words;
+    const top = anchor.getBoundingClientRect();
     wordsCentre = top.top + window.scrollY + top.height / 2;
     iconsFoot = top.bottom + window.scrollY;
     const ground = getComputedStyle(header!).backgroundColor;
@@ -170,8 +172,9 @@ export function initHeaderRow(): void {
         header!.removeAttribute("data-row");
         return;
       }
-      row = height;
       fold();
+      const at = anchor.getBoundingClientRect();
+      rowCentre = at.height ? at.top + at.height / 2 - nav!.getBoundingClientRect().top : height / 2;
       document.dispatchEvent(new Event(HEADER_ROW));
       // A control that left the row cannot keep focus.
       const focused = document.activeElement as HTMLElement | null;
@@ -182,7 +185,11 @@ export function initHeaderRow(): void {
   }
 
   /** The row stays while something in it is open or focused by keyboard. */
-  const mustStay = (): boolean => header!.querySelector('[aria-expanded="true"], :focus-visible') !== null;
+  // Focus a key hands back after a press (Escape out of search) is still the
+  // mouse's: only Tab makes it the keyboard's again.
+  let pressed = false;
+  const mustStay = (): boolean =>
+    header!.querySelector('[aria-expanded="true"]') !== null || (!pressed && header!.querySelector(":focus-visible") !== null);
 
   const scrollY = (): number => Math.max(0, Math.min(window.scrollY, root.scrollHeight - root.clientHeight));
   let lastY = scrollY();
@@ -190,7 +197,7 @@ export function initHeaderRow(): void {
   function onScroll(): void {
     const y = scrollY();
     if (fill) fill.style.inlineSize = `${(y / Math.max(1, root.scrollHeight - root.clientHeight)) * 100}%`;
-    if (state !== "rest" && y <= wordsCentre - row / 2) {
+    if (state !== "rest" && y <= wordsCentre - rowCentre) {
       set("rest");
     } else if (state === "rest") {
       if (restFoot() <= 0) set("hidden");
@@ -214,6 +221,10 @@ export function initHeaderRow(): void {
   measure();
   onScroll();
   stack.on(window, "scroll", onScroll, { passive: true });
+  stack.on(header, "pointerdown", () => (pressed = true));
+  stack.on(document, "keydown", (e) => {
+    if ((e as KeyboardEvent).key === "Tab") pressed = false;
+  });
   stack.on(window, "resize", relayout, { passive: true });
   stack.on(header, "focusin", () => {
     if (state === "hidden") set("shown");

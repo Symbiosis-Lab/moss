@@ -8,7 +8,7 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
+import { COVER_PATH, PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID } from '../../e2e/helpers/header-scroll-site';
 
 const WIDTHS = [390, 768, 1100, 1440];
 const STICKY = `http://localhost:${gatePort('header-scroll:sticky')}`;
@@ -44,7 +44,7 @@ const navBox = (page: Page) =>
 
 for (const width of WIDTHS) {
   test.describe(`at ${width}`, () => {
-    for (const path of ['/', PATH_PAGE]) {
+    for (const path of ['/', PATH_PAGE, COVER_PATH]) {
       test(`${path}: the page doesn't move, and the row is one line of 48 px`, async ({ page }) => {
         await open(page, path, width);
         expect(await row(page)).toBeNull();
@@ -88,6 +88,11 @@ for (const width of WIDTHS) {
       expect(await mainTop(page)).toBeCloseTo(atTop, 1);
       expect(await page.locator('body > header .mobile-menu-button').count()).toBe(0);
       await expect(page.locator('body > header .nav-search-btn')).toBeVisible();
+      // The theme's 5rem logo is held to the row.
+      const logo = await page.locator('body > header .site-logo').boundingBox();
+      expect(logo).not.toBeNull();
+      expect(logo!.y).toBeGreaterThanOrEqual(0);
+      expect(logo!.y + logo!.height).toBeLessThanOrEqual(48.5);
       const ratio = await page.evaluate(() => {
         const rgb = (c: string) => c.match(/[\d.]+/g)!.slice(0, 3).map(Number);
         const lum = (c: string) => {
@@ -434,3 +439,82 @@ test('a header the script let go of keeps nothing the row wrote, even when the f
   expect.soft(rests).toBe(0);
   expect(await written()).toEqual({ row: null, props: [] });
 });
+
+/** The name's centre in the window, `null` when the header has no name shown. */
+const nameCentre = (page: Page) =>
+  page.evaluate(() => {
+    const r = document.querySelector('body > header .site-name')!.getBoundingClientRect();
+    return r.top + r.height / 2;
+  });
+
+test("check 3: the bounce past the page's end doesn't show the row", async ({ page }) => {
+  await open(page, '/');
+  const end = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+  await scrollTo(page, end - 400);
+  await scrollTo(page, end);
+  expect(await row(page)).toBe('hidden');
+  // A rubber band reports a position past the end, then settles back on it.
+  await page.evaluate((end) => {
+    for (const y of [end + 60, end + 30, end]) {
+      Object.defineProperty(window, 'scrollY', { configurable: true, get: () => y });
+      window.dispatchEvent(new Event('scroll'));
+    }
+    delete (window as { scrollY?: number }).scrollY;
+  }, end);
+  await settle(page);
+  expect(await row(page)).toBe('hidden');
+});
+
+test("check 3: the name doesn't jump when the row is taken off near the top", async ({ page }) => {
+  await open(page, '/');
+  await showRow(page);
+  // Walk up to the top in small steps; at the step where the row is taken
+  // off, the name is where the row held it, within the step.
+  const step = 3;
+  let before: number | null = null;
+  for (let y = 120; y >= 0; y -= step) {
+    await page.evaluate((to) => window.scrollTo(0, to), y);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const state = await row(page);
+    const centre = await nameCentre(page);
+    if (state === null) {
+      expect(before, 'the row was shown on the way up').not.toBeNull();
+      expect(Math.abs(centre - before!)).toBeLessThanOrEqual(step + 1);
+      return;
+    }
+    expect(state).toBe('shown');
+    before = centre;
+  }
+  throw new Error('the row was never taken off on the way to the top');
+});
+
+test('check 4: a mouse press on search, then Escape, then a scroll down hides the row', async ({ page }) => {
+  await open(page, '/');
+  await showRow(page);
+  await page.locator('body > header .nav-search-btn').click();
+  await page.keyboard.press('Escape');
+  await settle(page);
+  const y = await page.evaluate(() => window.scrollY);
+  await scrollTo(page, y + 400);
+  expect(await row(page)).toBe('hidden');
+});
+
+for (const width of [390, 768]) {
+  test(`check 5: at ${width} the menu's sheet closes on Escape and gives focus back to its button`, async ({ page }) => {
+    await open(page, '/', width);
+    await showRow(page);
+    await page.locator('body > header').evaluate((h) => {
+      const links = h.querySelector('.nav-links')!;
+      const word = links.querySelector('a')!;
+      for (let i = 0; i < 12; i++) links.append(word.cloneNode(true));
+      window.dispatchEvent(new Event('resize'));
+    });
+    await settle(page);
+    const button = page.locator('body > header .mobile-menu-button');
+    await button.click();
+    await expect(page.locator('body > header .nav-links.mobile-open')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('body > header .nav-links.mobile-open')).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+}
