@@ -265,7 +265,7 @@ fn failure_lines(res: &ScrapeResult, folder: &std::path::Path) -> Vec<String> {
             lines.push(format!("  ↳ and {} more {what}", of_kind.len() - NAMED_FAILURES));
         }
     }
-    if !res.failures.is_empty() || !res.edited_stubs.is_empty() {
+    if !res.failures.is_empty() || !res.kept_stubs.is_empty() {
         lines.push(format!("  ↳ report: {}", folder.join(".moss/data/import/report.md").display()));
     }
     lines

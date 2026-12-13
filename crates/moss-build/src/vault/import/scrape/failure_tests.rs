@@ -119,10 +119,11 @@ async fn a_page_with_no_content_is_listed_as_loaded_with_nothing_found() {
 }
 
 /// A re-import over a folder holding stubs an earlier import wrote: the one
-/// whose page loads now is replaced by the page, the one whose page still
-/// fails is removed.
+/// whose page loads now is overwritten by the page, the one whose page still
+/// fails stays as it was and is listed, so the import never takes a published
+/// address off the site.
 #[tokio::test]
-async fn an_untouched_earlier_stub_is_replaced_when_its_page_loads_and_removed_when_it_still_fails() {
+async fn an_untouched_earlier_stub_is_overwritten_when_its_page_loads_and_kept_while_it_still_fails() {
     let mut server = test_server().await;
     let base = server.url();
     let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
@@ -132,12 +133,54 @@ async fn an_untouched_earlier_stub_is_replaced_when_its_page_loads_and_removed_w
 
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("now.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
-    std::fs::write(tmp.path().join("gone.md"), earlier_stub_for(&format!("{base}/gone/"))).unwrap();
+    let gone_stub = earlier_stub_for(&format!("{base}/gone/"));
+    std::fs::write(tmp.path().join("gone.md"), &gone_stub).unwrap();
     crawl(&base, tmp.path()).await;
 
     let now = std::fs::read_to_string(tmp.path().join("now.md")).unwrap();
-    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error"), "{now}");
-    assert!(!tmp.path().join("gone.md").exists(), "the stub of a page that still fails is removed");
+    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error") && !now.contains("Page Unavailable"), "{now}");
+    assert_eq!(std::fs::read_to_string(tmp.path().join("gone.md")).unwrap(), gone_stub, "the stub of a page that still fails stays");
+    let report = report(tmp.path());
+    let (_, kept) = report.split_once("Earlier placeholder pages kept").unwrap_or_else(|| panic!("{report}"));
+    assert!(kept.contains("- gone.md") && !kept.contains("now.md"), "{report}");
+}
+
+/// A stub that an earlier import had to give a numbered name keeps its
+/// address: the page that loads now is written over it, not beside it.
+#[tokio::test]
+async fn a_page_that_loads_is_written_over_its_stub_at_the_stubs_own_path() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/now/\">Now</a>."))).create_async().await;
+    let _now = serve_html(&mut server, "/now/", "Now the page loads.").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::write(tmp.path().join("now-2.md"), earlier_stub_for(&format!("{base}/now/"))).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    let now = std::fs::read_to_string(tmp.path().join("now-2.md")).unwrap();
+    assert!(now.contains("Now the page loads.") && !now.contains("scrape_error") && !now.contains("Page Unavailable"), "{now}");
+    assert!(!tmp.path().join("now.md").exists(), "{:?}", notes(tmp.path()));
+}
+
+/// A page that fails for now, here a 503 past its retries, leaves its stub
+/// as it was.
+#[tokio::test]
+async fn a_stub_whose_page_fails_for_now_is_kept_unchanged() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page(&format!("Home. <a href=\"{base}/busy/\">Busy</a>."))).create_async().await;
+    let _busy = server.mock("GET", "/busy/").with_status(503).expect(3).create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let stub = earlier_stub_for(&format!("{base}/busy/"));
+    std::fs::write(tmp.path().join("busy.md"), &stub).unwrap();
+    crawl(&base, tmp.path()).await;
+
+    assert_eq!(std::fs::read_to_string(tmp.path().join("busy.md")).unwrap(), stub);
+    assert!(report(tmp.path()).contains("- busy.md"), "{}", report(tmp.path()));
 }
 
 /// A stub the person edited is theirs: a re-import keeps it and the report

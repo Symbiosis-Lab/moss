@@ -55,7 +55,7 @@ pub fn of_kind(failures: &[PageFailure], kind: FailureKind) -> impl Iterator<Ite
 
 /// The report's sections for a crawl: what is broken on the source site, what
 /// to try again, and the earlier placeholder pages kept because they were edited.
-pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String]) -> String {
+pub(crate) fn report_sections(failures: &[PageFailure], kept_stubs: &[String]) -> String {
     let mut out = String::new();
     let mut section = |title: &str, note: &str, lines: Vec<String>| {
         if !lines.is_empty() {
@@ -74,8 +74,8 @@ pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String])
     );
     section(
         "Earlier placeholder pages kept",
-        "An earlier import wrote these for addresses that failed. You edited them, so they were left alone.",
-        edited_stubs.iter().map(|path| format!("- {path}")).collect(),
+        "An earlier import wrote these for addresses that failed. Each stays until its page loads, or as you edited it.",
+        kept_stubs.iter().map(|path| format!("- {path}")).collect(),
     );
     out
 }

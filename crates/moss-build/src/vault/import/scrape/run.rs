@@ -101,10 +101,10 @@ pub struct ScrapeResult {
     /// Every page that did not import, with why and who linked to it.
     #[serde(default)]
     pub failures: Vec<PageFailure>,
-    /// Pages an earlier import left as placeholders that were edited since:
-    /// kept, by their path in the folder.
+    /// Placeholder pages an earlier import left that this one kept, by their path
+    /// in the folder: those edited since, and those whose page did not load.
     #[serde(default)]
-    pub edited_stubs: Vec<String>,
+    pub kept_stubs: Vec<String>,
     /// Fetched responses whose Content-Type (declared, or sniffed when
     /// missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
     /// file, an RSS feed, and the like. Never written as a `.md` page.
@@ -705,16 +705,12 @@ pub(crate) async fn scrape_into(
         }
     }
 
-    // An earlier import's untouched placeholder gives way to the page its
-    // address now serves, or to nothing if it fails again.
     let failures = state.tally.failures();
-    let reached: std::collections::HashSet<String> = pending.iter().filter_map(PendingPage::identity)
-        .chain(failures.iter().filter_map(|f| origin_key(&f.url))).collect();
-    held.clear_earlier_stubs(out_dir, &reached);
     let redirects = link_rewrites(left_site.clone(), &duplicates, &scope);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
     let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     let kept_pages = held.note(&pending, &paths);
+    let kept_stubs = held.kept_stubs(&pending);
     // Only the pages this run wrote: a page the folder already had keeps its chrome.
     let fresh: std::collections::HashSet<&String> = written.iter().collect();
     let written_urls: HashMap<String, String> = pending.iter()
@@ -775,7 +771,7 @@ pub(crate) async fn scrape_into(
         failed_pages: state.tally.failed(),
         broken_pages: state.tally.broken(),
         failures,
-        edited_stubs: held.edited_stubs(),
+        kept_stubs,
         skipped_pages: state.tally.skipped(),
         duplicate_pages: state.tally.duplicate(),
         unreachable_variants: state.tally.unreachable_variants(),

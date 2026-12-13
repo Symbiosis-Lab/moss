@@ -40,12 +40,13 @@ pub(crate) enum PageState {
 ///
 /// The placeholder pages earlier imports wrote for a failed fetch are told
 /// apart by whether anyone has touched them: an untouched one is the import's
-/// own, to clear; an edited one is the person's, held like any page.
+/// own, to write its page over once it loads; an edited one is the person's,
+/// held like any page.
 #[derive(Default)]
 pub(crate) struct ImportedPages {
     pages: HashMap<String, HeldPage>,
-    /// Untouched placeholders, as `(address, path)`.
-    stubs: Vec<(String, String)>,
+    /// Untouched placeholders, path by address key.
+    stubs: HashMap<String, String>,
     /// Placeholders the person has edited, by path.
     edited_stubs: Vec<String>,
 }
@@ -67,7 +68,9 @@ impl ImportedPages {
                     let Some(address) = field("external_url") else { continue };
                     let text = crate::build::cloud_readiness::read_input_if_present(path).ok().flatten();
                     if text.is_some_and(|text| super::earlier_stub::is_untouched(&text)) {
-                        held.stubs.push((address, relative));
+                        if let Some(key) = origin_key(&address).filter(|key| held.stubs.get(key).is_none_or(|p| p.len() > relative.len())) {
+                            held.stubs.insert(key, relative);
+                        }
                         continue;
                     }
                     held.edited_stubs.push(relative.clone());
@@ -113,20 +116,20 @@ impl ImportedPages {
         reached
     }
 
-    /// Remove the untouched placeholders of the addresses in `reached`: a page
-    /// that loads now is written in their place, and one that fails again has
-    /// no page to stand for.
-    pub fn clear_earlier_stubs(&mut self, folder: &Path, reached: &HashSet<String>) {
-        self.stubs.retain(|(address, path)| {
-            let reached = origin_key(address).is_some_and(|key| reached.contains(&key));
-            if reached { let _ = std::fs::remove_file(folder.join(path)); }
-            !reached
-        });
+    /// The untouched placeholder an earlier import wrote for the address `key`:
+    /// a page that loads now is written over it, so its address stays.
+    pub fn stub_path(&self, key: &str) -> Option<&str> {
+        self.stubs.get(key).map(String::as_str)
     }
 
-    /// The placeholders an earlier import wrote that the person has since edited.
-    pub fn edited_stubs(&self) -> Vec<String> {
-        self.edited_stubs.clone()
+    /// The placeholders this import leaves: those the person edited, and the
+    /// untouched ones whose page did not load this time.
+    pub fn kept_stubs(&self, pages: &[PendingPage]) -> Vec<String> {
+        let loaded: HashSet<String> = pages.iter().filter_map(PendingPage::identity).collect();
+        let mut kept: Vec<String> = self.stubs.iter().filter(|(key, _)| !loaded.contains(*key)).map(|(_, path)| path.clone())
+            .chain(self.edited_stubs.iter().cloned()).collect();
+        kept.sort();
+        kept
     }
 }
 
@@ -158,7 +161,7 @@ pub(crate) fn pages_line(scrape: &ScrapeResult) -> String {
 pub(crate) fn write_report(folder: &Path, report: &[String], scrape: &ScrapeResult) -> Result<(), String> {
     let lines: Vec<_> = report.iter().map(|s| format!("- {s}")).collect();
     let mut text = format!("# Import report\n\n{}\n", lines.join("\n"));
-    let sections = super::scrape::failures::report_sections(&scrape.failures, &scrape.edited_stubs);
+    let sections = super::scrape::failures::report_sections(&scrape.failures, &scrape.kept_stubs);
     if !sections.is_empty() { text.push_str(&format!("\n{}\n", sections.trim_end())); }
     super::page::write_note(folder, ".moss/data/import/report.md", &text)
 }

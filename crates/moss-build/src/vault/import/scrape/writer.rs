@@ -262,9 +262,12 @@ impl OutputPaths {
                     kept.insert(held.path.clone(), held.state == PageState::Written);
                     held.path.clone()
                 }
-                None => available_path(desired, |candidate| {
-                    folder.join(candidate).exists() || occupied.contains(&normalize_path(candidate))
-                }),
+                None => match page.identity().and_then(|key| held.stub_path(&key)) {
+                    Some(stub) => stub.to_string(),
+                    None => available_path(desired, |candidate| {
+                        folder.join(candidate).exists() || occupied.contains(&normalize_path(candidate))
+                    }),
+                },
             };
             occupied.insert(normalize_path(&relative));
             if let Some(key) = source_key(&page.source) {

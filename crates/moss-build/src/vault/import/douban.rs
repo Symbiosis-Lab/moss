@@ -177,7 +177,7 @@ pub(crate) async fn import_tofu_backup(
             failed_pages: 0,
             broken_pages: 0,
             failures: Vec::new(),
-            edited_stubs: Vec::new(),
+            kept_stubs: Vec::new(),
             skipped_pages: 0,
             duplicate_pages: 0,
             unreachable_variants: 0,

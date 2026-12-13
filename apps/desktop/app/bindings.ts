@@ -8871,10 +8871,10 @@ broken_pages?: number;
  */
 failures?: PageFailure[]; 
 /**
- * Pages an earlier import left as placeholders that were edited since:
- * kept, by their path in the folder.
+ * Placeholder pages an earlier import left that this one kept, by their path
+ * in the folder: those edited since, and those whose page did not load.
  */
-edited_stubs?: string[]; 
+kept_stubs?: string[]; 
 /**
  * Fetched responses whose Content-Type (declared, or sniffed when
  * missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
