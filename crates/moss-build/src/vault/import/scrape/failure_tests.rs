@@ -157,3 +157,19 @@ async fn an_edited_earlier_stub_survives_a_reimport_and_is_listed() {
     assert_eq!(std::fs::read_to_string(tmp.path().join("gone.md")).unwrap(), edited);
     assert!(report(tmp.path()).contains("gone.md"), "{}", report(tmp.path()));
 }
+
+#[tokio::test]
+async fn a_link_to_an_address_that_redirects_to_a_page_already_written_points_at_that_page() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let canonical = format!("<link rel=\"canonical\" href=\"{base}/\">");
+    let home = format!("<html><head><title>Home</title>{canonical}</head><body><article><p>Home. <a href=\"/about/\">About</a>. Long enough for the content scorer to keep it as the page body.</p></article></body></html>");
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html").with_body(home).create_async().await;
+    let _about = serve_html(&mut server, "/about/", "See <a href=\"../work\">my work</a>.").await;
+    let _work = server.mock("GET", "/work").with_status(301).with_header("Location", "/").create_async().await;
+    let tmp = tempfile::tempdir().unwrap();
+    crawl(&base, tmp.path()).await;
+    assert_eq!(notes(tmp.path()), vec!["about.md".to_string(), "index.md".to_string()]);
+    let about = std::fs::read_to_string(tmp.path().join("about.md")).unwrap();
+    assert!(about.contains("[my work](/)"), "{about}");
+}

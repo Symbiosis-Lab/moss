@@ -397,6 +397,8 @@ pub(crate) async fn scrape_into(
     let mut pending = Vec::new();
     let mut restricted_pages = 0;
     let mut left_site = HashMap::new();
+    // Addresses that serve a page already written, by that page's address.
+    let mut duplicates = HashMap::new();
     // The author's own markdown for recent posts, from the feed the first page declares.
     let mut own_markdown: Option<super::own_markdown::OwnMarkdown> = None;
     // Normalised URLs of the written pages that declare themselves listings.
@@ -542,6 +544,7 @@ pub(crate) async fn scrape_into(
         // unvisited target still sitting in the queue.
         if let Some(canon) = &canonical {
             if state.dedupe.is_duplicate_identity(&url, canon) {
+                duplicates.insert(url.clone(), canon.clone());
                 break 'page PageOutcome::Duplicate;
             }
         }
@@ -708,7 +711,7 @@ pub(crate) async fn scrape_into(
     let reached: std::collections::HashSet<String> = pending.iter().filter_map(PendingPage::identity)
         .chain(failures.iter().filter_map(|f| origin_key(&f.url))).collect();
     held.clear_earlier_stubs(out_dir, &reached);
-    let redirects = link_rewrites(left_site.clone(), &failures, &scope);
+    let redirects = link_rewrites(left_site.clone(), &duplicates, &failures, &scope);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
     let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     let kept_pages = held.note(&pending, &paths);
@@ -795,9 +798,11 @@ pub(crate) async fn scrape_into(
 }
 
 /// Links the writer rewrites besides the pages it wrote: those that left the
-/// site, and those to a page the source never served, which keep pointing
+/// site; those to an address serving a page already written, which point at
+/// that page; and those to a page the source never served, which keep pointing
 /// where the source pointed as a path on this site, so the build names them.
-fn link_rewrites(mut left_site: HashMap<String, String>, failures: &[PageFailure], scope: &UrlScope) -> HashMap<String, String> {
+fn link_rewrites(mut left_site: HashMap<String, String>, duplicates: &HashMap<String, String>, failures: &[PageFailure], scope: &UrlScope) -> HashMap<String, String> {
+    left_site.extend(duplicates.iter().filter_map(|(url, page)| Some((norm_url(url)?, path_on_site(scope, page)?))));
     let broken = failures.iter().filter(|f| f.kind == FailureKind::SourceBroken);
     left_site.extend(broken.filter_map(|f| Some((norm_url(&f.url)?, path_on_site(scope, &f.url)?))));
     left_site
