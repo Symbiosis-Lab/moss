@@ -1524,6 +1524,63 @@ function checkInteractionSpec() {
   assert(problems.length === 0, `docs-demo-interactions.md and the window and composer tests disagree: ${problems.join('; ')}`);
 }
 
+// "How moss works" opens on a still of the moss window (the page's figure, not the live demo). It
+// has to follow the reader's colour scheme and language, and fit a phone.
+const HOW_MOSS_WORKS = { en: '/docs/your-folder/how-moss-works/', 'zh-hans': '/zh-hans/docs/your-folder/how-moss-works/' };
+
+async function withHowMossWorks(browser, lang, viewport, colorScheme, fn) {
+  const page = await openPage(browser, viewport, { colorScheme });
+  await page.goto(new URL(HOW_MOSS_WORKS[lang], base).href, { waitUntil: 'load' });
+  try {
+    await page.locator('figure.is-window').first().scrollIntoViewIfNeeded();
+    await fn(page);
+  } finally {
+    await page.close();
+  }
+}
+
+// The picture the figure shows right now, as its source and the share of it that is light.
+const shownWindowStill = (page) => page.evaluate(async () => {
+  const img = [...document.querySelectorAll('figure.is-window img')].find((el) => el.getClientRects().length);
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth;
+  canvas.height = img.naturalHeight;
+  const context = canvas.getContext('2d');
+  context.drawImage(img, 0, 0);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let light = 0;
+  for (let i = 0; i < data.length; i += 4) if ((data[i] + data[i + 1] + data[i + 2]) / 3 > 128) light++;
+  return { src: new URL(img.src).pathname, light: light / (data.length / 4) };
+});
+
+async function checkHowMossWorksWindowIsDark(browser, engine) {
+  await withHowMossWorks(browser, 'en', { width: 1280, height: 900 }, 'dark', async (page) => {
+    const { src, light } = await shownWindowStill(page);
+    assert(light < 0.15, `[${engine}] under a dark colour scheme the window still ${src} is ${Math.round(light * 100)}% light`);
+  });
+}
+
+async function checkHowMossWorksWindowFitsPhone(browser, engine) {
+  for (const colorScheme of ['light', 'dark']) {
+    await withHowMossWorks(browser, 'en', { width: 390, height: 844 }, colorScheme, async (page) => {
+      const edges = await page.evaluate(() => {
+        const wide = [...document.querySelectorAll('figure.is-window, figure.is-window img, moss-window-demo, moss-window-demo iframe')]
+          .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > innerWidth + 0.5);
+        return { scroll: document.documentElement.scrollWidth, wide: wide.map((el) => el.tagName) };
+      });
+      assert(edges.scroll <= 390 && edges.wide.length === 0, `[${engine}] at 390px (${colorScheme}) the window overflows: ${JSON.stringify(edges)}`);
+    });
+  }
+}
+
+async function checkHowMossWorksWindowFollowsLanguage(browser, engine) {
+  await withHowMossWorks(browser, 'zh-hans', { width: 1280, height: 900 }, 'light', async (page) => {
+    const { src } = await shownWindowStill(page);
+    assert(/\.zh-hans\./.test(src), `[${engine}] the zh-hans window still is ${src}, not a Chinese one`);
+  });
+}
+
 async function withBrowser(launcher, fn) {
   const browser = await launcher.launch({ headless: true });
   try {
@@ -1552,6 +1609,9 @@ const CHECKS = [
   checkPageEdges,
   checkPlayDoesNotShiftPage,
   checkInteractionSpec,
+  checkHowMossWorksWindowIsDark,
+  checkHowMossWorksWindowFitsPhone,
+  checkHowMossWorksWindowFollowsLanguage,
   ...Object.entries({ ...WINDOW_TESTS, ...COMPOSER_TESTS, ...LIVE_TESTS }).map(([id, test]) => Object.defineProperty((browser, engine) => test(browser, engine), 'name', { value: id })),
 ];
 const only = process.env.DEMO_ONLY; // a substring of a check's name, to run a few
