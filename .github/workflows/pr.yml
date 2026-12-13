@@ -524,7 +524,16 @@ jobs:
       # contributor's own machine.
       - name: Ratchet accept-trailer audit (PR commit range)
         if: github.event_name == 'pull_request'
-        run: node scripts/ratchet.mjs verify-accepts --range ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The range must hold only the PR's own commits; when the audit names
+        # commits the base already has, these lines show what git saw.
+        run: |
+          echo "shallow: $(git rev-parse --is-shallow-repository); base parents: $(git log -1 --format=%P "$BASE_SHA"); commits in range: $(git rev-list --count "$BASE_SHA..$HEAD_SHA")"
+          git for-each-ref refs/replace
+          ls -a "$(git rev-parse --git-common-dir)/info"
+          node scripts/ratchet.mjs verify-accepts --range "$BASE_SHA..$HEAD_SHA"
 
       - name: Typecheck moss-api (source + tests)
         run: cd packages/moss-api && pnpm run typecheck
