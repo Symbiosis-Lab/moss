@@ -284,7 +284,8 @@ test('--select-shadow runs a gate --select would skip, says so, and names what i
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-shadow-'));
   const env = { ...process.env, MOSS_RENDER_GATE_CACHE: path.join(dir, 'cache'), MOSS_BIN: '/usr/bin/true',
     RENDER_GATES_TIMES: path.join(dir, 'times.tsv'), RENDER_GATES_LOGS: path.join(dir, 'logs'), PATH: `${dir}:${process.env.PATH}` };
-  record(root, gate, '', `read\t${root}/playwright/${gate}.config.ts`, { env });
+  // `fixture` is no engine, so the launch probe has nothing to start: the test needs no installed browser.
+  record(root, gate, 'fixture', `read\t${root}/playwright/${gate}.config.ts`, { env });
   // A stand-in for Playwright: it notes that the gate ran, and its recorder saw the config and one file more.
   fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash
 case " $* " in *" --list "*) exit 0;; esac
@@ -293,7 +294,7 @@ echo ran >> "${dir}/ran"
 `, { mode: 0o755 });
   const run = (flag) => {
     fs.rmSync(path.join(dir, 'ran'), { force: true });
-    const r = spawnSync('/bin/bash', ['scripts/render-gates.sh', flag, gate], { cwd: root, encoding: 'utf8', env });
+    const r = spawnSync('/bin/bash', ['scripts/render-gates.sh', flag, '--project', 'fixture', gate], { cwd: root, encoding: 'utf8', env });
     return { ...r, ran: fs.existsSync(path.join(dir, 'ran')) };
   };
   const shadow = run('--select-shadow');
