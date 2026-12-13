@@ -908,7 +908,7 @@ mod tests {
         std::fs::write(root.join("index.md"), "---\ntitle: Garden\nuid: garden-home\n---\n\nA quiet garden.\n\n![Leaf](leaf.png)\n").unwrap();
         std::fs::write(root.join("notes.md"), "---\ntitle: Notes\nuid: garden-notes\n---\n\nGrowing seeds.\n").unwrap();
         image::RgbImage::from_pixel(1500, 900, image::Rgb([20, 90, 40])).save(root.join("leaf.png")).unwrap();
-        let video = crate::build::media::ffmpeg::real_ffmpeg();
+        let video = crate::build::media::ffmpeg::ffmpeg_or_skip();
         if let Some(ref bin) = video {
             crate::build::media::ffmpeg::synthesise(bin, &root.join("clip.mov"), "320x240");
         }

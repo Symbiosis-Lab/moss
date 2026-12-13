@@ -62,6 +62,10 @@ pub mod vault;
 #[path = "../tests/it/skipped.rs"]
 pub(crate) mod skipped;
 
+#[cfg(test)]
+#[path = "../tests/it/ffmpeg_source.rs"]
+pub(crate) mod ffmpeg_source;
+
 #[cfg(all(test, target_os = "macos"))]
 #[path = "../tests/it/finder_alias.rs"]
 pub(crate) mod finder_alias;

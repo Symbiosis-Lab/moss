@@ -1607,32 +1607,7 @@ impl FFmpegManager {
 }
 
 #[cfg(test)]
-/// Whether a real `ffmpeg` binary is on PATH. Shared by every test that needs
-/// to synthesise a source rather than mock the encoder.
-pub(crate) fn real_ffmpeg() -> Option<String> {
-    let out = std::process::Command::new("ffmpeg").arg("-version").output().ok()?;
-    out.status.success().then(|| "ffmpeg".to_string())
-}
-#[cfg(test)]
-/// [`real_ffmpeg`] for a test that cannot run without it: no ffmpeg names the
-/// calling test as skipped, and the caller returns.
-#[track_caller]
-pub(crate) fn ffmpeg_or_skip() -> Option<String> {
-    let bin = real_ffmpeg();
-    if bin.is_none() {
-        crate::skipped::skipped("ffmpeg not on PATH");
-    }
-    bin
-}
-#[cfg(test)]
-/// Run an ffmpeg command that makes a test source. A failure panics with
-/// ffmpeg's own error: with ffmpeg present, a source it can't make (no
-/// libx264, say) means moss can't encode video here either, so it is a
-/// failure, not a skip.
-pub(crate) fn make_source(cmd: &mut std::process::Command) {
-    let out = cmd.output().unwrap_or_else(|e| panic!("could not run {cmd:?}: {e}"));
-    assert!(out.status.success(), "{cmd:?} failed: {}", String::from_utf8_lossy(&out.stderr));
-}
+pub(crate) use crate::ffmpeg_source::{ffmpeg_or_skip, make_source};
 #[cfg(test)]
 /// Make a 4-second test video at `size`, with `audio` as its lavfi audio
 /// source or no audio stream; a failure panics (see [`make_source`]).

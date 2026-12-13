@@ -1,6 +1,8 @@
 //! A test that cannot run here calls `skipped::skipped`, which the gate reads
 //! and names. A test that prints "skipping" and returns instead is counted as
-//! passed, and nobody sees the check never ran.
+//! passed, and nobody sees the check never ran. The scan catches the printed
+//! "skip" (after any leading spaces or brackets); a bare early return it cannot
+//! tell from an ordinary one.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,7 +24,7 @@ const SOURCE_ROOTS: &[&str] = &[
 #[test]
 fn a_test_that_cannot_run_names_its_skip() {
     let crate_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let print_skip = regex::Regex::new(r#"\be?print(ln)?!\(\s*(&?format!\(\s*)?"(?i:skip)"#).unwrap();
+    let print_skip = regex::Regex::new(r#"\be?print(ln)?!\(\s*(&?format!\(\s*)?"[\s\[\(\-:*]*(?i:skip)"#).unwrap();
     let mut scanned = 0;
     let mut found = Vec::new();
     for root in SOURCE_ROOTS {
