@@ -94,6 +94,7 @@ class moss-bar-count
 class moss-bar-label
 class moss-bars
 class moss-bars-key
+class moss-bold-line
 class moss-breadcrumb-menu
 class moss-breadcrumb-more
 class moss-btn
@@ -429,6 +430,7 @@ class moss-scroll-dots-prev
 class moss-scroll-dots-track
 class moss-scroll-dots-viewport
 class moss-search
+class moss-section
 class moss-series-nav
 class moss-series-nav-arrow
 class moss-series-nav-collection
@@ -521,6 +523,11 @@ config-key fields.*.place
 config-key fields.*.text
 config-key fields.*.type
 config-key fields.*.until
+config-key forms.*.held
+config-key forms.*.inbox
+config-key forms.*.key
+config-key forms.*.rejected
+config-key forms.*.title
 config-key map.layers.*.annotations
 config-key map.layers.*.bbox
 config-key map.layers.*.budget
@@ -534,12 +541,14 @@ config-key site.ai_training
 config-key site.archival
 config-key site.atproto_did
 config-key site.author
+config-key site.block_width
 config-key site.children_count
 config-key site.colophon
 config-key site.color_scheme
 config-key site.comments
 config-key site.content_width
 config-key site.credit
+config-key site.date_style
 config-key site.embeddable_on
 config-key site.floating_nav
 config-key site.hard_line_breaks
@@ -556,6 +565,7 @@ config-key site.me
 config-key site.rss_footer
 config-key site.search
 config-key site.search_engines
+config-key site.sections
 config-key site.selection_tools
 config-key site.series_position
 config-key site.share_cover
@@ -601,6 +611,9 @@ data moss-buttons[data-style=inverted]
 data moss-card-cover[data-cover=missing]
 data moss-card-cover[data-cover=quote]
 data moss-card-pictures[data-motion=marquee]
+data moss-card[data-shape=grid]
+data moss-card[data-shape=list]
+data moss-card[data-shape=minimal]
 data moss-card[data-when=past]
 data moss-card[data-when=upcoming]
 data moss-cards-container[data-width=body]
@@ -777,6 +790,7 @@ front-matter also_in
 front-matter analytics
 front-matter author
 front-matter author_page
+front-matter block_width
 front-matter breadcrumb
 front-matter byline
 front-matter cascade
@@ -824,6 +838,7 @@ front-matter logo
 front-matter map
 front-matter members
 front-matter nav
+front-matter nav_cta
 front-matter nav_label
 front-matter online
 front-matter order
@@ -836,6 +851,7 @@ front-matter reader_controls
 front-matter review_of
 front-matter route
 front-matter search_engines
+front-matter sections
 front-matter series
 front-matter sidebar
 front-matter slot
@@ -913,12 +929,16 @@ property --moss-contents-column
 property --moss-contents-dash
 property --moss-contents-faint
 property --moss-contents-gutter
+property --moss-contents-indent
 property --moss-contents-ink
 property --moss-contents-inset
 property --moss-contents-lane
 property --moss-contents-measure
 property --moss-contents-pad
+property --moss-contents-reach
+property --moss-contents-room
 property --moss-contents-row
+property --moss-contents-sub-dash
 property --moss-contents-veil
 property --moss-controls-display
 property --moss-country-chosen
@@ -955,6 +975,7 @@ property --moss-font-heading-han
 property --moss-font-heading-weight
 property --moss-font-mono
 property --moss-font-quote
+property --moss-font-reading
 property --moss-font-section
 property --moss-font-size
 property --moss-font-size-base
@@ -1028,6 +1049,8 @@ property --moss-marquee-speed
 property --moss-menu-bg
 property --moss-menu-ink
 property --moss-menu-link-size
+property --moss-nav-controls
+property --moss-nav-controls-guess
 property --moss-nav-island-control-pad
 property --moss-nav-island-controls
 property --moss-nav-island-controls-guess
@@ -1035,6 +1058,8 @@ property --moss-nav-island-display
 property --moss-nav-island-edge
 property --moss-nav-island-pad-block
 property --moss-nav-island-pad-end
+property --moss-nav-link-gap
+property --moss-nav-menu
 property --moss-nav-phone
 property --moss-nav-title-line
 property --moss-nav-toggle-size
@@ -1069,6 +1094,10 @@ property --moss-reading-script-scale
 property --moss-reading-size
 property --moss-reading-size-base
 property --moss-reading-step
+property --moss-row-end
+property --moss-row-flow
+property --moss-row-ground
+property --moss-row-start
 property --moss-scroll-dot-start
 property --moss-section-color
 property --moss-section-text
@@ -1101,6 +1130,7 @@ property --moss-space-sm
 property --moss-space-xl
 property --moss-space-xs
 property --moss-stream-media-max
+property --moss-sub-step
 property --moss-subscribe-status-size
 property --moss-success
 property --moss-title-size
@@ -1117,6 +1147,7 @@ shortcode-attr align
 shortcode-attr alt
 shortcode-attr button
 shortcode-attr caption
+shortcode-attr collage
 shortcode-attr count
 shortcode-attr dark
 shortcode-attr fade
@@ -1132,6 +1163,7 @@ shortcode-attr page
 shortcode-attr panel
 shortcode-attr per-line
 shortcode-attr placeholder
+shortcode-attr rows
 shortcode-attr screen
 shortcode-attr scroll
 shortcode-attr since
