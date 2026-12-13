@@ -161,7 +161,7 @@ struct ParseCacheEntry {
     /// entry replays only while every one of them still gives that answer.
     reads: Vec<Read>,
     /// Shared with the entry a replay carried it from, so a replayed page is
-    /// not copied again.
+    /// not copied again. Held in [`kept_shape`]: read it through [`Self::doc`].
     doc: Arc<ParsedDocument>,
     /// The problems the parse reported, which a replay reports again.
     problems: Vec<crate::build::cli_output::Problem>,
@@ -174,6 +174,33 @@ impl ParseCacheEntry {
     fn kept(&self) -> Option<persist::Kept> {
         *self.kept.lock().unwrap_or_else(|e| e.into_inner())
     }
+
+    /// The document as the parse produced it.
+    fn doc(&self) -> ParsedDocument {
+        let mut doc = (*self.doc).clone();
+        if let Some(plan) = &doc.body_plan {
+            doc.html_content = plan.to_html();
+        }
+        doc
+    }
+}
+
+/// `doc` as an entry holds it, with the body once: a page with a plan drops
+/// `html_content`, which is that plan flattened. A members page is not kept,
+/// since its full version is a second parse of other bytes; nor is a page
+/// whose two bodies disagree. Either parses again.
+fn kept_shape(doc: &ParsedDocument) -> Option<ParsedDocument> {
+    if doc.members_full.is_some() {
+        return None;
+    }
+    let mut kept = doc.clone();
+    if let Some(plan) = &doc.body_plan {
+        if plan.to_html() != doc.html_content {
+            return None;
+        }
+        kept.html_content = String::new();
+    }
+    Some(kept)
 }
 
 /// The reads that outlive this process: a graph identity is stable only within it.
@@ -376,7 +403,7 @@ pub fn reset_for_tests() {
 #[cfg(test)]
 pub(crate) fn cached_documents() -> Vec<ParsedDocument> {
     let slot = ROOT.lock().unwrap_or_else(|e| e.into_inner());
-    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| (*entry.doc).clone())).collect()
+    slot.iter().flat_map(|r| r.cache.iter()).flat_map(|cache| cache.entries.values().map(|entry| entry.doc())).collect()
 }
 
 /// Opt a test into owning the process-global parse cache.
@@ -649,7 +676,7 @@ impl ParseSession {
         // the identity is this build's: every graph read was just shown to hold.
         let carried = entry.reads.iter().filter(|read| !matches!(read, Read::Bytes { .. } | Read::GraphIdentity(_))).cloned();
         self.note_reads(relative_path, carried.chain([Read::GraphIdentity(identity)]));
-        Some(((*entry.doc).clone(), entry.problems.clone()))
+        Some((entry.doc(), entry.problems.clone()))
     }
 
     /// Run `parse` for `relative_path`, recording what it asked of the rest of
@@ -749,7 +776,7 @@ impl ParseSession {
         let Some(entry) = previous.entries.get(relative_path) else {
             return;
         };
-        if crate::build::facade::compute_page_facade(&entry.doc)
+        if crate::build::facade::compute_page_facade(&entry.doc())
             != crate::build::facade::compute_page_facade(fresh)
         {
             log::error!(
@@ -822,7 +849,10 @@ impl ParseSession {
             let replayed = decisions.get(path).copied().unwrap_or(false).then(|| previous.and_then(|p| p.entries.get(path))).flatten();
             let (doc, kept) = match replayed {
                 Some(was) => (was.doc.clone(), was.kept().filter(|_| same_reads(&was.reads, &reads))),
-                None => (Arc::new(doc.clone()), None),
+                None => match kept_shape(doc) {
+                    Some(kept) => (Arc::new(kept), None),
+                    None => continue,
+                },
             };
             let problems = problems.remove(path).unwrap_or_default();
             entries.insert(path.clone(), Arc::new(ParseCacheEntry { content_hash, reads, doc, problems, kept: Mutex::new(kept) }));
@@ -1355,6 +1385,41 @@ mod tests {
     fn parse_session_stays_send_and_sync_for_rayon() {
         fn assert_send_and_sync<T: Send + Sync>() {}
         assert_send_and_sync::<ParseSession>();
+    }
+
+    /// The body is kept once, in the store and on file, and replays whole. A
+    /// members page is not kept: its full version is a second parse of other bytes.
+    #[test]
+    fn a_kept_page_holds_its_body_once_and_a_members_page_parses_again() {
+        let _guard = store_lock_for_tests();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "hello").unwrap();
+        std::fs::write(dir.path().join("m.md"), "members").unwrap();
+        reset_for_tests();
+        let session = || ParseSession::begin(dir.path(), &dir.path().join("hash-index.json"), true, "fp".to_string());
+        let html = "<p>a body only the plan should hold</p>".to_string();
+        let page = ParsedDocument {
+            source_path: Some("a.md".into()),
+            body_plan: Some(crate::build::markdown::body_plan::BodyPlan::opaque(html.clone())),
+            html_content: html.clone(),
+            ..Default::default()
+        };
+        let members = ParsedDocument { source_path: Some("m.md".into()), members_full: Some(Box::new(page.clone())), ..Default::default() };
+        session().finish(&[page, members]);
+
+        let cache = ROOT.lock().unwrap().as_ref().and_then(|r| r.cache.clone()).expect("the session kept a cache");
+        assert!(!cache.entries.contains_key("m.md"), "a members page is not kept");
+        assert!(cache.entries["a.md"].doc.html_content.is_empty(), "the plan alone holds the body");
+        let memo = dir.path().join("memo");
+        persist::write(&memo, "g", &cache);
+        let on_file = std::fs::read(std::fs::read_dir(&memo).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "data")).unwrap()).unwrap();
+        assert_eq!(String::from_utf8_lossy(&on_file).matches(html.as_str()).count(), 1, "the file holds the body once");
+        assert_eq!(persist::read(&memo, "g").unwrap().entries["a.md"].doc().html_content, html, "read back, it flattens again");
+
+        let hot = session();
+        assert_eq!(hot.lookup("a.md", &no_answers()).map(|doc| doc.html_content), Some(html), "a replay gets the whole body");
+        assert!(hot.lookup("m.md", &no_answers()).is_none());
+        reset_for_tests();
     }
 
     #[test]

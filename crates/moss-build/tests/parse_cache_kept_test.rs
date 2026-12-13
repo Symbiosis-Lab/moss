@@ -102,8 +102,12 @@ fn snapshot_inputs() -> Vec<PathBuf> {
     inputs
 }
 
-/// Pages the kept file refuses by design (typed field values: `SavedDoc::split`).
-const REFUSED: &[(&str, &[&str])] = &[("stream-site", &["log/fog-2.md", "log/fog-3.md"])];
+/// Pages the kept file refuses by design: typed field values (`SavedDoc::split`),
+/// and a members page, whose sign-out body is a second parse never kept.
+const REFUSED: &[(&str, &[&str])] = &[
+    ("forms-site", &["letters/index.md"]),
+    ("stream-site", &["log/fog-2.md", "log/fog-3.md"]),
+];
 
 fn refused(fixture: &str) -> &'static [&'static str] {
     REFUSED.iter().find(|(name, _)| *name == fixture).map_or(&[], |(_, pages)| pages)

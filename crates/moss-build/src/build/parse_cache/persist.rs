@@ -25,7 +25,7 @@ use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 11);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 12);
 
 /// Which bytes of which data file hold each page's entry.
 #[derive(Serialize, Deserialize)]
@@ -123,7 +123,6 @@ struct Rest {
     declared_written: std::collections::BTreeSet<String>,
     field_errors: std::collections::BTreeMap<String, String>,
     title_block: Option<String>,
-    members_full: Option<Box<SavedDoc>>,
     members_gate: Option<moss_core::frontmatter::members::Gate>,
     markdown_copy: Option<crate::build::markdown::copy::PageMarkdown>,
     bare: bool,
@@ -203,7 +202,8 @@ impl SavedDoc {
     /// field values, whose serde shape cannot be read back, a hero drawn from
     /// another page or a grid, which hold typed AST blocks.
     /// Term cards, term lines and section accents belong to later passes and
-    /// are also refused if present. The page is parsed again instead.
+    /// are also refused if present, as is a members page's second parse. The
+    /// page is parsed again instead.
     fn split(doc: &ParsedDocument) -> Option<Self> {
         let ParsedDocument {
             title: _,
@@ -357,10 +357,9 @@ impl SavedDoc {
         if term_card.is_some() || !term_lines.is_empty() || section.is_some() {
             return None;
         }
-        let members_full = match members_full {
-            Some(full) => Some(Box::new(Self::split(full)?)),
-            None => None,
-        };
+        if members_full.is_some() {
+            return None;
+        }
         let body_plan = match body_plan {
             Some(plan) => Some(SavedPlan::of(plan)?),
             None => None,
@@ -425,7 +424,6 @@ impl SavedDoc {
                 declared_written: declared_written.clone(),
                 field_errors: field_errors.clone(),
                 title_block: title_block.clone(),
-                members_full,
                 members_gate: *members_gate,
                 markdown_copy: markdown_copy.clone(),
                 bare: bare.clone(),
@@ -502,7 +500,6 @@ impl SavedDoc {
             declared_written,
             field_errors,
             title_block,
-            members_full,
             members_gate,
             markdown_copy,
             bare,
@@ -573,7 +570,6 @@ impl SavedDoc {
         doc.declared_written = declared_written;
         doc.field_errors = field_errors;
         doc.title_block = title_block;
-        doc.members_full = members_full.map(|m| Box::new(m.join()));
         doc.members_gate = members_gate;
         doc.markdown_copy = markdown_copy;
         doc.bare = bare;
