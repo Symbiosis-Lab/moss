@@ -74,7 +74,7 @@ pub(crate) fn report_sections(failures: &[PageFailure], kept_stubs: &[String]) -
     );
     section(
         "Earlier placeholder pages kept",
-        "An earlier import wrote these for addresses that failed. Each stays until its page loads, or as you edited it.",
+        "An earlier import wrote these for addresses that failed. Kept until their pages load. The ones you edited stay as you left them.",
         kept_stubs.iter().map(|path| format!("- {path}")).collect(),
     );
     out
