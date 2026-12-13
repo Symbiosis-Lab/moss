@@ -2329,17 +2329,11 @@ pub(crate) mod tests {
 
     #[test]
     fn an_original_kept_as_its_web_file_is_stored_on_this_machine_only() {
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise, FFmpegManager, VideoCompressionConfig};
-        let Some(bin) = real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg not on PATH");
-            return;
-        };
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise, FFmpegManager, VideoCompressionConfig};
+        let Some(bin) = ffmpeg_or_skip() else { return };
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("clip.mp4");
-        if !synthesise(&bin, &source, "320x240") {
-            eprintln!("skipping: could not synthesise a source");
-            return;
-        }
+        synthesise(&bin, &source, "320x240");
         let mp = crate::moss_paths::MossPaths::from_moss_dir(dir.path().join(".moss"));
         let objects = crate::build::cache::ObjectStore::for_site(&mp);
         let transforms = crate::build::cache::TransformCache::for_site(&mp);
@@ -4773,21 +4767,19 @@ pub(crate) mod tests {
     /// plain FILE at `staging/<obstruct>` so a later `link_to`'s
     /// `create_dir_all` fails for real. `relative_thumb` lets the poster test
     /// target `staging/posters` instead of `staging/videos`. `None` means
-    /// ffmpeg isn't on PATH or couldn't synthesise — callers early-return.
+    /// ffmpeg isn't on PATH, a named skip — callers return.
     fn convert_with_staging_obstructed(
         cached: bool,
         relative_thumb: &str,
         obstruct: &str,
     ) -> Option<VideoConversionOutcome> {
         use crate::build::cache::{ObjectStore, TransformCache, TransformEntry, TransformRecord};
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise, FFmpegManager, VideoCompressionConfig};
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise, FFmpegManager, VideoCompressionConfig};
 
-        let bin = real_ffmpeg()?;
+        let bin = ffmpeg_or_skip()?;
         let tmp = portable_tmpdir();
         let source = tmp.path().join("clip.mov");
-        if !synthesise(&bin, &source, "320x240") {
-            return None;
-        }
+        synthesise(&bin, &source, "320x240");
 
         let objects = ObjectStore::new(tmp.path().join("objects"));
         let transforms = TransformCache::new(
@@ -4854,10 +4846,7 @@ pub(crate) mod tests {
     /// `<source>` pointing at nothing.
     #[test]
     fn a_cache_hit_whose_mp4_cannot_reach_staging_is_a_failed_conversion() {
-        let Some(outcome) = convert_with_staging_obstructed(true, "videos/clip.thumb.jpg", "videos") else {
-            eprintln!("skipping: ffmpeg unavailable or synthesis failed");
-            return;
-        };
+        let Some(outcome) = convert_with_staging_obstructed(true, "videos/clip.thumb.jpg", "videos") else { return };
         assert!(outcome.error.is_some(), "a hit that never reached staging must not be reported as success");
     }
 
@@ -4866,10 +4855,7 @@ pub(crate) mod tests {
     /// delete.
     #[test]
     fn an_encoded_mp4_that_cannot_reach_staging_is_a_failed_conversion() {
-        let Some(outcome) = convert_with_staging_obstructed(false, "videos/clip.thumb.jpg", "videos") else {
-            eprintln!("skipping: ffmpeg unavailable or synthesis failed");
-            return;
-        };
+        let Some(outcome) = convert_with_staging_obstructed(false, "videos/clip.thumb.jpg", "videos") else { return };
         assert!(outcome.error.is_some(), "an encode that never reached staging must not be reported as success");
     }
 
@@ -4879,10 +4865,7 @@ pub(crate) mod tests {
     #[test]
     fn a_rerun_over_cached_videos_hashes_none_of_their_blobs() {
         use crate::build::cache::{blob_residency::HASH_READS, BlobValidation, ObjectStore, RecordMode, TransformCache};
-        let Some(bin) = crate::build::media::ffmpeg::real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg unavailable");
-            return;
-        };
+        let Some(bin) = crate::build::media::ffmpeg::ffmpeg_or_skip() else { return };
         let tmp = portable_tmpdir();
         let (vault, staging, moss_dir) = (tmp.path().join("vault"), tmp.path().join("stage"), tmp.path().join(".moss"));
         std::fs::create_dir_all(&staging).unwrap();
@@ -4930,10 +4913,7 @@ pub(crate) mod tests {
     /// poster URL that never reached staging.
     #[test]
     fn a_cache_hit_whose_poster_cannot_reach_staging_still_succeeds_without_one() {
-        let Some(outcome) = convert_with_staging_obstructed(true, "posters/clip.thumb.jpg", "posters") else {
-            eprintln!("skipping: ffmpeg unavailable or synthesis failed");
-            return;
-        };
+        let Some(outcome) = convert_with_staging_obstructed(true, "posters/clip.thumb.jpg", "posters") else { return };
         assert!(outcome.error.is_none());
         assert!(!outcome.thumb_linked);
     }
@@ -4966,18 +4946,12 @@ pub(crate) mod tests {
     #[test]
     fn a_cache_hit_with_a_corrupt_thumbnail_regenerates_a_real_one() {
         use crate::build::cache::{ObjectStore, TransformCache, TransformEntry, TransformRecord};
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise, FFmpegManager, VideoCompressionConfig};
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise, FFmpegManager, VideoCompressionConfig};
 
-        let Some(bin) = real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg not on PATH");
-            return;
-        };
+        let Some(bin) = ffmpeg_or_skip() else { return };
         let tmp = portable_tmpdir();
         let source = tmp.path().join("clip.mov");
-        if !synthesise(&bin, &source, "320x240") {
-            eprintln!("skipping: could not synthesise a source");
-            return;
-        }
+        synthesise(&bin, &source, "320x240");
 
         let objects = ObjectStore::new(tmp.path().join("objects"));
         let transforms = TransformCache::new(
@@ -5082,10 +5056,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let Some(bin) = crate::build::media::ffmpeg::real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg unavailable");
-            return;
-        };
+        let Some(bin) = crate::build::media::ffmpeg::ffmpeg_or_skip() else { return };
         let tmp = portable_tmpdir();
         let (vault, staging, moss_dir) = (tmp.path().join("vault"), tmp.path().join("stage"), tmp.path().join(".moss"));
         std::fs::create_dir_all(&staging).unwrap();
@@ -5132,20 +5103,14 @@ pub(crate) mod tests {
     #[test]
     fn a_cached_video_without_a_hero_poster_gains_one_without_a_re_encode() {
         use crate::build::cache::{ObjectStore, TransformCache, TransformEntry, TransformRecord};
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise, FFmpegManager, VideoCompressionConfig};
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise, FFmpegManager, VideoCompressionConfig};
 
-        let Some(bin) = real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg not on PATH");
-            return;
-        };
+        let Some(bin) = ffmpeg_or_skip() else { return };
         let tmp = portable_tmpdir();
         // `.mov`, so a re-encode could not reproduce the cached bytes (see the
         // corrupt-thumbnail test above for why that makes the oid a sound proxy).
         let source = tmp.path().join("clip.mov");
-        if !synthesise(&bin, &source, "320x240") {
-            eprintln!("skipping: could not synthesise a source");
-            return;
-        }
+        synthesise(&bin, &source, "320x240");
         let ffmpeg = FFmpegManager::from_bin_path(bin);
         let objects = ObjectStore::new(tmp.path().join("objects"));
         let transforms = TransformCache::new(tmp.path().join("transforms"), ObjectStore::new(tmp.path().join("objects")));
@@ -5387,15 +5352,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn ship_phase_ships_a_freshly_encoded_mp4_from_cas_despite_stage_overwrite() {
         use crate::build::coordinator::test_utils;
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise};
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise};
         use crate::types::content::SiteHashes;
         use crate::types::services::BackgroundContext;
         use moss_core::asset_paths;
 
-        let Some(bin) = real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg unavailable");
-            return;
-        };
+        let Some(bin) = ffmpeg_or_skip() else { return };
 
         let tmp = portable_tmpdir();
         let vault = tmp.path().join("vault");
@@ -5403,10 +5365,7 @@ pub(crate) mod tests {
         let moss_dir = tmp.path().join(".moss");
         let item = "videos/clip.mov".to_string();
         std::fs::create_dir_all(vault.join(&item).parent().unwrap()).unwrap();
-        if !synthesise(&bin, &vault.join(&item), "320x240") {
-            eprintln!("skipping: ffmpeg synthesis failed");
-            return;
-        }
+        synthesise(&bin, &vault.join(&item), "320x240");
 
         let mut svc = BuildServices::headless();
         svc.spawner = Some(std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner));
@@ -5481,15 +5440,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn run_video_conversion_always_records_a_staged_oid_for_mp4_and_poster() {
         use crate::build::coordinator::test_utils;
-        use crate::build::media::ffmpeg::{real_ffmpeg, synthesise};
+        use crate::build::media::ffmpeg::{ffmpeg_or_skip, synthesise};
         use crate::types::content::SiteHashes;
         use crate::types::services::BackgroundContext;
         use moss_core::asset_paths;
 
-        let Some(bin) = real_ffmpeg() else {
-            eprintln!("skipping: ffmpeg unavailable");
-            return;
-        };
+        let Some(bin) = ffmpeg_or_skip() else { return };
 
         let tmp = portable_tmpdir();
         let vault = tmp.path().join("vault");
@@ -5497,10 +5453,7 @@ pub(crate) mod tests {
         let moss_dir = tmp.path().join(".moss");
         let item = "videos/clip.mov".to_string();
         std::fs::create_dir_all(vault.join(&item).parent().unwrap()).unwrap();
-        if !synthesise(&bin, &vault.join(&item), "320x240") {
-            eprintln!("skipping: ffmpeg synthesis failed");
-            return;
-        }
+        synthesise(&bin, &vault.join(&item), "320x240");
 
         let mut svc = BuildServices::headless();
         svc.spawner = Some(std::sync::Arc::new(crate::build::ports::spawner::TokioSpawner));

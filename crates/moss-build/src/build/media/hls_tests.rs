@@ -8,7 +8,7 @@
 use super::*;
 use crate::build::cache::{ObjectStore, TransformCache, TransformEntry, TransformRecord};
 use crate::build::media::ffmpeg::{
-    real_ffmpeg, synthesise, synthesise_silent, synthesise_with_silent_audio_track,
+    ffmpeg_or_skip, make_source, synthesise, synthesise_silent, synthesise_with_silent_audio_track,
 };
 use moss_core::asset_paths::{AudioGroup, VIDEO_LADDER};
 
@@ -550,16 +550,10 @@ fn register_existing_ladders_excludes_a_surplus_rung_left_by_a_bigger_ladder() {
 /// would only be a guess about a shared four-core box.
 #[test]
 fn produce_ladder_links_a_self_consistent_ladder_and_reuses_it_under_a_new_name() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("holiday.mov");
-    if !synthesise(&bin, &source, "1280x720") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise(&bin, &source, "1280x720");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -641,16 +635,10 @@ fn produce_ladder_links_a_self_consistent_ladder_and_reuses_it_under_a_new_name(
 /// the whole ladder failed every build.
 #[test]
 fn hls_ladder_for_a_silent_source_has_no_audio_groups() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("quiet.mov");
-    if !synthesise_silent(&bin, &source, "1280x720") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise_silent(&bin, &source, "1280x720");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -701,16 +689,10 @@ fn hls_ladder_for_a_silent_source_has_no_audio_groups() {
 /// its audio groups exactly like a normal clip.
 #[test]
 fn hls_ladder_for_a_source_with_a_silent_audio_track_keeps_audio_groups() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("hush.mov");
-    if !synthesise_with_silent_audio_track(&bin, &source, "1280x720") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise_with_silent_audio_track(&bin, &source, "1280x720");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -764,16 +746,10 @@ fn hls_ladder_for_a_source_with_a_silent_audio_track_keeps_audio_groups() {
 /// cannot have re-probed or re-encoded anything.
 #[test]
 fn silent_source_hls_ladder_is_cached_not_reencoded_on_the_second_build() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("quiet.mov");
-    if !synthesise_silent(&bin, &source, "1280x720") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise_silent(&bin, &source, "1280x720");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -1186,16 +1162,10 @@ fn a_shrunk_ladder_is_recorded_as_a_hit_not_a_stale_miss() {
 /// unit tests in moss-core, which never invoke ffmpeg or touch staging.
 #[test]
 fn produce_ladder_honors_a_tiny_per_file_budget() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("holiday.mov");
-    if !synthesise(&bin, &source, "1280x720") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise(&bin, &source, "1280x720");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -1262,16 +1232,10 @@ fn produce_ladder_honors_a_tiny_per_file_budget() {
 /// rungs a 416x234 source gets today instead of the legacy record's six.
 #[test]
 fn produce_ladder_re_encodes_a_legacy_record_whose_master_names_nothing() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("legacy.mov");
-    if !synthesise(&bin, &source, "416x234") {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+    synthesise(&bin, &source, "416x234");
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),
@@ -1338,27 +1302,17 @@ fn produce_ladder_re_encodes_a_legacy_record_whose_master_names_nothing() {
 /// that a ladder whose best picture was 416 pixels wide.
 #[test]
 fn a_lean_source_between_two_sizes_gets_a_ladder_ending_on_its_own_picture() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("lean.mp4");
-    let ok = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=1280x810:rate=30:duration=3",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-b:v", "150k", "-maxrate", "150k", "-bufsize", "300k",
         ])
-        .arg(&source)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !ok {
-        eprintln!("skipping: could not synthesise a low-bitrate source");
-        return;
-    }
+        .arg(&source));
     let dir_t = dir.path();
     let transforms = TransformCache::new(dir_t.join("transforms"), ObjectStore::new(dir_t.join("objects")));
     let ladder_dir = dir_t.join("staging").join("lean.hls");
@@ -1409,22 +1363,16 @@ fn a_ladder_is_built_only_when_it_reaches_the_web_files_size() {
 /// `produce_ladder` reached either, this would fail rather than return `None`.
 #[test]
 fn a_source_narrower_than_two_rungs_gets_no_ladder() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("tiny.mp4");
-    assert!(std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=2",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
         ])
-        .arg(&source)
-        .status()
-        .expect("synthesise")
-        .success());
+        .arg(&source));
 
     let transforms = TransformCache::new(
         dir.path().join("transforms"),

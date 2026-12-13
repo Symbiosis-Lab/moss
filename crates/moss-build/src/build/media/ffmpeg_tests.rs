@@ -582,25 +582,16 @@ fn thumbnail_seek_is_zero_for_an_unknown_duration() {
 /// with an out-of-range `-ss`, not in argument construction.
 #[test]
 fn a_clip_shorter_than_one_second_still_gets_a_poster() {
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let source = dir.path().join("blink.mp4");
-    let ok = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=320x240:rate=30:duration=0.8",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
         ])
-        .arg(&source)
-        .status()
-        .expect("synthesise");
-    if !ok.success() {
-        eprintln!("skipping: could not synthesise a 0.8s source");
-        return;
-    }
+        .arg(&source));
 
     let manager = FFmpegManager::from_bin_path(bin);
     let output = dir.path().join("blink.thumb.jpg");
@@ -940,24 +931,15 @@ fn test_encode_args_carry_the_thread_cap_the_rungs_audio_and_faststart() {
 #[test]
 fn a_simple_picture_is_encoded_far_under_its_rungs_rate() {
     const SECONDS: u32 = 8;
-    let Some(bin) = real_ffmpeg() else {
-        eprintln!("skipping: no ffmpeg available");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().unwrap();
     // Slowly drifting colour gradients: easy to encode well, and smooth
     // enough that an encoder told to spend more always can.
     let source = dir.path().join("drift.mov");
-    let made = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args(["-y", "-f", "lavfi", "-i", "gradients=size=1280x720:rate=30:speed=0.01"])
         .args(["-t", &SECONDS.to_string(), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12"])
-        .arg(&source)
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !made {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+        .arg(&source));
 
     // The claim does not depend on the preset; the fastest keeps the test quick.
     let config = VideoCompressionConfig { preset: "ultrafast".to_string(), ..Default::default() };

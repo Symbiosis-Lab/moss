@@ -11,30 +11,20 @@
 
 use moss_build::moss_paths::MossPaths;
 use std::fs;
+use crate::ffmpeg_source::{ffmpeg_or_skip, make_source};
 use std::path::{Path, PathBuf};
-
-fn ffmpeg_on_path() -> bool {
-    std::process::Command::new("ffmpeg")
-        .arg("-version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
 
 /// A 1280x720 clip rich enough in bits (a ladder is only built for a source whose
 /// own bitrate fills more than its bottom rung).
-fn make_clip(dest: &Path) -> bool {
-    std::process::Command::new("ffmpeg")
+fn make_clip(dest: &Path) {
+    make_source(std::process::Command::new("ffmpeg")
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=15,noise=alls=25:allf=t", "-t", "6",
             "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3500k", "-maxrate", "3500k",
             "-bufsize", "7000k", "-pix_fmt", "yuv420p",
         ])
-        .arg(dest)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .arg(dest));
 }
 
 struct Site {
@@ -73,23 +63,21 @@ impl Drop for Site {
 }
 
 /// A home whose hero is a video, and an article embedding another.
-fn site_with_two_videos() -> Option<Site> {
+fn site_with_two_videos() -> Site {
     let site = Site::new();
     site.write("index.md", "# Home\n\n:::hero\n![[hero.mp4]]\n:::\n");
     site.write("watch.md", "# Watch\n\n![[clip.mp4]]\n");
-    (make_clip(&site.root.join("hero.mp4")) && make_clip(&site.root.join("clip.mp4"))).then_some(site)
+    make_clip(&site.root.join("hero.mp4"));
+    make_clip(&site.root.join("clip.mp4"));
+    site
 }
 
 #[test]
 fn one_cold_build_links_the_ladder_and_the_poster_and_a_second_build_changes_nothing() {
-    if !ffmpeg_on_path() {
-        eprintln!("skipping: ffmpeg not on PATH");
+    if ffmpeg_or_skip().is_none() {
         return;
     }
-    let Some(site) = site_with_two_videos() else {
-        eprintln!("skipping: could not synthesise the sources");
-        return;
-    };
+    let site = site_with_two_videos();
 
     site.build();
     let (home, watch) = (site.page("index.html"), site.page("watch/index.html"));
@@ -112,14 +100,10 @@ fn one_cold_build_links_the_ladder_and_the_poster_and_a_second_build_changes_not
 
 #[test]
 fn a_video_that_gets_no_ladder_is_not_given_one_by_name() {
-    if !ffmpeg_on_path() {
-        eprintln!("skipping: ffmpeg not on PATH");
+    if ffmpeg_or_skip().is_none() {
         return;
     }
-    let Some(site) = site_with_two_videos() else {
-        eprintln!("skipping: could not synthesise the sources");
-        return;
-    };
+    let site = site_with_two_videos();
     // Not a video at all: the encoder refuses it, so nothing is produced for it.
     fs::write(site.root.join("broken.mp4"), b"not a video").unwrap();
     site.write("broken.md", "# Broken\n\n![[broken.mp4]]\n");

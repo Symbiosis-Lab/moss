@@ -1614,56 +1614,61 @@ pub(crate) fn real_ffmpeg() -> Option<String> {
     out.status.success().then(|| "ffmpeg".to_string())
 }
 #[cfg(test)]
+/// [`real_ffmpeg`] for a test that cannot run without it: no ffmpeg names the
+/// calling test as skipped, and the caller returns.
+#[track_caller]
+pub(crate) fn ffmpeg_or_skip() -> Option<String> {
+    let bin = real_ffmpeg();
+    if bin.is_none() {
+        crate::skipped::skipped("ffmpeg not on PATH");
+    }
+    bin
+}
+#[cfg(test)]
+/// Run an ffmpeg command that makes a test source. A failure panics with
+/// ffmpeg's own error: with ffmpeg present, a source it can't make (no
+/// libx264, say) means moss can't encode video here either, so it is a
+/// failure, not a skip.
+pub(crate) fn make_source(cmd: &mut std::process::Command) {
+    let out = cmd.output().unwrap_or_else(|e| panic!("could not run {cmd:?}: {e}"));
+    assert!(out.status.success(), "{cmd:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+}
+#[cfg(test)]
+/// Make a 4-second test video at `size`, with `audio` as its lavfi audio
+/// source or no audio stream; a failure panics (see [`make_source`]).
+fn synthesise_with(bin: &str, dest: &Path, size: &str, audio: Option<&str>) {
+    let mut cmd = std::process::Command::new(bin);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(["-f", "lavfi", "-i", &format!("testsrc=size={size}:rate=30:duration=4")]);
+    if let Some(audio) = audio {
+        cmd.args(["-f", "lavfi", "-i", audio]);
+    }
+    cmd.args(["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]);
+    if audio.is_some() {
+        cmd.args(["-c:a", "aac", "-shortest"]);
+    }
+    make_source(cmd.arg(dest));
+}
+#[cfg(test)]
 /// Synthesise a 4-second test video (with audio) at `size` (e.g. `"320x240"`).
-pub(crate) fn synthesise(bin: &str, dest: &Path, size: &str) -> bool {
-    std::process::Command::new(bin)
-        .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", &format!("testsrc=size={}:rate=30:duration=4", size),
-            "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest",
-        ])
-        .arg(dest)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+pub(crate) fn synthesise(bin: &str, dest: &Path, size: &str) {
+    synthesise_with(bin, dest, size, Some("sine=frequency=440:duration=4"));
 }
 #[cfg(test)]
 /// Synthesise a short test video with NO audio stream at all — distinct from
 /// a quiet one: [`probe_source`]'s `has_audio` is a stream-presence check,
 /// not a loudness measurement, and this is the only synthesiser that leaves
 /// it false.
-pub(crate) fn synthesise_silent(bin: &str, dest: &Path, size: &str) -> bool {
-    std::process::Command::new(bin)
-        .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", &format!("testsrc=size={}:rate=30:duration=4", size),
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-        ])
-        .arg(dest)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+pub(crate) fn synthesise_silent(bin: &str, dest: &Path, size: &str) {
+    synthesise_with(bin, dest, size, None);
 }
 #[cfg(test)]
 /// Synthesise a short test video whose audio stream is present but carries
 /// silence (`anullsrc`, not [`synthesise`]'s `sine`) — the source `has_audio`
 /// must still read true for, unlike [`synthesise_silent`]'s no-stream-at-all
 /// case.
-pub(crate) fn synthesise_with_silent_audio_track(bin: &str, dest: &Path, size: &str) -> bool {
-    std::process::Command::new(bin)
-        .args([
-            "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", &format!("testsrc=size={}:rate=30:duration=4", size),
-            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:duration=4",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest",
-        ])
-        .arg(dest)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+pub(crate) fn synthesise_with_silent_audio_track(bin: &str, dest: &Path, size: &str) {
+    synthesise_with(bin, dest, size, Some("anullsrc=r=44100:cl=mono:duration=4"));
 }
 #[cfg(test)]
 #[path = "ffmpeg_tests.rs"]

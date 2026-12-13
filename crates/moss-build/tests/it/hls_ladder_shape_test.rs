@@ -17,6 +17,7 @@
 //! Skipped when ffmpeg is absent rather than failing: the encoder is an
 //! optional runtime dependency moss downloads, not a build requirement.
 
+use crate::ffmpeg_source::{ffmpeg_or_skip, make_source};
 use moss_build::build::media::hls::{build_hls_args, patch_master, segment_rates};
 use moss_core::asset_paths::{hls_members, video_ladder_rungs, VideoRung};
 
@@ -26,16 +27,11 @@ fn ladder_720() -> &'static [VideoRung] {
     &moss_core::asset_paths::VIDEO_LADDER[..6]
 }
 
-fn ffmpeg() -> Option<String> {
-    let out = std::process::Command::new("ffmpeg").arg("-version").output().ok()?;
-    out.status.success().then(|| "ffmpeg".to_string())
-}
-
 /// A tiny synthetic source: 8 s of 1280x720 colour bars with a tone, which is
 /// wide enough for the whole ladder and long enough to produce two segments.
-fn make_source(dir: &std::path::Path, bin: &str) -> Option<std::path::PathBuf> {
+fn colour_bars(dir: &std::path::Path, bin: &str) -> std::path::PathBuf {
     let src = dir.join("src.mp4");
-    let ok = std::process::Command::new(bin)
+    make_source(std::process::Command::new(bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=8",
@@ -43,23 +39,15 @@ fn make_source(dir: &std::path::Path, bin: &str) -> Option<std::path::PathBuf> {
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-shortest",
         ])
-        .arg(&src)
-        .status()
-        .ok()?;
-    ok.success().then_some(src)
+        .arg(&src));
+    src
 }
 
 #[test]
 fn the_ladder_encodes_and_hls_members_names_exactly_what_lands_on_disk() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
-    let Some(src) = make_source(dir.path(), &bin) else {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    };
+    let src = colour_bars(dir.path(), &bin);
 
     let out_dir = dir.path().join("out");
     std::fs::create_dir_all(&out_dir).unwrap();
@@ -116,15 +104,9 @@ fn the_ladder_encodes_and_hls_members_names_exactly_what_lands_on_disk() {
 
 #[test]
 fn every_rung_segments_on_the_same_boundary_despite_mixed_frame_rates() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
-    let Some(src) = make_source(dir.path(), &bin) else {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    };
+    let src = colour_bars(dir.path(), &bin);
     let out_dir = dir.path().join("out");
     std::fs::create_dir_all(&out_dir).unwrap();
     let args = build_hls_args(
@@ -167,15 +149,9 @@ fn every_rung_segments_on_the_same_boundary_despite_mixed_frame_rates() {
 
 #[test]
 fn the_master_playlist_declares_the_lowest_rung_first_and_binds_each_group() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
-    let Some(src) = make_source(dir.path(), &bin) else {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    };
+    let src = colour_bars(dir.path(), &bin);
     let out_dir = dir.path().join("out");
     std::fs::create_dir_all(&out_dir).unwrap();
     let args = build_hls_args(
@@ -259,15 +235,9 @@ fn the_master_playlist_declares_the_lowest_rung_first_and_binds_each_group() {
 /// The runner writes exactly what it reports, and patches the master.
 #[test]
 fn encode_ladder_writes_its_census_and_patches_the_master() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
-    let Some(src) = make_source(dir.path(), &bin) else {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    };
+    let src = colour_bars(dir.path(), &bin);
 
     let mgr = moss_build::build::media::ffmpeg::FFmpegManager::from_bin_path(bin.clone());
     let probe = mgr.probe_source(&src).expect("probe");
@@ -307,9 +277,9 @@ fn encode_ladder_writes_its_census_and_patches_the_master() {
 }
 
 /// A 3:2 source of 3 s, optionally declaring a pixel aspect ratio.
-fn make_non_16x9_source(dir: &std::path::Path, bin: &str, vf: &str, name: &str) -> Option<std::path::PathBuf> {
+fn make_non_16x9_source(dir: &std::path::Path, bin: &str, vf: &str, name: &str) -> std::path::PathBuf {
     let src = dir.join(name);
-    let ok = std::process::Command::new(bin)
+    make_source(std::process::Command::new(bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=1200x800:rate=30:duration=3",
@@ -318,10 +288,8 @@ fn make_non_16x9_source(dir: &std::path::Path, bin: &str, vf: &str, name: &str) 
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-shortest",
         ])
-        .arg(&src)
-        .status()
-        .ok()?;
-    ok.success().then_some(src)
+        .arg(&src));
+    src
 }
 
 /// What ffprobe reports for a rung file: (width, height, sample aspect ratio).
@@ -346,10 +314,7 @@ fn probe_rung(path: &std::path::Path) -> (u32, u32, String) {
 /// a source that declares a non-square pixel aspect ratio.
 #[test]
 fn rungs_keep_the_sources_shape_with_square_pixels() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let cases = [
         // coded 1200x800 square pixels: 3:2
@@ -358,10 +323,7 @@ fn rungs_keep_the_sources_shape_with_square_pixels() {
         ("setsar=3/4", "anamorphic.mp4", 1.125),
     ];
     for (vf, name, display_aspect) in cases {
-        let Some(src) = make_non_16x9_source(dir.path(), &bin, vf, name) else {
-            eprintln!("skipping: could not synthesise a source");
-            return;
-        };
+        let src = make_non_16x9_source(dir.path(), &bin, vf, name);
         let mgr = moss_build::build::media::ffmpeg::FFmpegManager::from_bin_path(bin.clone());
         let probe = mgr.probe_source(&src).expect("probe");
         let (dw, dh) = probe.display();
@@ -410,15 +372,9 @@ fn rungs_keep_the_sources_shape_with_square_pixels() {
 /// upright when it decodes, so the shape to plan against is the turned one.
 #[test]
 fn a_rotated_source_is_probed_at_its_upright_shape() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
-    let Some(src) = make_non_16x9_source(dir.path(), &bin, "setsar=1", "flat.mp4") else {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    };
+    let src = make_non_16x9_source(dir.path(), &bin, "setsar=1", "flat.mp4");
     let turned = dir.path().join("turned.mp4");
     let ok = std::process::Command::new(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-display_rotation", "90", "-i"])
@@ -429,7 +385,7 @@ fn a_rotated_source_is_probed_at_its_upright_shape() {
         .map(|s| s.success())
         .unwrap_or(false);
     if !ok {
-        eprintln!("skipping: this ffmpeg cannot write a display matrix");
+        crate::skipped::skipped("this ffmpeg cannot write a display matrix");
         return;
     }
     let mgr = moss_build::build::media::ffmpeg::FFmpegManager::from_bin_path(bin.clone());
@@ -441,13 +397,10 @@ fn a_rotated_source_is_probed_at_its_upright_shape() {
 /// size, with square pixels.
 #[test]
 fn a_1080p_source_gets_a_1920x1080_top_rung() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let src = dir.path().join("hd.mp4");
-    let made = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args([
             "-hide_banner", "-loglevel", "error", "-y",
             "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30:duration=3",
@@ -455,14 +408,7 @@ fn a_1080p_source_gets_a_1920x1080_top_rung() {
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-shortest",
         ])
-        .arg(&src)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !made {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+        .arg(&src));
     let mgr = moss_build::build::media::ffmpeg::FFmpegManager::from_bin_path(bin.clone());
     let probe = mgr.probe_source(&src).expect("probe");
     let rungs = video_ladder_rungs(probe.display());
@@ -490,22 +436,12 @@ fn a_1080p_source_gets_a_1920x1080_top_rung() {
 /// like any other failed probe instead of handing an encode a zero side.
 #[test]
 fn a_probe_of_a_file_with_no_video_size_is_an_error() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     let audio = dir.path().join("tone.m4a");
-    let made = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "aac"])
-        .arg(&audio)
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-    if !made {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+        .arg(&audio));
     let mgr = moss_build::build::media::ffmpeg::FFmpegManager::from_bin_path(bin.clone());
     let err = mgr.probe_source(&audio).expect_err("no video size");
     assert!(err.contains("no video size"), "{err}");
@@ -518,25 +454,16 @@ fn a_probe_of_a_file_with_no_video_size_is_an_error() {
 /// declaration is replaced with what the rung's segments measure.
 #[test]
 fn a_simple_picture_is_advertised_at_what_it_costs_not_at_its_rungs_rate() {
-    let Some(bin) = ffmpeg() else {
-        eprintln!("skipping: ffmpeg not on PATH");
-        return;
-    };
+    let Some(bin) = ffmpeg_or_skip() else { return };
     let dir = tempfile::tempdir().expect("tempdir");
     // Slowly drifting gradients: an encoder told to spend a rate on them can,
     // and one told to reach a quality needs a small fraction of it.
     let src = dir.path().join("drift.mp4");
-    let made = std::process::Command::new(&bin)
+    make_source(std::process::Command::new(&bin)
         .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
         .args(["-i", "gradients=size=1280x720:rate=30:speed=0.01", "-t", "8"])
         .args(["-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p"])
-        .arg(&src)
-        .status()
-        .is_ok_and(|s| s.success());
-    if !made {
-        eprintln!("skipping: could not synthesise a source");
-        return;
-    }
+        .arg(&src));
     let out_dir = dir.path().join("out");
     std::fs::create_dir_all(&out_dir).unwrap();
     let rungs = ladder_720();
