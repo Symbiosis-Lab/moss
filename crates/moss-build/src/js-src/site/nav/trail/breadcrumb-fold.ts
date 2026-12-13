@@ -289,46 +289,22 @@ export const foldedCrumbs = (crumbs: HTMLElement[]): HTMLElement[] => crumbs.fil
 const PANEL_GAP = 6;
 
 /**
- * Place an open panel: directly under the bar that owns it, left-aligned to
- * whatever opened it, then pulled back so it stays inside that bar's width.
- *
- * Both coordinates are resolved against the panel's CONTAINING BLOCK, which is
- * not the bar: panels are siblings of the trail (because `.nav-left` clips its
- * overflow), so their containing block is the wrapper around both. That gap is why BOTH axes are
- * measured here rather than left to CSS —
- *
- * - horizontally, offsetting from the bar put the panel nowhere near the
- *   control that opened it on every viewport where the two boxes differ;
- * - vertically, site.css's `top: calc(100% + 6px)` is 100% of the CONTAINING
- *   BLOCK. On the masthead that is `.nav-content`, the whole header, both
- *   rows, so on a phone CSS alone opens the folded levels a row and a half
- *   below the `…` that opened them.
- *
- * The CSS `top` stays as the pre-placement resting value; from the first open
- * onward this is authoritative.
- *
- * @param container the panel's containing block (its positioned ancestor)
- * @param bar       the visible bar the panel hangs off and is clamped inside
+ * Place the contents panel: directly under the bar, left-aligned to whatever
+ * opened it, then pulled back so it stays inside the bar's width. The bar is
+ * also the panel's containing block, so both coordinates are measured from it.
+ * The CSS `top` stays as the pre-placement resting value.
  */
-export function placePanel(
-  menu: HTMLElement,
-  anchor: HTMLElement,
-  container: HTMLElement,
-  bar: HTMLElement,
-): void {
-  const containerBox = container.getBoundingClientRect();
+export function placePanel(menu: HTMLElement, anchor: HTMLElement, bar: HTMLElement): void {
   const barBox = bar.getBoundingClientRect();
   const anchorBox = anchor.getBoundingClientRect();
 
-  menu.style.removeProperty("right");
   menu.style.left = "0px";
   const width = menu.getBoundingClientRect().width;
 
   // Clamp into the bar. `Math.max(min, ...)` on the upper bound keeps a panel
   // wider than the bar pinned to its left edge rather than pushed off it.
-  const min = barBox.left;
-  const max = Math.max(min, barBox.right - width);
-  const x = Math.min(Math.max(anchorBox.left, min), max);
-  menu.style.left = `${x - containerBox.left}px`;
-  menu.style.top = `${barBox.bottom - containerBox.top + PANEL_GAP}px`;
+  const max = Math.max(barBox.left, barBox.right - width);
+  const x = Math.min(Math.max(anchorBox.left, barBox.left), max);
+  menu.style.left = `${x - barBox.left}px`;
+  menu.style.top = `${barBox.height + PANEL_GAP}px`;
 }

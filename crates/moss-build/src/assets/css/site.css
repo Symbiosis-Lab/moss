@@ -4463,36 +4463,52 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   outline-offset: -2px;
 }
 
+/* The trail's panel hangs from the line its word stands on (path-menu.ts
+   places it, and sets its largest height from where it starts): square on
+   top, with no top border, so it reads as falling out of the line. */
+.moss-breadcrumb-menu {
+  padding-block: 4px 8px;
+  border-block-start: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .moss-breadcrumb-menu:not([hidden]) {
+    animation: moss-path-open 160ms ease-out;
+  }
+}
+
+@keyframes moss-path-open {
+  from { opacity: 0; transform: scaleY(0.98); }
+}
+
 /* A folder's pages (path-menu.ts): its own page, then its listing, and under
    each folder among them that folder's listing. The columns are on the list,
    not the panel, because a scrolling box with columns scrolls sideways.
    allow:runtime-token --moss-path-columns set on the panel by path-menu.ts,
    the number of folders with rows, up to four. */
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) ul {
+.moss-breadcrumb-menu ul {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) > ul {
+.moss-breadcrumb-menu > ul {
   columns: var(--moss-path-columns, 1) 11rem;
   column-gap: 5px;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li {
+.moss-breadcrumb-menu li {
   margin: 0;
   break-inside: avoid;
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a {
-  padding-inline-start: 30px;
-}
-
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current] {
+.moss-breadcrumb-menu li a[aria-current] {
   color: var(--moss-color-text);
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li a[aria-current]::before {
+.moss-breadcrumb-menu li a[aria-current]::before {
   content: "";
   position: absolute;
   inset-inline-start: 4px;
@@ -4503,18 +4519,27 @@ body:is(:has(> .nav-icons), :has(> header[data-header="none"])) main > article:i
   background: var(--moss-color-ui-accent);
 }
 
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu) li li a[aria-current]::before {
-  inset-inline-start: 18px;
+/* With columns, the panel spans the frame: the folder's own page heads them
+   over a rule, and each folder's name heads its rows. */
+.moss-breadcrumb-menu:has(ul ul) {
+  width: auto;
+  max-width: none;
 }
 
-/* As wide as its columns, and no wider than the bar it hangs off. */
-:is(.moss-nav-island-menu, .moss-breadcrumb-menu):has(ul ul) {
-  width: calc(var(--moss-path-columns) * 14rem);
-  max-width: 100%;
+.moss-breadcrumb-menu > a + ul {
+  margin-block-start: 4px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--moss-border-light);
 }
 
-.moss-nav-island-menu:has(ul ul) {
-  max-width: min(100% - 2 * var(--moss-container-padding), var(--moss-content-width));
+/* Padding, not margin: WebKit carries a margin over to the next column's top. */
+.moss-breadcrumb-menu > ul > li:has(> ul) {
+  padding-block-end: 10px;
+}
+
+.moss-breadcrumb-menu > ul > li:has(> ul) > a {
+  font-weight: 600;
+  color: var(--moss-color-text);
 }
 
 /* The sections panel marks its rows the way the contents ruler marks its

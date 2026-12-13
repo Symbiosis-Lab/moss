@@ -53,6 +53,7 @@ All notable changes to moss will be documented here.
 - A build of a large site writes far less when one page changes: the text of every page now lives in shards beside the build, so an edit rewrites one shard and a small page index, and anything that needs no page text (the editor, link completion, a build's features) no longer reads it.
 - A site whose request forms have no `[services.forms] endpoint`, or have them switched off, now builds with a note instead of a problem, so `moss build --strict` passes: a folder cannot tell where it will be served, and a starter or a site bound for another host has no endpoint yet. Published pages still leave the forms out until one is set.
 - In the app, an ended trial says that moss hosting is free during the beta, in Settings and after a refused publish, and no longer links to a pricing page.
+- The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
 
 ### Fixed
 

@@ -66,7 +66,9 @@ for (const width of [390, 1280]) {
         expect(new URL(page.url()).pathname).toBe("/guide/hosting/");
 
         expect(own).toHaveLength(5);
-        expect(await hrefs(menu.locator("> ul > li > a"))).toEqual(["/guide/", ...own]);
+        // The folder's own page heads the columns, outside the list.
+        expect(await hrefs(menu.locator("> a"))).toEqual(["/guide/"]);
+        expect(await hrefs(menu.locator("> ul > li > a"))).toEqual(own);
         await expect(menu.locator("a").first()).toHaveText("Get started");
         expect(below).toContain("/guide/write/links/");
         expect(await hrefs(menu.locator("> ul > li ul a"))).toEqual(below);
@@ -158,6 +160,56 @@ for (const width of [390, 1280]) {
         await guideLink.click();
         await page.waitForURL("**/guide/");
       });
+    });
+  }
+}
+
+/** Where the panel hangs: its box, the frame's, and the opening word's text. */
+async function hang(page: Page, menu: Locator) {
+  return menu.evaluate((m) => {
+    const box = (e: Element) => e.getBoundingClientRect();
+    const textX = (e: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return range.getBoundingClientRect().left;
+    };
+    const word = document.querySelector("body > header [aria-expanded=true]")!;
+    const row = document.querySelector("header[data-row] > .main-nav");
+    const first = m.querySelector("ul a") ?? m.querySelector("a")!;
+    return {
+      panel: box(m), frame: box(document.querySelector("body > header .nav-content")!), word: box(word),
+      wordText: textX(word), rowText: textX(first), rowEdge: row ? box(row).bottom : null,
+      height: innerHeight, scrolls: m.scrollHeight > m.clientHeight,
+    };
+  });
+}
+
+for (const [width, height] of [[1280, 700], [390, 700], [1280, 330]] as const) {
+  for (const bar of ["header", "row"] as const) {
+    test(`a panel hangs from its word's line, the book across the frame, at ${width}x${height} in the ${bar}`, async ({ page }) => {
+      test.skip(bar === "row" && width === 390, "in the row at 390 only the page's word and the … show");
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const menu = panel(page, bar);
+      for (const [name, path, book] of [["Guide", "/guide/hosting/", true], ["Forms and answers", "/guide/write/forms/request/", false]] as const) {
+        await visit(page, path, bar);
+        await word(page, bar, name).click();
+        await expect(menu).toBeVisible();
+        const at = await hang(page, menu);
+        const top = at.rowEdge ?? at.word.bottom + 8;
+        expect(Math.abs(at.panel.top - top), `${name}: the panel's top is on the line`).toBeLessThanOrEqual(1);
+        expect(at.panel.bottom, `${name}: the panel ends inside the window`).toBeLessThanOrEqual(at.height - 24 + 1);
+        if (book) {
+          expect(Math.abs(at.panel.left - at.frame.left), "the book's left edge is the frame's").toBeLessThanOrEqual(1);
+          expect(Math.abs(at.panel.right - at.frame.right), "the book's right edge is the frame's").toBeLessThanOrEqual(1);
+          if (height < 400) expect(at.scrolls, "a short window scrolls the book inside").toBe(true);
+        } else {
+          // Unless the frame's right edge holds it back, as near the end of a phone's trail.
+          const held = Math.abs(at.panel.right - at.frame.right) <= 1 && at.rowText < at.wordText;
+          if (!held) expect(Math.abs(at.rowText - at.wordText), "a list's rows start under the word").toBeLessThanOrEqual(1);
+          expect(at.panel.right, "a list stays inside the frame").toBeLessThanOrEqual(at.frame.right + 1);
+        }
+      }
     });
   }
 }
