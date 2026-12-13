@@ -298,6 +298,8 @@ test.describe("margin sidenotes", () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/fine/");
+    // A ResizeObserver moves the note past the column after load.
+    await expect.poll(() => page.locator(".moss-sidenote").first().evaluate((n) => (n as HTMLElement).style.translate)).not.toBe("");
     const { note, grid, columnRight, paraRight } = await page.evaluate(() => {
       const box = (el: Element | null) => {
         if (!el) throw new Error("fixture /fine/ is missing a note, a grid or its paragraph");
