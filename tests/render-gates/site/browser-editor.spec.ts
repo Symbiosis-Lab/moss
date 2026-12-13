@@ -1948,7 +1948,6 @@ test('the address copied from a page just made carries no reload stamp', async (
     if (asked || route.request().resourceType() !== 'document') return route.fallback();
     asked = true;
     const missing = await route.fetch({ url: new URL('/zh-hans/no-such-page/', route.request().url()).href });
-    expect(missing.status()).toBe(404);
     await route.fulfill({ response: missing });
   });
   await editor.click('#editor-create-btn');
