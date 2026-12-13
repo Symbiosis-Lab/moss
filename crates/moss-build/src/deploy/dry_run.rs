@@ -8,8 +8,9 @@
 //! Then it stops: no upload, no publish record, no acceptance, no site
 //! registered, no key created. The server is asked once, with the read a
 //! deploy starts with: may this folder's key publish its site, and did
-//! another copy publish since this one. The upload itself is not tried, and
-//! the report says so rather than promising the deploy goes ahead.
+//! another copy publish since this one, and does it serve this folder's last
+//! publish. The upload itself is not tried, and the report says so rather
+//! than promising the deploy goes ahead.
 
 use std::path::Path;
 
@@ -29,8 +30,24 @@ pub enum Transfer {
     /// No record of an earlier publish from this folder, so nothing to count
     /// against; only the server could say.
     NoRecord,
+    /// The server is serving another build than the one this folder's record
+    /// names (it lost the newest, or another server holds this site id), so a
+    /// count against the record would be wrong; the server decides what is sent.
+    ServerDiffers { recorded: String, live: String },
     /// A deploy plugin sends its own way and moss counts nothing.
     NotCounted,
+}
+
+impl Transfer {
+    /// This count, unless the server's live build is not the one `recorded`.
+    /// A server that names no live build says nothing either way.
+    fn against_server(self, recorded: Option<String>, live: Option<&crate::seta::sites::LiveGeneration>) -> Self {
+        let live = live.and_then(|l| l.generation_id.clone());
+        match (self, recorded, live) {
+            (Self::SinceLastPublish { .. }, Some(recorded), Some(live)) if recorded != live => Self::ServerDiffers { recorded, live },
+            (transfer, ..) => transfer,
+        }
+    }
 }
 
 /// May this folder's key publish its site, as the server answered the one
@@ -138,6 +155,7 @@ impl DryRun {
         let transfer = match transfer {
             Transfer::SinceLastPublish { upload, removed } => json!({ "kind": "since_last_publish", "upload": upload, "removed_output_paths": removed }),
             Transfer::NoRecord => json!({ "kind": "no_record" }),
+            Transfer::ServerDiffers { recorded, live } => json!({ "kind": "server_differs", "recorded_generation": recorded, "live_generation": live }),
             Transfer::NotCounted => json!({ "kind": "not_counted" }),
         };
         json!({
@@ -195,6 +213,9 @@ impl DryRun {
             Transfer::NoRecord => out.push_str(
                 "Transfer: not known, because there is no record of an earlier publish from this folder.\n",
             ),
+            Transfer::ServerDiffers { recorded, live } => out.push_str(&format!(
+                "Transfer: not known, because the server is serving build {live}, not {recorded}, which this folder last published. A deploy sends whatever the server lacks.\n"
+            )),
             Transfer::NotCounted => out.push_str("Transfer: not counted for a deploy plugin.\n"),
         }
         if let Some(line) = crate::build::scan::members::public_scripts_line(self.public_scripts.as_deref()) {
@@ -383,10 +404,12 @@ async fn check_locally(
 
 /// What the server's one answer refuses: a copy published since this one,
 /// known before the build, and a key that may not publish the site, known
-/// only at the upload.
+/// only at the upload. `live` is the build it serves, when the key owns it.
+#[derive(Default)]
 struct ServerRefusals {
     stale_copy: Option<crate::deploy::Refusal>,
     at_upload: Option<crate::deploy::Refusal>,
+    live: Option<crate::seta::sites::LiveGeneration>,
 }
 
 /// Ask the server, with the owner-gated read every deploy starts with,
@@ -395,7 +418,7 @@ struct ServerRefusals {
 async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Owner, ServerRefusals) {
     use crate::deploy::{Refusal, RefusalKind};
     use crate::seta::sites::Generation;
-    let none = || ServerRefusals { stale_copy: None, at_upload: None };
+    let none = ServerRefusals::default;
     let unchecked = |reason: String| (Owner::Unchecked { reason }, none());
     let site = match (&local.ask, &local.would_register) {
         (Ok(site), _) => site.clone(),
@@ -407,14 +430,14 @@ async fn ask_server(folder: &Path, local: &Local, overwrite_newer: bool) -> (Own
         Err(e) => return unchecked(format!("the signing key could not be read ({e})")),
     };
     let answered = |access| Owner::Answered { site: site.clone(), access };
-    let at_upload = |kind, text| ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(kind, text)) };
+    let at_upload = |kind, text| ServerRefusals { at_upload: Some(Refusal::new(kind, text)), ..Default::default() };
     match client.generation(&site, Some(std::time::Duration::from_secs(5))).await {
         Ok(Generation::Live(live)) => {
             let stale_copy = (!overwrite_newer)
                 .then(|| crate::deploy::stale_copy_against(folder, &site, &live))
                 .flatten()
                 .map(|text| Refusal::new(RefusalKind::StaleCopy, text));
-            (answered(SiteAccess::Authorized), ServerRefusals { stale_copy, at_upload: None })
+            (answered(SiteAccess::Authorized), ServerRefusals { stale_copy, at_upload: None, live: Some(live) })
         }
         Ok(Generation::NotOwner) => (
             answered(SiteAccess::NotOwner),
@@ -436,7 +459,7 @@ async fn ask_name(folder: &Path, name: &str, not_asked: &str) -> (Owner, ServerR
     let env = crate::build::site_config::resolve_environment(&folder.to_string_lossy());
     let client = crate::seta::client::MossSetaClient::new_for_environment(&env);
     let owner = Owner::Unchecked { reason: not_asked.to_string() };
-    let none = ServerRefusals { stale_copy: None, at_upload: None };
+    let none = ServerRefusals::default();
     match client.check_site_id_available(name).await {
         Ok(answer) if answer.available => (owner, none),
         Ok(answer) => {
@@ -445,7 +468,7 @@ async fn ask_name(folder: &Path, name: &str, not_asked: &str) -> (Owner, ServerR
                 Some(why) => format!("{}. {}", why.trim_end_matches('.'), taken.cli_text(folder)),
                 None => taken.cli_text(folder),
             };
-            (owner, ServerRefusals { stale_copy: None, at_upload: Some(Refusal::new(RefusalKind::NameTaken, text)) })
+            (owner, ServerRefusals { at_upload: Some(Refusal::new(RefusalKind::NameTaken, text)), ..Default::default() })
         }
         Err(e) => (Owner::Unreached { reason: e.to_string() }, none),
     }
@@ -480,19 +503,20 @@ pub async fn run_dry_run(
     let sealed = super::one_shot::require_sealed(sealed)?;
     let change_set = change_set.ok_or("the build produced no change set to describe")?;
 
-    let transfer = if matches!(route, DeployRoute::Plugin { .. }) {
-        Transfer::NotCounted
+    let (transfer, recorded) = if matches!(route, DeployRoute::Plugin { .. }) {
+        (Transfer::NotCounted, None)
     } else {
         let mp = MossPaths::new(folder);
         let target = backfill::publish_target(&mp);
         match published_record::load_for(&mp, target.as_deref()) {
-            Some(record) => {
+            Some(record) => (
                 Transfer::SinceLastPublish {
                     upload: change_set::upload_count(&record, sealed.site_hashes_view()) as u32,
                     removed: change_set::removed_files(&record.files, sealed.site_hashes_view()),
-                }
-            }
-            None => Transfer::NoRecord,
+                },
+                Some(record.live_generation_id()),
+            ),
+            None => (Transfer::NoRecord, None),
         }
     };
     let page_address = |source: &str| sealed.site_url().map(|site| super::remote_pictures::page_address(site, sealed.source_to_output().get(source).map(String::as_str)));
@@ -500,6 +524,7 @@ pub async fn run_dry_run(
         ask_server(folder, &local, overwrite_newer),
         super::remote_pictures::check(&folder_str, &page_address),
     );
+    let transfer = transfer.against_server(recorded, server.live.as_ref());
     use crate::deploy::Refusal;
     let local_refusal = crate::deploy::removal_gate::refuse_output_collisions(&sealed).err()
         .map(|t| Refusal::new(crate::deploy::RefusalKind::OutputCollision, t))
@@ -563,6 +588,7 @@ pub async fn run_prebuilt_dry_run(
     };
 
     let manifest = super::prebuilt::build_manifest_from_dir(dir)?;
+    let (owner, server) = ask_server(folder, &local, overwrite_newer).await;
     super::profile::count("manifest_files", manifest.len() as u64);
     let (transfer, refusal) = match super::prebuilt::removed_against_last_publish(folder, &site_id, &manifest) {
         // The gate refuses for a lost public address; the transfer counts
@@ -572,11 +598,10 @@ pub async fn run_prebuilt_dry_run(
                 .then(|| crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, crate::deploy::removal_gate::prebuilt_refusal(&offline)));
             let upload = change_set::upload_count_of(&baseline.files, &manifest) as u32;
             let removed = change_set::removed_files_of(&baseline.files, &manifest);
-            (Transfer::SinceLastPublish { upload, removed }, refusal)
+            (Transfer::SinceLastPublish { upload, removed }.against_server(Some(baseline.live_generation_id()), server.live.as_ref()), refusal)
         }
         None => (Transfer::NoRecord, None),
     };
-    let (owner, server) = ask_server(folder, &local, overwrite_newer).await;
     let moderation = crate::build::features::comment::link_block::refuse_prebuilt(folder, dir)
         .err()
         .map(|t| crate::deploy::Refusal::new(crate::deploy::RefusalKind::ModerationUnverified, t));
