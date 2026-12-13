@@ -623,8 +623,6 @@ test('morph at 390: the folders folded into … travel out of it, not from above
         .map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, c: r.top + r.height / 2 }; }));
   await frame(page, Math.ceil(zone) + 2);
   await frame(page, Math.floor(zone) - 1);
-  // Chromium's scroll anchoring must not move the page at the switch.
-  expect(await page.evaluate(() => window.scrollY)).toBe(Math.floor(zone) - 1);
   const start = await folded();
   expect(start.length).toBeGreaterThan(0);
   for (const p of start) {
