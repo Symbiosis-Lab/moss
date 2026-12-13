@@ -22,6 +22,7 @@ mod facts;
 mod footer;
 mod headings;
 mod mapping;
+mod repeated_tail;
 mod style;
 mod theme;
 mod write;
@@ -37,6 +38,7 @@ use super::fetch::Client;
 
 pub(crate) use facts::{norm_url, NavEntry};
 pub(crate) use headings::{read_sized_headings, written_as_headings, SizedHeading};
+pub(crate) use repeated_tail::lift_repeated_tail;
 pub(crate) use style::has_text_link;
 
 /// What the import did about one piece of chrome.

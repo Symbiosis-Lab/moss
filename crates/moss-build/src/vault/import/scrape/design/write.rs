@@ -227,17 +227,35 @@ async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) 
 
 fn write_footer(capture: &Capture<'_>, facts: &Facts, summary: &mut ChromeSummary) -> Result<(), String> {
     let Some(markdown) = &facts.footer else { return Ok(()) };
-    if capture.out_dir.join("footer.md").exists() {
-        summary.footer = ChromePart::LeftUnchanged;
-        return Ok(());
-    }
     let markdown = rewrite_links(markdown, &capture.home.url, "footer.md", capture.written, &Default::default(), None);
-    if markdown.trim().is_empty() {
-        return Ok(());
+    if place_footer(capture.out_dir, &markdown, summary)? == Placed::Existing {
+        summary.footer = ChromePart::LeftUnchanged;
     }
-    write_note(capture.out_dir, "footer.md", &markdown)?;
-    summary.footer = ChromePart::Written;
     Ok(())
+}
+
+/// What `place_footer` left in the folder.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Placed {
+    Written,
+    /// The folder already had a `footer.md`, which stays.
+    Existing,
+    /// There was nothing to write.
+    Nothing,
+}
+
+/// Write `footer.md` unless the folder already has one. The summary changes
+/// only when a footer is written.
+pub(super) fn place_footer(out_dir: &Path, markdown: &str, summary: &mut ChromeSummary) -> Result<Placed, String> {
+    if out_dir.join("footer.md").exists() {
+        return Ok(Placed::Existing);
+    }
+    if markdown.trim().is_empty() {
+        return Ok(Placed::Nothing);
+    }
+    write_note(out_dir, "footer.md", markdown)?;
+    summary.footer = ChromePart::Written;
+    Ok(Placed::Written)
 }
 
 fn has_favicon(out_dir: &Path) -> bool {

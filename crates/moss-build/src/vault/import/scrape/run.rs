@@ -723,7 +723,7 @@ pub(crate) async fn scrape_into(
 
     // The site's chrome is written first: the home note's title becomes the
     // site name, which is the name the pass below strips from every title.
-    let chrome = match &home_page {
+    let mut chrome = match &home_page {
         Some(home) => {
             let capture = Capture {
                 out_dir,
@@ -744,6 +744,7 @@ pub(crate) async fn scrape_into(
     let listings: std::collections::HashSet<String> =
         listing_urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect();
     super::finalize::finalize_written_pages(out_dir, &written, &listings)?;
+    super::design::lift_repeated_tail(out_dir, &written, &mut chrome)?;
 
     on_progress(ScrapeProgress {
         pages_scraped: written.len() + kept_pages,
