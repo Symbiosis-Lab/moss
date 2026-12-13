@@ -363,7 +363,9 @@ test.describe("collage credits", () => {
         const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
         if (r > 250 && g > 250 && b > 250) continue;
         if (r > 200 && g < 80 && b < 80) accent++;
-        if (r < 235 || Math.abs(g - b) > 20) coloured++;
+        // Red ink on white keeps the red channel whole under any antialiasing; subpixel
+        // antialiasing (Linux) parts green from blue, so only a lower red is off the line.
+        if (r < 235) coloured++;
       }
       return { accent, coloured };
     }, png.toString("base64"));
