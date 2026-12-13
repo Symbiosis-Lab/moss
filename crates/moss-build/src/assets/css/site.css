@@ -1054,6 +1054,36 @@ header[data-row] .moss-nav-island-menu {
 header[data-row="hidden"] > .main-nav {
   transform: translateY(-100%);
 }
+/* The row turning back into the header (header-morph.ts): the header at rest
+   draws its parts over an inert copy of the row, outside the boxes that clip
+   the path at rest, and the page title travels over both. */
+.moss-row-stand-in {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 90;
+  pointer-events: none;
+}
+.moss-row-stand-in > header > .main-nav {
+  background: none;
+}
+.moss-row-stand-in-ground {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--moss-row-ground, var(--moss-color-bg));
+}
+header[data-row-morph],
+[data-row-morph-title] {
+  position: relative;
+  z-index: 92;
+}
+header[data-row-morph] :is(.main-nav, .nav-content, .nav-left, .nav-right) {
+  overflow: visible;
+}
+.moss-row-morph-rule {
+  position: absolute;
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: no-preference) {
   header[data-row] > .main-nav {
     transition: transform var(--moss-header-scroll-duration, 0.2s) var(--moss-header-scroll-ease, ease-out);

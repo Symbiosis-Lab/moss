@@ -15,6 +15,7 @@
 import { barPanels } from "./trail/bar-panels";
 import { naturalWidth, outerWidth } from "./trail/breadcrumb-fold";
 import { mountContents } from "./contents";
+import { beginMorph, firstLine, pageTitle, rowStandIn, type Morph } from "./header-morph";
 import { siteSheetApplies } from "./sheet";
 import { teardownStack } from "./teardown";
 
@@ -66,6 +67,10 @@ export function initHeaderRow(): void {
   let rowCentre = 0;
   let wordsCentre = 0;
   let iconsFoot = 0;
+  // Where the header's foot and the title's first line's foot are in the page.
+  let headerFoot = 0;
+  let titleFoot = 0;
+  let rowHeight = 48;
   const restFoot = (): number => (icons ? iconsFoot - window.scrollY : header!.getBoundingClientRect().bottom);
 
   /** The headerless controls at the top: the title keeps their width free on
@@ -73,18 +78,13 @@ export function initHeaderRow(): void {
    *  containing block. A page without a title keeps them at the top. */
   function placeAtTitle(box: HTMLElement): void {
     document.body.style.setProperty("--moss-nav-controls", `${box.getBoundingClientRect().width}px`);
-    // The title is the first or second top-level block (after a kicker), on a
-    // sectioned page inside the lead `section.moss-section`.
-    const article = document.querySelector("main > article");
-    const lead = article?.querySelector(":scope > section.moss-section") ?? article;
-    const title = lead && getComputedStyle(article!).writingMode === "horizontal-tb"
-      ? [...lead.children].slice(0, 2).find((c) => c.matches("h1:not(.visually-hidden)"))
-      : undefined;
-    const range = document.createRange();
-    if (title) range.selectNodeContents(title);
-    const line = title && range.getClientRects()[0];
+    const title = pageTitle();
+    const line = title && firstLine(title);
     const parent = box.offsetParent as HTMLElement | null;
-    if (!line || !parent) return header!.style.removeProperty("--moss-nav-title-line");
+    if (!line || !parent) {
+      header!.style.removeProperty("--moss-nav-title-line");
+      return;
+    }
     const top = parent.getBoundingClientRect().top + parent.clientTop;
     header!.style.setProperty("--moss-nav-title-line", `${line.top + line.height / 2 - top}px`);
   }
@@ -101,6 +101,10 @@ export function initHeaderRow(): void {
     const top = anchor.getBoundingClientRect();
     wordsCentre = top.top + window.scrollY + top.height / 2;
     iconsFoot = top.bottom + window.scrollY;
+    headerFoot = box.bottom + window.scrollY;
+    const title = pageTitle();
+    const line = title && firstLine(title);
+    titleFoot = line ? line.bottom + window.scrollY : 0;
     const ground = getComputedStyle(header!).backgroundColor;
     const opaque = !/rgba|transparent/.test(ground) || /,\s*1\)$/.test(ground);
     header!.style.setProperty("--moss-row-ground", opaque ? ground : "var(--moss-color-bg)");
@@ -194,6 +198,7 @@ export function initHeaderRow(): void {
         header!.removeAttribute("data-row");
         return;
       }
+      rowHeight = height;
       fold();
       const at = anchor.getBoundingClientRect();
       rowCentre = at.height ? at.top + at.height / 2 - nav!.getBoundingClientRect().top : height / 2;
@@ -216,10 +221,53 @@ export function initHeaderRow(): void {
   const scrollY = (): number => Math.max(0, Math.min(window.scrollY, root.scrollHeight - root.clientHeight));
   let lastY = scrollY();
 
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  /** The row turns back into the header over the scroll from `zone` to the
+   *  top; a header without its own height, one laid over a cover, or one with
+   *  a panel open gives way at the flip instead. */
+  const morphs = (): boolean =>
+    !reduced.matches && !icons && header!.dataset.header !== "over" && !header!.querySelector('[aria-expanded="true"]');
+  // From where the title's first line comes out from under the row, or where
+  // the header's last part meets the row's line, whichever is lower.
+  const zone = (): number => Math.max(wordsCentre - rowCentre, titleFoot - rowHeight, headerFoot - rowHeight / 2);
+  let morph: Morph | null = null;
+  const endMorph = (): void => {
+    morph?.end();
+    morph = null;
+  };
+  /** Under reduced motion the row fades over the header at rest. */
+  let fading: HTMLElement | null = null;
+  function fadeRow(): void {
+    fading?.remove();
+    const standIn = (fading = rowStandIn(header!));
+    standIn.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150 }).finished.then(() => standIn.remove(), () => standIn.remove());
+  }
+
   function onScroll(): void {
     const y = scrollY();
     if (fill) fill.style.inlineSize = `${(y / Math.max(1, root.scrollHeight - root.clientHeight)) * 100}%`;
-    if (state !== "rest" && y <= wordsCentre - rowCentre) {
+    // A move of the whole zone in one event is a jump (an anchor, Home, a
+    // script): it lands in the end state with no motion.
+    const jump = Math.abs(y - lastY) >= zone();
+    if (morph) {
+      if (!jump && y > 0 && y < zone()) {
+        morph.seek(y);
+        lastY = y;
+        return;
+      }
+      endMorph();
+      if (!jump && y > 0) {
+        set("shown");
+        lastY = y;
+        return;
+      }
+    }
+    const flip = morphs() ? zone() : wordsCentre - rowCentre;
+    if (state === "shown" && !jump && y < flip && lastY >= flip && morphs()) {
+      morph = beginMorph(header!, zone(), rowHeight, () => set("rest"));
+      morph.seek(y);
+    } else if (state !== "rest" && y <= flip) {
+      if (state === "shown" && reduced.matches) fadeRow();
       set("rest");
     } else if (state === "rest") {
       if (restFoot() <= 0) set("hidden");
@@ -234,6 +282,7 @@ export function initHeaderRow(): void {
   }
 
   function relayout(): void {
+    endMorph();
     if (state === "rest" || state === "held") return measure();
     const was = state;
     set("rest");
@@ -256,6 +305,8 @@ export function initHeaderRow(): void {
   document.fonts?.ready.then(() => live && relayout());
   stack.add(() => {
     live = false;
+    endMorph();
+    fading?.remove();
     for (const name of ["data-row", "data-fold", "data-menu-sheet"]) header.removeAttribute(name);
     for (const name of ["--moss-row-flow", "--moss-row-start", "--moss-row-end", "--moss-row-ground", "--moss-nav-title-line"]) {
       header.style.removeProperty(name);

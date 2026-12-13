@@ -532,3 +532,136 @@ for (const width of [390, 768]) {
     await expect(button).toBeFocused();
   });
 }
+
+/** The morph back into the header: every drawn place is a function of the
+ *  scroll between the row's boxes and the header's at rest. */
+const zoneOf = (page: Page) =>
+  page.evaluate(() => {
+    const h1 = document.querySelector('main > article h1')!;
+    const range = document.createRange();
+    range.selectNodeContents(h1);
+    return range.getClientRects()[0].bottom + window.scrollY - 48;
+  });
+
+async function frame(page: Page, y: number): Promise<void> {
+  await page.evaluate((to) => new Promise((r) => { window.scrollTo(0, to); requestAnimationFrame(() => requestAnimationFrame(r)); }), y);
+}
+
+/** Up from the row in small steps, as a hand scrolls. */
+async function walkUp(page: Page, from: number, to: number, step: number, each: (y: number) => Promise<void>): Promise<void> {
+  for (let y = from; y >= to; y -= step) {
+    await frame(page, y);
+    await each(y);
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(`morph at ${width}: the parts leave from the row and land at rest, and the page never moves`, async ({ page }) => {
+    await open(page, PATH_PAGE, width);
+    const restBoxes = await page.evaluate(() =>
+      [...document.querySelectorAll('body > header .nav-left > :not([hidden])')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().left));
+    await showRow(page);
+    const zone = await zoneOf(page);
+    await frame(page, Math.ceil(zone) + 2);
+    expect(await row(page)).toBe('shown');
+    const atRow = await nameCentre(page);
+    await frame(page, Math.floor(zone) - 1);
+    expect(await row(page)).toBeNull();
+    expect(await page.locator('.moss-row-stand-in').count()).toBe(1);
+    expect(Math.abs((await nameCentre(page)) - atRow)).toBeLessThanOrEqual(2);
+    // Chromium's scroll anchoring must not move the page at the switch.
+    expect(await page.evaluate(() => window.scrollY)).toBe(Math.floor(zone) - 1);
+    await walkUp(page, Math.floor(zone) - 4, 1, 4, async (y) => {
+      expect(await page.evaluate(() => window.scrollY), `at ${y}`).toBe(y);
+    });
+    await frame(page, 0);
+    expect(await page.locator('.moss-row-stand-in').count()).toBe(0);
+    const back = await page.evaluate(() =>
+      [...document.querySelectorAll('body > header .nav-left > :not([hidden])')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().left));
+    expect(back).toEqual(restBoxes);
+  });
+}
+
+test('morph: the row\'s word and the page title are never drawn at once', async ({ page }) => {
+  await open(page, PATH_PAGE, 1440);
+  await showRow(page);
+  const zone = await zoneOf(page);
+  let both = 0;
+  let titleSeen = false;
+  await walkUp(page, Math.floor(zone) - 1, 1, 1, async (y) => {
+    const o = await page.evaluate(() => ({
+      word: Number(getComputedStyle(document.querySelector('.moss-row-stand-in [data-row-word]')!).opacity),
+      title: Number(getComputedStyle(document.querySelector('main > article h1')!).opacity),
+    }));
+    if (Math.min(o.word, o.title) > 0.02) both++;
+    if (o.title > 0.98) titleSeen = true;
+    void y;
+  });
+  expect(both).toBe(0);
+  expect(titleSeen).toBe(true);
+});
+
+test('morph at 390: the folders folded into … travel out of it, not from above', async ({ page }) => {
+  const base = `http://localhost:${gatePort('header-scroll:en')}`;
+  await open(page, `${base}${SHAPE_PAGE}`, 390);
+  await showRow(page);
+  const more = await page.evaluate(() => {
+    const r = document.querySelector('body > header .moss-breadcrumb-more')!.getBoundingClientRect();
+    return r.width ? { x: r.left, c: r.top + r.height / 2 } : null;
+  });
+  expect(more, 'the row folds the path into …').not.toBeNull();
+  const zone = await zoneOf(page);
+  const folded = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('body > header .nav-left > a.breadcrumb-segment')]
+        .filter((e) => e.getClientRects().length && Number(getComputedStyle(e).opacity) < 1)
+        .map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, c: r.top + r.height / 2 }; }));
+  await frame(page, Math.floor(zone) - 1);
+  const start = await folded();
+  expect(start.length).toBeGreaterThan(0);
+  for (const p of start) {
+    expect(Math.abs(p.c - more!.c)).toBeLessThanOrEqual(2);
+    expect(Math.abs(p.x - more!.x)).toBeLessThanOrEqual(2);
+  }
+  await walkUp(page, Math.floor(zone) - 5, 1, 5, async (y) => {
+    for (const p of await folded()) expect(p.c, `at ${y}`).toBeGreaterThanOrEqual(more!.c - 2);
+  });
+});
+
+test('morph: a jump across the zone lands at rest without motion; a fast flick still morphs', async ({ page }) => {
+  await open(page, PATH_PAGE, 390);
+  await showRow(page);
+  const zone = await zoneOf(page);
+  // A jump from just past the zone to its middle: no stand-in, no motion.
+  await frame(page, Math.ceil(zone) + 300);
+  await frame(page, Math.ceil(zone) + 280);
+  await frame(page, Math.floor(zone / 2));
+  expect(await row(page)).toBeNull();
+  expect(await page.locator('.moss-row-stand-in').count()).toBe(0);
+  expect(await page.evaluate(() => document.querySelector('main > article h1')!.getAnimations().length)).toBe(0);
+  // A flick moves less than the zone per frame: it morphs.
+  await showRow(page);
+  await frame(page, Math.ceil(zone) + 40);
+  await frame(page, Math.floor(zone) - 60);
+  expect(await page.locator('.moss-row-stand-in').count()).toBe(1);
+});
+
+test('morph under reduced motion: nothing travels; the row fades for 150 ms at the flip', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, PATH_PAGE, 1440);
+  await showRow(page);
+  const zone = await zoneOf(page);
+  let fades = 0;
+  await walkUp(page, Math.floor(zone) + 10, 0, 3, async () => {
+    const r = await page.evaluate(() => ({
+      moved: [...document.querySelectorAll('body > header *, main > article h1')].some((e) => e.getAnimations().length > 0),
+      fade: document.getAnimations().filter((a) => {
+        const t = (a.effect as KeyframeEffect).target as Element | null;
+        return !!t?.matches('.moss-row-stand-in') && (a.effect as KeyframeEffect).getTiming().duration === 150;
+      }).length,
+    }));
+    expect(r.moved).toBe(false);
+    fades += r.fade;
+  });
+  expect(fades).toBeGreaterThan(0);
+});
