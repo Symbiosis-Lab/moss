@@ -75,6 +75,7 @@ const createFlow = new CreateFlow({
     createFlow.onFileLoaded(filePath);
   },
   currentFilePath: () => currentFile,
+  loadSettled: () => Promise.resolve(),
   upsert: (rel) => registry.upsert(rel, false),
   pathOf: (id) => registry.pathOf(id),
   renameEntry: async () => ({ status: 'ok' as const, data: null }),

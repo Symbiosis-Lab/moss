@@ -1648,6 +1648,7 @@ async function init(): Promise<void> {
   // session state machine and the status line (create-flow.ts). Shares
   // renameViaTree + setTitleField with the heading commit path above.
   createFlow = new CreateFlow({
+    loadSettled: () => inFlightLoad.then(() => {}, () => {}),
     projectRoot: () => projectRoot ?? '',
     fileTree: () => fileTree,
     openNewEntry: (rel) => openSelectedEntry(rel, true),
@@ -1673,12 +1674,12 @@ async function init(): Promise<void> {
   // app.ts initializeKeyboardShortcuts; the same seam keeps the tauri event
   // API out of create-flow.ts).
   unlistenFns.push(uiHost.bus.on('editor:request-new-page', () => { void createFlow?.newPage(); }));
-  unlistenFns.push(uiHost.bus.on('editor:request-new-folder', () => { createFlow?.newFolder(); }));
+  unlistenFns.push(uiHost.bus.on('editor:request-new-folder', () => { void createFlow?.newFolder(); }));
   // Same requests as DOM events, dispatched from within THIS webview (the
   // file tree's empty-area context menu). Creation stays owned by the one
   // CreateFlow instance — surfaces only ever ask for it.
   document.addEventListener('editor:request-new-page', () => { void createFlow?.newPage(); });
-  document.addEventListener('editor:request-new-folder', () => { createFlow?.newFolder(); });
+  document.addEventListener('editor:request-new-folder', () => { void createFlow?.newFolder(); });
 
   // Clean up listeners when this webview is destroyed
   window.addEventListener('beforeunload', () => {
@@ -2510,6 +2511,11 @@ type LoadOutcome = 'opened' | 'failed' | 'superseded';
  *  resume guard below and by every `'superseded'` return. */
 const loadGeneration = createGenerationToken();
 
+/** The newest loadFile() call. The tree's create anchor moves only at the end
+ *  of a load, while the address already points at the new file, so a create
+ *  that starts mid-load waits on this to read the anchor it means. */
+let inFlightLoad: Promise<unknown> = Promise.resolve();
+
 /**
  * Load `filePath`, then say so (`editor:file-ready`) on every exit unless a
  * newer load took over: the shell delivers a pending caret position on it.
@@ -2520,13 +2526,17 @@ async function loadFile(
   opts?: { forceAnchor?: boolean },
 ): Promise<LoadOutcome> {
   const thisLoad = loadGeneration.bump();
-  try {
-    return await loadFileBody(filePath, thisLoad, preParsed, opts);
-  } finally {
-    if (!loadGeneration.isStale(thisLoad)) {
-      uiHost.bus.emit('editor:file-ready', { path: toRelative(filePath, projectRoot ?? '') });
+  const run = (async () => {
+    try {
+      return await loadFileBody(filePath, thisLoad, preParsed, opts);
+    } finally {
+      if (!loadGeneration.isStale(thisLoad)) {
+        uiHost.bus.emit('editor:file-ready', { path: toRelative(filePath, projectRoot ?? '') });
+      }
     }
-  }
+  })();
+  inFlightLoad = run;
+  return run;
 }
 
 async function loadFileBody(
