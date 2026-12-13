@@ -221,7 +221,7 @@ fn write_footer(capture: &Capture<'_>, facts: &Facts, summary: &mut ChromeSummar
         summary.footer = ChromePart::LeftUnchanged;
         return Ok(());
     }
-    let markdown = rewrite_links(markdown, &capture.home.url, "footer.md", capture.written, &Default::default());
+    let markdown = rewrite_links(markdown, &capture.home.url, "footer.md", capture.written, &Default::default(), None);
     if markdown.trim().is_empty() {
         return Ok(());
     }

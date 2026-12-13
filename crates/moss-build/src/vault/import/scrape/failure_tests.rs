@@ -1,5 +1,6 @@
 //! What a crawl does with a page that did not import: it writes nothing for
-//! it, leaves the links to it as written, and says why in the report.
+//! it, points the links to it at the same address on this site, and says why
+//! in the report.
 use super::*;
 use crate::vault::import::scrape::fetch::test_server;
 
@@ -172,4 +173,26 @@ async fn a_link_to_an_address_that_redirects_to_a_page_already_written_points_at
     assert_eq!(notes(tmp.path()), vec!["about.md".to_string(), "index.md".to_string()]);
     let about = std::fs::read_to_string(tmp.path().join("about.md")).unwrap();
     assert!(about.contains("[my work](/)"), "{about}");
+}
+
+/// A page the crawl never reached, here past its page limit, is linked by the
+/// address a browser would open on this site, so the build names the link
+/// instead of failing to resolve it; a link off the site stays as it was.
+#[tokio::test]
+async fn a_relative_link_to_a_page_the_import_never_fetched_points_at_its_address_on_this_site() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(page("Home. <a href=\"later/\">Later</a> and <a href=\"https://elsewhere.test/x/\">elsewhere</a>."))
+        .create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    config.max_pages = Some(1);
+    scrape_to_folder(config, |_| {}).await.expect("the crawl itself succeeds");
+
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("](/later/)"), "{home}");
+    assert!(home.contains("](https://elsewhere.test/x/)"), "{home}");
 }

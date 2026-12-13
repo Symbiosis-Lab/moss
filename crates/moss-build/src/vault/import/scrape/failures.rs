@@ -64,7 +64,7 @@ pub(crate) fn report_sections(failures: &[PageFailure], edited_stubs: &[String])
     };
     section(
         "Broken on the source site",
-        "These addresses fail the same way in a browser. No page was written for them, and links to them are left as written.",
+        "These addresses fail the same way in a browser. No page was written for them. Links to them keep the same address on this site, and the build lists them as dead links.",
         of_kind(failures, FailureKind::SourceBroken).map(PageFailure::line).collect(),
     );
     section(

@@ -2198,7 +2198,7 @@ fn a_link_to_a_page_that_left_the_site_uses_its_destination() {
     let left = HashMap::from([("https://source.test/r/abc".into(), "https://example.test/r/abc".into())]);
     let note = super::super::writer::rewrite_links(
         "[Survey](/r/abc#answer) and [About](./about.md) and [again](/r/abc)\n",
-        "https://source.test/", "index.md", &HashMap::new(), &left,
+        "https://source.test/", "index.md", &HashMap::new(), &left, None,
     );
     assert_eq!(note, "[Survey](https://example.test/r/abc#answer) and [About](./about.md) and [again](https://example.test/r/abc)\n");
 }
@@ -2477,7 +2477,7 @@ fn a_link_preview_card_becomes_one_block_link() {
     )
     .expect("a note");
     let paths = HashMap::from([("https://notes.example.test/second-draft".into(), "second-draft.md".into())]);
-    let note = super::super::writer::rewrite_links(&note, "https://notes.example.test/first-light/", "first-light.md", &paths, &HashMap::new());
+    let note = super::super::writer::rewrite_links(&note, "https://notes.example.test/first-light/", "first-light.md", &paths, &HashMap::new(), None);
     assert!(note.contains("](./second-draft.md)"), "{note}");
     assert!(note.contains("](https://other.example.test/essay)"), "{note}");
     assert!(note.contains("SecondDraft](./second-draft.md)\n\nA note about drafts."), "{note}");
@@ -2487,7 +2487,7 @@ fn a_link_preview_card_becomes_one_block_link() {
         assert_eq!(line.matches('[').count(), line.matches(']').count(), "a link opened and not closed: {line}");
     }
     assert_eq!(note.matches("](./second-draft").count(), 1, "{note}");
-    let picture_link = super::super::writer::rewrite_links("[![](a.jpg)](https://notes.example.test/second-draft/)", "https://notes.example.test/", "index.md", &paths, &HashMap::new());
+    let picture_link = super::super::writer::rewrite_links("[![](a.jpg)](https://notes.example.test/second-draft/)", "https://notes.example.test/", "index.md", &paths, &HashMap::new(), None);
     assert_eq!(picture_link, "[![](a.jpg)](./second-draft.md)");
 }
 

@@ -218,6 +218,7 @@ pub(crate) struct OutputPaths {
     /// Pages the folder already had, and whether this import wrote them: an
     /// import adds only the fields they lack.
     kept: HashMap<String, bool>,
+    scope: UrlScope,
 }
 
 impl OutputPaths {
@@ -279,7 +280,7 @@ impl OutputPaths {
                 }
             }
         }
-        Ok(Self { pages: reserved, kept })
+        Ok(Self { pages: reserved, kept, scope: scope.clone() })
     }
 
     pub fn get(&self, source: &str) -> Option<&String> {
@@ -307,7 +308,7 @@ impl OutputPaths {
             // allow:raw_read a temporary spool written by this import, never a cloud-backed input
             let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
             let content = render_note(&source, &page.source, relative,
-                if recursive { &self.pages } else { &no_pages }, redirects);
+                if recursive { &self.pages } else { &no_pages }, redirects, recursive.then_some(&self.scope));
             if let Some(&this_run) = self.kept.get(relative) {
                 members |= add_absent_fields(folder, relative, &content, this_run).is_some_and(|merged| restricts(&merged));
                 continue;
@@ -374,6 +375,7 @@ fn render_note(
     relative: &str,
     pages: &HashMap<String, String>,
     redirects: &HashMap<String, String>,
+    site: Option<&UrlScope>,
 ) -> String {
     let split = moss_core::frontmatter::frontmatter_span(content).map_or(0, |s| s.body);
     let (head, body) = content.split_at(split);
@@ -390,7 +392,7 @@ fn render_note(
     let body = map_link_targets(body, |target| {
         target.strip_prefix(&media_prefix).map(|file| format!("{local_prefix}{file}"))
     });
-    out.push_str(&rewrite_links(&body, source, relative, pages, redirects));
+    out.push_str(&rewrite_links(&body, source, relative, pages, redirects, site));
     out
 }
 
@@ -407,6 +409,7 @@ pub(super) fn rewrite_links(
     from: &str,
     pages: &HashMap<String, String>,
     redirects: &HashMap<String, String>,
+    site: Option<&UrlScope>,
 ) -> String {
     let Ok(base) = Url::parse(source) else { return markdown.to_string() };
     map_link_targets(markdown, |target| {
@@ -422,14 +425,32 @@ pub(super) fn rewrite_links(
                 .replace('#', "%23").replace('(', "%28").replace(')', "%29");
             return Some(format!("{path}{fragment}"));
         }
-        redirects.get(&key).or_else(|| redirects.get(&alias)).map(|destination| {
+        if let Some(destination) = redirects.get(&key).or_else(|| redirects.get(&alias)) {
             let mut destination = destination.replace(' ', "%20");
             if !fragment.is_empty() && !destination.contains('#') {
                 destination.push_str(&fragment);
             }
-            destination
-        })
+            return Some(destination);
+        }
+        // A page of this site the import did not write keeps the address a
+        // browser resolved, as a path on this site, so the build names it.
+        // A target already naming a file in the folder is left as it is.
+        if is_folder_file(target) {
+            return None;
+        }
+        let site = site.filter(|site| super::scope::is_within_scope(site, address.as_str()))?;
+        Some(format!("{}{fragment}", site.path_on_site(address.as_str())?))
     })
+}
+
+/// Whether `target` is a path to a note or a downloaded file in the folder,
+/// as the writer puts it, rather than an address of the source.
+fn is_folder_file(target: &str) -> bool {
+    let mut rest = target.split(['#', '?']).next().unwrap_or("");
+    while let Some(up) = rest.strip_prefix("./").or_else(|| rest.strip_prefix("../")) {
+        rest = up;
+    }
+    rest.ends_with(".md") || rest.starts_with(&format!("{}/", super::run::ASSETS_SUBDIR))
 }
 
 /// Rewrite the target of every markdown link or image (`](target)`) and wiki
@@ -524,7 +545,7 @@ mod tests {
         ];
         let paths = OutputPaths::reserve(folder.path(), &scope, &pages).unwrap();
         let md = "[home](/blog/#top) [post](https://example.test/blog/post/#part \"Title\") [missing](https://example.test/blog/missing/) [external](https://other.test/post/) ![](./assets/imported/a.png) [pdf](/blog/paper.pdf)";
-        assert_eq!(rewrite_links(md, &pages[0].source, "blog.md", &paths.pages, &HashMap::new()),
+        assert_eq!(rewrite_links(md, &pages[0].source, "blog.md", &paths.pages, &HashMap::new(), None),
             "[home](./blog.md#top) [post](./post.md#part \"Title\") [missing](https://example.test/blog/missing/) [external](https://other.test/post/) ![](./assets/imported/a.png) [pdf](/blog/paper.pdf)");
     }
 
