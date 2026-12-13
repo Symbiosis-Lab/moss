@@ -557,6 +557,10 @@ enum AnchorAction {
     /// visible text so the link survives HTML→Markdown with a label instead
     /// of vanishing into `[](url)`.
     Label(String),
+    /// Empty, and named with the words of a heading in its own card (a link
+    /// laid over a post card): the heading's content moves into the anchor and
+    /// the anchor into the heading, so the title shows once, as the link.
+    LinkHeading(NodeId),
     /// Empty and unnamed — decorative, drop the whole element.
     Drop,
 }
@@ -578,28 +582,28 @@ fn decide_anchor_action(a: &ElementRef<'_>, media_selector: &Selector) -> Anchor
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| a.attr("title").map(str::trim).filter(|s| !s.is_empty()));
-    match label {
-        Some(text) => AnchorAction::Label(text.to_string()),
-        None => AnchorAction::Drop,
+    let Some(label) = label else { return AnchorAction::Drop };
+    match a.parent().and_then(ElementRef::wrap).and_then(|card| heading_named(&card, label)) {
+        Some(heading) => AnchorAction::LinkHeading(heading),
+        None => AnchorAction::Label(label.to_string()),
     }
+}
+
+/// The unlinked heading inside `card` whose words are `label`'s.
+fn heading_named(card: &ElementRef<'_>, label: &str) -> Option<NodeId> {
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let label = words(label);
+    let headings = Selector::parse("h1, h2, h3, h4, h5, h6").expect("static selector");
+    let link = Selector::parse("a[href]").expect("static selector");
+    card.select(&headings)
+        .find(|h| h.select(&link).next().is_none() && words(&h.text().collect::<String>()) == label)
+        .map(|h| h.id())
 }
 
 /// Resolve every `<a href>` inside `scope_id`'s subtree, mutating `doc` in
 /// place. Anchors with no `href` (fragment targets like `<a id="…">`) never
-/// match the selector, so they are never touched.
-///
-/// An earlier version of this step ran [`lol_html`] twice over the
-/// serialized HTML instead of touching the tree [`best_candidate`] already
-/// parsed: once read-only to record a decision per anchor in document
-/// order, once more to replay those decisions, because lol_html is a
-/// streaming rewriter that flushes an anchor's start tag before its end tag
-/// (and therefore its content) is known. That replay assumed the two passes
-/// would always walk the same anchors in the same order — true for
-/// well-formed documents, but nothing enforced it, and a silent mismatch
-/// would have dropped or mislabeled a real link rather than a decorative
-/// one. Deciding directly on the tree needs no such assumption: each
-/// decision below is read from, and applied to, the same [`NodeId`] — there
-/// is no second, independent parse for the two to disagree with.
+/// match the selector, so they are never touched. Each decision is read from,
+/// and applied to, the same [`NodeId`].
 fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
     let anchor_selector = Selector::parse("a[href]").unwrap();
     let media_selector = Selector::parse(ANCHOR_MEDIA_DESCENDANTS).unwrap();
@@ -613,6 +617,7 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
             .collect()
     };
 
+    let mut linked = std::collections::HashSet::new();
     for (id, action) in actions {
         match action {
             AnchorAction::Keep => {}
@@ -636,6 +641,15 @@ fn resolve_empty_anchors(doc: &mut Html, scope_id: NodeId) {
                 // `&`/`<` reaches the markdown converter as the literal
                 // character rather than as markup.
                 node.append(Node::Text(Text { text: text.into() }));
+            }
+            AnchorAction::LinkHeading(heading) if !linked.insert(heading) => {
+                doc.tree.get_mut(id).unwrap().detach();
+            }
+            AnchorAction::LinkHeading(heading) => {
+                while let Some(child) = doc.tree.get(heading).unwrap().first_child().map(|c| c.id()) {
+                    doc.tree.get_mut(id).unwrap().append_id(child);
+                }
+                doc.tree.get_mut(heading).unwrap().append_id(id);
             }
         }
     }
@@ -1009,6 +1023,22 @@ mod tests {
             md.contains("[Search](https://example.test/search)"),
             "got: {md}"
         );
+    }
+
+    /// A post card laid over by an empty link named with the card's own title:
+    /// the title is shown once, as the link.
+    #[test]
+    fn an_empty_link_over_a_card_links_the_cards_heading() {
+        let card = |n: &str| {
+            format!(
+                r#"<article class="feed"><div class="feed-image"><img src="/{n}.jpg" alt="Notes on {n}"></div><div class="feed-wrapper"><h2 class="feed-title">Notes on <em>{n}</em></h2><div class="feed-excerpt">Issue {n}, five minutes of reading.</div></div><a class="u-permalink" href="/notes-{n}/" aria-label="Notes on  {n}"></a></article>"#
+            )
+        };
+        let md = extract_md(&format!("{}{}{}", card("one"), card("two"), card("three")));
+        for n in ["one", "two", "three"] {
+            assert!(md.contains(&format!("## [Notes on *{n}*](/notes-{n}/)")), "{md}");
+            assert_eq!(md.matches(&format!("(/notes-{n}/)")).count(), 1, "{md}");
+        }
     }
 
     fn extract_md(body: &str) -> String {
