@@ -59,7 +59,7 @@ fn described(fields: &[&FormField]) -> Vec<serde_json::Value> {
     fields
         .iter()
         .flat_map(|field| {
-            let mut o = serde_json::json!({"name": field.name, "type": field.kind, "required": field.required});
+            let mut o = serde_json::json!({"name": field.name, "label": field.label, "type": field.kind, "required": field.required});
             if !field.choices.is_empty() {
                 o["options"] = serde_json::json!(field.choices);
             }

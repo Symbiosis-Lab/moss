@@ -11,15 +11,17 @@ fn booking() -> FormShortcode {
 }
 
 #[test]
-fn commerce_lists_fields_options_next_and_a_false_turnstile_and_no_labels() {
+fn commerce_lists_fields_options_next_and_a_false_turnstile_and_every_label() {
     let v: serde_json::Value = serde_json::from_str(&json(&[booking()], serde_json::json!({}), None, None, None, &Default::default())).unwrap();
     let b = &v["forms"]["booking"];
     assert_eq!(b["next"], "/booking/received/");
     assert_eq!(b["turnstile"], serde_json::Value::Bool(false));
-    assert_eq!(b["fields"][0], serde_json::json!({"name": "your_name", "type": "text", "required": true}));
+    assert_eq!(b["fields"][0], serde_json::json!({"name": "your_name", "label": "Your name", "type": "text", "required": true}));
+    assert_eq!(b["fields"][1]["label"], "Session");
+    assert_eq!(b["fields"][2]["label"], "Notes");
     assert_eq!(b["fields"][1]["options"], serde_json::json!(["Portrait", "Family"]));
     assert_eq!(b["fields"][1]["type"], "radio");
-    assert!(!json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("Help words") && !json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("Your name"));
+    assert!(!json(&[booking()], serde_json::json!({}), None, None, None, &Default::default()).contains("Help words"));
     assert_eq!(json(&[], serde_json::json!({}), None, None, None, &Default::default()), r#"{"forms":{}}"#);
 }
 
@@ -93,7 +95,7 @@ fn subscribe_fields_are_keyed_by_scope_without_the_address_and_carry_other_boxes
     let en = subscribe("en", "en/subscribe", "- Name *\n");
     let (fields, problems) = subscribe_fields(&[zh, en]);
     assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(fields["en"], serde_json::json!([{"name": "name", "type": "text", "required": true}]));
+    assert_eq!(fields["en"], serde_json::json!([{"name": "name", "label": "Name", "type": "text", "required": true}]));
     let names: Vec<_> = fields[""].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()).collect();
     assert_eq!(names, ["如何稱呼您", "從何處得知", "從何處得知_other"]);
     assert_eq!(fields[""][1]["type"], "checkbox");

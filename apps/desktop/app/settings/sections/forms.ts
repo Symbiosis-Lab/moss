@@ -34,8 +34,12 @@ const LAMP_DOT: Record<ResponseDelivery, 'current' | 'pending' | 'attention' | '
 
 export const deliveryWords = (d: ResponseDelivery): string => t(`forms.delivery_${d}` as keyof UiStringMap);
 
-/** A form is named after the page it is on: `/訂閱/` reads 訂閱. */
-export function formName(form: Pick<FormSummary, 'pages' | 'scope'>): string {
+/**
+ * A request form is named by the entry name its author wrote (`{#report}`), so two forms on one page differ.
+ * A subscribe form has no such name, so it is named after its page: `/訂閱/` reads 訂閱.
+ */
+export function formName(form: Pick<ListedForm, 'kind' | 'pages' | 'scope'>): string {
+  if (form.kind === 'request' && form.scope) return form.scope;
   const segment = (form.pages[0] ?? '').split('/').filter(Boolean).pop()?.replace(/\.html$/, '');
   if (!segment) return form.scope || t('forms.title');
   try { return decodeURIComponent(segment); } catch { return segment; }
@@ -313,7 +317,7 @@ export class FormsSection implements SettingsSection {
     return el;
   }
 
-  private renderFormHead(form: FormSummary, v: Extract<View, { kind: 'form' }>): string {
+  private renderFormHead(form: ListedForm, v: Extract<View, { kind: 'form' }>): string {
     const pages = form.pages.map(decodePath).join(', ');
     const sentTo = form.sentTo ? ` · ${escapeHtml(t('forms.sent_to_line', { provider: providerName(form.sentTo.provider) }))}` : '';
     const choose = v.choosingPage

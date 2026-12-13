@@ -237,6 +237,12 @@ describe('FormsSection', () => {
     expect(el.querySelector('[data-response="7"]')).toBeNull();
   });
 
+  it('names a request form by its entry name, so two forms on one page differ', async () => {
+    const { el } = await mountSection([REPORT, { ...REPORT, scope: 'feedback' }]);
+    const names = [...el.querySelectorAll('[data-form] .moss-forms__strong')].map((n) => n.textContent);
+    expect(names).toEqual(['report', 'feedback']);
+  });
+
   it('says why when seta cannot list the forms', async () => {
     emailListForms.mockResolvedValue({ status: 'error', error: 'HTTP 404' });
     const section = new FormsSection({ projectPath: '/site', openPage: vi.fn(), editPage: vi.fn(), onAttention: vi.fn() });
