@@ -197,3 +197,17 @@ fn the_first_build_after_an_older_moss_names_the_folder_migrate_then_links() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(std::fs::read_to_string(root.join("Shelf/Books/Books.md")).unwrap(), "---\ntitle: Books\nseries: true\n---\n\nBooks.\n");
 }
+
+#[test]
+fn archival_is_rewritten_as_publish_source_by_apply() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, home) = (tmp.path().join("site"), tmp.path().join("home"));
+    std::fs::create_dir_all(&home).unwrap();
+    write(&root, ".moss/config.toml", "[site]\nlang = \"en\"\narchival = true\n");
+    write(&root, "index.md", "---\ntitle: Home\n---\n\nText.\n");
+
+    let o = migrate(&root, &home, &["--apply", "--json"]);
+    assert!(o.status.success(), "{}", stdout(&o));
+    let config = std::fs::read_to_string(root.join(".moss/config.toml")).unwrap();
+    assert!(config.contains("publish_source = true") && !config.contains("archival"), "{config}");
+}

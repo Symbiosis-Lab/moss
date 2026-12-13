@@ -50,7 +50,6 @@ const OWN_PROCESS: &[&str] = &[
 
 mod accordion_callouts_test;
 mod ai_switches_test;
-mod archival_closing_picture_test;
 mod bare_year_date_test;
 mod beacon_file_test;
 mod body_heading_replaces_title_note_test;
@@ -181,7 +180,7 @@ mod shadowed_index_md_test;
 mod share_card_theme_test;
 mod share_image_pick_test;
 mod site;
-mod site_archival_test;
+mod publish_source_test;
 mod site_icon_verify_test;
 mod site_identity_test;
 mod site_lang_holds_test;

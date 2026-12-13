@@ -91,10 +91,6 @@ pub struct ResolvedSlots {
     /// How the listing pass reaches the plugins; never part of the cache key.
     #[serde(skip)]
     listing_host: Option<crate::build::emit::listing_style::ListingHost>,
-    /// `[site] archival`: what every page says about its build, set by the
-    /// pipeline once the source copy it describes is written.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    edition: Option<crate::build::emit::archival::Edition>,
     /// The files filling `footer-left`: the site's own, and one per language tree.
     #[serde(skip_serializing_if = "FooterSources::is_empty")]
     footer_sources: FooterSources,
@@ -128,7 +124,6 @@ impl ResolvedSlots {
             listings: HashMap::new(),
             listings_off: HashMap::new(),
             listing_host: None,
-            edition: None,
             footer_sources: FooterSources::default(),
         }
     }
@@ -136,11 +131,6 @@ impl ResolvedSlots {
     /// Record the files `footer.md` or a `slot: footer-left` page fill the footer from.
     pub(crate) fn set_footer_sources(&mut self, default: Option<String>, by_lang: HashMap<String, String>) {
         self.footer_sources = FooterSources { default, by_lang };
-    }
-
-    /// Turn the edition blocks on for every page.
-    pub(crate) fn set_edition(&mut self, edition: crate::build::emit::archival::Edition) {
-        self.edition = Some(edition);
     }
 
     /// Record that a feature stylesheet is linked, and return its `<link>` tag.
@@ -287,13 +277,8 @@ pub fn inject_slots(html: &str, slots: &ResolvedSlots, page_path: &str) -> Strin
             result = result.replace(&marker, "");
         }
     }
-    let mut edition_placed = false;
-    if let Some(placed) = slots.edition.as_ref().and_then(|e| e.place(&result, page_path)) {
-        result = placed;
-        edition_placed = true;
-    }
     let source = for_language(slots.footer_sources.default.as_ref(), &slots.footer_sources.by_lang, page_path);
-    strip_empty_footer(result, footer_left_has_content, footer_end_has_content || edition_placed, source.map(String::as_str))
+    strip_empty_footer(result, footer_left_has_content, footer_end_has_content, source.map(String::as_str))
 }
 
 /// How every slot marker begins.

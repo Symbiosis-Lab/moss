@@ -11,6 +11,13 @@ All notable changes to moss will be documented here.
 ### Changed
 
 - The menu a word in the path opens hangs from the line it stands on, with no gap, square on top. A folder of folders opens across the page's frame, its own page heading the columns over a rule and each folder's name in bold over its pages; a folder of pages opens with its rows' text under the word. The menu fits in the window and scrolls inside, opening at the top and scrolling only to show the current page; it fades in from the word, and not at all with reduced motion.
+- `[site] archival` is now `[site] publish_source`: it still publishes the site's source under `_moss/source/` at the same addresses, and `archival` keeps working with a note. Pages no longer show an edition line or a citation, and carry no `dcterms.modified` or `moss:edition` meta tags. The source README no longer names an edition. `moss migrate` rewrites the key.
+- Sites with `archival` lose the edition line at the update, without the usual year of notice.
+
+### Removed
+
+- `[site] author`, which only the citation read. `author:` under the home page's `cascade:` gives every page its author.
+- The classes `moss-edition`, `moss-edition-line`, `moss-edition-rights`, `moss-cite`, `moss-cite-label` and `moss-cite-text`, with the edition line and the citation block they styled.
 
 ### Fixed
 

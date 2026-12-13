@@ -8,7 +8,7 @@ use moss_build::build::BuildTrigger;
 mod site;
 
 const SECRET: &str = "quartz-private-sentinel-837461";
-const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\narchival = true\n[ai]\nllms_txt = true\n";
+const CONFIG: &str = "schema_version = 6\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\nsearch = true\npublish_source = true\n[ai]\nllms_txt = true\n";
 
 fn assert_public(site: &site::Site) {
     let mut count = 0;

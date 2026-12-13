@@ -222,13 +222,10 @@ pub fn t(lang: Language, key: &str) -> &'static str {
         "add_to_calendar" => ["Add to calendar", "Zum Kalender hinzufügen", "添加到日历", "加入行事曆"],
         "download_calendar" => ["Download calendar", "Kalender herunterladen", "下载日历", "下載行事曆"],
         "subscribe_to_calendar" => ["Subscribe to calendar", "Kalender abonnieren", "订阅日历", "訂閱行事曆"],
-        "edition" => ["Edition", "Ausgabe", "版本", "版本"],
         // Between a row's title and its description in a data file's list.
         "data_item_separator" => [", ", ", ", "，", "，"],
-        // Between the names of a page's authors in its citation.
+        // Between two names in a list.
         "name_separator" => [", ", ", ", "、", "、"],
-        "cite_this_page" => ["Cite this page", "Diese Seite zitieren", "引用本页", "引用本頁"],
-        "source_files" => ["Source files", "Quelldateien", "源文件", "原始檔案"],
         "rss" => ["RSS", "RSS", "RSS", "RSS"],
         "subscribe_via_rss" => ["Subscribe via RSS", "Per RSS abonnieren", "通过 RSS 订阅", "透過 RSS 訂閱"],
         "follow_via" => ["Subscribe via", "Abonnieren über", "通过以下方式订阅", "透過以下方式訂閱"],

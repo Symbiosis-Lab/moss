@@ -75,7 +75,7 @@ fn directory_and_zip_import_keep_content_and_retain_readers_privately() {
             #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600); assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700); }
         }
         drop(rt);
-        let config = format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\narchival = true\n[ai]\nllms_txt = true\n");
+        let config = format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\npublish_source = true\n[ai]\nllms_txt = true\n");
         fs::write(out.join(".moss/config.toml"), config).unwrap();
         site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
         let stage = MossPaths::new(&out).staging_dir();

@@ -38,11 +38,10 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `ai_answers` | bool | unset | Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`. |
+| `publish_source` | bool | `false` | Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts and members-only text are left out. Replaces `archival`. |
 | `ai_policy` | string | `standard` | A name for a state of the three switches: "standard" (search engines and AI answers allowed, AI training asked not to), "unrestricted" (all allowed) or "restricted" (all asked not to). A site that sets none of `search_engines`, `ai_answers` and `ai_training` keeps the robots.txt this name has always written; "restricted" also stops llms.txt. |
 | `ai_training` | bool | unset | Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`. |
-| `archival` | bool | `false` | Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site. |
 | `atproto_did` | string | unset | The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`. |
-| `author` | string | unset | The edition's maker, named in a page's citation when the page has no author of its own. |
 | `children_count` | string | unset | What every listing's folder cards, and term cards whose kind sets no `count`, say they count, as a listing page's own `children_count:` takes it: text with {n} for the number and an optional singular form first, split by \|, a table of text per language, or false to hide the count. A page's own `children_count:` overrides it. |
 | `block_width` | string | unset | The width every top-level grid and fenced-div band takes when it has no width word of its own: "body", "wide", "page" or "screen". The text column and its margin notes stay as they are. A page's own `block_width:` overrides it. |
 | `colophon` | bool | `true` | Show moss's one-line colophon as the footer's last line; false leaves it out of every page. |
@@ -59,7 +58,7 @@ How the site looks and behaves as a whole. The site's name is not here: it is th
 | `header_scroll` | string | `static` | Whether the whole header stays at the top while the reader scrolls: "static" scrolls away with the page; "sticky" stays. For a header that returns as a row on scroll up, set `floating_nav = true`. Ignored when `header` is "none". |
 | `implicit_figure` | bool | `true` | A paragraph holding only an image becomes a figure, as in Pandoc. false keeps it a plain paragraph. |
 | `lang` | string | unset | Language of the default edition, published at `/`. Unset, it is detected from the pages. |
-| `license` | string | unset | The licence of the edition, stated on every page of an archival copy and in its source README. |
+| `license` | string | unset | The licence of the site, stated in the README of the published source files (see `publish_source`). |
 | `selection_tools` | bool | `false` | When a reader selects text, offer Share (a picture of the passage with the page's QR code) and Copy (the passage with its source). false ships neither, and no QR codes. |
 | `link_preview` | bool | `true` | Show a preview popup when a reader hovers a link. false ships no preview script. |
 | `locator` | string | `none` | Small locator map after each place line: "align-right", or "none" to leave it off. |

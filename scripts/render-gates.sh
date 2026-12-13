@@ -155,7 +155,6 @@ GATES_BUILD=(
   content-grid
   wcag-output
   reorder-invariance
-  archival-footer
   subscribed-state
   subscribe-questions
   subscribe-bodyless

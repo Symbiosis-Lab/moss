@@ -29,6 +29,12 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "Whether AI assistants may read pages to answer a person's question. false asks them not to in robots.txt and stops publishing llms.txt. Unset follows `ai_policy`.",
     },
     SiteSettingInfo {
+        name: "publish_source",
+        r#type: "bool",
+        default: Some("false"),
+        description: "Publish the site's Markdown pages and data files, in their original folders, under `_moss/source/` with a README that says what they are. Drafts and members-only text are left out. Replaces `archival`.",
+    },
+    SiteSettingInfo {
         name: "ai_policy",
         r#type: "string",
         default: Some("standard"),
@@ -41,22 +47,10 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         description: "Whether AI companies may train models on the site. false asks the known training crawlers not to in robots.txt, adds `noai, noimageai` to every page and reserves text-and-data mining in /.well-known/tdmrep.json. Unset follows `ai_policy`.",
     },
     SiteSettingInfo {
-        name: "archival",
-        r#type: "bool",
-        default: Some("false"),
-        description: "Publish a dated, citable copy: every page shows its edition line and a citation, and the source files travel with the site.",
-    },
-    SiteSettingInfo {
         name: "atproto_did",
         r#type: "string",
         default: None,
         description: "The account identifier (`did:plc:…` or `did:web:…`) that lets the site's domain serve as a Bluesky handle. The build writes it to `.well-known/atproto-did`.",
-    },
-    SiteSettingInfo {
-        name: "author",
-        r#type: "string",
-        default: None,
-        description: "The edition's maker, named in a page's citation when the page has no author of its own.",
     },
     SiteSettingInfo {
         name: "children_count",
@@ -158,7 +152,7 @@ pub const SITE_SETTINGS: &[SiteSettingInfo] = &[
         name: "license",
         r#type: "string",
         default: None,
-        description: "The licence of the edition, stated on every page of an archival copy and in its source README.",
+        description: "The licence of the site, stated in the README of the published source files (see `publish_source`).",
     },
     SiteSettingInfo {
         name: "selection_tools",

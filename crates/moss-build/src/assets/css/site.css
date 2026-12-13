@@ -2347,7 +2347,7 @@ footer.container hr {
   --moss-mark-paint: currentColor;
   --moss-mark-drop-paint: currentColor;
   --moss-mark-fade: 240ms;
-  /* The inks the mark shows in colour, here and in archival.css. mark.css's
+  /* The inks the mark shows in colour. mark.css's
      follow the page's theme, not the band under the colophon: on a footer
      band the theme declares, `--moss-footer-ink` is the ink that reads, so
      both halves take it. Declared here, on the `.moss-mark` element, because

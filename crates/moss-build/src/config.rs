@@ -231,7 +231,8 @@ impl ConfigFile {
             .filter(|key| !known.contains(&key.as_str()))
             .map(|key| {
                 if let Some(r) = find(RetiredKind::ConfigKey, &format!("site.{key}")) {
-                    return format!("[site] {key} in .moss/config.toml was retired {}; {}", r.when(), r.note);
+                    let gone = r.replaced_by().and_then(|now| now.strip_prefix("site.")).map_or_else(|| "retired".to_string(), |now| format!("renamed `{now}`"));
+                    return format!("[site] {key} in .moss/config.toml was {gone} {}; {}", r.when(), r.note);
                 }
                 if key == "title" {
                     return "[site] title is not a setting in .moss/config.toml; the site's name is the `title:` of its home page".to_string();

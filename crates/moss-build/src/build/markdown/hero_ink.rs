@@ -186,7 +186,7 @@ pub struct Face {
 }
 
 impl Face {
-    /// Small print: the credit, the colophon, an edition line.
+    /// Small print: the credit and the colophon.
     const SMALL: Face = Face { font: CREDIT_FONT_PX, need: MIN_CONTRAST };
 }
 
@@ -353,8 +353,7 @@ impl Frame {
 const WORDS_SHARE: f32 = 0.6;
 /// How tall a closing picture's words box is at most on a desktop (22rem): a
 /// heading, a row of links and the box's padding. It bounds the box where the
-/// glyphs' own reach is not read (`align` other than `top`), the edition
-/// band and the least cap.
+/// glyphs' own reach is not read (`align` other than `top`) and the least cap.
 const WORDS_PX: f32 = 352.0;
 /// How tall an ordinary hero's box is on a desktop, as a share of the
 /// viewport width. The picture is cropped from the foot up, so a picture
@@ -452,22 +451,6 @@ pub fn credit_spot(frame: &Frame, aspect: f32, layout: Layout, colophon: bool, s
     Spot(areas.collect())
 }
 
-/// How tall the edition block is.
-const EDITION_PX: f32 = 96.0;
-
-/// Where a closing picture's edition block can sit. Align top puts it under the
-/// words, which reach at most `WORDS_PX`, so the band runs from the box's top
-/// to that plus the block's height. Any other alignment, and a phone's column,
-/// can put it anywhere in the box.
-pub fn edition_spot(align: Option<&str>, aspect: f32, layout: Layout, frame: &Frame) -> Spot {
-    let rows = |_, height: f32| match (layout, align) {
-        (Layout::Narrow, _) => (0.0, 1.0),
-        (_, Some("top")) => (0.0, ((WORDS_PX + EDITION_PX) / height).min(1.0)),
-        _ => (0.0, 1.0),
-    };
-    frame.spot(aspect, layout, rows, |_, _| (0.0, 1.0), |_| Face::SMALL)
-}
-
 /// How far down the box a faded top runs, as site.css draws it: on a phone,
 /// and from 48rem.
 pub const FADE_DEPTH: (f32, f32) = (0.5, 0.38);
@@ -501,18 +484,6 @@ impl Fade {
     fn blend(self, level: f32, alpha: f32) -> f32 {
         (1.0 - alpha) * self.ground + alpha * level
     }
-}
-
-/// The ink an edition block takes: one ink that reads in every layout's band,
-/// else `None` and the block keeps its panel. `fade_at` gives a layout's fade
-/// ([`Fade::resolve`]).
-pub fn edition_ink(grid: &Ground, aspect: f32, align: Option<&str>, frame: &Frame, fade_at: impl Fn(Layout) -> Option<Option<Fade>>) -> Option<Ink> {
-    let inks: Vec<Option<Ink>> = Layout::ALL
-        .into_iter()
-        .map(|layout| readable_ink(grid, &edition_spot(align, aspect, layout, frame), fade_at(layout)?, Inks::words()))
-        .collect();
-    let first = inks[0]?;
-    inks.iter().all(|ink| *ink == Some(first)).then_some(first)
 }
 
 /// WCAG AA for text.
@@ -805,9 +776,7 @@ fn readings(grid: &Ground, aspect: f32, align: Option<&str>, frame: &Frame, cred
 /// says the same of the dark theme: the `dark=` picture, or the one picture
 /// again, over the dark page colour where it fades. A faded theme whose page
 /// colour is unresolved measures no words, so they keep their panel.
-/// `data-edition` is the ink the edition block takes, measured over its band
-/// in every layout (absent: the block keeps its panel). Empty when nothing was
-/// measured.
+/// Empty when nothing was measured.
 pub fn ink_attributes(
     lookup: Option<&crate::build::media::dimensions::MediaDimensionLookup>,
     light: &str,
@@ -841,15 +810,14 @@ pub fn ink_attributes(
         });
         let foot_tones = closing.then(|| grid.tones(&foot_spot(&frame, aspect, ground.credit), None, false));
         let foot = foot_tones.and_then(|tones| Backing::Auto.accept(better_ink(&tones, Inks::words())));
-        let edition = closing.then(|| edition_ink(&grid, aspect, align, &frame, |layout| Fade::resolve(frame.faded, page, layout))).flatten();
-        Some((words.join(" "), foot, credit.join(" "), edition))
+        Some((words.join(" "), foot, credit.join(" ")))
     };
     let day = reading(light, ground.theme(false), ground.credit_light);
     // Without a `dark=` picture the one picture is shown in both themes.
     let night = reading(dark.unwrap_or(light), ground.theme(true), ground.credit_dark);
     let mut out = String::new();
     for (suffix, picture) in [("", day), ("-night", night)] {
-        if let Some((words, foot, credit, edition)) = picture {
+        if let Some((words, foot, credit)) = picture {
             if !words.is_empty() {
                 out.push_str(&format!(r#" data-words{suffix}="{words}""#));
             }
@@ -858,9 +826,6 @@ pub fn ink_attributes(
             }
             if !credit.is_empty() {
                 out.push_str(&format!(r#" data-credit{suffix}="{credit}""#));
-            }
-            if let Some(ink) = edition {
-                out.push_str(&format!(r#" data-edition{suffix}="{}""#, ink.as_str()));
             }
         }
     }
@@ -1204,19 +1169,6 @@ mod tests {
         // The foot is the colophon's row, 36px of the 1024: a band above it is not under it.
         assert_eq!(readable_ink(&band(40, 70), &foot_spot(&closing(Some("top")), 0.8, false), None, Inks::words()), Some(Ink::Dark));
         assert_eq!(readable_ink(&band(68, 80), &foot_spot(&closing(Some("top")), 0.8, false), None, Inks::words()), Some(Ink::Light));
-    }
-
-    #[test]
-    fn an_edition_takes_the_ink_only_where_every_layout_reads_it() {
-        let sky = lookup_of(&[("a.png", &banded(SKY, SKY, 1.0))]);
-        let attrs = ink_attributes(Some(&sky), "/a.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(attrs.contains(r#"data-edition="dark""#), "{attrs}");
-        let ground = lookup_of(&[("b.png", &banded(GROUND, GROUND, 1.0))]);
-        let attrs = ink_attributes(Some(&ground), "/b.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(attrs.contains(r#"data-edition="light""#), "{attrs}");
-        let split = lookup_of(&[("c.png", &banded(SKY, GROUND, 0.7))]);
-        let attrs = ink_attributes(Some(&split), "/c.png", None, plain(Some("top"), Backing::Auto, true));
-        assert!(!attrs.contains("data-edition="), "{attrs}");
     }
 
     #[test]

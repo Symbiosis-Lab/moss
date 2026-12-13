@@ -502,7 +502,16 @@ fn a_retired_site_key_gets_one_note_in_its_retired_wording() {
     let config = ConfigFile::parse("[site]\ndomain = \"example.com\"\n").unwrap();
     assert_eq!(
         config.unknown_site_keys(),
-        ["[site] domain in .moss/config.toml was retired in moss 0.15.21; the site's address, path included, is `url`"]
+        ["[site] domain in .moss/config.toml was renamed `url` in moss 0.15.21; it holds the site's address, path included"]
+    );
+}
+
+#[test]
+fn a_renamed_site_key_s_note_names_the_key_that_replaced_it() {
+    let config = ConfigFile::parse("[site]\narchival = true\n").unwrap();
+    assert_eq!(
+        config.unknown_site_keys(),
+        ["[site] archival in .moss/config.toml was renamed `publish_source` in moss 0.15.35; pages no longer show an edition line and a citation"]
     );
 }
 

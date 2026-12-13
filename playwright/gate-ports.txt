@@ -73,7 +73,6 @@ request-form
 colophon-credit:long
 colophon-credit:short
 colophon-credit:band
-colophon-credit:archival-band
 footer-end-space:hidden
 footer-end-space:default
 facts-margin:widened
@@ -92,8 +91,6 @@ contents-lens:fallback
 content-grid:default
 content-grid:full
 closing-picture:sky
-closing-picture:archival
-closing-picture:archival-caption
 content-grid:end
 content-grid:center
 closing-picture:fade
@@ -103,7 +100,6 @@ closing-picture:capped
 closing-picture:landscape
 wcag-output
 diagrams
-archival-footer
 type-defaults
 closing-picture:wordless
 hero-links

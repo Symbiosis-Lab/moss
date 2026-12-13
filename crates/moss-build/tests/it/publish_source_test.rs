@@ -1,5 +1,5 @@
-//! `[site] archival = true`: every page names its build, says how to cite it, and
-//! the site publishes a copy of its source under `_moss/source/`.
+//! `[site] publish_source = true`: the site publishes a copy of its source under
+//! `_moss/source/`, with a README that says what the files are.
 
 use crate::site;
 
@@ -33,10 +33,6 @@ fn html_pages(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn is_redirect_stub(html: &str) -> bool {
-    html.contains(r#"http-equiv="refresh""#)
-}
-
 fn files_under(dir: &Path) -> Vec<String> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
         for entry in fs::read_dir(dir).unwrap().flatten() {
@@ -56,74 +52,89 @@ fn files_under(dir: &Path) -> Vec<String> {
     out
 }
 
-#[test]
-fn a_site_without_the_option_is_built_as_before() {
-    let site = Site::new(FILES);
-    for page in html_pages(&site.output("")) {
+/// What the old edition line and citation wrote into a page.
+const EDITION_MARKUP: &[&str] = &["moss-edition", "moss-cite", "dcterms.modified", "moss:edition", "data-edition"];
+
+fn assert_no_edition(site: &Site) {
+    let pages = html_pages(&site.output(""));
+    assert!(pages.len() >= 4, "{pages:?}");
+    for page in pages {
         let html = fs::read_to_string(&page).unwrap();
-        assert!(!html.contains("moss:edition"), "{}", page.display());
-        assert!(!html.contains("moss-edition"), "{}", page.display());
-        assert!(!html.contains("dcterms.modified"), "{}", page.display());
+        for marker in EDITION_MARKUP {
+            assert!(!html.contains(marker), "{marker} in {}", page.display());
+        }
     }
+}
+
+/// Every file of a build with its bytes, by path.
+fn bytes_by_path(site: &Site) -> Vec<(String, Vec<u8>)> {
+    files_under(&site.output("_moss/source")).into_iter().map(|f| (f.clone(), fs::read(site.output(&format!("_moss/source/{f}"))).unwrap())).collect()
+}
+
+#[test]
+fn a_site_without_the_option_publishes_no_source() {
+    let site = Site::new(FILES);
     assert!(!site.output("_moss/source").exists(), "no source copy without the option");
 }
 
 #[test]
-fn every_page_carries_the_edition_line_and_its_meta_tags() {
-    let site = Site::with_config("archival = true\n", FILES);
-    let pages = html_pages(&site.output(""));
-    assert!(pages.len() >= 4, "{pages:?}");
-    let mut seen = 0;
-    for page in pages {
-        let html = fs::read_to_string(&page).unwrap();
-        if is_redirect_stub(&html) {
-            continue;
-        }
-        seen += 1;
-        let name = page.display();
-        assert!(html.contains(r#"<meta name="dcterms.modified" content=""#), "{name}");
-        let meta = html.split(r#"<meta name="moss:edition" content=""#).nth(1).unwrap_or_else(|| panic!("{name}: no moss:edition meta"));
-        let content = meta.split('"').next().unwrap();
-        let (date, id) = content.split_once(' ').unwrap_or_else(|| panic!("{name}: {content}"));
-        assert_eq!(date.len(), 10, "{name}: {content}");
-        assert!(date.as_bytes()[4] == b'-' && date.as_bytes()[7] == b'-', "{name}: {content}");
-        assert_eq!(id.len(), 7, "{name}: {content}");
-        assert!(id.chars().all(|c| c.is_ascii_hexdigit()), "{name}: {content}");
-        assert!(html.contains(&format!("{date} · {id}")), "{name}: the visible edition line");
-        assert!(html.contains(r#"href="/_moss/source/README.md""#), "{name}: link to the source copy");
-        // A footer <section> is a footer.md column, which turns the footer into a column grid.
-        assert!(html.contains(r#"<div class="moss-edition">"#), "{name}");
-        assert!(!html.contains(r#"<section class="moss-edition""#), "{name}");
-    }
-    assert!(seen >= 4);
+fn no_page_shows_an_edition_line_or_a_citation() {
+    assert_no_edition(&Site::with_config("publish_source = true\nlicense = \"CC BY 4.0\"\n", FILES));
+    assert_no_edition(&Site::with_config("archival = true\nauthor = \"Site Keeper\"\n", FILES));
 }
 
 #[test]
-fn every_page_has_a_cite_block_naming_author_page_site_and_edition() {
-    let site = Site::with_config("archival = true\nauthor = \"Site Keeper\"\n", FILES);
-    let html = site.html("essays/slow-web/index.html");
-    let cite = html.split(r#"class="moss-cite""#).nth(1).expect("cite block");
-    let cite = cite.split("</div>").next().unwrap();
-    assert!(cite.contains("Cite this page"), "{cite}");
-    assert!(cite.contains("The Slow Web"), "page title: {cite}");
-    assert!(cite.contains("Ada Example. \u{201c}The Slow Web"), "the page's own author leads: {cite}");
-    assert!(!cite.contains("Site Keeper"), "{cite}");
-    assert!(cite.contains("Garden Notes"), "site title: {cite}");
-    assert!(cite.contains("Edition 20"), "edition date: {cite}");
-    assert!(!cite.contains("/essays/slow-web/"), "a build with no published address cites none: {cite}");
+fn archival_alone_publishes_what_publish_source_does() {
+    let new = Site::with_config("publish_source = true\nlicense = \"CC BY 4.0\"\n", FILES);
+    let old = Site::with_config("archival = true\nlicense = \"CC BY 4.0\"\n", FILES);
+    let published = bytes_by_path(&new);
+    assert!(published.len() >= 5, "{:?}", published.iter().map(|(f, _)| f).collect::<Vec<_>>());
+    assert_eq!(bytes_by_path(&old), published);
+}
 
-    let home = site.html("index.html");
-    let home_cite = home.split(r#"class="moss-cite-text">"#).nth(1).expect("home page has the block too");
-    assert!(home_cite.starts_with("Site Keeper. "), "a page without an author is cited to the site's: {home_cite}");
+#[test]
+fn publish_source_wins_over_archival_when_both_are_set() {
+    let off = Site::with_config("publish_source = false\narchival = true\n", FILES);
+    assert!(!off.output("_moss/source").exists());
+    let on = Site::with_config("publish_source = true\narchival = false\n", FILES);
+    assert!(on.output("_moss/source/README.md").exists());
+}
 
-    let german = site.html("de/index.html");
-    assert!(german.contains("Diese Seite zitieren"), "German label: {german}");
-    assert!(!german.contains("Cite this page"));
+#[test]
+fn archival_gives_its_one_note() {
+    let built = crate::site::LoggedSite::with_config("archival = true\n", FILES);
+    let notes: Vec<_> = built.notes.iter().filter(|n| n.contains("archival")).collect();
+    assert_eq!(notes.len(), 1, "{:?}", built.notes);
+    assert!(notes[0].contains("renamed `publish_source`"), "{notes:?}");
+    assert!(built.problems.is_empty(), "{:?}", built.problems);
+}
+
+/// 1x1 PNG.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49,
+    0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D,
+    0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+#[test]
+fn a_closing_picture_measures_its_words_and_no_edition() {
+    let site = Site::with_config(
+        "",
+        &[("index.md", "---\ntitle: Harbour\n---\n\nBody text.\n"), ("footer.md", ":::hero {image=day.png align=top}\n## The shelf is open.\n:::\n")],
+    );
+    fs::write(site.root.join("day.png"), PNG).unwrap();
+    site.rebuild();
+    let html = site.html("index.html");
+    let from = html.find("<section class=\"moss-hero moss-hero-closing\"").expect("a closing picture");
+    let tag = &html[from..from + html[from..].find('>').unwrap()];
+    assert!(tag.contains("data-words"), "the picture is measured: {tag}");
+    assert!(!tag.contains("data-edition"), "{tag}");
 }
 
 #[test]
 fn the_source_copy_holds_the_authors_files_and_a_readme() {
-    let site = Site::with_config("archival = true\nlicense = \"CC BY 4.0\"\n", FILES);
+    let site = Site::with_config("publish_source = true\nlicense = \"CC BY 4.0\"\n", FILES);
     let copied = files_under(&site.output("_moss/source"));
     assert!(copied.contains(&"README.md".to_string()), "{copied:?}");
     assert!(copied.contains(&"index.md".to_string()), "{copied:?}");
@@ -143,16 +154,13 @@ fn the_source_copy_holds_the_authors_files_and_a_readme() {
     assert!(readme.contains("CC BY 4.0"), "licence: {readme}");
     assert!(readme.contains("essays/slow-web.md"), "{readme}");
 
-    for page in ["index.html", "essays/slow-web/index.html", "de/index.html"] {
-        assert!(site.html(page).contains(r#"<p class="moss-edition-rights">CC BY 4.0</p>"#), "{page} states the licence");
-    }
 }
 
 #[test]
 fn a_form_inbox_is_neither_published_nor_copied_into_the_source() {
     let mut files = FILES.to_vec();
     files.push(("Eingang/x.md", "---\ntitle: Anfrage\n---\n\nPrivate request.\n"));
-    let site = Site::with_config("archival = true\n\n[forms.melden]\ninbox = \"Eingang\"\n", &files);
+    let site = Site::with_config("publish_source = true\n\n[forms.melden]\ninbox = \"Eingang\"\n", &files);
     let copied = files_under(&site.output("_moss/source"));
     assert!(copied.contains(&"index.md".to_string()), "{copied:?}");
     assert!(!copied.iter().any(|f| f.contains("Eingang")), "{copied:?}");
@@ -162,31 +170,14 @@ fn a_form_inbox_is_neither_published_nor_copied_into_the_source() {
 
 #[test]
 fn the_readme_omits_the_licence_line_when_the_site_declares_none() {
-    let site = Site::with_config("archival = true\n", FILES);
+    let site = Site::with_config("publish_source = true\n", FILES);
     let readme = fs::read_to_string(site.output("_moss/source/README.md")).unwrap();
     assert!(!readme.to_lowercase().contains("licence"), "{readme}");
-    assert!(!site.html("index.html").contains("moss-edition-rights"));
-}
-
-#[test]
-fn the_edition_id_follows_the_source_not_the_clock() {
-    let site = Site::with_config("archival = true\n", FILES);
-    let id_of = |site: &Site| {
-        let html = site.html("index.html");
-        let rest = html.split(r#"<meta name="moss:edition" content=""#).nth(1).unwrap().to_string();
-        rest.split('"').next().unwrap().split_once(' ').unwrap().1.to_string()
-    };
-    let first = id_of(&site);
-    site.rebuild();
-    assert_eq!(id_of(&site), first, "same source, same id");
-    site.write("essays/slow-web.md", "---\ntitle: The Slow Web\n---\n\nChanged.\n");
-    site.rebuild();
-    assert_ne!(id_of(&site), first, "a changed source is a new edition");
 }
 
 #[test]
 fn the_source_copy_holds_no_draft_and_no_letter() {
-    let site = Site::with_config("archival = true\n", FILES);
+    let site = Site::with_config("publish_source = true\n", FILES);
     site.write("essays/entwu\u{308}rfe.md", "---\ntitle: Plan\ndraft: true\nwhisper: yes\n---\n\ngranite-sentinel\n");
     site.write("welcome-email.md", "---\nsubject: Hello\n---\n\nmarble-sentinel\n");
     site.write("de/welcome-email.md", "---\nsubject: Hallo\n---\n\nmarble-sentinel\n");
@@ -204,7 +195,7 @@ fn the_source_copy_holds_no_draft_and_no_letter() {
 
 #[test]
 fn the_source_copy_holds_no_private_comment_and_no_deleted_text() {
-    let site = Site::with_config("archival = true\n", FILES);
+    let site = Site::with_config("publish_source = true\n", FILES);
     let before = "---\ntitle: The Slow Web\nnote: \"%%kept%%\"\n---\n\nOpen %%granite-sentinel%% words{>>marble-sentinel<<}{--basalt-sentinel--}.\n\n%%\nquartz-sentinel\n%%\n\n`%%code%%`\n";
     site.write("essays/slow-web.md", before);
     site.rebuild();

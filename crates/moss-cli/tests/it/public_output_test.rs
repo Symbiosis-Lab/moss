@@ -56,7 +56,7 @@ fn the_folder_a_build_names_holds_nothing_that_is_not_for_every_visitor() {
         std::fs::create_dir_all(site.join(rel).parent().unwrap()).unwrap();
         std::fs::write(site.join(rel), text).unwrap();
     };
-    write(".moss/config.toml", "schema_version = 6\n[site]\nlang = 'en'\nsearch = true\narchival = true\n[ai]\nllms_txt = true\n".into());
+    write(".moss/config.toml", "schema_version = 6\n[site]\nlang = 'en'\nsearch = true\npublish_source = true\n[ai]\nllms_txt = true\n".into());
     write(".moss/state.toml", "[deployment]\nsite_id = \"harbor-notes\"\ndeploy_method = \"moss\"\n".into());
     write("index.md", "---\ntitle: Harbor\n---\n\nWelcome, public-sentinel.\n\n![[log]]\n".into());
     write("log.md", format!("---\ntitle: Log\ndate: 2026-01-01\nmembers: subscribers\n---\n\nOpen part.\n\n<!--members-only-->\n\n{MEMBERS}\n"));

@@ -1619,28 +1619,19 @@ fn build_inner(
         None => ResolvedSlots::empty(),
     };
     crate::build::emit::listing_style::apply(&documents, project_structure, &site_result.term_index, &listing_field_decls, &stage_dir, &mut pending, &mut resolved_slots, build_now);
-    // `[site] archival`: off by default; the source copy is written first because the id is a hash of it.
-    let edition = crate::build::emit::archival::from_build(
-        site_bool("archival").unwrap_or(false),
-        crate::build::emit::archival::SiteFacts {
+    // `[site] publish_source`: off by default; `archival` is its former name.
+    crate::build::emit::source_copy::from_build(
+        site_bool("publish_source").or_else(|| site_bool("archival")).unwrap_or(false),
+        crate::build::emit::source_copy::SiteFacts {
             structure: project_structure,
             documents: &documents,
-            site_url: pending.site_url().map(str::to_string),
-            author: site_str("author"),
             license: site_str("license"),
-            lang: &site_lang,
-            folder_name: root.name_opt(),
-            now: build_now,
             source_policy: &background_ctx.source_policy,
         },
         &stage_dir,
         &mut pending,
-        || resolved_slots.link_feature_style("archival"),
     )
-    .map_err(|e| format!("edition source copy: {e}"))?;
-    if let Some(edition) = edition {
-        resolved_slots.set_edition(edition);
-    }
+    .map_err(|e| format!("source copy: {e}"))?;
     // Injects slots (and plugin listings) over the stage, re-registers every page it
     // rewrote, and settles the `MOSS_INCREMENTAL_VERIFY=1` carry check. See `build::emit::slots`.
     let slot_batch = crate::build::emit::slots::apply_to_stage_and_manifest(
