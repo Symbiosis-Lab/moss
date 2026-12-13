@@ -86,9 +86,11 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
     const r = e.getBoundingClientRect();
     return { x: r.left, y: r.top + dy, w: r.width, h: r.height, size: size(e) };
   };
-  const row = parts.map((e) => box(e));
+  // The row's boxes are read from its copy, which stands where the row
+  // stands at rest: the row itself may still be sliding in.
   const frame = rowStandIn(header);
   const copies = [...frame.querySelectorAll<HTMLElement>(PARTS)];
+  const row = copies.map((e) => box(e));
   const word = frame.querySelector<HTMLElement>(".nav-left > [data-row-word]");
   const label = word && shown(word) ? (word.querySelector(".breadcrumb-label") ?? word) : null;
   const wordLine = label && firstLine(label);
@@ -96,6 +98,8 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
 
   toRest();
   header.setAttribute("data-row-morph", "");
+  // A row still sliding in would hold its parts off their place at rest.
+  for (const a of header.getAnimations({ subtree: true })) a.finish();
   const y0 = window.scrollY;
   const rest = parts.map((e) => box(e, y0));
   const title = wordLine ? pageTitle() : null;
@@ -163,7 +167,7 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
   // What only the row has rides its neighbour out of the stand-in and fades.
   copies.forEach((el, i) => {
     if (paths[i]) return el.style.setProperty("visibility", "hidden");
-    if (!row[i] || el === word || el.nextElementSibling === word) return;
+    if (!row[i] || (word && (el === word || el.nextElementSibling === word))) return;
     const p = el === more && fromMore ? fromMore : near(i) >= 0 ? paths[near(i)]! : null;
     tracks.push({ el, at: (y) => ({ transform: p ? `translate(${p(y).rx}px, ${p(y).ry}px)` : "none", opacity: 1 - smooth((p ? p(y).s : 1 - y / last) / 0.6) }) });
   });

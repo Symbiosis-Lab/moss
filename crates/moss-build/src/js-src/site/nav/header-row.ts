@@ -177,8 +177,18 @@ export function initHeaderRow(): void {
     return fixed && Math.abs(box.top) <= 1 && Math.abs(box.height - height) <= 1 ? height : null;
   }
 
+  /** Chromium's scroll anchoring reads the switch between the row and rest
+   *  as content moving and scrolls the page to follow it; nothing moved. */
+  let anchoring = 0;
+  function holdAnchor(): void {
+    root.style.setProperty("overflow-anchor", "none");
+    cancelAnimationFrame(anchoring);
+    anchoring = requestAnimationFrame(() => (anchoring = requestAnimationFrame(() => root.style.removeProperty("overflow-anchor"))));
+  }
+
   function set(next: State): void {
     if (next === state || state === "held") return;
+    if (next === "rest" || state === "rest") holdAnchor();
     if (next === "rest") {
       header!.removeAttribute("data-row");
       header!.removeAttribute("data-fold");
@@ -250,7 +260,7 @@ export function initHeaderRow(): void {
     // script): it lands in the end state with no motion.
     const jump = Math.abs(y - lastY) >= zone();
     if (morph) {
-      if (!jump && y > 0 && y < zone()) {
+      if (!jump && y > 0 && y <= zone()) {
         morph.seek(y);
         lastY = y;
         return;
@@ -263,7 +273,7 @@ export function initHeaderRow(): void {
       }
     }
     const flip = morphs() ? zone() : wordsCentre - rowCentre;
-    if (state === "shown" && !jump && y < flip && lastY >= flip && morphs()) {
+    if (state === "shown" && !jump && y <= flip && lastY > flip && morphs()) {
       morph = beginMorph(header!, zone(), rowHeight, () => set("rest"));
       morph.seek(y);
     } else if (state !== "rest" && y <= flip) {
@@ -305,6 +315,8 @@ export function initHeaderRow(): void {
   document.fonts?.ready.then(() => live && relayout());
   stack.add(() => {
     live = false;
+    cancelAnimationFrame(anchoring);
+    root.style.removeProperty("overflow-anchor");
     endMorph();
     fading?.remove();
     for (const name of ["data-row", "data-fold", "data-menu-sheet"]) header.removeAttribute(name);
