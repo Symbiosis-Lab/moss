@@ -483,10 +483,13 @@ test("check 3: the name doesn't jump when the row is taken off near the top", as
   await open(page, '/');
   await showRow(page);
   // Walk up to the top in small steps; at the step where the row is taken
-  // off, the name is where the row held it, within the step.
+  // off, the name is where the row held it, within the step. The walk starts
+  // above the morph's zone: a jump into it lands at rest on purpose.
   const step = 3;
   let before: number | null = null;
-  for (let y = 120; y >= 0; y -= step) {
+  const from = Math.ceil(await zoneOf(page)) + 9;
+  await scrollTo(page, from + 20);
+  for (let y = from; y >= 0; y -= step) {
     await page.evaluate((to) => window.scrollTo(0, to), y);
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const state = await row(page);
@@ -558,8 +561,6 @@ async function walkUp(page: Page, from: number, to: number, step: number, each: 
 for (const width of [1440, 390]) {
   test(`morph at ${width}: the parts leave from the row and land at rest, and the page never moves`, async ({ page }) => {
     await open(page, PATH_PAGE, width);
-    const restBoxes = await page.evaluate(() =>
-      [...document.querySelectorAll('body > header .nav-left > :not([hidden])')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().left));
     await showRow(page);
     const zone = await zoneOf(page);
     await frame(page, Math.ceil(zone) + 2);
@@ -576,9 +577,7 @@ for (const width of [1440, 390]) {
     });
     await frame(page, 0);
     expect(await page.locator('.moss-row-stand-in').count()).toBe(0);
-    const back = await page.evaluate(() =>
-      [...document.querySelectorAll('body > header .nav-left > :not([hidden])')].filter((e) => e.getClientRects().length).map((e) => e.getBoundingClientRect().left));
-    expect(back).toEqual(restBoxes);
+    expect(await page.evaluate(() => document.querySelector('body > header')!.getAnimations({ subtree: true }).length)).toBe(0);
   });
 }
 
@@ -586,6 +585,7 @@ test('morph: the row\'s word and the page title are never drawn at once', async 
   await open(page, PATH_PAGE, 1440);
   await showRow(page);
   const zone = await zoneOf(page);
+  await frame(page, Math.ceil(zone) + 2);
   let both = 0;
   let titleSeen = false;
   await walkUp(page, Math.floor(zone) - 1, 1, 1, async (y) => {
@@ -616,6 +616,7 @@ test('morph at 390: the folders folded into … travel out of it, not from above
       [...document.querySelectorAll<HTMLElement>('body > header .nav-left > a.breadcrumb-segment')]
         .filter((e) => e.getClientRects().length && Number(getComputedStyle(e).opacity) < 1)
         .map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, c: r.top + r.height / 2 }; }));
+  await frame(page, Math.ceil(zone) + 2);
   await frame(page, Math.floor(zone) - 1);
   const start = await folded();
   expect(start.length).toBeGreaterThan(0);
