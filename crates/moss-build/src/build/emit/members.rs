@@ -118,8 +118,8 @@ pub fn withheld(path: &str) -> bool {
     gated_address(path).is_some() || is_service_path(path)
 }
 
-/// `files` without the members-only versions: what a moss server that cannot
-/// check membership is sent. Says so when that leaves something out.
+/// `files` without the members-only versions: what a host that cannot check
+/// membership is sent. Says so when that leaves something out.
 pub fn without_gated(files: &HashMap<String, String>) -> HashMap<String, String> {
     let public: HashMap<_, _> = files.iter().filter(|(path, _)| gated_address(path).is_none()).map(|(p, e)| (p.clone(), e.clone())).collect();
     let withheld = files.len() - public.len();
@@ -130,11 +130,6 @@ pub fn without_gated(files: &HashMap<String, String>) -> HashMap<String, String>
         );
     }
     public
-}
-
-/// Whether `files` holds a members-only version.
-pub fn has_gated(files: &HashMap<String, String>) -> bool {
-    files.keys().any(|path| gated_address(path).is_some())
 }
 
 #[cfg(test)]

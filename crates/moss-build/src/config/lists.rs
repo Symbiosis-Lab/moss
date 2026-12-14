@@ -42,13 +42,19 @@ impl Lists {
         self.0.contains_key(name)
     }
 
-    /// Stop the build when a page names a list that has no file.
-    pub fn require<'a>(&self, uses: impl IntoIterator<Item = (&'a str, ListName)>) -> Result<(), String> {
-        let missing: Vec<String> = uses.into_iter()
+    /// The lists a page names, the only ones sent to a host: a host that does
+    /// not know lists may serve their addresses as plain files. Stops the build
+    /// when a page names a list that has no file.
+    pub fn require<'a>(mut self, uses: impl IntoIterator<Item = (&'a str, ListName)>) -> Result<Self, String> {
+        let uses: Vec<_> = uses.into_iter().collect();
+        let missing: Vec<String> = uses.iter()
             .filter(|(_, name)| !self.contains(name.as_str()))
             .map(|(page, name)| format!("  {page} names the list {0}, but {DIR}/{0}.csv does not exist", name.as_str()))
             .collect();
-        if missing.is_empty() { return Ok(()); }
+        if missing.is_empty() {
+            self.0.retain(|list, _| uses.iter().any(|(_, name)| name.as_str() == list));
+            return Ok(self);
+        }
         Err(format!("Nothing built: a page is for a list that has no file:\n{}\nAdd the file with an `email` column, or change the page's `access:`.", missing.join("\n")))
     }
 
@@ -148,13 +154,14 @@ mod tests {
         let folder = dir.path().join(".moss/lists");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("applicants.csv"), "email\nA@Example.org\n").unwrap();
-        let lists = Lists::load(dir.path()).unwrap();
+        std::fs::write(folder.join("unused.csv"), "email\nb@example.org\n").unwrap();
+        let name = |n| ListName::parse(n).unwrap();
+        let lists = Lists::load(dir.path()).unwrap().require([("p.md", name("applicants"))]).unwrap();
         let mut service = ServiceFiles::new();
         lists.add_to(&mut service);
         assert_eq!(service[".moss-lists/applicants.json"], serde_json::json!(["a@example.org"]));
-        let name = |n| ListName::parse(n).unwrap();
-        assert!(lists.require([("p.md", name("applicants"))]).is_ok());
-        assert!(lists.require([("p.md", name("ghosts"))]).unwrap_err().contains("ghosts"));
+        assert!(!service.contains_key(".moss-lists/unused.json"), "a list no page names left the folder");
+        assert!(Lists::load(dir.path()).unwrap().require([("p.md", name("ghosts"))]).unwrap_err().contains("ghosts"));
         std::fs::write(folder.join("Staff.csv"), "email\n").unwrap();
         assert!(Lists::load(dir.path()).is_err());
     }

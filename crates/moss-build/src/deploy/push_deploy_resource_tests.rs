@@ -501,11 +501,11 @@ fn refuse_gated(r: &Received, _: usize) -> Option<Reply> {
         .then(|| Reply::Json(422, serde_json::json!({ "error": "This server cannot keep members-only files private.", "code": "gated_not_enforceable" })))
 }
 
-/// Old route: `deploy::push::tests::a_server_that_cannot_gate_is_sent_the_public_files_only`.
-/// A server that refuses members-only files is opened again without them, a
-/// deploy of its own that keeps the letters; once those are live the same build sends nothing.
+/// A server that refuses an audience (an older host given a list rule) fails
+/// the publish at the open: the generation it serves now, with its members'
+/// versions, stays live, and no public-only generation replaces it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_server_that_cannot_gate_is_opened_again_without_the_members_only_files() {
+async fn a_server_that_cannot_gate_keeps_the_live_generation() {
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
     let seta = DeployStandIn::start(4 << 20, Box::new(refuse_gated)).await;
     let dir = tempfile::tempdir().unwrap();
@@ -515,21 +515,12 @@ async fn a_server_that_cannot_gate_is_opened_again_without_the_members_only_file
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
+    assert!(result.is_err(), "got {result:?}");
     let seen = seta.requests();
-    assert_published(&result, &seen);
-    let public = last_opened(&seen);
-    assert_eq!(public.as_object().unwrap().keys().collect::<Vec<_>>(), [".moss-email/sender.json", "index.html"], "moss's own server still gets the letter");
-    let gated_entry = seta.opened()["files"]["_gated/map/rows.csv"].as_str().unwrap().to_string();
-    assert!(seen.iter().flat_map(part_entries).all(|e| e != gated_entry), "a members-only file was sent");
-    let Ok(PushResult::Success { generation_id, .. }) = result else { unreachable!() };
-    assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), generation_id, "the record names what was sent");
-
-    let live = DeployStandIn::serve(Seta { already_live: true, ..Seta::default() }, Box::new(refuse_gated)).await;
-    let (result, _) = publish(dir.path(), &sealed, &live.url).await;
-    assert!(matches!(result, Ok(PushResult::Success { .. })), "got {result:?}");
-    let seen = live.requests();
-    assert_eq!(seen.iter().filter(|r| is_open(r)).count(), 2, "the gated open and the public one");
-    assert!(!seen.iter().any(is_deploy_send), "nothing is sent to a site already serving the public files");
+    let opens: Vec<_> = seen.iter().filter(|r| is_open(r)).collect();
+    assert_eq!(opens.len(), 1, "a public-only open followed the refusal");
+    assert!(!seen.iter().any(is_deploy_send), "files were sent after the refusal");
+    assert!(crate::deploy::publish_record_for(dir.path(), SITE).is_none(), "a refused publish was recorded");
 }
 
 /// Old route: `deploy::push::tests::a_server_error_on_sync_fails_the_publish_after_one_sync`.

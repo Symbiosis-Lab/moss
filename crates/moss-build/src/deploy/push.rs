@@ -270,15 +270,10 @@ async fn push_site_inner_impl(
         embeddable_on: &embeddable_on,
     };
 
-    // A server that cannot serve members-only files to members alone refuses
-    // them, and is sent the public files: a generation of their own, named by
-    // their own hash, so no id ever stands for two sets of files.
-    let mut opened = transfer.open(&manifest).await;
-    if crate::build::emit::members::has_gated(&manifest) && matches!(opened, Err(crate::seta::client::SetaError::GatedNotEnforceable { .. })) {
-        manifest = crate::build::emit::members::without_gated(&manifest);
-        opened = transfer.open(&manifest).await;
-    }
-    let mut opened = opened.map_err(super::profile::profiled_refusal)?;
+    // A server that cannot keep an audience's files to that audience refuses
+    // the open. Never retry with the public files alone: that generation would
+    // replace the live one and drop the versions members read now.
+    let mut opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
     if restore_needed(&mut manifest, &mut kept, sealed.derivations(), opened.needed.iter().map(|n| n.path.as_str())) {
         opened = transfer.open(&manifest).await.map_err(super::profile::profiled_refusal)?;
     }
