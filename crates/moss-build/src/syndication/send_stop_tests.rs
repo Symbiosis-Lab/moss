@@ -243,6 +243,31 @@ async fn skipping_a_place_goes_on_to_the_next() {
     assert_eq!(posted(&sent), [("zeta", "https://zeta.example.net/1")]);
 }
 
+/// The long-form channels in one run: a closed editor stops the run, the next
+/// Publish opens the first not done, a skip goes on, and what is done stays shut.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    channel(root, "linkedin", true, &format!("{} {CLOSES}", page("linkedin")));
+    channel(root, "substack", true, &format!("{} {WAITS}", page("substack")));
+    channel(root, "xcom", true, &format!("{} {CLOSES}", page("xcom")));
+    let (manager, send) = publish(root, &desk, &["xcom", "substack", "linkedin"], nobody());
+    until(&desk, &["page linkedin", "close linkedin", "page substack"]).await;
+    manager.cancel_copy("substack", true);
+    let sent = ended(send).await;
+    assert!(held(&sent, "substack") && held(&sent, "xcom"), "{sent:?}");
+    assert_eq!((state(root, "linkedin"), state(root, "substack"), state(root, "xcom")), (State::Posted, State::Due, State::Due));
+
+    let next = again(root, &manager, nobody());
+    until(&desk, &["page linkedin", "close linkedin", "page substack", "page substack"]).await;
+    manager.skip_copy("substack", true);
+    let sent = ended(next).await;
+    assert_eq!(posted(&sent), [("xcom", "https://xcom.example.net/1")]);
+    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "close linkedin", "page substack", "page substack", "page xcom", "close xcom"]);
+    assert_eq!(state(root, "linkedin"), State::Posted, "a done channel is not opened again");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_reaches_no_other_folder() {
     let (one, two, desk) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), Desk::default());
