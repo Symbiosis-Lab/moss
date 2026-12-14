@@ -10,7 +10,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { prePublishGates, runPrePublishGates, removalGateDeps, type GateDeps } from '../pre-publish-gates';
+import { checkedScope, prePublishGates, runPrePublishGates, removalGateDeps, type GateDeps } from '../pre-publish-gates';
+import type { PublishScope } from '../publish-receipt';
 import { CredentialModal } from '../credential-modal';
 import { probeModalIfNotReady } from '../setup-probe-modal';
 import { eventBus, Events, type PushNoticeEvent, type ClearNoticeEvent } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -360,5 +361,29 @@ describe('removalGateDeps', () => {
     expect(await deps.addRedirect('/old/', '/new/')).toBeNull();
     commands.addRedirect.mockResolvedValueOnce(failed as never);
     expect(await deps.addRedirect('/old/', '/new/')).toBeNull();
+  });
+});
+
+describe('checkedScope', () => {
+  const draft = { uid: 'page-a', channel: 'linkedin', id: '12345', account: 'synthetic' };
+  const press = (visit: number, more: Partial<PublishScope> = {}): PublishScope => ({
+    platforms: ['website', 'linkedin'], onArticle: true, sourcePath: '/site/posts/a.md',
+    copiesDue: ['linkedin'], editors: ['linkedin'], resumeDraft: draft, visit, ...more,
+  });
+
+  it('lets a retry through as it was pressed', () => {
+    const pressed = press(1, { retry: ['linkedin'] });
+    expect(checkedScope(pressed, press(3, { platforms: ['website'], copiesDue: [], resumeDraft: undefined }))).toBe(pressed);
+  });
+
+  it('keeps what was pressed on a page that was left and opened again, and sends by name', () => {
+    const pressed = press(1);
+    const now = press(3, { platforms: ['website'], copiesDue: [], editors: [], resumeDraft: undefined });
+    expect(checkedScope(pressed, now)).toEqual({ ...pressed, byName: true });
+  });
+
+  it('withdraws a target the same visit no longer has', () => {
+    const now = press(1, { platforms: ['website'], copiesDue: [], editors: [], resumeDraft: undefined });
+    expect(checkedScope(press(1), now)).toMatchObject({ platforms: ['website'], copiesDue: [], resumeDraft: undefined, byName: true });
   });
 });

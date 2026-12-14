@@ -32,10 +32,10 @@ import {
 import type { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { error } from '@symbiosis-lab/moss-ui/ui/log';
 
-/** Checking can withdraw a target. A replacement draft or another page's rail cannot grant one. */
+/** Checking can withdraw a target. A replacement draft or another visit's rail, the same page opened again included, cannot grant one. */
 export function checkedScope(pressed: PublishScope, current: PublishScope): PublishScope {
   if (pressed === current || pressed.retry) return pressed;
-  if (pressed.sourcePath !== current.sourcePath) return { ...pressed, byName: true };
+  if (pressed.sourcePath !== current.sourcePath || pressed.visit !== current.visit) return { ...pressed, byName: true };
   // The manager retains the selected object across equivalent reads. Only that
   // selection can be consumed, even if a new press picks the very same draft.
   const draft = pressed.resumeDraft;
