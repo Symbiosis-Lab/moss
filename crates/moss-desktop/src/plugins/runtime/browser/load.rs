@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use moss_build::engine::app_host::FillError;
@@ -19,6 +19,7 @@ use moss_build::syndication::landing;
 use moss_build::syndication::plan::ChannelInfo;
 use moss_build::syndication::send::Sent;
 use moss_build::syndication::signals::{Answer, DraftCheck, On, Seen, Standing};
+use regex::Regex;
 use serde_json::{json, Value};
 use tauri::async_runtime::JoinHandle;
 use tauri::webview::PageLoadEvent;
@@ -113,10 +114,18 @@ fn next(answer: &Value, standing: Standing) -> Next {
     }
 }
 
-/// The page's other GETs, as the page script shaped them: log-safe words only,
-/// since the answer is the page's to write.
+/// The grammar `watch_page.js` writes in `shapeOf` and `shown`, checked again
+/// here because the page can write its own answer: no query, token or address
+/// gets into a log that may leave the computer.
+static SHAPE: LazyLock<Regex> = LazyLock::new(|| {
+    let key = r"(?:\*?[A-Za-z_$]{1,40}(?:\[\])*|\?)";
+    let path = format!(r"{key}(?:\.{key})*");
+    Regex::new(&format!(r"^GET [A-Za-z0-9.-]{{1,253}}(?:/(?:[A-Za-z]{{1,40}}|\{{id\}}|\*)?)*(?:#{path}(?:,{path})*)?$")).expect("shape grammar")
+});
+
+/// The page's other GETs, as the page script shaped them.
 fn others(answer: &Value) -> Vec<String> {
-    let shape = |s: &str| s.strip_prefix("GET ").is_some_and(|rest| rest.len() <= 512 && rest.bytes().all(|b| b.is_ascii_graphic()));
+    let shape = |s: &str| s.len() <= 516 && SHAPE.is_match(s);
     let all = answer["others"].as_array().map(Vec::as_slice).unwrap_or_default();
     all.iter().filter_map(Value::as_str).filter(|s| shape(s)).take(12).map(str::to_owned).collect()
 }
