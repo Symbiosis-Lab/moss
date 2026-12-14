@@ -15,7 +15,7 @@
 import { describe, it, test, expect, beforeEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { anchorsAround, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "../scroll-interpolate";
+import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, type ScrollRequest } from "../scroll-interpolate";
 import { getSourceLine } from "../source-target";
 
 const BUNDLE_PATH = resolve(
@@ -108,85 +108,7 @@ describe("shipped bundle", () => {
   );
 });
 
-// ── Task 2: scrollToSourceLine(1) goes to scrollTop=0 ─────────────────
-
-describe("scrollToSourceLine at line 1", () => {
-  let scrollToCalls: Array<{ top: number; behavior: string }>;
-  let intoViewCalls: number;
-
-  beforeEach(() => {
-    scrollToCalls = [];
-    intoViewCalls = 0;
-    document.body.innerHTML =
-      '<header>Site</header>' +
-      '<h1 data-source-line="1" id="h1">Title</h1>' +
-      '<p data-source-line="3" id="p3">body</p>';
-
-    // jsdom doesn't implement window.scrollTo with an options object; install a spy.
-    (window as unknown as { scrollTo: (opts: { top: number; behavior: string }) => void }).scrollTo =
-      vi.fn((opts: { top: number; behavior: string }) => {
-        scrollToCalls.push(opts);
-      });
-    document.getElementById("h1")!.scrollIntoView = vi.fn(() => { intoViewCalls++; });
-    document.getElementById("p3")!.scrollIntoView = vi.fn(() => { intoViewCalls++; });
-  });
-
-  /** Post-fix harness: targetLine <= 1 short-circuits to scrollTop=0 regardless
-   * of whether a data-source-line="1" element exists. */
-  function scrollToSourceLineV2(targetLine: number): number {
-    if (targetLine <= 1) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return 0;
-    }
-    const { best, bestLine } = anchorsAround(document, targetLine);
-    if (best) {
-      (best as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    return bestLine;
-  }
-
-  it("targetLine=1 scrolls window to top, never calls scrollIntoView on H1", () => {
-    const result = scrollToSourceLineV2(1);
-    expect(scrollToCalls).toEqual([{ top: 0, behavior: 'smooth' }]);
-    expect(intoViewCalls).toBe(0);
-    expect(result).toBe(0);
-  });
-
-  it("targetLine=0 (defensive) also scrolls to top", () => {
-    const result = scrollToSourceLineV2(0);
-    expect(scrollToCalls).toEqual([{ top: 0, behavior: 'smooth' }]);
-    expect(intoViewCalls).toBe(0);
-    expect(result).toBe(0);
-  });
-
-  it("targetLine=3 still uses element scrollIntoView (regression guard)", () => {
-    const result = scrollToSourceLineV2(3);
-    expect(scrollToCalls).toHaveLength(0);
-    expect(intoViewCalls).toBe(1);
-    expect(result).toBe(3);
-  });
-
-  test.skipIf(!bundleExists)(
-    "shipped iframe-bridge.js bundle short-circuits scrollToSourceLine(line<=1) to top",
-    () => {
-      const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      // Locate the scrollToSourceLine case body and look for the new top-of-doc
-      // scroll. The handler is identified by the case label "scrollToSourceLine";
-      // the new branch fires window.scrollTo({top:0,...}) before the search loop.
-      const region = bundle.match(/"scrollToSourceLine"[\s\S]{0,400}/);
-      expect(region).not.toBeNull();
-      expect(region![0]).toMatch(/scrollTo\s*\(\s*\{\s*top\s*:\s*0/);
-    }
-  );
-});
-
-// ── atTop wire field: emit + receive + bundle regression ─────────────────
-//
-// This PR adds an explicit `atTop: boolean` to moss-scroll-position and to
-// the scrollToSourceLine RPC, AND removes the legacy `line <= 1` backstops
-// from both call sites.
-
-describe("scrollToSourceLine RPC — atTop arg", () => {
+describe("scrollToSourceLine (what the editor asks the preview to do)", () => {
   let scrollToCalls: Array<{ top: number; behavior: string }>;
   let intoViewCalls: number;
 
@@ -196,55 +118,38 @@ describe("scrollToSourceLine RPC — atTop arg", () => {
     document.body.innerHTML =
       '<h1 data-source-line="3" id="h3">Title</h1>' +
       '<p data-source-line="7" id="p7">body</p>';
-
     (window as unknown as { scrollTo: (opts: { top: number; behavior: string }) => void }).scrollTo =
       vi.fn((opts: { top: number; behavior: string }) => { scrollToCalls.push(opts); });
-    document.getElementById("h3")!.scrollIntoView = vi.fn(() => { intoViewCalls++; });
-    document.getElementById("p7")!.scrollIntoView = vi.fn(() => { intoViewCalls++; });
-  });
-
-  /** Post-atTop scrollToSourceLine harness: NO line<=1 backstop.
-   * Only atTop=true scrolls to top; line is purely informational. */
-  function scrollToSourceLineV3(targetLine: number, atTop: boolean): number {
-    if (atTop) {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return 0;
+    for (const id of ["h3", "p7"]) {
+      document.getElementById(id)!.scrollIntoView = vi.fn(() => { intoViewCalls++; });
     }
-    const { best, bestLine } = anchorsAround(document, targetLine);
-    if (best) (best as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'start' });
-    return bestLine;
-  }
-
-  it("atTop=true scrolls to scrollTop=0 regardless of line", () => {
-    const result = scrollToSourceLineV3(5, true);
-    expect(scrollToCalls).toEqual([{ top: 0, behavior: 'smooth' }]);
-    expect(intoViewCalls).toBe(0);
-    expect(result).toBe(0);
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 1000 });
   });
 
-  it("atTop=false with line<=1 NO LONGER short-circuits — uses search loop (CRITICAL CHANGE)", () => {
-    // The previous PR's `targetLine <= 1` backstop is REMOVED. line:1 with
-    // atTop:false means "the line-1 element" (if any) and falls through to
-    // the loop. If no element matches, scrollY stays at 0 (no scrollTo).
-    const result = scrollToSourceLineV3(1, false);
-    expect(scrollToCalls).toHaveLength(0);  // no scrollTo({top:0})
-    // No element has data-source-line=1 (h3 has line=3, p7 has line=7), so
-    // best is null and no scrollIntoView either.
+  const request = (over: Partial<ScrollRequest> = {}): ScrollRequest =>
+    ({ atTop: false, atBottom: false, onlyIfOffscreen: false, ...over });
+
+  it("atTop goes to the top whatever the line, without scrollIntoView", () => {
+    expect(scrollToSourceLine(window, 5, request({ atTop: true }))).toEqual({ line: 0, scrolled: true });
+    expect(scrollToCalls).toEqual([{ top: 0, behavior: "smooth" }]);
     expect(intoViewCalls).toBe(0);
-    expect(result).toBe(0);
   });
 
-  it("atTop=false with line=7 finds the matching element (regression guard)", () => {
-    const result = scrollToSourceLineV3(7, false);
+  it("line 1 without atTop is a line like any other, not a jump to the top", () => {
+    // No anchor at or before line 1 here, so nothing moves.
+    expect(scrollToSourceLine(window, 1, request())).toEqual({ line: 0, scrolled: false });
     expect(scrollToCalls).toHaveLength(0);
-    expect(intoViewCalls).toBe(1);
-    expect(result).toBe(7);
   });
 
-  it("atTop=false with line=5 picks the highest l <= 5 (data-source-line=3)", () => {
-    const result = scrollToSourceLineV3(5, false);
-    expect(intoViewCalls).toBe(1);
-    expect(result).toBe(3);
+  it("between two anchors it spans to the next anchor's top, across a tall gap", () => {
+    // Line 5 is halfway from 3 (top 100) to 7 (top 900), with 800px of
+    // unannotated embed between them: scrollY 1000 + 100 + (900 - 100)·0.5 = 1500.
+    vi.spyOn(document.getElementById("h3")!, "getBoundingClientRect").mockReturnValue({ top: 100 } as DOMRect);
+    vi.spyOn(document.getElementById("p7")!, "getBoundingClientRect").mockReturnValue({ top: 900 } as DOMRect);
+    expect(scrollToSourceLine(window, 5, request())).toEqual({ line: 3, scrolled: true });
+    expect(scrollToCalls).toEqual([{ top: 1500 - 800 * FOCUS_FRACTION, behavior: "smooth" }]);
+    expect(intoViewCalls).toBe(0);
   });
 });
 
@@ -253,9 +158,7 @@ describe("iframe-bridge atTop bundle regression", () => {
     "bundle emits atTop in moss-scroll-position payload",
     () => {
       const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      // postMessage object literal keys survive minification (verified
-      // against existing `url:`/`line:` patterns at line 134). atTop should
-      // sit alongside them.
+      // postMessage object literal keys survive minification.
       const region = bundle.match(/"moss-scroll-position"[\s\S]{0,200}/);
       expect(region).not.toBeNull();
       expect(region![0]).toMatch(/atTop\s*:/);
@@ -272,45 +175,8 @@ describe("iframe-bridge atTop bundle regression", () => {
       expect(region![0]).toMatch(/\[1\]\s*===?\s*(?:!0|true)/);
     }
   );
-
-  test.skipIf(!bundleExists)(
-    "bundle no longer contains the targetLine <= 1 backstop in scrollToSourceLine",
-    () => {
-      const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      const region = bundle.match(/"scrollToSourceLine"[\s\S]{0,800}/);
-      expect(region).not.toBeNull();
-      // Pre-PR shape: `else if(targetLine<=1)` followed by `scrollTo({top:0,...})`.
-      // Now, scrollTo({top:0}) is reached ONLY via the atTop=true branch.
-      // The pre-PR shape had a literal `<=1` comparison; assert that no such
-      // comparison guards a scrollTo call in this case body.
-      expect(region![0]).not.toMatch(/<=\s*1\s*[\)\s]+[^;]*scrollTo/);
-    }
-  );
-
-  test.skipIf(!bundleExists)(
-    "shipped bundle interpolates across the next anchor, not best.offsetHeight",
-    () => {
-      const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      // The scrollToSourceLine case body, up to the `find` case that follows.
-      const region = bundle.match(/"scrollToSourceLine"[\s\S]{0,1200}/);
-      expect(region).not.toBeNull();
-      // Regression guard: the interpolation must derive its span from the two
-      // anchors' rects (best + next), never from a single element's own height.
-      // `offsetHeight` in this branch means the tall-embed undershoot bug is back.
-      expect(region![0]).not.toMatch(/offsetHeight/);
-      // Two getBoundingClientRect() calls remain (best AND next).
-      const rectCalls = region![0].match(/getBoundingClientRect/g) ?? [];
-      expect(rectCalls.length).toBeGreaterThanOrEqual(2);
-    }
-  );
 });
 
-// ── interpolatedScrollTop: the extracted, shipped interpolation geometry ──────
-//
-// This is the exact function the bridge calls (js-src/bridge/iframe-bridge.ts
-// scrollToSourceLine). Testing it directly closes the gap that let the
-// best.offsetHeight undershoot bug ship untested — the older harness above
-// reimplements a simplified path and never exercised the interpolation branch.
 describe("anchorsAround (the bridge's search for a line of the page)", () => {
   it("places a block embedded from another file at its embed's line, never at its own", () => {
     document.body.innerHTML =
