@@ -157,6 +157,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- In the editor, a picture's focus point shows its dot even when the preview reloads just as the caret reaches the picture. The dot used to stay away until the caret left the line and came back.
 - A site with a video publishes on a computer without FFmpeg. Publish used to wait on a video thumbnail that nothing could make.
 - When a post goes to several networks, the next network's editor opens in the side panel only after you close, skip or publish the draft still open there, instead of opening over it.
 - A scrolling row with more cards than fit (`:::grid 3 {scroll}`) inside a narrow box on a wide screen, such as one half of a two-column grid, shows one card and a slice of the next, as on a phone, where it squeezed every card into the box and broke words mid-word. Rows 28rem wide and wider are unchanged.
