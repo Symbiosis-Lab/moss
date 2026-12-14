@@ -17,7 +17,7 @@ import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
 import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
-import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition } from "./scroll-interpolate";
+import { readScrollPosition, scrollToSourceLine } from "./scroll-interpolate";
 import { installBlueprintFallback, installStyleOffNotice } from "./blueprint-fallback";
 import { installSwipeNavigation } from "./swipe-gesture";
 import { startChromeAmbient } from "./chrome-ambient";
@@ -349,87 +349,18 @@ import { installCaptureResponder } from "./capture/responder";
           break;
 
         case "scrollToSourceLine": {
-          const targetLine = args[0] as number;
-          // Strict === true (not truthy). Coercing 1/"true"/{} to "go to
-          // top" would silently honor buggy callers; ignoring them keeps
-          // the RPC honest to its typed wire contract.
-          const atTop = args[1] === true;
-          const atBottom = args[2] === true;
-          // Caret-driven request: the caret moved, rather than the editor
-          // being scrolled. Honour it only when the target is NOT already on
-          // screen — see the check further down, and QUIET_BAND.
-          const onlyIfOffscreen = args[3] === true;
-
-          // Named signal: caller said "go to literal top." This is now
-          // the ONLY path to scrollTop=0 — the previous PR's
-          // `targetLine <= 1` backstop is removed because every sender
-          // sets atTop explicitly in this binary. atTop is checked FIRST so a
-          // document too short to scroll (both flags true) resolves to top.
-          if (atTop) {
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = 0;
-            break;
-          }
-
-          // Symmetric signal: caller said "editor is at its bottom." Park the
-          // preview at its own max scroll, so reaching the end of the file in
-          // the editor reaches the end of the page in the preview (a line-based
-          // sync would stop short — the top-visible line is before the last).
-          if (atBottom) {
-            const maxTop = document.documentElement.scrollHeight - window.innerHeight;
-            window.scrollTo({ top: Math.max(0, maxTop), behavior: 'smooth' });
-            _scrollSyncLock = true;
-            setTimeout(() => { _scrollSyncLock = false; }, 400);
-            result = -1; // sentinel: edge short-circuit, no line matched
-            break;
-          }
-
-          const { best, bestLine, next, nextLine } = anchorsAround(document, targetLine);
-          if (best) {
-            // ── "Do not move if you do not have to" ────────────────────────
-            //
-            // A caret-driven request is fired on every keystroke, so centring
-            // the line each time would twitch the page continuously while the
-            // author typed — worse than a preview that does not follow at all.
-            // The editor cannot make this call: it has no idea what is visible
-            // over here. So it asks, and this decides.
-            //
-            // The band itself, and why it is as wide as it is, live with the
-            // rest of this sync's geometry in scroll-interpolate.ts.
-            if (onlyIfOffscreen
-                && isAlreadyShowing(best.getBoundingClientRect().top, window.innerHeight)) {
-              result = bestLine;
-              break;
-            }
-
-            // Align the target line at the FOCUS line — FOCUS_FRACTION of the
-            // viewport down — so it lands at the same fraction the editor uses
-            // (block:'center' for 0.5). Both branches use the helper, never
-            // scrollIntoView({block:'center'}) — that centres inside the
-            // scrollport MINUS root scroll-padding (island clearance, site.css).
-            const focusOffset = window.innerHeight * FOCUS_FRACTION;
-            const scrollToFocusLine = (t: number): void => window.scrollTo({ top: Math.max(0, t - focusOffset), behavior: 'smooth' });
-            if (next && targetLine > bestLine && nextLine > bestLine) {
-              // Proportional interpolation between two annotated elements. The
-              // span is the distance to the NEXT anchor (nextRect.top -
-              // bestRect.top), which correctly includes any UNannotated tall
-              // block sitting in the gap (e.g. a folder-to-site.html iframe
-              // embed) — using best.offsetHeight instead would undershoot and
-              // never cross the embed, driving a top↔bottom scroll oscillation.
-              const fraction = (targetLine - bestLine) / (nextLine - bestLine);
-              const bestRect = best.getBoundingClientRect();
-              const nextRect = (next as HTMLElement).getBoundingClientRect();
-              scrollToFocusLine(interpolatedScrollTop(window.scrollY, bestRect.top, nextRect.top, fraction));
-            } else {
-              // Exact / no-next match: the element's own top.
-              scrollToFocusLine(best.getBoundingClientRect().top + window.scrollY);
-            }
+          // Strict === true (not truthy): coercing 1/"true"/{} would honour
+          // buggy callers; ignoring them keeps the RPC to its typed contract.
+          const moved = scrollToSourceLine(window, args[0] as number, {
+            atTop: args[1] === true,
+            atBottom: args[2] === true,
+            onlyIfOffscreen: args[3] === true,
+          });
+          if (moved.scrolled) {
             _scrollSyncLock = true;
             setTimeout(() => { _scrollSyncLock = false; }, 400);
           }
-          result = bestLine;
+          result = moved.line;
           break;
         }
 

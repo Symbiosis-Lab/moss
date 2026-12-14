@@ -161,3 +161,54 @@ export function readScrollPosition(win: Window): ScrollPosition {
   if (atTop && line === 0) line = 1;
   return { line, atTop, atBottom };
 }
+
+/** What the editor asks of the preview beside the line: the two edges, and for
+ *  a caret move, to stay put when the line already shows. */
+export interface ScrollRequest {
+  atTop: boolean;
+  atBottom: boolean;
+  onlyIfOffscreen: boolean;
+}
+
+/**
+ * Scroll `win` so source line `targetLine` sits at its focus line, as the editor
+ * asks. The app's preview runs this through its bridge and the docs' window
+ * runs it on its own preview pane, so the two follow the editor the same way.
+ *
+ * `atTop` wins over `atBottom`, so a page too short to scroll goes to its top.
+ * `atBottom` parks the page at its end: a line-based target stops short there,
+ * since the editor's top visible line comes before its last. A caret move
+ * (`onlyIfOffscreen`) leaves a line already on screen where it is, or the page
+ * would twitch on every keystroke (QUIET_BAND).
+ *
+ * `line` is the anchor matched (0 at the top, -1 at the end); `scrolled` says
+ * the page moved, which is when the bridge mutes the echo of its own scroll.
+ */
+export function scrollToSourceLine(win: Window, targetLine: number, request: ScrollRequest): { line: number; scrolled: boolean } {
+  if (request.atTop) {
+    win.scrollTo({ top: 0, behavior: 'smooth' });
+    return { line: 0, scrolled: true };
+  }
+  if (request.atBottom) {
+    const maxTop = win.document.documentElement.scrollHeight - win.innerHeight;
+    win.scrollTo({ top: Math.max(0, maxTop), behavior: 'smooth' });
+    return { line: -1, scrolled: true };
+  }
+  const { best, bestLine, next, nextLine } = anchorsAround(win.document, targetLine);
+  if (!best) return { line: bestLine, scrolled: false };
+  if (request.onlyIfOffscreen && isAlreadyShowing(best.getBoundingClientRect().top, win.innerHeight)) {
+    return { line: bestLine, scrolled: false };
+  }
+  // Never scrollIntoView({block:'center'}): it centres inside the scrollport
+  // minus the root's scroll-padding, not at FOCUS_FRACTION of the viewport.
+  let top = best.getBoundingClientRect().top + win.scrollY;
+  if (next && targetLine > bestLine && nextLine > bestLine) {
+    // The span runs to the next anchor's top, not best's own height, so an
+    // unannotated tall block between them (an embed) is crossed rather than
+    // undershot, which would bounce the page between top and bottom.
+    const fraction = (targetLine - bestLine) / (nextLine - bestLine);
+    top = interpolatedScrollTop(win.scrollY, best.getBoundingClientRect().top, next.getBoundingClientRect().top, fraction);
+  }
+  win.scrollTo({ top: Math.max(0, top - win.innerHeight * FOCUS_FRACTION), behavior: 'smooth' });
+  return { line: bestLine, scrolled: true };
+}
