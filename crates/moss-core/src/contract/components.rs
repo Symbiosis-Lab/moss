@@ -2042,7 +2042,7 @@ const CORE: &[ComponentEntry] = &[
                 name: "data-state",
                 values: &["idle", "loading", "success", "error"],
                 default: "idle",
-                description: "Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Style one with `.moss-subscribe-form[data-state=...]`.",
+                description: "Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Every form's button already shows loading, success and error; style the subscribe form's own with `.moss-subscribe-form[data-state=...]`.",
             },
             DataAttr {
                 name: "data-moss-pending",

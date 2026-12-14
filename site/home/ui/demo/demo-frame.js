@@ -171,7 +171,8 @@ export class DemoFrameElement extends HTMLElement {
   async startScene(name) {
     this.defaultLoad?.abort();
     const previous = this.load;
-    if (previous?.name === name && this.phase === 'playing') return; // a marker toggles via Stop, not a second Play
+    // A marker toggles via Stop, and a press while its scene loads changes nothing.
+    if (previous?.name === name && (this.phase === 'playing' || this.phase === 'loading')) return;
     previous?.controller.abort();
     if (previous && (this.phase === 'loading' || this.phase === 'playing')) announce(previous.name, 'done');
 
@@ -179,6 +180,7 @@ export class DemoFrameElement extends HTMLElement {
     const load = { controller, name };
     this.load = load;
     this.phase = 'loading';
+    announce(name, 'loading');
     // On a phone the marker can be screens below the frame, and WebKit holds back a lazy iframe's
     // navigation until it is near the viewport: the scene would wait for a load that never starts.
     this.frame.loading = 'eager';

@@ -1760,8 +1760,7 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   justify-content: center;
 }
 
-/* Sub-element geometry shared by every .moss-btn that morphs through states.
-   State-specific visibility (opacity, transform) stays form-scoped below. */
+/* Sub-element geometry shared by every .moss-btn that morphs through states. */
 .moss-btn__label {
   display: inline-block;
 }
@@ -1978,14 +1977,30 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
   inline-size: 0.7lh;
   block-size: 0.7lh;
 }
-.moss-subscribe-form[data-state="success"] .moss-btn__label { opacity: 0; }
-.moss-subscribe-form[data-state="success"] .moss-btn__spinner { opacity: 0; }
-.moss-subscribe-form[data-state="success"] .moss-btn__check {
+
+/* Success and error, written once for every form that morphs its button
+   through states, after the subscribe form's check so they outrank its
+   resting scale. */
+[data-state="success"] .moss-btn-slot .moss-btn__label,
+[data-state="success"] .moss-btn-slot .moss-btn__spinner { opacity: 0; }
+[data-state="success"] .moss-btn-slot .moss-btn__check {
   opacity: 1;
   transform: scale(1);
 }
-.moss-subscribe-form[data-state="success"] .moss-btn__check svg path {
+[data-state="success"] .moss-btn-slot .moss-btn__check svg path {
   stroke-dashoffset: 0;
+}
+[data-state="error"] .moss-btn-slot .moss-btn__label { color: var(--moss-error, #c85450); }
+[data-state="error"] .moss-btn-slot .moss-btn { animation: moss-btn-shake 0.4s ease; }
+@keyframes moss-btn-shake {
+  0%, 100% { transform: translateX(0); }
+  20%       { transform: translateX(-4px); }
+  40%       { transform: translateX(4px); }
+  60%       { transform: translateX(-3px); }
+  80%       { transform: translateX(3px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-state="error"] .moss-btn-slot .moss-btn { animation: none; }
 }
 .moss-subscribe-form[data-state="success"] .moss-subscribe-status {
   order: -1;
@@ -2024,8 +2039,6 @@ body > footer.container > .moss-hero-closing[data-fade="top"] :is(img, video) {
 }
 
 /* --- error (re-uses success animation for the status row) --- */
-.moss-subscribe-form[data-state="error"] .moss-btn__label { opacity: 1; }
-.moss-subscribe-form[data-state="error"] .moss-btn__spinner { opacity: 0; }
 .moss-subscribe-form[data-state="error"] .moss-subscribe-status {
   opacity: 1;
   transform: translateY(0);

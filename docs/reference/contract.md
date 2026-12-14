@@ -2441,7 +2441,7 @@ Form element inside `.moss-subscribe`.
 | `data-button-override` | `true` | `true` | Present when the author wrote the button's label (`:::subscribe{button="..."}`), which then stays as written instead of following the page's language. |
 | `data-placeholder-override` | `true` | `true` | Present when the author wrote the field's hint (`:::subscribe{placeholder="..."}`), which then stays as written instead of following the page's language. |
 | `data-moss-hosted` | `true` | `true` | Present on a form that moss's own host answers. Absent on another provider's form. |
-| `data-state` | `idle`, `loading`, `success`, `error` | `idle` | Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Style one with `.moss-subscribe-form[data-state=...]`. |
+| `data-state` | `idle`, `loading`, `success`, `error` | `idle` | Where a sign-up is: `idle` in the page as built, then changed by moss's script as the reader submits. Every form's button already shows loading, success and error; style the subscribe form's own with `.moss-subscribe-form[data-state=...]`. |
 | `data-moss-pending` | `true` | `true` | Present until the site's first publish gives the form an address to send to. Such a form shows in the preview and is hidden on a published page. |
 
 **HTML:**
