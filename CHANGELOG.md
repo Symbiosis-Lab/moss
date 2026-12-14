@@ -76,6 +76,7 @@ All notable changes to moss will be documented here.
 - Scrolling to the end of a long page no longer leaves the editor empty when the file tree takes part of the window.
 - A click on the file tree's root crumb is no longer lost when the editor's panel changes width while the button is down.
 - On a touch screen at the smallest text size, a tap just above the lower edge of a picture's tile in the margin opened the next picture's popover. A line with a tile is now at least as tall as the tile.
+- With the editor open beside a narrow preview, the address bar no longer covers the Plugins off button or the STAGING and LOCAL badge: it narrows to clear them.
 
 ## [0.15.34] - 2026-12-13
 

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '../../support/browser-test';
 import { buildSync } from 'esbuild';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { railHtml, shellSheets, titlebarHtml } from '../../../scripts/docs-app/shell-parts.mjs';
@@ -39,14 +40,11 @@ import { railHtml, shellSheets, titlebarHtml } from '../../../scripts/docs-app/s
  *    The
  *    rail (device toggle, control panel, publish button) and the edit button
  *    are lifted from index.html beside the title row, so the sweep measures the
- *    shipped chrome; the pill must also stay clear of the editor's edge. The
- *    history of the pill check: `--moss-safe-center-x` used to resolve against :root's un-widened
- *    `--moss-control-column-width` no matter which body class widened it
- *    (CSS custom properties resolve a nested `var()` using the scope where
- *    the OUTER property is declared, not where it's used), so the pill
- *    centered as if the 138px caption zone didn't exist. At 390 and 484
- *    such a pill collides with the caption row and at 800 and 1920 it clears
- *    it, so this sweep pins both cases.
+ *    shipped chrome; the pill must also stay clear of the editor's edge and of
+ *    the chips before it. A pill centred without the 138px caption zone collides
+ *    with the caption row at 390 and 484 and clears it at 800 and 1920 (a nested
+ *    `var()` resolves in the scope that declares the outer property), so the
+ *    sweep pins both.
  *
  *   npx playwright test -c playwright/main-shell-caption.config.ts
  *
@@ -55,8 +53,12 @@ import { railHtml, shellSheets, titlebarHtml } from '../../../scripts/docs-app/s
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // The shipped titlebar, rail and stylesheets, lifted from the app's own files rather than a
-// likeness of them that could drift (the docs window reads the same parts).
-const sheets = shellSheets();
+// likeness of them that could drift (the docs window reads the same parts). The app's own sheet
+// comes last, as it does after its import of moss-ui's: it holds the title row's start reserve.
+const sheets = [
+  ...shellSheets(),
+  readFileSync(resolve(HERE, '../../../app/style.css'), 'utf8').replace(/@import\s+['"][^'"]*['"];/g, ''),
+];
 
 const STUB = (f: string): string => resolve(HERE, 'harness', 'tauri-stub', f);
 
@@ -146,6 +148,28 @@ const midlineOffsets = (page: Page, barSel: string, sels: string[]) =>
   );
 
 test.describe('main shell caption', () => {
+  test('macOS: the nav pill clears the Plugins off chip beside the narrowest preview, editor open', async ({ page }) => {
+    // With the editor open the title row lies over the preview alone (MIN_PANEL_WIDTH, 390px),
+    // the pencil hides and the chips start at the row's padding.
+    await page.setViewportSize({ width: 390, height: 600 });
+    await mount(page, ['own-titlebar', 'moss-action-panel-open']);
+    await page.evaluate(() => {
+      document.getElementById('moss-edit-button')!.style.display = 'none';
+      const chip = document.getElementById('moss-plugins-chip')!;
+      chip.textContent = 'Plugins off';
+      chip.hidden = false;
+    });
+    await expect(page.locator('#moss-plugins-chip')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [chip, pill] = await Promise.all([boxOf(page, '#moss-plugins-chip'), boxOf(page, '.moss-nav-pill')]);
+        return pill.left - chip.right;
+      }, { message: 'gap between the Plugins off chip and the address pill' })
+      .toBeGreaterThanOrEqual(8 - 1 / 64); // webkit snaps boxes to 1/64px layout units
+    const pill = await boxOf(page, '.moss-nav-pill');
+    expect(Math.abs((pill.left + pill.right) / 2 - (390 - 48) / 2), 'pill centred on the preview').toBeLessThan(1);
+  });
+
   test('macOS: the nav pill stays centred on the preview and clear of the device toggle', async ({ page }) => {
     await mount(page, ['own-titlebar']);
     for (const [width, editor] of [[1024, 0], [1920, 0], [1920, 600], [800, 390]] as const) {

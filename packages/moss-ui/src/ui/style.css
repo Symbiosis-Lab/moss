@@ -2402,14 +2402,14 @@ body.moss-action-panel-below-titlebar #moss-titlebar {
   top: 6px;  /* (48px titlebar - 36px pill) / 2 */
   /* Always centred on the preview, the axis the phone frame and most sites'
      content share. Where that leaves less than half the pill between the axis
-     and either end of the title row (the editor and any buttons before the
-     pill; the rail's toggle or the Windows window buttons), the pill narrows
+     and either end of the title row (the editor and any buttons and chips
+     before the pill; the rail's toggle or the Windows window buttons), the pill narrows
      from both sides, 8px clear of the end, instead of leaving the axis.
      Percentages are of .moss-titlebar, the window's width. */
   left: var(--moss-safe-center-x);
   width: min(
     var(--moss-surface-width),
-    2 * (var(--moss-safe-center-x) - var(--action-panel-width, 0px) - var(--moss-title-start-reserve, 0px) - 8px),
+    2 * (var(--moss-safe-center-x) - var(--action-panel-width, 0px) - var(--moss-title-start-reserve, 0px) - var(--moss-title-chips-width, 0px) - 8px),
     2 * (100% - var(--moss-title-end-reserve) - 8px - var(--moss-safe-center-x))
   );
   transform: translateX(-50%);

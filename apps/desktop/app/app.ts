@@ -59,6 +59,7 @@ import { isMacPlatform, matchesKeySpec } from '@symbiosis-lab/moss-ui/ui/utils/k
 import { APP_KEYS } from './shared/app-keys';
 import { EmailComposerPanelView, registerEmailComposerPanel, shutEmailComposer } from "./editor/email-composer-panel-view";
 import { initEnvChip, refreshEnvChip } from '@symbiosis-lab/moss-ui/ui/components/env-chip';
+import { reserveTitleChips } from '@symbiosis-lab/moss-ui/ui/components/title-chips';
 import { initFolderTrust } from './workflows/folder-trust/folder-trust';
 import { mountTaskToastSubscriber } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/task-toast-subscriber';
 import * as toastManager from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
@@ -288,7 +289,8 @@ export class MossApp {
         urlRoutes: [{ name: "onion", matches: isOnionUrl, open: (url) => commands.openOnionUrl(url) }],
       });
 
-      // Initialize non-production environment chip in the titlebar.
+      // The titlebar's chips: the environment badge and "Plugins off", with the room they take.
+      reserveTitleChips();
       initEnvChip(() => this.currentFolderPath());
       initFolderTrust(() => this.currentFolderPath());
 
