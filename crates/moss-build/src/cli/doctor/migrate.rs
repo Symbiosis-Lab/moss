@@ -407,6 +407,8 @@ fn plan(folder: &Path, args: &Args, fetch: Option<borders::Fetch>) -> Result<Rep
             report.notes.push("Copies moss's place-map pack into .moss/maps/.".to_string());
         }
     }
+    // A rule may rewrite a file to the text it already had; that is no change.
+    report.changes.retain(|c| c.before != c.after);
     Ok(report)
 }
 
