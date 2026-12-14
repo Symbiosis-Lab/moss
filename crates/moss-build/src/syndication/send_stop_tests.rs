@@ -264,8 +264,10 @@ async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
     manager.skip_copy("substack", true);
     let sent = ended(next).await;
     assert_eq!(posted(&sent), [("xcom", "https://xcom.example.net/1")]);
-    let second = ["page substack", "page xcom", "close xcom"];
-    assert_eq!(*desk.log.lock().unwrap(), [&["page linkedin", "close linkedin", "page substack"][..], &second].concat());
+    assert_eq!(*desk.log.lock().unwrap(), [
+        "page linkedin", "close linkedin", "page substack",
+        "page substack", "page xcom", "close xcom",
+    ]);
     assert_eq!(state(root, "linkedin"), State::Posted, "a done channel is not opened again");
 }
 
