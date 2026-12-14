@@ -260,7 +260,7 @@ pub const REFUSALS: &[&str] = &[
     "name_taken", "pack_missing",
     "access", "conflict", "in_progress", "incomplete_generation", "mass_removal", "missing_plugin",
     "needs_setup", "output_collisions", "place_map_pack", "plugin_setup", "site_limit",
-    "size_limit", "stale_generation", "subpath_hosting", "unsealed",
+    "size_limit", "stale_generation", "subpath_hosting", "unsealed", "audience_refused",
 ];
 
 /// Where a deploy sends the site, as `deploy::profile::target` names it.
