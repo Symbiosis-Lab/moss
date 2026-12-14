@@ -104,6 +104,12 @@ fn key(block: &str, dir: &str) -> String {
     resolved(block, dir).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Whether two footers say the same, block by block, links read from the root.
+pub(super) fn same_blocks(a: &str, b: &str) -> bool {
+    let keys = |text: &str| blocks_of(text, 0).iter().map(|(_, block)| key(block, "")).collect::<Vec<_>>();
+    keys(a) == keys(b)
+}
+
 fn tail_key(body: &Body, len: usize) -> String {
     body.blocks[body.blocks.len() - len..].iter().map(|(_, b)| key(b, &body.dir)).collect::<Vec<_>>().join("\n\n")
 }
@@ -157,16 +163,12 @@ pub(crate) fn lift_repeated_tail(out_dir: &Path, written: &[String], summary: &m
             log::info!("import: footer: the tail {} pages share is only a credit; pages left as written", matching.len());
             return Ok(0);
         }
-        Placed::Existing => {
-            // allow:raw_read the folder's own footer, read to compare, never changed here
-            let theirs = fs::read_to_string(out_dir.join("footer.md")).map_err(|e| format!("Failed to read footer.md: {e}"))?;
-            let ours: Vec<String> = blocks_of(&theirs, 0).iter().map(|(_, b)| key(b, "")).collect();
-            if ours.join("\n\n") != tail {
-                log::info!("import: footer.md differs from the tail {} pages share; pages left as written", matching.len());
-                return Ok(0);
-            }
-            "matches the existing footer.md"
+        Placed::Existing { same: false } => {
+            summary.footer_pages_kept = matching.len();
+            log::info!("import: footer.md differs from the tail {} pages share; pages left as written", matching.len());
+            return Ok(0);
         }
+        Placed::Existing { same: true } => "matches the existing footer.md",
     };
 
     for body in &matching {

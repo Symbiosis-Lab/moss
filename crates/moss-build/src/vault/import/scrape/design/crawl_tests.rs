@@ -166,7 +166,7 @@ async fn what_the_folder_already_has_is_left_as_it_is() {
     assert!(!out.join("assets/favicon.svg").exists());
     assert_eq!(
         res.chrome.line().unwrap(),
-        "site chrome: nav 3 item(s), logo, footer left unchanged, favicon left unchanged"
+        "site chrome: nav 3 item(s), logo, footer left unchanged (this site's differs), favicon left unchanged"
     );
 }
 

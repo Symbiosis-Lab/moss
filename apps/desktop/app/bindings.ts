@@ -4497,7 +4497,12 @@ export type ChromePart =
 /**
  * Found, but the folder already had its own: left as it was.
  */
-"LeftUnchanged"
+"LeftUnchanged" | 
+/**
+ * The folder's own was left as it was, and this site's says something
+ * else: the two are for the author to merge.
+ */
+"Differs"
 /**
  * What a recursive import wrote for the site's chrome and look. All defaults
  * for a run that did not look (a single-page import).
@@ -4510,7 +4515,11 @@ ran: boolean;
 /**
  * Pages given `nav: true`.
  */
-nav_items: number; nav: ChromePart; logo: ChromePart; footer: ChromePart; favicon: ChromePart; 
+nav_items: number; nav: ChromePart; logo: ChromePart; footer: ChromePart; 
+/**
+ * Pages that keep their own footer because the folder's says something else.
+ */
+footer_pages_kept: number; favicon: ChromePart; 
 /**
  * The design tokens in `.moss/theme/style.css`.
  */

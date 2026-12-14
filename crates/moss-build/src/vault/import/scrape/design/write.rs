@@ -228,9 +228,7 @@ async fn download_logo(url: &str, capture: &Capture<'_>, pacer: &mut HostPacer) 
 fn write_footer(capture: &Capture<'_>, facts: &Facts, summary: &mut ChromeSummary) -> Result<(), String> {
     let Some(markdown) = &facts.footer else { return Ok(()) };
     let markdown = rewrite_links(markdown, &capture.home.url, "footer.md", capture.written, &Default::default(), None);
-    if place_footer(capture.out_dir, &markdown, summary)? == Placed::Existing {
-        summary.footer = ChromePart::LeftUnchanged;
-    }
+    place_footer(capture.out_dir, &markdown, summary)?;
     Ok(())
 }
 
@@ -238,20 +236,28 @@ fn write_footer(capture: &Capture<'_>, facts: &Facts, summary: &mut ChromeSummar
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Placed {
     Written,
-    /// The folder already had a `footer.md`, which stays.
-    Existing,
+    /// The folder already had a `footer.md`, which stays; `same` when it
+    /// says what this site's footer says.
+    Existing { same: bool },
     /// There was nothing to write.
     Nothing,
 }
 
-/// Write `footer.md` unless the folder already has one. The summary changes
-/// only when a footer is written.
+/// Write `footer.md` unless the folder already has one, which is compared
+/// with this site's. A footer this run wrote stays reported as written.
 pub(super) fn place_footer(out_dir: &Path, markdown: &str, summary: &mut ChromeSummary) -> Result<Placed, String> {
-    if out_dir.join("footer.md").exists() {
-        return Ok(Placed::Existing);
-    }
     if markdown.trim().is_empty() {
         return Ok(Placed::Nothing);
+    }
+    let path = out_dir.join("footer.md");
+    if path.exists() {
+        // allow:raw_read the folder's own footer, read to compare, never changed here
+        let mine = fs::read_to_string(&path).map_err(|e| format!("Failed to read footer.md: {e}"))?;
+        let same = super::repeated_tail::same_blocks(&mine, markdown);
+        if summary.footer != ChromePart::Written {
+            summary.footer = if same { ChromePart::LeftUnchanged } else { ChromePart::Differs };
+        }
+        return Ok(Placed::Existing { same });
     }
     write_note(out_dir, "footer.md", markdown)?;
     summary.footer = ChromePart::Written;

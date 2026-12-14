@@ -64,10 +64,13 @@ async fn a_footer_that_closes_nearly_every_page_is_written_once_and_cut_from_the
 async fn a_footer_in_the_folder_already_wins_and_pages_it_does_not_match_are_left_alone() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("footer.md"), "Their own footer.\n").unwrap();
-    crawl_ten_pages(FOOTER, tmp.path()).await;
+    let result = crawl_ten_pages(FOOTER, tmp.path()).await;
 
     assert_eq!(read(tmp.path(), "footer.md"), "Their own footer.\n");
     assert!(read(tmp.path(), "p1.md").contains("Copyright Example Person, 2025"));
+    assert_eq!(result.chrome.footer, ChromePart::Differs);
+    let line = result.chrome.line().unwrap();
+    assert!(line.contains("footer left unchanged (this site's differs; 9 page(s) keep their own)"), "{line}");
 }
 
 #[tokio::test]
