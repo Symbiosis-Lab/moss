@@ -19,6 +19,7 @@ All notable changes to moss will be documented here.
 - A page directly in a term kind's folder is the page for the name in its title, with no `<field>_page:` line: with `[terms.people]`, `people/ada.md` titled Ada Example lists every page that credits Ada Example, and every mention links to it. A page in the folder that nobody credits stays a plain page. A claim on a page elsewhere still wins, and the build names both pages.
 - On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
 - Post again, from the channel button or a receipt row, turns the page's channel back on as it readies the copy. Keep, on a copy waiting to be deleted, keeps the copy and leaves the channel off. A Remove copy whose page could not be saved no longer queues the deletion.
+- The link-preview card moss draws for a page with no picture takes the site's own background, text and muted colours (`--moss-color-bg`, `--moss-color-text`, `--moss-color-muted` in the theme's `:root`) when the theme sets no `--moss-share-card-*` colour, so a themed site's previews no longer come out on moss's paper.
 
 ### Removed
 
