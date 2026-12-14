@@ -4238,17 +4238,6 @@ describe("DeployHandler", () => {
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });
 
-    test("moss + 0 subscribers → modal NOT opened, deploy still proceeds", async () => {
-      mockGetSubscriberCount.mockResolvedValue(0);
-      mockHasEmailIconState.mockReturnValue(true);
-      mockGetEmailIconState.mockReturnValue(true);
-      await setupDeployEnv("moss");
-      mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await tick();
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-    });
-
     test("non-moss deploy method → modal NOT opened, deploy still proceeds", async () => {
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
@@ -4280,23 +4269,24 @@ describe("DeployHandler", () => {
       expect(syncOrder).toBeLessThan(countOrder);
     });
 
-    test("0 subscribers after the pull → PUSH_NOTICE says why, composer NOT opened", async () => {
+    // The owner's case: an English post on a site whose subscribers all chose
+    // Chinese. The composer opens on the post's own list, shows its zero, and
+    // the author picks another list there.
+    test("a post whose list has no subscribers still opens the composer, on that list", async () => {
+      (commands.getArticleEmailDefaults as any).mockResolvedValue({
+        status: "ok",
+        data: { title: "Default subject", preview: "Default preview", article_path: "en/notes/hello.md" },
+      });
+      mockReadSiteLangs.mockResolvedValue([{ scope: "", lang: "zh" }, { scope: "en", lang: "en" }]);
       mockGetSubscriberCount.mockResolvedValue(0);
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
       await setupDeployEnv("moss");
-      const emitSpy = vi.spyOn(eventBus, "emit");
       mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await vi.waitFor(() => {
-        const notice = emitSpy.mock.calls.find(
-          (c) => c[0] === Events.PUSH_NOTICE && (c[1] as any)?.task === "deploy:email-no-subscribers",
-        );
-        expect(notice).toBeTruthy();
-        expect((notice![1] as any).severity).toBe("NeedsAction");
-      });
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-      emitSpy.mockRestore();
+      await vi.waitFor(() => { expect(mockButton.classList.contains("success")).toBe(true); });
+      expect((deployHandler as any).pendingArticleSend).toMatchObject({ articleScope: "en", subscriberCount: 0 });
+      await (deployHandler as any).sendReceiptEmail();
+      await vi.waitFor(() => { expect(mockOpenEmailComposerPanel).toHaveBeenCalled(); });
     });
 
     test("subscriber pull failure falls back to the local cache (composer still opens)", async () => {

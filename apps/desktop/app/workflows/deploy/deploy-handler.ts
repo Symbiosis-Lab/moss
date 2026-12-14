@@ -1810,8 +1810,8 @@ export class DeployHandler {
    *   - icon untouched  -> isBuiltinChannelInstalled('email').
    *
    * An armed intent then pulls the server's subscriber list (bounded, best
-   * effort) before the zero-subscriber gate; a zero count disarms WITH a
-   * PUSH_NOTICE ("deploy:email-no-subscribers") — never silently.
+   * effort) before counting. A post whose list has nobody on it still opens
+   * the composer, which shows the zero and lets the author pick another list.
    */
   private async resolveEmailSendIntent(
     deployMethod: string | null,
@@ -1889,19 +1889,6 @@ export class DeployHandler {
         return { armed: false };
       }
       const { count: subscriberCount, scope: articleScope } = audience;
-      if (subscriberCount === 0) {
-        // Opted in with nobody to send to: say why, or the email silently never goes.
-        void info('[email-intent] not armed: 0 subscribers after server pull');
-        eventBus.emit<PushNoticeEvent>(Events.PUSH_NOTICE, {
-          task: "deploy:email-no-subscribers",
-          item: null,
-          reason: t('deploy_toast.no_subscribers_yet'),
-          severity: "NeedsAction",
-          scope: "Remote",
-        });
-        return { armed: false };
-      }
-
       this.pendingArticleSend = {
         articleId,
         articleScope,
