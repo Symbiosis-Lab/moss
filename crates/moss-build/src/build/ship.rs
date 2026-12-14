@@ -2123,6 +2123,7 @@ mod tests {
             unreadable: vec![],
             ship_stats: Default::default(),
             page_links: Default::default(),
+            preview_only: Default::default(),
         };
 
         let strip = unregistered_referenced_variants(&scan, &sealed, stage);

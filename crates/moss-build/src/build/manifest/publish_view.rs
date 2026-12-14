@@ -77,7 +77,7 @@ pub fn gates(generations: &Path, generation: &str) -> Result<crate::build::emit:
 
 impl SiteHashes {
     /// The output-path → mode-tagged-hash entries that are published: every
-    /// built file except the HTML of a `draft: true` or empty page. Every publish path (the
+    /// built file except what is [withheld][Self::withheld]. Every publish path (the
     /// upload, the change set, the sitemap-adjacent counts) reads this view.
     /// Borrowed when nothing is withheld, which is the common case.
     pub fn files(&self) -> std::borrow::Cow<'_, HashMap<String, String>> {
@@ -124,9 +124,17 @@ impl SiteHashes {
     }
 
     /// Output paths built for preview only: the pages whose source says
-    /// `draft: true` or is empty. Derived from the persisted page metadata, so
-    /// a page carried forward unrendered stays withheld.
+    /// `draft: true` or is empty, and the pictures only they show. The pages
+    /// come from the persisted page metadata, so a page carried forward
+    /// unrendered stays withheld.
     pub fn withheld(&self) -> HashSet<&str> {
+        let mut withheld = self.preview_pages();
+        withheld.extend(self.preview_media.iter().map(String::as_str));
+        withheld
+    }
+
+    /// The pages of [`withheld`][Self::withheld], without their pictures.
+    pub(crate) fn preview_pages(&self) -> HashSet<&str> {
         self.outputs_where(|meta| meta.draft)
     }
 

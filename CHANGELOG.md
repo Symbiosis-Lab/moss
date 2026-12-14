@@ -42,6 +42,7 @@ All notable changes to moss will be documented here.
 - A site published to GitHub Pages or IPFS at a name inside a domain, such as `blog.example.com`, lists the records for that name. The app listed GitHub's records for the whole domain, and adding those would have pointed `example.com` itself at GitHub; it also never counted the name as connected.
 - Publishing to another host tells that host about a domain you own. moss asked its own server to write the domain's records first; the server knows only domains bought through moss, so the domain step failed there and the host's plugin was never called. The domain counts as connected once its DNS has been read.
 - The Domain box takes a name inside a domain, such as `blog.example.com`, for a site another host publishes, and offers to connect it. On moss hosting it says to type a whole domain, instead of a failed search.
+- A picture only drafts show is no longer published: it stays in the preview and is left off the site with every resized copy of it. Marking a published page `draft: true` takes the pictures only it showed off the site at the next publish.
 
 ## [0.15.34] - 2026-12-13
 

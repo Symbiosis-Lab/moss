@@ -595,6 +595,10 @@ pub struct SiteHashes {
     /// them: a page gone for that reason is the author's to answer for.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub held_copies: std::collections::BTreeSet<String>,
+    /// Pictures only the pages built for preview show, by output path: they
+    /// are withheld from the publish with those pages. Set by the seal.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub preview_media: std::collections::BTreeSet<String>,
     /// What the build read besides its source tree: `.moss/` files and
     /// environment variables. A later build that saw no events proves from
     /// these that nothing it cannot see moved. `None` on a manifest that
