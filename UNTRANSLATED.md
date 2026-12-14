@@ -9,6 +9,7 @@ zh files with the matching `translationKey` and remove it from this list.
 - `site/docs/reference/Theme reference.md`
 
 ## English-only authoring pages
+- `site/docs/Your readers/Bookings.md`, the booking plugin
 - `site/docs/Write/The editor.md`, its keyboard shortcuts
 - `site/docs/Write/Page blocks.md`, from "All about shortcodes" down
 
