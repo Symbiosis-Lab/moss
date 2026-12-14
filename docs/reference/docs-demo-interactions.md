@@ -43,6 +43,7 @@ Comments carries the editor with the sample site's home page and three invented 
 | `live-analytics-map` | Presses ▶ on Analytics, then presses 7d and the Publishing tab | The scene picks 90d and the second country, and the counts show only that country's visits; 7d redraws the tab for seven days, and Publishing shows "Only in the moss app" beside it |
 | `live-new-page` | Presses ▶ on the new-page line of How moss works | The scene plays to done and the live window's editor holds a page it did not hold before, in every language, width and theme |
 | `live-create-page` | Presses ▶ on the new-page line of Start from scratch | The scene plays to done and the editor holds a page it did not hold before, in every language, width and theme |
+| `live-aim` | Plays every scene the docs link, in every language and at both widths | Each press lands inside the control it names, and after a step that opens a page the preview shows the editor's page |
 
 ## Weight
 

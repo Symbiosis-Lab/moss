@@ -9,6 +9,7 @@ import { string } from '../site/home/ui/demo/strings.js';
 import { readFileSync } from 'node:fs';
 import { brotliCompressSync, constants as zlibConstants } from 'node:zlib';
 import { findMarkdownFiles, findSceneLinks, SITE_DIR } from './check-demo-scenes.mjs';
+import { watchAim, readAim, aimFaults } from './docs-demo-aim.mjs';
 
 const input = process.argv[2];
 if (!input) {
@@ -1542,8 +1543,8 @@ const livePath = (scene, locale, slug) => DEMO_PAGES.find(({ path, markers }) =>
 /** Plays `scene` in `tag` on each width, theme and language, then runs `reader` on the page with its frame.
  * `slug` narrows the page, `locales` the languages, and `before(page, frame)` runs ahead of the play, its result
  * reaching `reader` last. */
-async function eachLive(browser, engine, tag, scene, reader, { slug, locales = LIVE_LOCALES, before } = {}) {
-  for (const locale of locales) for (const width of [1280, 390]) for (const theme of ['light', 'dark']) {
+async function eachLive(browser, engine, tag, scene, reader, { slug, locales = LIVE_LOCALES, themes = ['light', 'dark'], before } = {}) {
+  for (const locale of locales) for (const width of [1280, 390]) for (const theme of themes) {
     const path = livePath(scene, locale, slug);
     assert(path, `[${engine}] no built page carries the ${scene} scene in ${locale}`);
     const at = `[${engine} ${locale} ${width} ${theme}]`;
@@ -1596,6 +1597,20 @@ const newPageTest = (tag, scene, slug, read) => (browser, engine) => eachLive(br
   { slug, locales: ['en', 'zh-hans', 'zh-hant'], before: (page) => editorChanged(page, read, null) });
 
 const LIVE_TESTS = {
+  // Every scene linked from the docs, in every language and at both widths: each press lands inside the
+  // control it names, and a step that opens a page leaves the preview on the editor's page.
+  async 'live-aim'(browser, engine) {
+    const scenes = [...new Set(DEMO_PAGES.flatMap(({ markers }) => markers))];
+    for (const scene of scenes) {
+      const { surface = 'editor' } = await sceneData(scene);
+      const tag = `moss-${surface}-demo`;
+      await eachLive(browser, engine, tag, scene, async (page, frame, at) => {
+        const faults = aimFaults(await readAim(page));
+        assert(!faults.length, `${at} the ${scene} scene: ${faults.join('; ')}`);
+      }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: (page) => watchAim(page, tag) });
+    }
+  },
+
   // The scene opens the home page's comments and marks the spam; the reader's Show and Hide act on the list.
   async 'live-comments-moderation'(browser, engine) {
     await eachLive(browser, engine, 'moss-editor-demo', 'moderate-comments', async (page, frame, at) => {
