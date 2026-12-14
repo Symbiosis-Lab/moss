@@ -9659,3 +9659,33 @@ fn every_subscribe_form_ships_the_form_script() {
         assert_eq!(html.contains("/_moss/js/forms."), ships, "channel {channel:?}, page {page:?}");
     }
 }
+
+/// A list file no page can use, and a row left out of a list, reach the
+/// person as notices from the build itself.
+#[test]
+fn a_build_tells_of_a_synced_list_copy_and_a_typo_row() {
+    #[derive(Default)]
+    struct Notices(std::sync::Mutex<Vec<(Option<String>, String)>>);
+    impl crate::build::ports::reporter::BuildReporter for Notices {
+        fn report(&self, event: &crate::build::progress::PipelineEvent) {
+            if let crate::build::progress::PipelineEvent::BackgroundProgress { advisories, .. } = event {
+                self.0.lock().unwrap().extend(advisories.iter().map(|a| (a.item.clone(), a.what.clone())));
+            }
+        }
+    }
+
+    let (dir, _cleanup) = create_test_dir();
+    fs::create_dir_all(dir.join(".moss/lists")).unwrap();
+    fs::write(dir.join("index.md"), "# Home\n").unwrap();
+    fs::write(dir.join(".moss/lists/applicants.csv"), "email\na@example.org\nnot an address\n").unwrap();
+    fs::write(dir.join(".moss/lists/applicants 2.csv"), "email\na@example.org\n").unwrap();
+    fs::write(dir.join("apply.md"), "---\ntitle: Apply\naccess: applicants\n---\nPublic words.\n<!--members-only-->\nFor the list.\n").unwrap();
+    let notices = std::sync::Arc::new(Notices::default());
+    let mut services = BuildServices::headless();
+    services.reporter = notices.clone();
+    build_test(&dir.to_string_lossy(), None, None, None, Some(&services), &ResolvedSlots::empty()).unwrap();
+    let seen = notices.0.lock().unwrap();
+    let about = |file: &str| seen.iter().find(|(item, _)| item.as_deref() == Some(file)).map(|(_, what)| what.clone());
+    assert!(about(".moss/lists/applicants.csv").is_some_and(|what| what.contains("row 3")), "{seen:?}");
+    assert!(about(".moss/lists/applicants 2.csv").is_some(), "{seen:?}");
+}
