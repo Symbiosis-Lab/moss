@@ -121,6 +121,24 @@ fn guide_outlines_a_long_topic_after_its_opening_paragraph() {
 }
 
 #[test]
+fn guide_list_after_a_topic_prints_its_headings_whatever_its_length() {
+    // authoring is outlined when read bare; example is short enough to print whole.
+    for topic in ["authoring", "example"] {
+        for flag in ["--list", "-l"] {
+            let out = guide(&[topic, flag]);
+            assert!(out.status.success(), "{topic} {flag}: {}", String::from_utf8_lossy(&out.stderr));
+            let text = String::from_utf8(out.stdout).unwrap();
+            assert!(text.lines().count() > 1, "{topic} {flag}: {text}");
+            assert!(
+                text.lines().all(|line| line.starts_with("- ") && line.ends_with(" words)")),
+                "{topic} {flag}: {text}"
+            );
+        }
+    }
+    assert!(!guide(&["no-such-topic", "--list"]).status.success());
+}
+
+#[test]
 fn guide_reports_withheld_words_and_continuations_once_on_stderr() {
     let out = guide(&["authoring"]);
     let stderr = String::from_utf8(out.stderr).unwrap();
