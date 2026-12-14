@@ -6,6 +6,7 @@ import { SubscribersSection } from '../../../../app/settings/sections/subscriber
 import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { SetupPanel } from '../../../../app/settings/sections/deployment/setup-panel';
 import { SettingsModal } from '../../../../app/settings/settings-modal';
+import { reportPublishProgress } from '../../../../app/shared/publish-progress';
 import { ServicesSection } from '../../../../app/settings/sections/services';
 import { SearchAiSection } from '../../../../app/settings/sections/search-ai';
 import { AnalyticsSection } from '../../../../app/settings/sections/analytics';
@@ -34,7 +35,7 @@ const answers: Record<string, unknown> = {
   email_site_langs: [], email_list_subscribers: subscribers, email_sync_subscribers: false,
   get_deployment_status: { has_deployment: false, url: null },
   get_identity: { pubkey: 'p', email: 'owner@example.com' },
-  get_deploy_targets: { targets: [{ id: 'moss', name: 'moss' }], current: 'moss' },
+  get_deploy_targets: { targets: [{ id: 'moss', name: 'seta' }], current: 'moss' },
   get_available_channels: [],
   get_domain_status: { domain: 'example.com', dns_configured: false, deploy_method: 'moss', site_id: 'gate',
     dns_target: { records: [{ record_type: 'A', name: '@', value: '192.0.2.1' }] } },
@@ -85,6 +86,8 @@ Object.assign(globalThis, {
     },
     unmount: () => unmount(),
     refreshSubscribers: () => eventBus.emit(Events.EMAIL_SUBSCRIBERS_CHANGED, {}),
+    /** What the publish button reports; it lives outside Settings, which only reads it. */
+    reportPublishProgress,
     /** The whole Settings modal on one of its pages, with every page registered. */
     openSettings: async (section: string, locale: string) => {
       setLocale(locale as Parameters<typeof setLocale>[0]);

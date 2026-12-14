@@ -19,7 +19,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: '../tests/render-gates/app',
-  testMatch: /(settings-rail|settings-width|search-ai-tab|subscribers-reply-to|newsletter-service)\.spec\.ts$/,
+  testMatch: /(settings-rail|settings-width|deployment-states|search-ai-tab|subscribers-reply-to|newsletter-service)\.spec\.ts$/,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   workers: 1,
