@@ -80,3 +80,20 @@ test("the lead card on a phone", async ({ page }) => {
   await page.goto("/lead/");
   await expectFramed(page.locator(".moss-cards[data-lead] > .moss-card:first-child .moss-card-cover img").first(), "--moss-at-card");
 });
+
+for (const [name, viewport] of [["wide", WIDE], ["narrow", PHONE]] as const) {
+  test(`a theme's own cover shape in a ${name} grid sits on the area's centre`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto("/themed/");
+    const img = page.locator(".moss-card-cover img").first();
+    await expect(img).toBeAttached();
+    const { computed, centre, card } = await img.evaluate((el) => ({
+      computed: getComputedStyle(el).objectPosition,
+      centre: (el as HTMLElement).style.getPropertyValue("--moss-at").trim(),
+      card: (el as HTMLElement).style.getPropertyValue("--moss-at-card").trim(),
+    }));
+    expect(centre).not.toBe("");
+    expect(computed).toBe(centre);
+    expect(computed).not.toBe(card);
+  });
+}

@@ -1485,8 +1485,8 @@ footer.container > section > :is(h1, h2, h3, h4, h5, h6) {
 /* A picture's position is the centre of the area its author marked, where no
    rule below has a frame to place it for. A frame whose shape a rule sets reads
    its own `--moss-at-*` property from the picture, written for that shape. A
-   theme that sets another shape beside `--moss-card-cover-ratio` or
-   `--item-hero-ratio` sets that frame's property to `var(--moss-at)`. */
+   theme that gives a frame another shape sets `object-position: var(--moss-at)`
+   on that picture, with the selector it uses for the shape. */
 :where(img, video) {
   object-position: var(--moss-at, 50% 50%);
 }

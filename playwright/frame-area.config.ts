@@ -1,7 +1,7 @@
 /**
  * Render gate: a picture whose author marked an area is positioned in each frame by the
  * property written for that frame, in the hero (with and without words over it, closing
- * with `align=top`), a card in a narrow grid, the lead card and a grid cell.
+ * with `align=top`), a card in a narrow grid, the lead card, a grid cell and a theme's own cover shape.
  *
  *   npx playwright test -c playwright/frame-area.config.ts
  *

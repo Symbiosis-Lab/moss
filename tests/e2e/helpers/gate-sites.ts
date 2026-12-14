@@ -6850,5 +6850,17 @@ content_width: wide
 `,
     "lead/one.md": frameAreaCard("Lead one", "far00021", "2026-04-01"),
     "lead/two.md": frameAreaCard("Lead two", "far00022", "2026-03-01"),
+    "themed/index.md": `---
+title: Themed
+uid: "far00030"
+children_style: grid
+---
+`,
+    "themed/one.md": frameAreaCard("Themed one", "far00031", "2026-04-01"),
+    "themed/two.md": frameAreaCard("Themed two", "far00032", "2026-03-01"),
+    // A theme with its own cover shape puts the picture on the area's centre.
+    ".moss/theme/style.css": `body[data-path="/themed/"] { --moss-card-cover-ratio: 1 / 2; }
+body[data-path="/themed/"] .moss-card-cover img { object-position: var(--moss-at); }
+`,
   },
 };
