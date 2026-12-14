@@ -2,11 +2,11 @@
   "captured_on": "2026-09-18",
   "harvest_commit": "2604e46c3dbda4e83c52523f4611f9398b7fbe6d",
   "app_editor_source": {
-    "commit": "0a5eb1cc6f89a7ff5c7dd68f2374f2d8608e8df0",
+    "commit": "f954a13eba2e50f56f50c7271a98f5ed9c34819a",
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
-    "commit": "0a5eb1cc6f89a7ff5c7dd68f2374f2d8608e8df0",
+    "commit": "fce4df7cf72affb3787301f2ff4ab2b054f424d4",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "app_composer_source": {
@@ -14,7 +14,7 @@
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {
-    "commit": "b15b490b0079b2567b2e6ef5a0ec7d85a8121561",
+    "commit": "9bc98c98745b71af8eb26e43844d7a6bf56d1939",
     "generator": "packages/obsidian-moss/scripts/build-wasm.mjs"
   }
 }
