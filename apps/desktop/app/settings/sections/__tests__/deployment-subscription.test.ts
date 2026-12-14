@@ -124,10 +124,10 @@ describe('renderSubscriptionContent — trial branches', () => {
   });
 
   it.each([
-    ['en', 'Trial ended. moss hosting is free during the beta.'],
-    ['zh-hans', '试用已结束。测试期间，青苔托管免费。'],
-    ['zh-hant', '試用已結束。測試期間，青苔託管免費。'],
-  ] as const)('inactive trial says hosting is free during the beta, with no link (%s)', async (locale, text) => {
+    ['en', 'Your seta trial has ended.'],
+    ['zh-hans', '你的 seta 试用期已结束。'],
+    ['zh-hant', '你的 seta 試用期已結束。'],
+  ] as const)('inactive trial names seta when its trial ends, with no link (%s)', async (locale, text) => {
     setLocale(locale);
     mockCheckSubscriptionStatus.mockResolvedValue({
       status: 'ok',

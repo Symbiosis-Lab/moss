@@ -81,14 +81,20 @@
       "id": "moss-hosting",
       "kind": "service",
       "page": "hosting",
-      "name": {
-        "en": "moss",
-        "zh-hans": "青苔",
-        "zh-hant": "青苔"
-      },
+      "name": "seta",
       "state": "ready",
-      "logo": "moss",
-      "dark": true
+      "link": "https://symbiosis-lab.org/#hosting"
+    },
+    {
+      "id": "own-server",
+      "kind": "service",
+      "page": "hosting",
+      "name": {
+        "en": "Your own server",
+        "zh-hans": "自己的服务器",
+        "zh-hant": "自己的伺服器"
+      },
+      "state": "ready"
     },
     {
       "id": "github",
@@ -153,14 +159,9 @@
       "id": "moss-newsletter",
       "kind": "service",
       "page": "newsletter",
-      "name": {
-        "en": "moss",
-        "zh-hans": "青苔",
-        "zh-hant": "青苔"
-      },
+      "name": "seta",
       "state": "ready",
-      "logo": "moss",
-      "dark": true
+      "link": "https://symbiosis-lab.org/#hosting"
     },
     {
       "id": "sendgrid",

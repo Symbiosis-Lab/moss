@@ -313,9 +313,7 @@ pub async fn run_plugin_deploy_inner(
             DeployResult::Completed { result: hook_result }
         }
         Ok(None) => DeployResult::NoPlugin {
-            message: "No deployment plugin configured.\n\nTo deploy, install a deploy plugin or \
-                      enable one in .moss/config.toml"
-                .to_string(),
+            message: crate::infra::app_advisory::t("deploy_plugin_unavailable"),
         },
         // Catastrophic plugin failure, not a plugin-reported one.
         Err(e) => deploy_failed(e.clone(), e),

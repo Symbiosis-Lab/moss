@@ -39,7 +39,7 @@ in    = ["docs"]
 "apply/" = "/"
 "zh-hans/apply/" = "/zh-hans/"
 "zh-hant/apply/" = "/zh-hant/"
-# Pricing is gone while hosting is free during the beta.
+# Keep old bookmarks working.
 "pricing/" = "/"
 # The docs moved into their groups; every former address keeps answering.
 "docs/ai/" = "/docs/on-the-web/ai/"

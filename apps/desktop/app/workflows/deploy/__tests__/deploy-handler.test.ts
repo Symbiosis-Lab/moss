@@ -4392,10 +4392,11 @@ describe("DeployHandler", () => {
     });
 
     test.each([
-      ["en", "Trial ended. moss hosting is free during the beta."],
-      ["zh-hans", "试用已结束。测试期间，青苔托管免费。"],
-      ["zh-hant", "試用已結束。測試期間，青苔託管免費。"],
-    ] as const)("subscription_expired failure → persistent toast says hosting is free during the beta, with no link (%s)", async (locale, text) => {
+      ["en", "Your seta trial has ended.", "Open seta"],
+      ["de", "Deine Testphase bei seta ist beendet.", "seta öffnen"],
+      ["zh-hans", "你的 seta 试用期已结束。", "打开 seta"],
+      ["zh-hant", "你的 seta 試用期已結束。", "打開 seta"],
+    ] as const)("subscription_expired failure → persistent toast names seta when its trial ends and opens seta's page (%s)", async (locale, text, label) => {
       setLocale(locale);
       onTestFinished(() => setLocale("en"));
       await setupMossDeployFailure("API error: 403 - subscription_expired");
@@ -4408,7 +4409,9 @@ describe("DeployHandler", () => {
       const persistentCalls = (UIUtils.showToast as any).mock.calls.filter(
         (c: any[]) => c[0]?.severity === "NeedsAction" && c[1]?.persistent === true,
       );
-      expect(persistentCalls.map((c: any[]) => c[0])).toEqual([{ what: text, severity: "NeedsAction" }]);
+      expect(persistentCalls.map((c: any[]) => c[0])).toEqual([
+        { what: text, severity: "NeedsAction", action: { label, url: "https://symbiosis-lab.org/#hosting" } },
+      ]);
 
       // And no Blocking toast with a finite duration
       const blockingFiniteCalls = (UIUtils.showToast as any).mock.calls.filter(

@@ -71,6 +71,7 @@ vi.mock('@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager', async (orig) 
 import { DeploymentSection } from '../deployment';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { flushPromises } from './test-helpers';
+import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 
 const RUNNING = {
   installed: true,
@@ -153,6 +154,36 @@ describe('DeploymentSection — OnionPress rows', () => {
   // ── Which rows the tab draws ────────────────────────────────────────────
 
   describe('row selection', () => {
+    it.each([
+      ['moss', 'https://other.example/', 'symbiosis-lab.org/#hosting'],
+      ['onionpress', 'https://host.example/#plans', 'host.example/#plans'],
+      ['onionpress', 'file:///tmp/settings', undefined],
+      ['onionpress', 'https://person:password@host.example/', undefined],
+      ['onionpress', 'https://host.example/?token=secret', undefined],
+    ] as const)('shows only the selected provider’s public page (%s, %s)', async (id, url, expected) => {
+      mockGetDeployTargets.mockResolvedValue(targets(id));
+      mockGetDeploymentStatus.mockResolvedValue({
+        status: 'ok',
+        data: { has_deployment: true, metadata: { provider_url: url } },
+      });
+      await mountSection();
+      expect(q('[data-slot="provider-link"]')?.textContent).toBe(expected);
+      if (id !== 'moss') expect(mockCheckSubscriptionStatus).not.toHaveBeenCalled();
+    });
+
+    it('adds the provider row when the first publish brings the provider page', async () => {
+      mockGetDeployTargets.mockResolvedValue(targets('onionpress'));
+      await mountSection();
+      expect(q('[data-slot="provider-link"]')).toBeNull();
+      mockGetDeploymentStatus.mockResolvedValue({
+        status: 'ok',
+        data: { has_deployment: true, metadata: { provider_url: 'https://host.example/' } },
+      });
+      eventBus.emit(Events.DEPLOY_PROGRESS, { isDeploying: false, status: 'success' });
+      await flushPromises();
+      expect(q('[data-slot="provider-link"]')?.textContent).toBe('host.example');
+    });
+
     it('renders the onion address row when the current target is onionpress', async () => {
       await mountSection();
 

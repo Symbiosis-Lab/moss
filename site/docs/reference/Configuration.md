@@ -197,15 +197,15 @@ timezone = "America/Los_Angeles"
 
 ### `[channels.email]`
 
-The newsletter. `provider` names a mailing-list service the site's subscribers and their answers to the subscribe form also go to, published as `subscribe.newsletter` of /_moss/commerce.json for the moss host to deliver; unset or empty, subscribers go to no other service.
+The newsletter. `provider` names a mailing-list service the site's subscribers and their answers to the subscribe form also go to, published as `subscribe.newsletter` of /_moss/commerce.json for seta to deliver; unset or empty, subscribers go to no other service.
 
 ```toml
 [channels.email]
 provider = "sendgrid"
 ```
 
-- A name with no plugin in the folder warns with `moss plugin install <name>`. A value that is not a name, a plugin that is not a newsletter provider, or the line on a site the moss host does not serve, is a build problem. Each is left out of commerce.json until it is fixed, and the build goes on; only --strict fails it.
-- The service's API key never goes in the folder: it is given to the moss host.
+- A name with no plugin in the folder warns with `moss plugin install <name>`. A value that is not a name, a plugin that is not a newsletter provider, or the line on a site seta does not serve, is a build problem. Each is left out of commerce.json until it is fixed, and the build goes on; only --strict fails it.
+- The service's API key never goes in the folder: it is given to seta.
 <!-- auto:end:config-tables -->
 
 ## Services

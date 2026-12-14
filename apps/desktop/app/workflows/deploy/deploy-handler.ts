@@ -26,7 +26,7 @@ import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal"
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
-import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
+import { addressToastActions, SETA_PAGE, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
 import { checkingReason, terminalReason, terminalTitle, liveTitle } from "../../shared/publish-verify-strings";
 import { startRun, channelOnlyReceipt, registerReceiptEmailHooks, applyPublishVerdictToReceipt, showPublishReceipt, forgetRun, openRunSheet, noteEmail, noteCopies, updateRunReceipt, returnRunSheet, PublishReceiptModal, type PublishReceiptNewsletter, type PublishReceipt, type PublishScope, type ReceiptRun, type RunForReceipt, type ShipCopies } from "./publish-receipt";
@@ -1972,7 +1972,8 @@ export class DeployHandler {
     this.failWebsite();
     this.setNormalState();
     if (!errorText.includes("subscription_expired")) return;
-    UIUtils.showToast({ what: t('deployment.trial.expired'), severity: "NeedsAction" }, {
+    const action = { label: t('deployment.trial.open_seta'), url: SETA_PAGE };
+    UIUtils.showToast({ what: t('deployment.trial.expired'), severity: "NeedsAction", action }, {
       persistent: true,
     } satisfies ToastOptions);
   }

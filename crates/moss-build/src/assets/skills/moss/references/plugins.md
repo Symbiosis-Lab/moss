@@ -162,6 +162,10 @@ A network that lets a person's domain stand for their account (a Bluesky handle,
 - A proof whose setting is unset is not written, without a warning: the person has not set that network up. A hand-written value that cannot be written (an `acct` without a host, a control character) is left out with a warning naming the setting.
 - Proofs are data, read even by a build that runs no plugin code (`moss build --no-plugins`), so a CI deploy keeps them. A path two suppliers claim is written once, from `[site]` first and then plugins by name, with a warning naming both. When a proof the last build served is gone, the build says so (`identity: .well-known/atproto-did removed`), since that was someone's live handle.
 
+## A hosting provider’s page
+
+A deploy plugin can return `"provider_url": "https://host.example/plans"` inside `deployment.metadata` on each successful publish. In Settings, the Provider row under Host opens that page in the browser. Give the public address where clients can find your service, plans and sign-in. Use HTTPS with no credentials or query string. A section such as `#plans` is fine. The address stays in the deployment record, so never include a token or a private account link.
+
 ## A provider: one account, the parts it serves
 
 A plugin for an outside company holds one account there. It declares how the person signs in once, in `contributes.account`, and lists in `contributes.provider` each part of the site that one sign-in serves: the part, every outside address the site's pages or moss reach for it, what the part `needs` from the account in the company's own word (a permission or a scope), what each of its actions costs, and the part's own fields. A second part at the same company is another entry in the same plugin, never a second plugin. A plugin's `deploy_target` and `channel` read as its host and channels entries, so a deploy or channel plugin writes no `provider` for them.
@@ -236,7 +240,7 @@ A channel posts a copy of each new page to a network once the page is live. The 
     "syndication": { "forms": ["short", "teaser"], "max_chars": 300 } } } }
 ```
 
-`network` names what the plugin's code may reach; without it every request is refused. `hosts` takes exact hosts or `*.example.org`, each optionally with `:<port>`; a loopback address needs its port (`127.0.0.1:8080`). `setting_hosts` names settings holding an address the person types, and `site: true` allows the site's own address: `[site] url`, or the one moss hosting gave it, never an address a deploy plugin answered. `moss plugin check` and a dry run do not test this.
+`network` names what the plugin's code may reach; without it every request is refused. `hosts` takes exact hosts or `*.example.org`, each optionally with `:<port>`; a loopback address needs its port (`127.0.0.1:8080`). `setting_hosts` names settings holding an address the person types, and `site: true` allows the site's own address: `[site] url`, or the one seta gave it, never an address a deploy plugin answered. `moss plugin check` and a dry run do not test this.
 
 ```js
 window.EchoPlugin = {

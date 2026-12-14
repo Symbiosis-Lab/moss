@@ -27,7 +27,7 @@ A change reaches the other computer when the drive has carried it there, and you
 
 **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26"> puts the whole folder online, also what the other person is still writing. To hold a page back, press **+** above it and add **Draft**.
 
-If the other person published something that hasn't reached your computer, moss publishes nothing and tells you when the other copy was published. Wait until the drive has finished, then publish again. moss checks this only for sites it hosts. On another host, let the drive finish before you publish.
+If the other person published something that hasn't reached your computer, moss publishes nothing and tells you when the other copy was published. Wait until the drive has finished, then publish again. This check is available on seta. On another host, let the drive finish before you publish.
 
 ## When you both change a page
 

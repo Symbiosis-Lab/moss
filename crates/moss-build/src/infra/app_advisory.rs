@@ -158,6 +158,12 @@ advisory_strings! {
     rechecking => { en: "Rechecking...", zh_hans: "重新检查……", zh_hant: "重新檢查……", de: "Wird erneut geprüft …" },
     resending => { en: "Resending...", zh_hans: "重新发送……", zh_hant: "重新傳送……", de: "Wird erneut gesendet …" },
     plugin_could_not_run => { en: "Plugin ‘{name}’ could not run — {detail} (content sync may be stale)", zh_hans: "插件“{name}”无法运行 —— {detail}（内容同步可能已过期）", zh_hant: "插件「{name}」無法執行 —— {detail}（內容同步可能已過時）", de: "Plugin „{name}“ konnte nicht ausgeführt werden — {detail} (die Inhaltssynchronisierung ist womöglich veraltet)" },
+    deploy_plugin_unavailable => {
+        en: "No publishing plugin is available. Check the selected host, installed plugins and folder trust.",
+        zh_hans: "没有可用的发布插件。请检查托管选择、已安装的插件和文件夹信任设置。",
+        zh_hant: "沒有可用的發佈外掛。請檢查託管選擇、已安裝的外掛和資料夾信任設定。",
+        de: "Kein Plugin zum Veröffentlichen verfügbar. Prüfe den gewählten Host, die installierten Plugins und die Vertrauenseinstellung für den Ordner."
+    },
     // ── Notebook processing progress ─────────────────────────────────────────
     processing_notebook       => { en: "Processing notebook {n}/{total}: {name}",          zh_hans: "正在处理笔记本 {n}/{total}：{name}",                 zh_hant: "正在處理筆記本 {n}/{total}：{name}", de: "Notebook {n}/{total} wird verarbeitet: {name}" },
     processing_notebook_short => { en: "Processing notebook {n}/{total}",                  zh_hans: "正在处理笔记本 {n}/{total}",                         zh_hant: "正在處理筆記本 {n}/{total}", de: "Notebook {n}/{total} wird verarbeitet" },

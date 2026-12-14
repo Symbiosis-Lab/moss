@@ -29,7 +29,7 @@
 import { commands } from '../../bindings';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { isHttpUrl } from '@symbiosis-lab/moss-ui/ui/shared/url-scheme';
-import { createAddressRows, createLinkField } from '../../workflows/deploy/deploy-addresses';
+import { createAddressRows, createLinkField, placeProviderRow } from '../../workflows/deploy/deploy-addresses';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { errorMessage } from '@symbiosis-lab/moss-ui/ui/shared/ui/guarded-async';
@@ -677,6 +677,7 @@ export class DeploymentSection implements SettingsSection {
     this.hostRow = hostField.row;
     this.hostCaptionSlot = hostField.captionSlot;
     grid.appendChild(hostField.el);
+    placeProviderRow(this.grid, this.deployTargetId, this.deploymentStatus?.metadata?.provider_url);
 
     if (isOnion) {
       container.appendChild(grid);
@@ -760,6 +761,7 @@ export class DeploymentSection implements SettingsSection {
     if (!this.container) return;
     if (res?.status === 'ok') {
       this.deploymentStatus = res.data;
+      placeProviderRow(this.grid, this.deployTargetId, this.deploymentStatus?.metadata?.provider_url);
       this.renderHostCaptions();
       this.renderDomain();
     }

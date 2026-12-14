@@ -59,6 +59,32 @@ export function createLinkField(opts: {
   return field;
 }
 
+export const SETA_PAGE = 'https://symbiosis-lab.org/#hosting';
+
+/** A public provider page travels with the deployment record. Never put a sign-in URL there. */
+export function providerPage(target: string, page?: string): string | null {
+  const address = target === 'moss' ? SETA_PAGE : page;
+  if (target === 'server' || !address) return null;
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || (url.hash && !/^#[a-z0-9_-]+$/i.test(url.hash))) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts the Provider row under the Host row, or takes it away when the host has no public page. */
+export function placeProviderRow(grid: Element | null | undefined, target: string, page?: string): void {
+  grid?.querySelector('[data-field="provider"]')?.remove();
+  const host = grid?.querySelector('[data-field="host"]');
+  const url = providerPage(target, page);
+  if (host && url) host.after(createLinkField({
+    label: t('deployment.label.provider'), url, field: 'provider', slot: 'provider-link',
+    openUrl: (href) => void openExternal(href).catch(() => {}),
+  }));
+}
+
 /**
  * One `.moss-field` per address, in the order the plugin listed them — the
  * plugin knows which of its addresses the reader should try first.
