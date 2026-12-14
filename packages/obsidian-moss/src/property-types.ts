@@ -1,10 +1,5 @@
-// Registers moss's frontmatter fields with Obsidian's Properties view via the public
-// `Plugin.registerPropertyType` API (Obsidian 1.16+), without writing `.obsidian/types.json`.
-//
-// Types already present in `.obsidian/types.json` are skipped so user-chosen types are never
-// changed. On Obsidian versions before 1.16, where `registerPropertyType` is absent, this is a
-// no-op: moss never writes `.obsidian/types.json` and never calls the private
-// `metadataTypeManager.setType` method, leaving vault settings untouched.
+// Gives moss's frontmatter fields their types in Obsidian's Properties view, never changing
+// a type the person set. See registerMossPropertyTypes.
 import type { App, Plugin } from "obsidian";
 import type { FieldSpec, MossSchema } from "./schema";
 
@@ -14,11 +9,6 @@ export type TypeTable = Record<string, string>;
 export type PropertyTypeRegistrar = Pick<Plugin, "app"> & {
   registerPropertyType?: (name: string, type: string) => void;
 };
-
-export type RegisterResult =
-  | { status: "registered"; added: string[] }
-  | { status: "unsupported" }
-  | { status: "unreadable"; path: string };
 
 /** Obsidian reserves the type `tags` for the property named `tags`. */
 export function propertyType(field: Pick<FieldSpec, "name" | "widget">): PropertyType {
@@ -31,19 +21,17 @@ export function propertyType(field: Pick<FieldSpec, "name" | "widget">): Propert
   }
 }
 
-/** The non-text types moss implies; a type the person already set is kept. */
-export function mergeTypes(existing: TypeTable, schema: MossSchema): { types: TypeTable; added: string[] } {
-  const types = { ...existing };
-  const existingKeys = new Set(Object.keys(existing).map((key) => key.toLowerCase()));
-  const added: string[] = [];
+/** The non-text types moss implies, as [name, type], leaving out any name the person already typed. */
+export function mergeTypes(existing: TypeTable, schema: MossSchema): [string, PropertyType][] {
+  const taken = new Set(Object.keys(existing).map((key) => key.toLowerCase()));
+  const added: [string, PropertyType][] = [];
   for (const field of schema.fields.values()) {
     const type = propertyType(field);
-    if (type === "text" || existingKeys.has(field.name.toLowerCase())) continue;
-    types[field.name] = type;
-    existingKeys.add(field.name.toLowerCase());
-    added.push(field.name);
+    if (type === "text" || taken.has(field.name.toLowerCase())) continue;
+    taken.add(field.name.toLowerCase());
+    added.push([field.name, type]);
   }
-  return { types, added };
+  return added;
 }
 
 /** Reads `.obsidian/types.json` without modifying it; returns null when the file cannot be parsed. */
@@ -65,29 +53,24 @@ async function readUserTypes(app: App): Promise<TypeTable | null> {
 }
 
 /**
- * Registers moss's non-text property types via `Plugin.registerPropertyType` when available.
- * Never writes `.obsidian/types.json` and never overrides a type already set in that file.
- * On Obsidian versions without `registerPropertyType`, returns `{ status: "unsupported" }`.
+ * Registers moss's non-text property types through `Plugin.registerPropertyType`, once per name per
+ * session. Never writes `.obsidian/types.json` or registers a name already typed there; does nothing
+ * where Obsidian lacks the method, or when that file cannot be read, since its types are then unknown.
  */
 export async function registerMossPropertyTypes(
   plugin: PropertyTypeRegistrar,
   schema: MossSchema,
-  registered?: Set<string>,
-): Promise<RegisterResult> {
-  if (typeof plugin.registerPropertyType !== "function") {
-    return { status: "unsupported" };
-  }
+  registered: Set<string>,
+): Promise<void> {
+  if (typeof plugin.registerPropertyType !== "function") return;
   const existing = await readUserTypes(plugin.app);
   if (existing === null) {
-    return { status: "unreadable", path: `${plugin.app.vault.configDir ?? ".obsidian"}/types.json` };
+    console.warn(`[moss] Cannot read ${plugin.app.vault.configDir ?? ".obsidian"}/types.json; registered no property types.`);
+    return;
   }
-  const { types, added } = mergeTypes(existing, schema);
-  const newlyRegistered: string[] = [];
-  for (const name of added) {
-    if (registered?.has(name)) continue;
-    plugin.registerPropertyType(name, types[name]);
-    registered?.add(name);
-    newlyRegistered.push(name);
+  for (const [name, type] of mergeTypes(existing, schema)) {
+    if (registered.has(name)) continue;
+    plugin.registerPropertyType(name, type);
+    registered.add(name);
   }
-  return { status: "registered", added: newlyRegistered };
 }
