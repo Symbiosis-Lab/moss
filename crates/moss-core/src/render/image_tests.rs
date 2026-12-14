@@ -2116,10 +2116,7 @@ fn an_area_writes_the_position_each_frame_keeps_it_at() {
             ImageContext::Hero { plate: false },
             &ImageRenderOptions { display: display.display(), frames: &frames, ..Default::default() },
         );
-        let Some(property) = kind.property() else {
-            assert!(!html.contains("--moss-at-"), "{}: no stylesheet draws it: {html}", r["note"]);
-            continue;
-        };
+        let property = kind.property();
         let at = r["object_position"].as_array().unwrap();
         let want = format!("{property}:{}% {}%", at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
         assert!(html.contains(&want), "{}: wanted {want} in {html}", r["note"]);

@@ -9,7 +9,7 @@
     "`embed_writes`: an editor that sets a picture's position writes `written` for `embed`. Where a row has `src` and `object_position`, the build must give the written picture that address and that crop, and the `alt` text when the row names one.",
     "A mirror of this grammar elsewhere loads this file and requires the same answers.",
     "This file is the gate: when the grammar changes, add or change a vector.",
-    "`frame_views`: a picture of `image` (width, height in px) placed in `frame` (hero_desktop = 1/0.42, hero_phone = the picture's ratio but at most 390/288, listing_card = 4/3, grid_cell = 1, share_image = 1200/630) with `area` [x, y, w, h] in whole percentages kept in view under cover: `object_position` is the [x, y] percentages rounded to two places, `cut` whether the frame cuts the area. A cut is more than 0.1% of the picture outside the window. The position on an axis the frame does not crop is 50."
+    "`frame_views`: a picture of `image` (width, height in px) placed in `frame` (hero_desktop = 1/0.42, hero_phone = the picture's ratio but at most 390/288, listing_card = 4/3, grid_cell = 1) with `area` [x, y, w, h] in whole percentages kept in view under cover: `object_position` is the [x, y] percentages rounded to two places. The position on an axis the frame does not crop is 50."
   ],
   "position_words": [
     {
@@ -613,7 +613,6 @@
         50.0,
         50.0
       ],
-      "cut": true,
       "note": "a portrait in the wide hero: a centred area is cut, the window sits on its middle"
     },
     {
@@ -632,7 +631,6 @@
         50.0,
         0.0
       ],
-      "cut": false,
       "note": "an area near the top keeps the window at the top and is not cut"
     },
     {
@@ -651,7 +649,6 @@
         50.0,
         96.9
       ],
-      "cut": false,
       "note": "an area at the foot keeps the window at the foot"
     },
     {
@@ -670,7 +667,6 @@
         50.0,
         50.0
       ],
-      "cut": true,
       "note": "the whole picture as the area is cut by any frame of another shape"
     },
     {
@@ -689,7 +685,6 @@
         100.0,
         50.0
       ],
-      "cut": false,
       "note": "a wide picture on a phone is cropped to the phone's ratio; the window moves right to the area"
     },
     {
@@ -708,7 +703,6 @@
         50.0,
         50.0
       ],
-      "cut": false,
       "note": "a portrait on a phone is shown whole: nothing to place, nothing cut"
     },
     {
@@ -727,7 +721,6 @@
         0.0,
         50.0
       ],
-      "cut": false,
       "note": "an area at the left edge of a landscape card"
     },
     {
@@ -746,7 +739,6 @@
         50.0,
         0.0
       ],
-      "cut": false,
       "note": "an area near the top of a portrait in the 4:3 card"
     },
     {
@@ -765,7 +757,6 @@
         100.0,
         50.0
       ],
-      "cut": false,
       "note": "an area on the right edge of a landscape thumbnail keeps the right edge"
     },
     {
@@ -784,7 +775,6 @@
         50.0,
         50.0
       ],
-      "cut": true,
       "note": "an area wider than the square thumbnail is cut, the window on its middle"
     },
     {
@@ -803,46 +793,7 @@
         50.0,
         50.0
       ],
-      "cut": false,
       "note": "a square picture in a square thumbnail: nothing to place"
-    },
-    {
-      "frame": "share_image",
-      "image": [
-        750,
-        1000
-      ],
-      "area": [
-        90,
-        90,
-        10,
-        10
-      ],
-      "object_position": [
-        50.0,
-        100.0
-      ],
-      "cut": false,
-      "note": "an area in the bottom right corner of a portrait share image"
-    },
-    {
-      "frame": "share_image",
-      "image": [
-        1200,
-        630
-      ],
-      "area": [
-        10,
-        10,
-        80,
-        80
-      ],
-      "object_position": [
-        50.0,
-        50.0
-      ],
-      "cut": false,
-      "note": "a picture of the share image's own shape is never cut"
     }
   ]
 }

@@ -113,14 +113,14 @@ impl Position {
     }
 
     /// How a frame of `frame_ratio` shows a picture of `image_ratio` at this
-    /// position. A named position or a point is the author's own choice and
-    /// cuts nothing; an area is placed to keep as much of it as the frame allows.
+    /// position. A named position or a point is the author's own choice; an
+    /// area is placed to keep as much of it as the frame allows.
     pub fn in_frame(&self, image_ratio: f64, frame_ratio: f64) -> Framed {
         match self {
             Position::Area(area) => area.for_frame(image_ratio, frame_ratio),
             other => {
                 let (x, y) = other.percentages();
-                Framed { x: f64::from(x), y: f64::from(y), cut: false }
+                Framed { x: f64::from(x), y: f64::from(y) }
             }
         }
     }

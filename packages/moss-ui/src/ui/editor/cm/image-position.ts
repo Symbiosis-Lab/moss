@@ -86,41 +86,6 @@ export function coverRect(imageAspect: number, frameAspect: number, x: number, y
   return { left: (1 - width) * x, top: (1 - height) * y, width, height };
 }
 
-/** The frames the build draws a picture in (moss-core's `FrameKind`). */
-export type FrameKind = 'hero_desktop' | 'hero_phone' | 'listing_card' | 'grid_cell' | 'share_image';
-
-/** A frame's width over height for a picture of `imageRatio`, as the build draws it. */
-export function frameRatio(kind: FrameKind, imageRatio: number): number {
-  switch (kind) {
-    case 'hero_desktop': return 1 / 0.42;
-    case 'hero_phone': return Math.min(imageRatio, 390 / 288);
-    case 'listing_card': return 4 / 3;
-    case 'grid_cell': return 1;
-    case 'share_image': return 1200 / 630;
-  }
-}
-
-const round2 = (v: number) => Math.round(v * 100) / 100;
-
-/**
- * Where a frame of `frameAspect` puts an `object-fit: cover` picture of `imageAspect` to keep
- * `area` in view, as `object-position` percentages, and whether it still cuts the area
- * (moss-core's `Area::for_frame`: the same vectors check both).
- */
-export function areaForFrame(imageAspect: number, frameAspect: number, area: Area): { x: number; y: number; cut: boolean } {
-  const wide = frameAspect > imageAspect;
-  const windowW = wide ? 1 : frameAspect / imageAspect;
-  const windowH = wide ? imageAspect / frameAspect : 1;
-  const [x, y, w, h] = [area.x / 100, area.y / 100, area.w / 100, area.h / 100];
-  const start = (from: number, len: number, win: number) => Math.min(1 - win, Math.max(0, from + len / 2 - win / 2));
-  const left = start(x, w, windowW);
-  const top = start(y, h, windowH);
-  const E = 1e-3;
-  const cut = x < left - E || x + w > left + windowW + E || y < top - E || y + h > top + windowH + E;
-  const at = (v: number, win: number) => (win < 1 ? (v / (1 - win)) * 100 : 50);
-  return { x: round2(at(left, windowW)), y: round2(at(top, windowH)), cut };
-}
-
 // ── Pipe options ─────────────────────────────────────────────────────
 
 interface Token { text: string; position: boolean }

@@ -3,7 +3,7 @@
 //! A picture fills its frame under `object-fit: cover`, so its frame shows a
 //! window of it. An author marks an [`Area`] every frame must keep in view;
 //! [`Area::for_frame`] gives the `object-position` that keeps as much of it as
-//! the frame's shape allows, and whether the frame still cuts it. The build and
+//! the frame's shape allows. The build and
 //! a host's preview share this one computation, both tested against the rows of
 //! `position.vectors.json`.
 
@@ -38,26 +38,21 @@ impl Area {
         let (x, w, y, h) = (part(self.x), part(self.w), part(self.y), part(self.h));
         let start = |from: f64, len: f64, window: f64| (from + len / 2.0 - window / 2.0).clamp(0.0, 1.0 - window);
         let (left, top) = (start(x, w, window_w), start(y, h, window_h));
-        let cut = x < left - CUT_TOLERANCE || x + w > left + window_w + CUT_TOLERANCE || y < top - CUT_TOLERANCE || y + h > top + window_h + CUT_TOLERANCE;
         let position = |at: f64, window: f64| if window < 1.0 { at / (1.0 - window) * 100.0 } else { 50.0 };
-        Framed { x: round2(position(left, window_w)), y: round2(position(top, window_h)), cut }
+        Framed { x: round2(position(left, window_w)), y: round2(position(top, window_h)) }
     }
 }
-
-/// A window this close to the area's edge, as a share of the picture, does not cut it.
-const CUT_TOLERANCE: f64 = 1e-3;
 
 fn round2(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
 
-/// How a frame shows a picture: the `object-position` percentages (rounded to
-/// two places) and whether the frame cuts the area it was asked to keep.
+/// How a frame shows a picture: the `object-position` percentages, rounded to
+/// two places.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Framed {
     pub x: f64,
     pub y: f64,
-    pub cut: bool,
 }
 
 impl Framed {
@@ -83,8 +78,6 @@ pub enum FrameKind {
     ListingCardLead,
     /// A picture in a grid's cell.
     GridCell,
-    /// The picture a link preview shows. No stylesheet draws it.
-    ShareImage,
 }
 
 /// A desktop hero's box is this tall as a share of its width (`--item-hero-ratio`'s fallback).
@@ -104,20 +97,18 @@ impl FrameKind {
             FrameKind::ListingCardNarrow => 3.0 / 4.0,
             FrameKind::ListingCardLead => 3.0 / 2.0,
             FrameKind::GridCell => 1.0,
-            FrameKind::ShareImage => 1200.0 / 630.0,
         }
     }
 
-    /// The custom property the stylesheet rule that draws this frame reads, if one does.
-    pub fn property(self) -> Option<&'static str> {
+    /// The custom property the stylesheet rule that draws this frame reads.
+    pub fn property(self) -> &'static str {
         match self {
-            FrameKind::HeroDesktop => Some("--moss-at-hero"),
-            FrameKind::HeroPhone => Some("--moss-at-hero-phone"),
-            FrameKind::ListingCard => Some("--moss-at-card"),
-            FrameKind::ListingCardNarrow => Some("--moss-at-card-narrow"),
-            FrameKind::ListingCardLead => Some("--moss-at-card-lead"),
-            FrameKind::GridCell => Some("--moss-at-cell"),
-            FrameKind::ShareImage => None,
+            FrameKind::HeroDesktop => "--moss-at-hero",
+            FrameKind::HeroPhone => "--moss-at-hero-phone",
+            FrameKind::ListingCard => "--moss-at-card",
+            FrameKind::ListingCardNarrow => "--moss-at-card-narrow",
+            FrameKind::ListingCardLead => "--moss-at-card-lead",
+            FrameKind::GridCell => "--moss-at-cell",
         }
     }
 }
@@ -127,9 +118,9 @@ impl FrameKind {
 pub fn declarations(frames: &[(FrameKind, Option<f64>)], area: Area, image_ratio: f64) -> Vec<String> {
     frames
         .iter()
-        .filter_map(|(kind, ratio)| {
+        .map(|(kind, ratio)| {
             let at = area.for_frame(image_ratio, ratio.unwrap_or_else(|| kind.ratio(image_ratio)));
-            Some(format!("{}:{}", kind.property()?, at.css()))
+            format!("{}:{}", kind.property(), at.css())
         })
         .collect()
 }

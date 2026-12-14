@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
-  areaForFrame, areaOfPosition, frameRatio, type FrameKind,
+  areaOfPosition,
   coverRect, embedPosition, embedWithPosition, imageAttrOf, imageAttrPosition, imageAttrWithPosition,
   pointOfPosition, positionOfSegments, positionWord, segmentsWithPosition,
 } from '../image-position';
@@ -12,7 +12,6 @@ interface Vectors {
   position_words: { input: string; position: Expected; note: string }[];
   frame_segments: { input: string; fit: string | null; position: Expected; align: string | null; note: string }[];
   embed_writes: { embed: string; word: string; written: string; note: string }[];
-  frame_views: { frame: FrameKind; image: [number, number]; area: [number, number, number, number]; object_position: [number, number]; cut: boolean; note: string }[];
 }
 
 // moss's own answers (crates/moss-core/tests/it/position_vectors.rs checks the parser against this file).
@@ -57,16 +56,7 @@ describe('the grammar agrees with moss position vectors', () => {
   });
 });
 
-describe('the area placement agrees with moss frame vectors', () => {
-  test.each(vectors.frame_views.map((v) => [v.note, v] as const))('%s', (_, v) => {
-    const imageRatio = v.image[0] / v.image[1];
-    const [x, y, w, h] = v.area;
-    const framed = areaForFrame(imageRatio, frameRatio(v.frame, imageRatio), { x, y, w, h });
-    expect(framed.x).toBeCloseTo(v.object_position[0], 9);
-    expect(framed.y).toBeCloseTo(v.object_position[1], 9);
-    expect(framed.cut).toBe(v.cut);
-  });
-
+describe('an area word', () => {
   test('an area word reads as its rectangle, and a malformed one as none', () => {
     for (const r of vectors.position_words) {
       const want = typeof r.position === 'object' && r.position !== null && 'area' in r.position ? r.position.area : null;

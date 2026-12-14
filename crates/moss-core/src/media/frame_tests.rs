@@ -62,25 +62,23 @@ fn every_frame_view_vector_is_what_the_position_answers() {
         let note = &r["note"];
         assert!((framed.x - want[0].as_f64().unwrap()).abs() < 1e-9, "{note}: x was {}", framed.x);
         assert!((framed.y - want[1].as_f64().unwrap()).abs() < 1e-9, "{note}: y was {}", framed.y);
-        assert_eq!(framed.cut, r["cut"].as_bool().unwrap(), "{note}");
     }
 }
 
 #[test]
-fn a_named_position_or_a_point_is_kept_as_written_and_cuts_nothing() {
+fn a_named_position_or_a_point_is_kept_as_written() {
     let framed = Position::Focus(20, 62).in_frame(0.7, 2.4);
-    assert_eq!((framed.x, framed.y, framed.cut), (20.0, 62.0, false));
+    assert_eq!((framed.x, framed.y), (20.0, 62.0));
     assert_eq!(Position::TopRight.in_frame(1.5, 1.0).css(), "100% 0%");
 }
 
 #[test]
 fn each_shape_the_stylesheet_draws_has_its_ratio_and_property() {
     let rows = [
-        (FrameKind::ListingCardNarrow, 3.0 / 4.0, Some("--moss-at-card-narrow")),
-        (FrameKind::ListingCardLead, 3.0 / 2.0, Some("--moss-at-card-lead")),
-        (FrameKind::ListingCard, 4.0 / 3.0, Some("--moss-at-card")),
-        (FrameKind::GridCell, 1.0, Some("--moss-at-cell")),
-        (FrameKind::ShareImage, 1200.0 / 630.0, None),
+        (FrameKind::ListingCardNarrow, 3.0 / 4.0, "--moss-at-card-narrow"),
+        (FrameKind::ListingCardLead, 3.0 / 2.0, "--moss-at-card-lead"),
+        (FrameKind::ListingCard, 4.0 / 3.0, "--moss-at-card"),
+        (FrameKind::GridCell, 1.0, "--moss-at-cell"),
     ];
     for (kind, ratio, property) in rows {
         assert_eq!(kind.ratio(1.5), ratio, "{kind:?}");
@@ -91,8 +89,8 @@ fn each_shape_the_stylesheet_draws_has_its_ratio_and_property() {
 #[test]
 fn a_framing_writes_one_property_per_frame_with_the_shape_the_build_gave() {
     let area = Area { x: 10, y: 5, w: 30, h: 20 };
-    let d = declarations(&[(FrameKind::ListingCard, None), (FrameKind::ListingCardNarrow, None), (FrameKind::ShareImage, None)], area, 1000.0 / 1500.0);
-    assert_eq!(d.len(), 2, "the share image has no stylesheet rule: {d:?}");
+    let d = declarations(&[(FrameKind::ListingCard, None), (FrameKind::ListingCardNarrow, None)], area, 1000.0 / 1500.0);
+    assert_eq!(d.len(), 2, "{d:?}");
     assert!(d[0].starts_with("--moss-at-card:") && d[1].starts_with("--moss-at-card-narrow:"), "{d:?}");
     assert_ne!(declarations(&[(FrameKind::HeroDesktop, Some(1.0))], area, 1.5), declarations(&[(FrameKind::HeroDesktop, None)], area, 1.5));
 }
