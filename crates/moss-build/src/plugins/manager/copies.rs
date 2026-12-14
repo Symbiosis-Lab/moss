@@ -140,6 +140,21 @@ impl PluginManager {
         self.skip_copy(channel, seen);
     }
 
+    /// The copies begun so far: see [`page_done`](Self::page_done).
+    pub fn copy_mark(&self) -> u64 {
+        self.host.state.hooks.copies.mark()
+    }
+
+    /// `channel`'s copies begun after `mark` finished and left nothing in their page for the person.
+    pub fn page_done(&self, channel: &str, mark: u64) {
+        self.host.state.hooks.copies.pages_left(&self.holder(channel), mark);
+    }
+
+    /// Until no page of this folder's send is in the panel.
+    pub async fn panel_free(&self) {
+        self.host.state.hooks.copies.panel_free(&self.project_path).await;
+    }
+
     /// Open no more editors in this folder's send.
     pub fn stop_send(&self) {
         self.host.state.hooks.copies.stop(&self.project_path);

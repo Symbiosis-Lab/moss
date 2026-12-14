@@ -607,24 +607,22 @@ impl Run<'_> {
             let icon = self.icon.as_deref();
             log::info!(target: "copy", "{} page from {}", listed_name(&record.channel), page.from);
             let published = &page.published;
+            let (uid, mark) = (record.uid.clone(), manager.copy_mark());
             let mut step = send_one(folder, manager, &records, record, channel, published, &shape, op, still_draft, opts, icon).await;
             // Again comes only from an Update, and a HandedOff Update only under the
             // per-post retry: one copy the author pressed for, on a page that already
             // answered, so the new-copy cap and the page check do not apply.
             if let Step::Again(fresh) = step {
+                manager.page_done(&channel_id, mark);
                 step = send_one(folder, manager, &records, fresh, channel, published, &shape, Op::Publish, None, opts, icon).await;
             }
-            if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
+            // A draft left in the editor keeps it: the next editor opens once the person is done there.
+            if records.get(&uid, &channel_id).is_none_or(|r| r.state != State::HandedOff) { manager.page_done(&channel_id, mark) }
+            can_update &= !matches!(step, Step::NoUpdate(_));
+            if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = step {
                 log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), outcome_summary(&s.outcome));
+                push(s);
             }
-            match step {
-                Step::Done(s) => s.map(&push),
-                Step::NoUpdate(s) => {
-                    can_update = false;
-                    s.map(&push)
-                }
-                Step::Again(_) => None,
-            };
         }
     }
 }
@@ -706,6 +704,8 @@ async fn send_one(
         record.form = Some(copy.form);
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
+    // Before the copy begins, so a skip of the page it waits on does not reach it.
+    if job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form)) { manager.panel_free().await }
     (opts.emit)(&sent(&record, Outcome::Sending));
     // The record keeps the post the network was last given, not one that never reached it.
     let kept = || Some(Box::new(published.clone()));
