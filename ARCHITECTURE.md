@@ -1,8 +1,8 @@
 # Moss architecture
 
-A folder of Markdown files is a site. The desktop app, CLI and local server share one engine. Keep simple sites portable and let authors extend them with HTML, CSS, JavaScript and plugins.
+A folder of Markdown files is a site. The desktop app, CLI and local server share one engine. Keep CommonMark, YAML frontmatter, wikilinks and Pandoc-style fenced divs and attributes readable in Obsidian, on GitHub and in a plain editor.
 
-Real sites are the test. Each site built with moss is checked against both goals: which simple parts needed anything moss-specific, and which parts of the design moss could not ship.
+Authors can extend a site with HTML, CSS, JavaScript and plugins. If a site needs a workaround or ships less than its hand-built version, fix moss. Keep each rule to one sentence and combine existing concepts before adding one.
 
 ## Independent developers
 
@@ -87,7 +87,7 @@ flowchart TD
 <details>
 <summary>Why a lit button can stay out of a send</summary>
 
-[Page choices](crates/moss-build/src/syndication/choose.rs) take precedence over inherited choices. The [desktop](apps/desktop/app/workflows/publication/publication-manager.ts) can keep an open draft lit without selecting it again.
+[`Asked::new`](crates/moss-build/src/syndication.rs) gives page choices precedence over inherited choices. The [desktop](apps/desktop/app/workflows/publication/publication-manager.ts) can keep an open draft lit without selecting it again. To see which targets an earlier press sent, inspect its request. The current button state cannot tell you.
 
 ```mermaid
 flowchart TD
@@ -195,7 +195,9 @@ sequenceDiagram
 
 ## Dependency direction
 
-Hosts supply services through [HostPorts](crates/moss-build/src/build/ports.rs). Rendering libraries for math and maps stay in the engine behind `RenderHooks`.
+Keep `moss-core`, `moss-build` and `moss-cli` independent of the desktop app and `moss-server`. They must never depend on either host, reference its paths or assume it exists.
+
+Hosts supply services through [HostPorts](crates/moss-build/src/build/ports/host.rs). For math and diagrams, [the build pipeline](crates/moss-build/src/build/markdown/pipeline.rs) implements [`RenderHooks`](crates/moss-core/src/ast/hooks.rs) from `moss-core`.
 
 <details>
 <summary>Crate dependencies</summary>
@@ -262,20 +264,20 @@ Run `node scripts/gen-architecture-diagrams.mjs --check` to verify the graph and
 
 ## Where new code goes
 
-Extend the module that owns the behavior. Derive public content through `SourcePolicy::public_source` and cover new outputs in `members_public_test` so private text stays private.
+Extend the module that owns the behavior. Move code only when another change already needs to touch it. Derive public content through `SourcePolicy::public_source` and cover new outputs in `members_public_test` so private text stays private.
 
 ### Before adding an abstraction
 
-Which callers need it today? What would it cost to remove? What test would show the design is wrong?
+Do at least two real callers need it today? What would it cost to remove? What test would show the design is wrong?
 
 ## Size rules
 
-Count production code only. [The ratchet](scripts/ratchet.mjs) requires a ceiling above 800 lines per file or 200 per function. Above 1,000 or 500 respectively, explain how to reduce it. Raising a ceiling requires a reason.
+The [ratchet script header](scripts/ratchet.mjs) defines the exact rules. Set a ceiling above 800 production lines per file or 200 per function. Explain every increase. Record a disposition in `oversized{}` for files over 1,000 lines, functions over 500 lines and directories with 30 or more direct children. Any `waits_on` must name a repository-relative path.
 
 <details>
 <summary>Other checks</summary>
 
-- Keep data tables free of application logic. The ratchet checks function and branch density.
+- Use `data_tables{}` to exempt vocabulary files from the file limit. The ratchet checks function and branch density.
 - Justify new production dependencies and use shared UI tokens for corners and shadows.
 - Avoid byte offsets that can split a UTF-8 character. Check existing slices with `node scripts/ratchet.mjs slices`.
 - Check generated pages with `cargo test -p moss-build --test snapshot_tests`.
