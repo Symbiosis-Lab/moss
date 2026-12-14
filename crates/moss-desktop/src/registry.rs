@@ -180,7 +180,6 @@ macro_rules! command_list {
             domain::commands::suggest_domains_extended,
             domain::commands::initiate_domain_purchase,
             domain::commands::complete_domain_purchase,
-            domain::commands::configure_domain_dns,
             domain::commands::get_stored_payment_method,
             domain::commands::charge_saved_for_domain,
             domain::commands::get_payment_method_billing,

@@ -44,14 +44,15 @@
 //! The polling loop checks `state.project_path()` each iteration. If the user
 //! switches to a different project, polling stops gracefully.
 
-use crate::domain::config::{get_domain_config, save_domain_config};
-use crate::domain::dns::{dns_records_match, generate_dns_records};
-use crate::domain::seta::client::MossSetaClient;
+use crate::domain::config::get_domain_config;
+use crate::domain::seta::client::{MossSetaClient, SetaError};
 use crate::domain::progress::{to_job_state, DomainPhase};
-use crate::domain::types::DomainReadyResult;
+use crate::domain::types::{DomainDeploymentConfig, DomainReadyResult};
+use crate::plugins::types::DnsTarget;
 use crate::identity::Identity;
 use crate::state::AppState;
 use crate::tasks::{TaskHandle, TaskKind, TaskRegistry, TaskScope, TaskTone, Verb, WindowId};
+use std::future::Future;
 use std::sync::Arc;
 use tauri::Manager;
 
@@ -300,15 +301,11 @@ async fn fast_path_for(
     (evidence, decide_fast_path(config.dns_configured, evidence, trigger))
 }
 
-/// Whether a Deploy that has just configured `domain` should poll for it to
-/// come up: always right after DNS was written, else unless it is already live.
-async fn poll_needed(
-    dns_was_configured: bool,
-    host: HostKind,
-    client: Option<&MossSetaClient>,
-    domain: &str,
-) -> bool {
-    dns_was_configured
+/// Whether a Deploy that has just told the host about `domain` should poll for
+/// it. Another host always polls: its first answer is when its records are
+/// read. moss hosting polls unless seta already has the domain attached.
+async fn poll_needed(host: HostKind, client: Option<&MossSetaClient>, domain: &str) -> bool {
+    host == HostKind::Plugin
         || evidence_for(host, client, domain, DomainCheckTrigger::Deploy).await != Evidence::Confirmed
 }
 
@@ -498,9 +495,51 @@ async fn run_orchestrator(
             h
         });
 
-    // Step 2: Load identity eagerly — calls ensure_signing_key to load key from file
-    let identity = match load_identity_eager(app, folder_path) {
-        Ok(id) => id,
+    let step = connect_to_host(
+        folder_path,
+        &domain,
+        &config,
+        |phase| {
+            if let Some(ref j) = domain_job {
+                j.set_state(to_job_state(&phase));
+            }
+        },
+        || {
+            let identity = load_identity_eager(app, folder_path)?;
+            // The CAPTURED folder_path, not the live active folder: a folder
+            // switch during the poll must not redirect this run's server.
+            let env = crate::domain::config::resolve_environment(folder_path);
+            Ok(MossSetaClient::for_environment(&identity, &env))
+        },
+        call_configure_domain_hook(app, folder_path, &domain, &config),
+    )
+    .await;
+
+    // The Job row is the one place a failure shows: no toast beside it. A
+    // refused link ends this call; the next Deploy runs the same path again.
+    let seta = match step {
+        Ok(HostStep::Connected { seta }) => seta,
+        Ok(HostStep::NeedsEmailVerification) => {
+            return Ok(DomainReadyResult::NeedsEmailVerification { domain });
+        }
+        Ok(HostStep::OwnedByAnotherSite(msg)) => {
+            if let Some(j) = domain_job.take() {
+                j.failed(
+                    format!("Could not configure {} on the server: {}", domain, msg),
+                    false, // only the person can resolve it → Blocking (red)
+                );
+            }
+            return Ok(DomainReadyResult::DnsConfigured { domain });
+        }
+        Ok(HostStep::NotLinked) => {
+            if let Some(j) = domain_job.take() {
+                j.failed(
+                    crate::infra::app_advisory::t("domain_config_incomplete"),
+                    true, // the next publish tries again → NeedsAction (amber)
+                );
+            }
+            return Ok(DomainReadyResult::DnsConfigured { domain });
+        }
         Err(e) => {
             log::debug!(target: "dns", "Cannot load identity for domain orchestrator: {}", e);
             if let Some(j) = domain_job.take() {
@@ -510,176 +549,15 @@ async fn run_orchestrator(
         }
     };
 
-    // Resolve env from the CAPTURED folder_path (not the live active folder):
-    // a folder switch during the ~2-min DNS poll must not redirect this orchestrator's backend.
-    let env = crate::domain::config::resolve_environment(folder_path);
-    let client = MossSetaClient::for_environment(&identity, &env);
-
-    // Step 3: Query live DNS zone via OpenSRS
-    let zone = match client.get_dns_zone(&domain).await {
-        Ok(z) => z,
-        Err(crate::domain::seta::client::SetaError::Api { status: 403, .. }) => {
-            log::info!(target: "dns", "Email verification required for DNS operations on {}", domain);
-            // The 403 becomes the Awaiting interrupt — a typed
-            // Action::InApp{SignIn} ("Open Settings"), not just a toast. The Job
-            // stays Awaiting (non-terminal). The toast is removed; the
-            // persistent Job row is the home for this advisory.
-            if let Some(ref j) = domain_job {
-                j.set_state(to_job_state(&DomainPhase::NeedsEmailVerification {
-                    domain: domain.clone(),
-                }));
-            }
-            return Ok(DomainReadyResult::NeedsEmailVerification { domain });
-        }
-        Err(e) => {
-            log::warn!(target: "dns", "Failed to query DNS zone for {}: {}", domain, e);
-            // Can't determine state — try to configure anyway (self-healing)
-            crate::domain::seta::dns::DnsZoneResponse {
-                domain: domain.clone(),
-                records: vec![],
-            }
-        }
-    };
-
-    // Step 4: Generate expected records and compare against live zone
-    let deploy_method = config.deploy_method.as_deref().unwrap_or("");
-    let expected = generate_dns_records(&domain, &dns_target, deploy_method);
-
-    if expected.is_empty() {
-        if let Some(j) = domain_job.take() {
-            j.set_state(to_job_state(&DomainPhase::Dismissed {
-                domain: domain.clone(),
-            }));
-        }
-        return Ok(DomainReadyResult::NeedsDeployment { domain });
-    }
-
-    // For moss hosting the seta server is the sole DNS writer — it reconciles the
-    // OpenSRS zone server-side when the domain is linked below (POST /:domain/dns
-    // is a server-side no-op). Skip the redundant client-side write for moss; only
-    // plugin-based deployers (GitHub Pages, etc.) still configure DNS from here.
-    // The zone read above is kept (it surfaces the email-verification 403).
-    let dns_was_configured = if host == HostKind::Plugin && !dns_records_match(&zone, &expected) {
-        // Records differ — configure via OpenSRS (non-moss deployers only)
-        if let Some(ref j) = domain_job {
-            j.set_state(to_job_state(&DomainPhase::ConfiguringDns {
-                domain: domain.clone(),
-            }));
-        }
-
-        log::info!(
-            target: "dns",
-            "DNS records for {} need updating ({} expected records)",
-            domain, expected.len()
-        );
-
-        match client.configure_dns(&domain, &expected).await {
-            Ok(_) => {
-                log::info!(target: "dns", "DNS records configured for {}", domain);
-                true
-            }
-            Err(e) => {
-                let error = format!("{}", e);
-                log::error!(target: "dns", "DNS configuration failed for {}: {}", domain, error);
-                // No toast: the persistent Job row (failed)
-                // is the home for this failure signal.
-                if let Some(j) = domain_job.take() {
-                    j.failed(error.clone(), true);
-                }
-                return Ok(DomainReadyResult::DnsConfigFailed { domain, error });
-            }
-        }
-    } else {
-        // Either records already matched (non-moss, idempotent) OR the deployer
-        // is moss and the client intentionally skips the write (server-owned zone).
-        false
-    };
-
-    // Record the fresh DNS verdict if it was just configured or wasn't marked
-    // yet. Moss hosting records it after the link succeeds (`link_moss_domain`).
-    if host == HostKind::Plugin && (dns_was_configured || !config.dns_configured) {
-        if let Err(e) = super::config::record_dns_verified(folder_path) {
-            log::warn!(target: "dns", "Failed to save domain observation: {}", e);
-        }
-    }
-
-    // Step 5: Platform-specific configuration
-    if let Some(ref j) = domain_job {
-        j.set_state(to_job_state(&DomainPhase::ConfiguringPlatform {
-            domain: domain.clone(),
-        }));
-    }
-
-    let link_outcome = if host == HostKind::Moss {
-        if let Some(ref site_id) = config.site_id {
-            link_moss_domain(&client, folder_path, site_id, &domain).await
-        } else {
-            log::warn!(target: "dns", "Cannot link domain {}: site_id not set (deploy first)", domain);
-            LinkOutcome::Ok // No site_id yet — soft skip, not an error; no verdict is recorded
-        }
-    } else {
-        // For plugin-based deploys (GitHub Pages, etc.), call the plugin hook.
-        // Hook failure is logged but does NOT immediately fail the Job row.
-        // Polling continues via `poll_and_notify` below; the Job terminates via
-        // poll success (DNS verified) or poll timeout (Job::failed). No ShowToast
-        // is emitted — the Job row is the persistent surface.
-        if let Some(error_msg) = call_configure_domain_hook(app, folder_path, &domain, &config).await {
-            log::warn!(target: "dns", "configure_domain hook failed for {}: {}", domain, error_msg);
-        }
-        LinkOutcome::Ok
-    };
-
-    // Handle link outcome: 409 conflict = real error (red Job row);
-    // transient = soft NeedsAction state. Both are terminal for this call —
-    // the domain has no good verdict yet, so the NEXT Deploy-triggered call
-    // simply runs this same path again; there is no backoff to manage
-    // (see `DomainOrchestratorGuard`'s doc).
-    // No toast: the persistent Job row is home.
-    match link_outcome {
-        LinkOutcome::CrossSiteConflict(msg) => {
-            // 409: domain belongs to another site — real user-action required.
-            // `recoverable=false` keeps the Job at Blocking (red) severity, in
-            // contrast to a transient failure's `recoverable=true`
-            // (NeedsAction / amber).
-            if let Some(j) = domain_job.take() {
-                j.failed(
-                    format!("Could not configure {} on the server: {}", domain, msg),
-                    false, // NOT recoverable without user action → Blocking (red)
-                );
-            }
-            return Ok(DomainReadyResult::DnsConfigured { domain });
-        }
-        LinkOutcome::Transient(_err) => {
-            // Soft/transient: emit NeedsAction (amber/informational, not red)
-            // so the user can see it in Settings without a blocking row.
-            if let Some(j) = domain_job.take() {
-                j.failed(
-                    crate::infra::app_advisory::t("domain_config_incomplete"),
-                    true, // recoverable → NeedsAction severity → no blocking toast
-                );
-            }
-            return Ok(DomainReadyResult::DnsConfigured { domain });
-        }
-        LinkOutcome::Ok => {}
-    }
-
-    // Step 6: Poll only if needed
-    // If DNS was just configured, always poll (propagation takes time).
-    // Otherwise check once — the domain may already be live — which avoids a
-    // progress bar and success toast on every publish of a connected domain.
-    // The check is the host's own witness: seta for moss hosting (a probe would
-    // pass on the holding page of a name not yet attached), HTTP otherwise.
-    let seta = (host == HostKind::Moss).then(|| client.clone());
-    let should_poll = poll_needed(dns_was_configured, host, seta.as_ref(), &domain).await;
-
-    if should_poll {
+    // Another host's records are read by the check at the end of its poll.
+    let verify = (host == HostKind::Plugin).then_some(dns_target);
+    if poll_needed(host, seta.as_ref(), &domain).await {
         let app_poll = app.clone();
         let domain_poll = domain.clone();
         let folder_poll = folder_path.to_string();
         // Move the Domain Job into the detached poll — it owns the job's
         // remaining lifetime (Verifying -> Done/Failed). `TaskHandle` is `Send`.
         let job_poll = domain_job.take();
-        let seta_poll = seta.clone();
         let scope = app
             .try_state::<std::sync::Arc<crate::system::detached_registry::DetachedRegistry>>()
             .map(|s| crate::system::detached_registry::DetachedScope::new(
@@ -690,22 +568,78 @@ async fn run_orchestrator(
             ));
         tauri::async_runtime::spawn(async move {
             let _scope = scope; // move scope into future; Drop deregisters on any exit (incl. panic abort)
-            poll_and_notify(&app_poll, &domain_poll, &folder_poll, seta_poll, job_poll).await;
+            poll_and_notify(&app_poll, &domain_poll, &folder_poll, seta, job_poll, verify).await;
         });
     }
 
-    // If the Job is still held here, polling was skipped because the domain is
-    // already live (quick_probe_live) -> terminate as the "Connected" receipt.
+    // A Job still held here skipped the poll because seta already has the
+    // domain attached: it ends as the "Connected" receipt.
     if let Some(mut j) = domain_job.take() {
         j.done_with(Verb::core(Verb::CONNECTED), None, None, vec![]);
     }
 
-    // Return immediately: DNS is configured, polling continues in background
-    if dns_was_configured {
-        Ok(DomainReadyResult::DnsConfigured { domain })
-    } else {
-        Ok(DomainReadyResult::Ready { domain })
+    Ok(DomainReadyResult::Ready { domain })
+}
+
+/// How far [`connect_to_host`] came.
+enum HostStep {
+    /// The host was told. `seta` is the client a moss host's poll asks.
+    Connected { seta: Option<MossSetaClient> },
+    NeedsEmailVerification,
+    /// 409: the domain belongs to another site.
+    OwnedByAnotherSite(String),
+    /// The server didn't take the link this time.
+    NotLinked,
+}
+
+/// Tell the host that serves the site about its domain: another host through
+/// its own `configure_domain` hook only, moss hosting by linking the domain to
+/// the site.
+///
+/// Takes the client and the hook as arguments so a test can run it without a
+/// Tauri app: `sign_in` runs only when moss is asked, and `hook` only when it
+/// is awaited.
+async fn connect_to_host(
+    folder_path: &str,
+    domain: &str,
+    config: &DomainDeploymentConfig,
+    report: impl Fn(DomainPhase),
+    sign_in: impl FnOnce() -> Result<MossSetaClient, String>,
+    hook: impl Future<Output = Option<String>>,
+) -> Result<HostStep, String> {
+    if HostKind::of(config) == HostKind::Plugin {
+        report(DomainPhase::ConfiguringPlatform { domain: domain.to_string() });
+        // Logged and not fatal: the poll that follows decides how the Job ends.
+        if let Some(error_msg) = hook.await {
+            log::warn!(target: "dns", "configure_domain hook failed for {}: {}", domain, error_msg);
+        }
+        return Ok(HostStep::Connected { seta: None });
     }
+
+    let client = sign_in()?;
+    // The server writes the zone when the domain is linked below. It is read
+    // here only for its 403, which says the email isn't verified.
+    match client.get_dns_zone(domain).await {
+        Err(SetaError::Api { status: 403, .. }) => {
+            log::info!(target: "dns", "Email verification required for DNS operations on {}", domain);
+            report(DomainPhase::NeedsEmailVerification { domain: domain.to_string() });
+            return Ok(HostStep::NeedsEmailVerification);
+        }
+        Err(e) => log::warn!(target: "dns", "Failed to query DNS zone for {}: {}", domain, e),
+        Ok(_) => {}
+    }
+
+    report(DomainPhase::ConfiguringPlatform { domain: domain.to_string() });
+    let Some(ref site_id) = config.site_id else {
+        // No site yet: a soft skip, and no verdict is recorded.
+        log::warn!(target: "dns", "Cannot link domain {}: site_id not set (deploy first)", domain);
+        return Ok(HostStep::Connected { seta: Some(client) });
+    };
+    Ok(match link_moss_domain(&client, folder_path, site_id, domain).await {
+        LinkOutcome::Ok => HostStep::Connected { seta: Some(client) },
+        LinkOutcome::CrossSiteConflict(msg) => HostStep::OwnedByAnotherSite(msg),
+        LinkOutcome::Transient(_) => HostStep::NotLinked,
+    })
 }
 
 /// Detached polling task: drive the domain job to its terminal state and emit
@@ -718,12 +652,16 @@ async fn run_orchestrator(
 /// Failure toasts are gone; the persistent Job `failed` row is the
 /// correct home for poll-timeout / hook-fail signals. The `is live!` success ack
 /// is kept as a persistent shelf record (design home: durable positive result).
+///
+/// `verify` is the records of another host. A page that answers is no proof
+/// that the DNS points there, so the check that reads the DNS writes the verdict.
 async fn poll_and_notify(
     app: &tauri::AppHandle,
     domain: &str,
     folder_path: &str,
     seta: Option<MossSetaClient>,
     mut job: Option<TaskHandle>,
+    verify: Option<DnsTarget>,
 ) {
     // The per-attempt `Verifying` fraction is driven on the Domain Job inside
     // `poll_domain_until_live` (borrowing the handle); the terminal transition
@@ -759,14 +697,24 @@ async fn poll_and_notify(
                     .persistent(),
             ),
         );
+        if let Some(dns_target) = verify {
+            crate::domain::connect::contradiction::spawn_quiet_verification(
+                app,
+                folder_path,
+                domain.to_string(),
+                dns_target,
+            );
+        }
     } else {
         // Polling timed out — terminal Failed (recoverable; the site may still
         // come up). The Job row is the persistent home; no ShowToast.
         if let Some(ref j) = job {
-            j.failed(
-                format!("DNS configured for {}. Site may take a few minutes to become available.", domain),
-                true,
-            );
+            let message = if verify.is_some() {
+                crate::infra::app_advisory::t("domain_config_incomplete")
+            } else {
+                format!("DNS configured for {}. Site may take a few minutes to become available.", domain)
+            };
+            j.failed(message, true);
         }
     }
 }
@@ -1214,14 +1162,13 @@ mod tests {
         let mut parked = mockito::Server::new_async().await;
         seta_status(&mut parked, "null").await;
         let client = seta_client(&parked);
-        assert!(poll_needed(false, HostKind::Moss, Some(&client), "example.com").await);
+        assert!(poll_needed(HostKind::Moss, Some(&client), "example.com").await);
 
-        // Control: attached, nothing to wait for; and DNS just written always polls.
+        // Control: attached, nothing to wait for.
         let mut attached = mockito::Server::new_async().await;
         seta_status(&mut attached, "1700000000.0").await;
         let client = seta_client(&attached);
-        assert!(!poll_needed(false, HostKind::Moss, Some(&client), "example.com").await);
-        assert!(poll_needed(true, HostKind::Moss, Some(&client), "example.com").await);
+        assert!(!poll_needed(HostKind::Moss, Some(&client), "example.com").await);
     }
 
     /// A probe's verdict (the panel's, the quiet check's, a DNS write) is not
@@ -1380,5 +1327,41 @@ mod tests {
         assert!(result.registered && !result.attached);
         refused.assert_async().await;
         retried.assert_async().await;
+    }
+
+    /// The case on the card: a folder GitHub publishes, with a name that wasn't
+    /// bought through moss. The server knows nothing of it and has no part in it.
+    #[tokio::test]
+    async fn a_publish_to_another_host_calls_its_hook_and_never_asks_moss() {
+        let mut server = mockito::Server::new_async().await;
+        let read = server.mock("GET", mockito::Matcher::Any).with_status(404).expect(0).create_async().await;
+        let written = server.mock("POST", mockito::Matcher::Any).with_status(404).expect(0).create_async().await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        std::fs::create_dir_all(dir.path().join(".moss")).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[hooks]\ndeploy = \"github\"\n").unwrap();
+        moss_build::seta::connect::record_domain(path, "blog.example.com").unwrap();
+        let config = get_domain_config(path).unwrap();
+        assert_eq!(config.deploy_method.as_deref(), Some("github"));
+        let hook_calls = std::sync::atomic::AtomicUsize::new(0);
+
+        let step = connect_to_host(
+            path,
+            "blog.example.com",
+            &config,
+            |_| {},
+            || Ok(seta_client(&server)),
+            async {
+                hook_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                None
+            },
+        )
+        .await;
+
+        assert!(matches!(step, Ok(HostStep::Connected { seta: None })), "moss was asked");
+        assert_eq!(hook_calls.load(std::sync::atomic::Ordering::SeqCst), 1, "the host was never told");
+        read.assert_async().await;
+        written.assert_async().await;
+        assert!(!get_domain_config(path).unwrap().dns_configured, "nobody read the DNS");
     }
 }

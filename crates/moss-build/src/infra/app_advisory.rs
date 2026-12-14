@@ -179,7 +179,6 @@ advisory_strings! {
     rendered_pages            => { en: "Rendered {n} pages",                               zh_hans: "已生成 {n} 个页面",                                  zh_hant: "已產生 {n} 個頁面", de: "{n} Seiten erstellt" },
     // ── Domain DNS connect phases (orchestrator → Job model) ─────────────────
     dns_checking              => { en: "Checking DNS for {domain}…",                       zh_hans: "正在为 {domain} 检查 DNS……",                       zh_hant: "正在為 {domain} 檢查 DNS……", de: "DNS für {domain} wird geprüft …" },
-    dns_configuring           => { en: "Configuring DNS records…",                         zh_hans: "正在配置 DNS 记录……",                              zh_hant: "正在設定 DNS 記錄……", de: "DNS-Einträge werden eingerichtet …" },
     platform_setup            => { en: "Setting up platform…",                             zh_hans: "正在设置平台……",                                   zh_hant: "正在設定平台……", de: "Plattform wird eingerichtet …" },
     dns_waiting               => { en: "Waiting for {domain}… ({attempt}/{total})",        zh_hans: "正在等待 {domain}……（{attempt}/{total}）",          zh_hant: "正在等待 {domain}……（{attempt}/{total}）", de: "Warten auf {domain} … ({attempt}/{total})" },
     domain_connect_failed     => { en: "Couldn't connect {domain} — verify your email in Settings", zh_hans: "无法连接 {domain} —— 请在设置中验证你的邮箱", zh_hant: "無法連線 {domain} —— 請在設定中驗證你的信箱", de: "{domain} konnte nicht verbunden werden — bestätige deine E-Mail-Adresse in den Einstellungen" },

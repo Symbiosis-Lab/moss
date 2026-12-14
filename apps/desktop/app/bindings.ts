@@ -1586,20 +1586,6 @@ async completeDomainPurchase(paymentId: string, domain: string, registrant: Regi
 }
 },
 /**
- * Configure DNS for a domain
- * 
- * Sets up DNS records to point domain to the deployment target.
- * DNS configuration will be handled by the backend in production.
- */
-async configureDomainDns(domain: string, records: DnsRecord[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("configure_domain_dns", { domain, records }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Get stored payment method
  * 
  * Returns the user's saved payment method if any.

@@ -1,12 +1,11 @@
 //! Domain Integration Tests
 //!
-//! Combines domain config persistence, DNS generation, seta HTTP client (mocked),
+//! Combines domain config persistence, seta HTTP client (mocked),
 //! and live seta integration tests.
 //!
 //! ## Test categories
 //!
 //! - `config_tests` - Domain configuration persistence (save/load/overwrite)
-//! - `dns_generation_tests` - DNS record generation from plugin DnsTarget
 //! - `seta_client` - Mocked HTTP tests for MossSetaClient (uses mockito)
 //! - `seta_integration` - Live tests against a real hosting-service instance (env-gated)
 //!
@@ -21,7 +20,6 @@
 //! ```
 
 use moss::domain::config::{get_domain_config, save_domain_config};
-use moss::domain::dns::generate_dns_records;
 use moss::domain::seta::client::MossSetaClient;
 use moss::domain::types::{DomainDeploymentConfig, HostingEnvironment, RegistrantContact};
 use moss::identity::Identity;
@@ -190,7 +188,6 @@ mod config_tests {
     #[test]
     fn test_full_push_site_to_orchestrator_config_roundtrip() {
         use moss::domain::config::{record_publish, set_domain_in_config, PublishOutcome};
-        use moss::domain::dns::generate_dns_records;
 
         let temp_dir = tempdir().expect("Should create temp dir");
         let path = temp_dir.path().to_string_lossy().to_string();
@@ -238,14 +235,10 @@ mod config_tests {
         assert!(config.dns_target.is_some());
         assert!(!config.dns_configured);
 
-        // Step 4: Orchestrator generates DNS records from target
-        let target = config.dns_target.unwrap();
-        let records = generate_dns_records("example.com", &target, "moss");
+        let records = config.dns_target.unwrap().records;
         assert_eq!(records.len(), 2);
-        assert_eq!(records[0].record_type, "A");
-        assert_eq!(records[0].value, "45.76.13.224");
-        assert_eq!(records[1].record_type, "A");
-        assert_eq!(records[1].name, "www");
+        assert_eq!((records[0].record_type.as_str(), records[0].value.as_str()), ("A", "45.76.13.224"));
+        assert_eq!((records[1].record_type.as_str(), records[1].name.as_str()), ("A", "www"));
     }
 
     /// The switch round-trip the state-ownership fix exists for: publish to A
@@ -356,183 +349,6 @@ mod config_tests {
         assert!(set.classified, "the round trip must not degrade the change set");
         assert_eq!(set.added, 1);
         assert_eq!((set.edited, set.deleted, set.restyled), (0, 0, 0));
-    }
-}
-
-// ============================================================================
-// DNS Record Generation Tests
-// ============================================================================
-
-mod dns_generation_tests {
-    use super::*;
-
-    #[test]
-    fn test_generate_cname_records() {
-        // New approach: plugins provide records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "@".to_string(),
-                    value: "site.netlify.app".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "site.netlify.app".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "netlify");
-
-        assert_eq!(records.len(), 2);
-
-        // Both should be CNAME records
-        for record in &records {
-            assert_eq!(record.record_type, "CNAME");
-            assert_eq!(record.value, "site.netlify.app");
-            assert_eq!(record.ttl, Some(3600)); // Default TTL applied
-        }
-
-        // One for apex (@), one for www
-        let names: Vec<&str> = records.iter().map(|r| r.name.as_str()).collect();
-        assert!(names.contains(&"@"));
-        assert!(names.contains(&"www"));
-    }
-
-    #[test]
-    fn test_generate_a_records() {
-        // Plugins provide A records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "1.2.3.4".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "5.6.7.8".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "example.com.".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "vps");
-
-        // Should have 2 A records + 1 CNAME for www
-        assert_eq!(records.len(), 3);
-
-        let a_records: Vec<_> = records.iter().filter(|r| r.record_type == "A").collect();
-        assert_eq!(a_records.len(), 2);
-
-        let cname_records: Vec<_> = records.iter().filter(|r| r.record_type == "CNAME").collect();
-        assert_eq!(cname_records.len(), 1);
-        assert_eq!(cname_records[0].name, "www");
-    }
-
-    #[test]
-    fn test_generate_github_pages_records() {
-        // GitHub Pages plugin provides all records directly
-        let target = DnsTarget {
-            records: vec![
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.108.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.109.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.110.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "A".to_string(),
-                    name: "@".to_string(),
-                    value: "185.199.111.153".to_string(),
-                    ttl: None,
-                },
-                PluginDnsRecord {
-                    record_type: "CNAME".to_string(),
-                    name: "www".to_string(),
-                    value: "user.github.io".to_string(),
-                    ttl: None,
-                },
-            ],
-        };
-
-        let records = generate_dns_records("example.com", &target, "github-pages");
-
-        // Should have 4 A records + 1 CNAME for www
-        assert_eq!(records.len(), 5);
-
-        let a_records: Vec<_> = records.iter().filter(|r| r.record_type == "A").collect();
-        assert_eq!(a_records.len(), 4);
-
-        // All A records should point to apex
-        for record in &a_records {
-            assert_eq!(record.name, "@");
-        }
-
-        let cname_records: Vec<_> = records.iter().filter(|r| r.record_type == "CNAME").collect();
-        assert_eq!(cname_records.len(), 1);
-        assert_eq!(cname_records[0].name, "www");
-        assert_eq!(cname_records[0].value, "user.github.io");
-    }
-
-    #[test]
-    fn test_record_ttl_default_applied() {
-        // Records without TTL get default 3600
-        let target = DnsTarget {
-            records: vec![PluginDnsRecord {
-                record_type: "CNAME".to_string(),
-                name: "@".to_string(),
-                value: "example.com".to_string(),
-                ttl: None,
-            }],
-        };
-
-        let records = generate_dns_records("test.com", &target, "test");
-
-        for record in records {
-            assert_eq!(record.ttl, Some(3600), "TTL should be 1 hour (3600 seconds)");
-        }
-    }
-
-    #[test]
-    fn test_record_ttl_custom_preserved() {
-        // Records with custom TTL keep their value
-        let target = DnsTarget {
-            records: vec![PluginDnsRecord {
-                record_type: "A".to_string(),
-                name: "@".to_string(),
-                value: "1.2.3.4".to_string(),
-                ttl: Some(7200),
-            }],
-        };
-
-        let records = generate_dns_records("test.com", &target, "test");
-
-        assert_eq!(records[0].ttl, Some(7200), "Custom TTL should be preserved");
     }
 }
 

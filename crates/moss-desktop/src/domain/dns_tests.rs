@@ -1,31 +1,6 @@
-//! Tests for the record comparator and its two observers.
-//!
-//! `records_satisfied_by` carries the coverage, because it is the code that
-//! runs: `dns_records_match` is a thin zone-shaped caller over it, so its own
-//! tests here are only the ones about the *adapter* — that a zone's
-//! `subdomain`/trailing-dot spelling reaches the comparator intact. The
-//! per-case matrix (missing, mismatched, case-insensitivity, empties) lives
-//! against the comparator, one level down, rather than being run twice.
+//! Tests for the record comparator.
 
 use super::*;
-use crate::domain::seta::dns::DnsZoneRecord;
-use crate::plugins::types::DnsRecord as PluginDnsRecord;
-
-fn make_zone(records: Vec<DnsZoneRecord>) -> DnsZoneResponse {
-    DnsZoneResponse {
-        domain: "example.com".to_string(),
-        records,
-    }
-}
-
-fn zone_rec(record_type: &str, subdomain: &str, value: &str) -> DnsZoneRecord {
-    DnsZoneRecord {
-        record_type: record_type.to_string(),
-        subdomain: subdomain.to_string(),
-        value: value.to_string(),
-        priority: None,
-    }
-}
 
 fn rec(record_type: &str, name: &str, value: &str) -> DnsRecord {
     DnsRecord {
@@ -34,60 +9,6 @@ fn rec(record_type: &str, name: &str, value: &str) -> DnsRecord {
         value: value.to_string(),
         ttl: Some(3600),
     }
-}
-
-// ============================================================================
-// generate_dns_records — plugins supply the records; moss only fills in TTL
-// ============================================================================
-
-#[test]
-fn test_generate_dns_records_from_plugin() {
-    // Plugin provides records directly (e.g., GitHub Pages)
-    let target = DnsTarget {
-        records: vec![
-            PluginDnsRecord {
-                record_type: "A".to_string(),
-                name: "@".to_string(),
-                value: "185.199.108.153".to_string(),
-                ttl: None,
-            },
-            PluginDnsRecord {
-                record_type: "A".to_string(),
-                name: "@".to_string(),
-                value: "185.199.109.153".to_string(),
-                ttl: Some(7200),
-            },
-            PluginDnsRecord {
-                record_type: "CNAME".to_string(),
-                name: "www".to_string(),
-                value: "user.github.io".to_string(),
-                ttl: None,
-            },
-        ],
-    };
-
-    let records = generate_dns_records("example.com", &target, "github-pages");
-
-    assert_eq!(records.len(), 3);
-
-    let a_records: Vec<_> = records.iter().filter(|r| r.record_type == "A").collect();
-    assert_eq!(a_records.len(), 2);
-    // Unspecified TTL takes moss's default; a plugin's explicit TTL survives.
-    assert_eq!(a_records[0].ttl, Some(DEFAULT_TTL));
-    assert_eq!(a_records[1].ttl, Some(7200));
-
-    let cname_records: Vec<_> = records.iter().filter(|r| r.record_type == "CNAME").collect();
-    assert_eq!(cname_records.len(), 1);
-    assert_eq!(cname_records[0].name, "www");
-    assert_eq!(cname_records[0].value, "user.github.io");
-    assert_eq!(cname_records[0].ttl, Some(DEFAULT_TTL));
-}
-
-#[test]
-fn test_empty_records() {
-    let target = DnsTarget { records: vec![] };
-    let records = generate_dns_records("example.com", &target, "custom");
-    assert!(records.is_empty());
 }
 
 // ============================================================================
@@ -317,35 +238,4 @@ fn unreachable_slot_matching_ignores_case_and_trailing_dots() {
     let verdicts = records_satisfied_by(&expected, &[]);
     let overlaid = mark_unreachable(verdicts, &[("www".to_string(), "CNAME".to_string())]);
     assert!(matches!(overlaid[0], RecordVerdict::Inconclusive { .. }));
-}
-
-// ============================================================================
-// dns_records_match — the zone observer
-//
-// Only the adapter is tested here: that a `DnsZoneResponse`'s `subdomain`
-// field and trailing-dot spelling reach the comparator intact. Everything
-// else is the comparator's, above.
-// ============================================================================
-
-#[test]
-fn zone_records_reach_the_comparator_under_their_subdomain_name() {
-    let zone = make_zone(vec![
-        zone_rec("A", "@", "185.199.108.153"),
-        zone_rec("CNAME", "www", "user.github.io"),
-    ]);
-    let expected = vec![
-        rec("A", "@", "185.199.108.153"),
-        rec("CNAME", "www", "user.github.io"),
-    ];
-    assert!(dns_records_match(&zone, &expected));
-
-    // And a zone missing one of them does not match.
-    let short = make_zone(vec![zone_rec("A", "@", "185.199.108.153")]);
-    assert!(!dns_records_match(&short, &expected));
-}
-
-#[test]
-fn zone_trailing_dots_do_not_defeat_the_match() {
-    let zone = make_zone(vec![zone_rec("CNAME", "www", "user.github.io.")]);
-    assert!(dns_records_match(&zone, &[rec("CNAME", "www", "user.github.io")]));
 }
