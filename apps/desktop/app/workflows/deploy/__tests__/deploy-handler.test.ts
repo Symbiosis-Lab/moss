@@ -616,17 +616,28 @@ describe("DeployHandler", () => {
 
     afterEach(() => vi.unstubAllGlobals());
 
-    test("a check cannot retarget the click to another article", async () => {
+    test("navigation during the copy check keeps the editor and send on the pressed article and channel", async () => {
       deployed();
-      rail(async () => {
-        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, articleSourcePath: "posts/other.md" });
-        return true;
+      let finish!: (checked: boolean) => void;
+      rail(() => new Promise((resolve) => { finish = resolve; }));
+      vi.mocked(commands.sendCopies).mockResolvedValueOnce({
+        status: "ok", data: { answer: "sent", copies: [{ source_path: "posts/test.md", channel: "xcom", outcome: "posted", url: "https://example.org/1" }] },
       });
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
-      await enableDeployButton(withCopy);
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
       mockButton.click();
+      expect(commands.openActionPanel).toHaveBeenCalledWith(null, "xcom", null);
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+
+      eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
+        ...withCopy, articleSourcePath: "posts/other.md", enabledPlatforms: ["website", "linkedin"], copiesDue: ["linkedin"], editors: ["linkedin"],
+      });
+      finish(true);
       await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
-      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request.only_source)).toEqual(["posts/test.md"]);
+      expect(commands.openActionPanel).toHaveBeenCalledOnce();
+      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request)).toEqual([
+        { only_source: "posts/test.md", only_channel: "xcom", retry: [] },
+      ]);
     });
 
     test("a website-only click cannot add a copy during checking", async () => {
