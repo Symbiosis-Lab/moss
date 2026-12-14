@@ -433,6 +433,7 @@ fn allowed_hosts(host: &EngineHost<'_>) -> crate::plugins::runtime::hosts::Allow
         |key| settings.get(key).and_then(|v| v.as_str()).map(str::to_string),
         || own_site_hosts(host.project_path),
     )
+    .with_stand_in("plc.directory", crate::plugins::runtime::portable::atproto_plc())
 }
 
 /// The hosts the site itself answers at: the address the person typed in
