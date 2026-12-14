@@ -240,7 +240,9 @@ fn preview_draws_the_site_footer_without_the_footer_file_s_source_lines() {
     let mut site = Site::from_json(&json!({"files": files, "lang": "en"}).to_string()).unwrap();
     site.set_texts(&texts.to_string(), "site").unwrap();
     let html = json_value(&site.preview("index.md", texts["index.md"].as_str().unwrap(), "/"))["html"].as_str().unwrap().to_string();
-    let footer = &html[html.find(r#"<footer class="container">"#).expect(&html)..];
+    let at = html.find(r#"<footer class="container">"#).expect(&html);
+    assert!(html[..at].contains(r#"<p data-source-line="2">Welcome.</p>"#), "the page's own blocks follow the editor: {html}");
+    let footer = &html[at..];
     assert!(footer.contains("<section>\n<h2>Visit</h2>"), "{footer}");
     // The editor's scroll sync reads every `data-source-*` in the page as the edited file's.
     assert!(!footer.contains("data-source-"), "{footer}");

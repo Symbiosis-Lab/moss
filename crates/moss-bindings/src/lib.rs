@@ -89,7 +89,7 @@ impl Site {
     pub fn preview(&self, path: &str, text: &str, base_href: &str) -> String {
         let revision = page::content_hash(text.as_bytes());
         let text = &*self.policy.plain_source(path, text);
-        let mut page = page::render_page(path, text, &self.inputs);
+        let mut page = page::render_page_for_editor(path, text, &self.inputs);
         if let Some(heading) = self.pages.folder_heading(path, moss_core::frontmatter::body(text)).filter(|h| !h.is_empty()) {
             page.body_html = format!("{heading}\n{}", page.body_html);
         }
