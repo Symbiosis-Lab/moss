@@ -102,7 +102,7 @@ export class ChannelChoices {
     return this.write((p) => setPostChannel(p.folder, p.source, channel, on));
   }
 
-  /** Make its copy go out a second time with the next publish, or take that back. */
+  /** Turn the channel on and make its copy go out a second time with the next publish, or take that back. */
   again(channel: string, again: boolean): Promise<ChoiceWrite> {
     return this.write((p) => postAgain(p.folder, p.source, channel, again));
   }

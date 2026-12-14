@@ -374,6 +374,46 @@ fn adopt_posted_different_address_preserves_both_files() {
 }
 
 #[test]
+fn selection_contract_failed_page_edit_cannot_arm_removal() {
+    let dir = adoption_site();
+    let root = dir.path();
+    let original = seed_copy(&dir, State::Posted);
+    std::fs::write(root.join(SOURCE), [0xff_u8]).unwrap();
+    assert!(remove_copy(root, SOURCE, "bluesky", true).is_err());
+    let after = copies(&dir).get(UID, "bluesky").unwrap();
+    assert_eq!(after.state, State::Posted, "a failed Off write must not queue Delete");
+    assert_eq!(after, original);
+}
+
+#[test]
+fn selection_contract_explicit_resend_enables_and_prepares_once() {
+    let dir = adoption_site();
+    let root = dir.path();
+    seed_copy(&dir, State::Unconfirmed);
+    set_post(root, SOURCE, "bluesky", false).unwrap();
+    assert!(!chips_on(&dir).contains(&"bluesky".to_string()));
+    let result = post_again(root, SOURCE, "bluesky", true).unwrap();
+    let chip = result.iter().find(|c| c.channel == "bluesky").unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().again, 1);
+    assert!(chip.on, "one explicit resend must also enable the channel");
+    assert_eq!(chip.rest, Rest::Goes { second: true });
+    assert!(chips_on(&dir).contains(&"bluesky".to_string()));
+}
+
+#[test]
+fn post_again_on_a_copy_being_deleted_writes_neither_file() {
+    let dir = adoption_site();
+    let root = dir.path();
+    seed_copy(&dir, State::Removing);
+    set_post(root, SOURCE, "bluesky", false).unwrap();
+    let (record, page) = (copies(&dir).get(UID, "bluesky").unwrap(), std::fs::read(root.join(SOURCE)).unwrap());
+    post_again(root, SOURCE, "bluesky", true).unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), record);
+    assert_eq!(std::fs::read(root.join(SOURCE)).unwrap(), page);
+    assert!(!chips_on(&dir).contains(&"bluesky".to_string()), "a queued deletion must not have its channel turned back on");
+}
+
+#[test]
 fn post_again_makes_a_copy_go_and_can_be_taken_back() {
     let dir = adoption_site();
     seed_copy(&dir, State::Posted);

@@ -17,6 +17,7 @@ All notable changes to moss will be documented here.
 - `[site] archival` is now `[site] publish_source`: it still publishes the site's source under `_moss/source/` at the same addresses, and `archival` keeps working with a note. Pages no longer show an edition line or a citation, and carry no `dcterms.modified` or `moss:edition` meta tags. The source README no longer names an edition. `moss migrate` rewrites the key. The published source now also leaves out pages out of search (by themselves or their folder), guests' pages, HTML comments and every front matter field no page shows, and a page's markdown copy ends with a link to its source file.
 - A page directly in a term kind's folder is the page for the name in its title, with no `<field>_page:` line: with `[terms.people]`, `people/ada.md` titled Ada Example lists every page that credits Ada Example, and every mention links to it. A page in the folder that nobody credits stays a plain page. A claim on a page elsewhere still wins, and the build names both pages.
 - On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
+- Post again, from the channel button or a receipt row, turns the page's channel back on as it readies the copy. Keep, on a copy waiting to be deleted, keeps the copy and leaves the channel off. A Remove copy whose page could not be saved no longer queues the deletion.
 
 ### Removed
 

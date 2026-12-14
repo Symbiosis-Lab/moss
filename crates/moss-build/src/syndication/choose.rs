@@ -336,6 +336,13 @@ fn key_edit(list: &[String], folders: &[String], live: Live) -> FieldEdit {
 /// line edited; any other keeps the click as a [`Choices`] record and its page
 /// is not written. Returns what the chips show after.
 pub fn set_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<Vec<ChannelChoice>, String> {
+    write_post(folder, source, channel, on)?;
+    read_post_with(folder, source, &super::landing::channels(folder)).ok_or_else(|| "the post could not be read back".to_string())
+}
+
+/// The page half of [`set_post`]; takes no record turn, so a copy command can
+/// call it while holding one.
+fn write_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<(), String> {
     let map = load_map(folder).ok_or("this site has not been built yet")?;
     let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
     let uid = post.uid.as_deref().ok_or("this post has no note ID yet")?;
@@ -358,12 +365,13 @@ pub fn set_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<
     })?;
     // Where a line exists a choice would never apply, so none is kept.
     let follows = folders.iter().any(|c| c == channel) == on;
-    record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))?;
-    read_post_with(folder, source, &channels).ok_or_else(|| "the post could not be read back".to_string())
+    record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))
 }
 
-/// Make a post's copy due a second time, for the next publish to send, or take
-/// that back while nothing has been sent. Returns what the chips show after.
+/// Make a post's copy due a second time and turn its channel on, for the next
+/// publish to send, or take that back while nothing has been sent. The page is
+/// written first: if preparing then fails, the copy stays uncertain and nothing
+/// sends without a fresh ask. Returns what the chips show after.
 pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Result<Vec<ChannelChoice>, String> {
     let map = load_map(folder).ok_or("this site has not been built yet")?;
     let post = map.articles.values().find(|a| a.source_path == source).ok_or("this page is not a post")?;
@@ -372,18 +380,22 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
     let turn = records.turn().ok_or("its copies are being sent")?;
     let mut record = records.get(uid, channel).ok_or("no copy of this post is recorded there")?;
     if !again {
-        record = record.take_back();
+        records.save(&record.take_back())?;
     } else if matches!(record.state, State::Posted | State::HandedOff | State::Unconfirmed) {
+        write_post(folder, source, channel, true)?;
         record.start_over();
         record.touch();
+        records.save(&record)?;
     }
-    records.save(&record)?;
+    // Any other copy is already going, refused or being deleted: neither file is written.
     drop(turn);
     read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }
 
 /// Ask for a posted copy to be deleted from its network, turning its channel
-/// off for the page, or keep it while the deletion still waits. The next send
+/// off for the page, or keep it while the deletion still waits. The page is
+/// turned off before the deletion is recorded, so a failed page write never
+/// leaves one armed; keeping leaves the page's choice as it is. The next send
 /// deletes it; returns what the chips show after.
 pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> Result<Vec<ChannelChoice>, String> {
     let map = load_map(folder).ok_or("this site has not been built yet")?;
@@ -396,11 +408,14 @@ pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> 
     if record.state != from {
         return Err("this copy is not posted".into());
     }
+    if remove {
+        write_post(folder, source, channel, false)?;
+    }
     record.state = to;
     record.touch();
     records.save(&record)?;
     drop(turn);
-    set_post(folder, source, channel, !remove)
+    read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]

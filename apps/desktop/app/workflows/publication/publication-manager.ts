@@ -738,13 +738,12 @@ export class PublicationManager {
     this.applyStates();
   }
 
-  /** Turn an unread copy on and send it again. The press shows at once; the write follows only while the same page is on screen. */
+  /** Turn an unread copy on and send it again, as one engine write. The press shows at once. */
   private async resend(platform: string): Promise<void> {
     const attempt = this.choices.again(platform, true);
     this.resending.set(platform, attempt);
     this.applyStates();
-    const saved = await attempt;
-    if (saved.kind === 'committed' && this.resending.get(platform) === attempt) await this.choices.toggle(platform, true);
+    await attempt;
     if (this.resending.get(platform) !== attempt) return;
     this.resending.delete(platform);
     this.applyStates();

@@ -534,7 +534,7 @@ describe("PublicationManager", () => {
           if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'matters', login_capable: true }]);
           if (cmd === 'read_post_channels') return answer();
           if (cmd === 'set_post_channel') { state.on = args!.on as boolean; return answer(); }
-          if (cmd === 'post_again') { state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
+          if (cmd === 'post_again') { if (args!.again) state.on = true; state.rest = args!.again ? { at: 'goes', second: true } : OUT; return answer(); }
           if (cmd === 'channel_account') return account ? Promise.resolve(account) : Promise.reject(new Error('offline'));
           if (cmd === 'connect_account') { if (!closed) account = { state: 'signed-in', name: null, verified_id: 'synthetic' }; return Promise.resolve(null); }
           return base(cmd, args);
@@ -729,6 +729,7 @@ describe("PublicationManager", () => {
           invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
             if (cmd !== 'post_again') return base(cmd, args);
             await gate;
+            state.on = true;
             state.rest = { at: 'goes', second: true };
             return [{ channel: 'matters', origin: 'post', ...state }];
           });
@@ -781,6 +782,7 @@ describe("PublicationManager", () => {
           expect(sent.at(-1)?.copiesDue).toEqual([]);
           finish();
           await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+          expect(callsOf('set_post_channel')).toEqual([]);
         });
 
         test("a page left during the write is never written to", async () => {
