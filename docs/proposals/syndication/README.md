@@ -1,6 +1,6 @@
 # Syndication: one contract for posting copies to other networks
 
-**Status:** In progress.
+**Status:** In progress. [How copies work today](../../../ARCHITECTURE.md#how-a-page-reaches-a-channel) describes what the app and engine currently do. The rules below include proposed behavior.
 
 A site is the original, and the networks hold copies (the IndieWeb calls this POSSE: publish on your own site, syndicate elsewhere). An author writes a page once, in a folder of markdown, and moss posts a copy to each network the author has chosen for it after the page goes live, then writes each copy's address back into the page. Every network plugs in through one contract, so a new network is one plugin and no new machinery, and moss, not each plugin, owns the parts that must be right every time: which posts go where, never posting twice, and recording where each copy lives.
 

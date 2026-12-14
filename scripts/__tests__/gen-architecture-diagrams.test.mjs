@@ -2,6 +2,7 @@
 // block pele cannot parse, and the crate graph is a function of the metadata.
 
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { makeResolver, problemsIn, renderCrateGraph, replaceGenerated } from '../gen-architecture-diagrams.mjs';
 
@@ -47,4 +48,14 @@ test('the crate graph draws workspace crates and their normal edges only', () =>
   const stale = 'x\n<!-- architecture:crate-graph:start -->\nold\n<!-- architecture:crate-graph:end -->\ny';
   assert.equal(replaceGenerated(stale, block), `x\n${block}\ny`);
   assert.deepEqual(problemsIn(block, resolves), []);
+});
+
+test('the build module map covers every public module exactly once', () => {
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  const source = read('crates/moss-build/src/lib.rs');
+  const map = read('ARCHITECTURE.md').split('## `moss-build/src` module map')[1]?.split('\n## ')[0] ?? '';
+  const names = matches => Array.from(matches, match => match[1]).sort();
+  const modules = names(source.matchAll(/^pub mod (\w+);/gm));
+  assert.ok(modules.length);
+  assert.deepEqual(names(map.matchAll(/^- `(\w+)`/gm)), modules);
 });

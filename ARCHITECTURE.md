@@ -14,35 +14,82 @@ Real sites are the test. Each site built with moss is checked against both goals
 
 ## What moss touches
 
-```mermaid
----
-title: moss and the systems around it
----
-flowchart LR
-    author(["an author"])
-    folder[/"a site folder<br/>markdown, with .moss/ beside it"/]
-    cli["moss-cli<br/>the command-line binary"]:::crate
-    ports{{"HostPorts<br/>the seam a host drives the build through"}}:::symbol
-    build["moss-build<br/>build, preview server, publish"]:::crate
-    engine["crates/moss-build/src/engine<br/>the QuickJS plugin engine"]:::path
-    registry["REGISTRY_ORIGIN<br/>the plugin registry"]:::symbol
-    browser(["a browser<br/>the live preview"])
-    hosting["the hosting service<br/>sites, domains, DNS, CDN, TLS"]
-    elsewhere["another destination<br/>wherever a deploy plugin publishes"]
-    visitors(["visitors"])
+An author edits a folder. A visitor sees the published site. Between them, the [build](#when-a-preview-is-safe-to-publish), [publish destination](#where-publish-sends-the-site) and [channel copies](#how-a-page-reaches-a-channel) each have their own decision.
 
-    author -->|edits| folder
-    cli --> ports --> build
-    build -->|"watches, builds"| folder
-    build -->|"serves on loopback HTTP"| browser
-    build -->|"publishes over HTTPS, signed"| hosting
-    build -->|"runs plugins in"| engine
-    registry -.->|"installs plugins into"| engine
-    engine -->|"a deploy plugin publishes"| elsewhere
-    hosting -->|serves| visitors
+```mermaid
+flowchart TD
+    folder["Site folder"] --> build["moss-build"]:::crate
+    app["moss-desktop"]:::crate --> build
+    cli["moss-cli"]:::crate --> build
+    server["moss-server"]:::crate --> build
+    build --> preview["Local preview"]
+    build --> publish["Publish a site"]
+    publish --> site["Live website"]
+    site --> readers["Visitors"]
+    site -.->|source for| copies["Optional channel copies"]
 ```
 
-The author edits a folder; `moss-build` watches it, builds it and serves the result to a browser on loopback. A publish takes one of the routes `deploy::route::DeployRoute` names: moss builds and seals the site and uploads it to the hosting service over HTTPS, each request signed with the folder's identity keypair (`seta`); or it uploads a directory another tool built to the hosting service, without running its own build; or it hands the whole publish to a deploy plugin. Plugins run in the QuickJS engine and are installed from the one origin `REGISTRY_ORIGIN` names. Any program that links `moss-build` can host all of this through `HostPorts` and the ports beside it in `build/ports`; `moss-cli` is the one in this repository.
+The desktop app and command line can both publish. The standalone server runs the build, watcher and browser editor on loopback. [HostPorts](crates/moss-build/src/build/ports.rs) supplies the services the windowless engine needs from its host. Plugins run in [QuickJS](crates/moss-build/src/engine) and the registry client uses `REGISTRY_ORIGIN` to find them.
+
+## When a preview is safe to publish
+
+A complete preview of one page can coexist with an incomplete site. For example, a cloud folder may still be downloading another article. The preview can keep the last verified page visible while the publish check waits for all required inputs.
+
+```mermaid
+flowchart TD
+    evidence["InputEvidence"]:::symbol --> page{"Requested page ready?"}
+    evidence --> all{"Latest attempt complete?"}
+    page -->|Yes| fresh["Show new page"]
+    page -->|No| old["Keep a verified prior page or wait"]
+    all -->|No| stop["Block upload"]
+    all -->|Yes| next["Check outputs, assets and removals"]
+```
+
+A previously sealed generation cannot clear an error in a later attempt. [Build inputs and preview readiness](docs/reference/build-inputs-and-preview-readiness.md) explains how moss verifies a prior page and what happens when the missing file arrives.
+
+## Where Publish sends the site
+
+[DeployRoute::resolve](crates/moss-build/src/deploy/route.rs) checks these conditions in order for a folder. A configured plugin can win even when the folder already has a hosted site ID.
+
+```mermaid
+flowchart TD
+    route["DeployRoute"]:::symbol --> pre{"Prebuilt directory?"}
+    pre -->|Yes| upload["Upload as built"]
+    pre -->|No| direct{"Direct target?"}
+    direct -->|Yes| files["Write files to server"]
+    direct -->|No| plugin{"Deploy plugin selected?"}
+    plugin -->|Yes| hook["Plugin publishes"]
+    plugin -->|No| hosted["Build and upload to moss hosting"]
+```
+
+Hosted uploads use the [Seta client](crates/moss-build/src/seta) and requests signed with the folder's identity key. A deploy plugin owns site delivery. A channel plugin handles one network's copy of a page.
+
+## How a page reaches a channel
+
+Publishing the website and sending copies have separate outcomes. If an editor is waiting for its author, the website can already be live. Sending just a copy uses the published page, even when the author has made newer edits locally.
+
+```mermaid
+flowchart TD
+    live["Site goes live"] --> plan["PostPlan"]:::symbol
+    choices["Page and folder choices"] --> plan
+    plan --> record["CopyRecord"]:::symbol
+    record --> send{"Work due and allowed?"}
+    send -->|No| stay["Keep the recorded outcome"]
+    send -->|Yes| network["Channel plugin"]
+    network -->|Confirmed| posted["Record the copy address"]
+    network -->|Handed off| editor["Wait for the author"]
+    network -->|Uncertain| check["Check before retrying"]
+```
+
+| Question | Where to look |
+|---|---|
+| Which channels does the author want? | [Page choices](crates/moss-build/src/syndication/choose.rs) and [folder inheritance](crates/moss-build/src/syndication.rs). A page's own `syndicate:` wins. Without it, local choices can override the inherited list. Hidden pages have an empty selection. |
+| What changes when a site goes live? | [Landing](crates/moss-build/src/syndication/landing.rs) applies the plan. The [copy record](crates/moss-build/src/syndication/record.rs) keeps each post UID and channel together so a later visit can see the outcome. |
+| Why is a button lit? | The [desktop manager](apps/desktop/app/workflows/publication/publication-manager.ts) combines [channel marks](apps/desktop/app/workflows/publication/channel-mark.ts) with pending actions. A draft already open in an editor can stay lit without being selected again. |
+| Which copies can run? | [Desktop Publish](apps/desktop/app/workflows/deploy/deploy-handler.ts) requests a post or named channels. The [send loop](crates/moss-build/src/syndication/send.rs) rereads records, runs editors one at a time and lets other channels work independently. The CLI can send folder-wide. |
+| What proves the outcome? | [Editor signals](crates/moss-build/src/syndication/signals.rs) distinguish a draft from a confirmed post. Closing a panel alone proves neither. Confirmed addresses can be written back under `syndicated:`. |
+
+See the [syndication proposal](docs/proposals/syndication/README.md) for the intended plugin contract. The table above describes the implementation.
 
 ## Crates
 
@@ -91,12 +138,13 @@ The desktop app (`crates/moss-desktop`, with its windows in `apps/desktop`) and 
 
 ## `moss-build/src` module map
 
-One line each, matching `crates/moss-build/src/lib.rs` as it stands today:
+The [diagram tests](scripts/__tests__/gen-architecture-diagrams.test.mjs) compare this list with the public modules in [the crate root](crates/moss-build/src/lib.rs).
 
 - `advisory` — the recovery/advisory vocabulary shared by every long-running job producer (build, domain, deploy, plugins); pure values, no I/O.
 - `config` — the `.moss/config.toml` reader, the pure migration transform, and the one write primitive shared by the CLI and the compiler.
 - `moss_paths` — owns the on-disk build layout: the paths every build generation writes to.
 - `nested_roots` — detects and classifies nested moss roots, so a build never treats a cloud mount, a home directory, or a folder that is itself a site as safe to descend into.
+- `templates` — reads and writes page templates for the create menu and `moss new`. The pure planning code lives in `moss-core`.
 - `vault_root` — the compiler's root identity: which folder is the site being built.
 - `build` — the compiler itself: scan → render → emit, the staging/generations build-directory model, file watching. How it records the inputs it read and decides when the preview may show a render: [build inputs and preview readiness](docs/reference/build-inputs-and-preview-readiness.md).
 - `commands` — the engine's command table: every command a moss UI sends, one typed function each, and the `CommandHost` a transport supplies (the HTTP carrier's `Session`, or a host's in-process one).
@@ -113,6 +161,7 @@ One line each, matching `crates/moss-build/src/lib.rs` as it stands today:
 - `platform` — cloud-file materialization primitives (today: macOS file-provider I/O policy and file coordination), and the moss folder icon a full build gives a site's root folder.
 - `seta` — the HTTP client for the hosting service: sites, domains, newsletter, DNS, CDN, TLS, request signing.
 - `plugins` — the plugin vocabulary, the bundled-plugin installer and registry client, and the plugin manager runtime.
+- `syndication` — [channel choices, planning, sending and recording copies](#how-a-page-reaches-a-channel).
 - `system` — small OS-facing utilities the build tree needs: per-folder session state, proxy resolution, a resumable verified download, "reveal in file manager".
 - `vault` — the vault family's crossed members: path aliases and the plugin-facing filesystem sandbox.
 
