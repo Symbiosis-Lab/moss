@@ -473,6 +473,7 @@ pub(crate) fn render_hero_html_typed(
             }
             let opts = moss_core::render::image::ImageRenderOptions {
                 display: attrs.display(),
+                frames: &hero_frames,
                 ..Default::default()
             };
             let synth = match media_lookup {

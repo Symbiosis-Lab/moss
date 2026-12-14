@@ -69,3 +69,19 @@ fn a_grid_cell_is_framed_and_a_gallery_is_drawn_whole() {
         assert!(img(name).contains("--moss-at-cell:"), "{}", img(name));
     }
 }
+
+#[test]
+fn every_slide_of_a_hero_is_framed_like_the_first() {
+    let page = "---\ntitle: Home\n---\n\n:::hero\n![[pics/a.png|focus:10%,20%,30%,40%]]\n![[pics/b.png]]\n# Words\n:::\n";
+    let site = Site::unbuilt("en", "", &[("index.md", page)]);
+    picture(&site, "pics/a.png");
+    picture(&site, "pics/b.png");
+    site.rebuild();
+
+    let hero = hero_of(&site.html("index.html"));
+    let slides: Vec<&str> = hero.split("class=\"moss-hero-slide\"").skip(1).collect();
+    assert_eq!(slides.len(), 2, "{hero}");
+    for slide in slides {
+        assert!(slide.contains("--moss-at-hero:") && slide.contains("--moss-at-hero-phone:"), "{slide}");
+    }
+}
