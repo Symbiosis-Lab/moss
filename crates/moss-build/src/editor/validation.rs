@@ -16,11 +16,15 @@ pub struct SiteDeclarations {
     /// The values a name list publishes with `of`.
     pub name_values: moss_core::fields::FieldValues,
     pub fields: Vec<(String, moss_core::schema::FieldDefinition)>,
+    /// The names of the site's usable lists (`.moss/lists/<name>.csv`), which `access` may name.
+    pub lists: Vec<String>,
 }
 
 impl SiteDeclarations {
     pub fn read(root: &std::path::Path) -> Self {
-        crate::build::site_config::read_project_config(&root.to_string_lossy()).map_or_else(|_| Self::default(), |cfg| Self::from_config(&cfg))
+        let declared = crate::build::site_config::read_project_config(&root.to_string_lossy()).map_or_else(|_| Self::default(), |cfg| Self::from_config(&cfg));
+        let lists = crate::config::lists::read_each(root).into_iter().filter(|(_, read)| read.is_ok()).map(|(name, _)| name).collect();
+        Self { lists, ..declared }
     }
 
     pub fn from_config(cfg: &crate::config::ConfigFile) -> Self {
@@ -28,6 +32,7 @@ impl SiteDeclarations {
             name_lists: crate::build::terms::declared_name_list_fields(cfg),
             name_values: cfg.field_labels(&cfg.terms_kinds()).1,
             fields: cfg.field_decls().0.iter().filter_map(|d| Some((d.name.clone(), d.definition()?))).collect(),
+            lists: Vec::new(),
         }
     }
 }
@@ -57,6 +62,14 @@ pub fn compose_schema(
     let (schema, ignored) = moss_core::schema::compose_schema(&declared.name_lists, &declared.name_values, &declared.fields, &contributions, &styles);
     for message in ignored {
         log::warn!("{message}");
+    }
+    offer_lists_as_audiences(schema, &declared.lists)
+}
+
+/// `access` also offers each of the site's lists, which only the site knows.
+fn offer_lists_as_audiences(mut schema: moss_core::schema::ContentSchema, lists: &[String]) -> moss_core::schema::ContentSchema {
+    if let Some(field) = schema.frontmatter.fields.get_mut("access") {
+        field.enum_values.get_or_insert_with(Vec::new).extend(lists.iter().cloned());
     }
     schema
 }
@@ -206,6 +219,19 @@ mod url_collision_tests {
         let dir = vault_with_collision();
         let outside = std::path::Path::new("/somewhere/else/散文組.md");
         assert!(super::url_collision_diagnostic(dir.path(), outside).is_empty());
+    }
+
+    #[test]
+    fn the_sites_lists_are_offered_as_who_can_read() {
+        let root = tempfile::tempdir().unwrap();
+        let lists = root.path().join(".moss/lists");
+        std::fs::create_dir_all(&lists).unwrap();
+        std::fs::write(lists.join("friends.csv"), "email\nada@example.org\n").unwrap();
+        std::fs::write(lists.join("Bad Name.csv"), "email\n").unwrap();
+        let schema = super::schema_on_disk(root.path());
+        let access = &schema.frontmatter.fields["access"];
+        assert_eq!(access.enum_values.as_deref(), Some(&["everyone".to_string(), "subscribers".to_string(), "friends".to_string()][..]));
+        assert_eq!(access.enum_labels.as_ref().unwrap()["everyone"]["zh-hant"], "所有人");
     }
 
     #[test]

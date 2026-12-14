@@ -860,6 +860,18 @@ pub const BUILTIN_FIELDS: &[BuiltinField] = &[
         ..FIELD_DEFAULTS
     },
     BuiltinField {
+        name: "access",
+        source: Source::Private,
+        field_type: FieldType::String,
+        widget: Widget::Select,
+        enum_values: Some(&["everyone", "subscribers"]),
+        score: 80,
+        description: "Who can read the page: everyone, subscribers, or the name of a list kept in `.moss/lists/<name>.csv`. Without it the page takes what its folder's `cascade` gives, else everyone. A page that also has `members:` must agree with it or the build refuses the page.",
+        label_key: "chip.access.label",
+        group: "This Page",
+        ..FIELD_DEFAULTS
+    },
+    BuiltinField {
         name: "draft",
         source: Source::Private,
         field_type: FieldType::Boolean,

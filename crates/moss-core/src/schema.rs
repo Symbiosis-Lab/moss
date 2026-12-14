@@ -409,6 +409,15 @@ pub fn compose_schema(
             fields.insert(name.clone(), def);
         }
     }
+    if let Some(field) = fields.get_mut("access") {
+        let label = |en: &str, de: &str, hans: &str, hant: &str| -> BTreeMap<String, String> {
+            [("en", en), ("de", de), ("zh-hans", hans), ("zh-hant", hant)].into_iter().map(|(l, t)| (l.to_string(), t.to_string())).collect()
+        };
+        field.enum_labels = Some(BTreeMap::from([
+            ("everyone".to_string(), label("Everyone", "Alle", "所有人", "所有人")),
+            ("subscribers".to_string(), label("Subscribers", "Abonnenten", "订阅者", "訂閱者")),
+        ]));
+    }
     if let Some(field) = fields.get_mut("children_style") {
         field.enum_values.get_or_insert_with(Vec::new).extend(listing_styles.iter().cloned());
     }
@@ -595,9 +604,10 @@ mod tests {
         // (`search_engines` — a page's own noindex.)
         // (`chrome` — a page without the site's frame.)
         // (`members` — who may read a page's body.)
+        // (`access` — the same, naming a list too.)
         // (`in_reply_to` — the page this one answers.)
         // (`block_width`, `sections` — the frame around a page's blocks.)
-        assert_eq!(schema.frontmatter.fields.len(), 79);
+        assert_eq!(schema.frontmatter.fields.len(), 80);
     }
 
     #[test]
