@@ -39,7 +39,7 @@ impl CrawlState {
     /// if `robots.txt` named one, so a site that already told every crawler
     /// how fast it wants to be hit is never paced faster than that — even
     /// before this crawl has seen a single 429.
-    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery) -> Self {
+    pub(crate) fn new(start_url: &str, sitemap: &SitemapDiscovery, assets: AssetMap) -> Self {
         let declared: HashSet<String> = sitemap.urls.iter().cloned().collect();
         let mut pacer = HostPacer::default();
         if let Some(floor) = sitemap.crawl_delay {
@@ -49,7 +49,7 @@ impl CrawlState {
             frontier: Frontier::seeded(start_url.to_string(), &sitemap.urls),
             cap: CapBudget::new(declared),
             dedupe: Dedupe::default(),
-            assets: AssetMap::default(),
+            assets,
             tally: Tally::default(),
             pacer,
         }
@@ -307,6 +307,15 @@ enum Asset {
 }
 
 impl AssetMap {
+    /// A map for an import from `site` into `folder`: the names that pages
+    /// from elsewhere show are owned already, by no URL of this run. With no
+    /// site there is no telling its pages from others, so nothing is owned.
+    pub(crate) fn beside(folder: &std::path::Path, site: Option<&str>) -> Result<Self, String> {
+        let Some(site) = site else { return Ok(Self::default()) };
+        let names = crate::vault::import::items::assets_shown_beside(folder, site)?.into_iter().map(|name| (name, String::new())).collect();
+        Ok(Self { assets: HashMap::new(), names })
+    }
+
     /// Already downloaded, or already tried and given up on.
     pub(crate) fn is_settled(&self, remote: &str) -> bool {
         self.assets.contains_key(remote)
@@ -314,9 +323,9 @@ impl AssetMap {
 
     /// The file name `url` is saved under: `preferred` unless a different
     /// URL already owns it in this run, then `preferred` with the URL's
-    /// hash before the extension. A name left over from an earlier import
-    /// is not an owner — the new file replaces it, so a re-import keeps its
-    /// links stable.
+    /// hash before the extension. A name only this site's earlier import
+    /// shows is not owned: the new file replaces it, so a re-import keeps
+    /// its links stable.
     pub(crate) fn claim_name(&mut self, preferred: String, url: &str) -> String {
         let owner = self.names.get(&preferred).map(String::as_str);
         let name = if owner.is_none_or(|o| o == url) {
@@ -711,7 +720,7 @@ mod tests {
             crawl_delay: Some(Duration::from_secs(1)),
             ..SitemapDiscovery::default()
         };
-        let state = CrawlState::new("https://example.test/", &sitemap);
+        let state = CrawlState::new("https://example.test/", &sitemap, AssetMap::default());
         assert_eq!(
             state.pacer.current_interval("example.test"),
             Duration::from_secs(1),
@@ -721,7 +730,7 @@ mod tests {
 
     #[test]
     fn crawl_state_new_leaves_the_pacer_unpaced_when_no_crawl_delay_is_declared() {
-        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default());
+        let state = CrawlState::new("https://example.test/", &SitemapDiscovery::default(), AssetMap::default());
         assert_eq!(state.pacer.current_interval("example.test"), Duration::ZERO);
     }
 

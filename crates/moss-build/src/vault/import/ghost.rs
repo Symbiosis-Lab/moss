@@ -33,7 +33,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let users: Vec<_> = users.into_iter().filter(|user| post_authors.iter().any(|link| link["author_id"] == user["id"])).collect();
     let mut pages = Vec::new();
     let mut ids = HashMap::new();
-    let mut assets = AssetMap::default();
+    let mut assets = AssetMap::beside(folder, site.as_ref().map(url::Url::as_str))?;
     let mut pacer = HostPacer::default();
     let mut restricted = 0;
     let mut paid = 0;

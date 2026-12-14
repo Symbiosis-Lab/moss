@@ -221,6 +221,33 @@ pub(crate) fn add_changed_address_redirects(folder: &Path, site: Option<&url::Ur
     add_redirects(folder, Some(site), paths, rows, &mut Vec::new())
 }
 
+/// The imported files that pages not imported from `site` show: another
+/// site's pages and the author's own. An import from `site` must not write
+/// over them, so a page that cannot be read stops the import.
+pub(crate) fn assets_shown_beside(folder: &Path, site: &str) -> Result<HashSet<String>, String> {
+    let host_of = |key: String| key.split('/').next().map(str::to_string);
+    let host = origin_key(site).and_then(host_of);
+    let marker = format!("{}/", super::scrape::run::ASSETS_SUBDIR);
+    let mut names = HashSet::new();
+    for entry in markdown_files(folder) {
+        let path = entry.path();
+        if crate::build::icloud::is_evicted(path) { continue; }
+        let text = crate::build::cloud_readiness::read_input_if_present(path)
+            .map_err(|e| format!("Could not read {}: {e}", path.display()))?.unwrap_or_default();
+        let origin = moss_core::frontmatter::frontmatter_map(&text).get("origin")
+            .and_then(moss_core::frontmatter::value_as_string)
+            .and_then(|origin| origin_key(&origin)).and_then(host_of);
+        if origin.is_some() && origin == host { continue; }
+        for rest in text.split(marker.as_str()).skip(1) {
+            let name = rest.split(|c: char| matches!(c, ')' | '"' | '\'' | '>' | ']' | '|' | '?' | '#') || c.is_whitespace()).next().unwrap_or("");
+            if !name.is_empty() {
+                names.insert(urlencoding::decode(name).map_or_else(|_| name.to_string(), |n| n.into_owned()));
+            }
+        }
+    }
+    Ok(names)
+}
+
 /// The folder's `.md` files, outside hidden folders such as `.moss`.
 fn markdown_files(folder: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
     walkdir::WalkDir::new(folder).into_iter()

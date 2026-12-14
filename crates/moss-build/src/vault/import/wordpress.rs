@@ -66,7 +66,10 @@ pub(crate) async fn import(path: &Path, address: Option<&str>, folder: &Path, cl
         }
     };
     let crawled = crawl.is_some();
-    let (scrape, mut assets, mut pacer) = crawl.map_or_else(Default::default, |c| (c.result, c.assets, c.pacer));
+    let (scrape, mut assets, mut pacer) = match crawl {
+        Some(c) => (c.result, c.assets, c.pacer),
+        None => (Default::default(), AssetMap::beside(folder, site.as_ref().map(url::Url::as_str))?, Default::default()),
+    };
 
     let dir = folder.join(ASSETS_SUBDIR);
     let media = MediaWriter { directory: &dir, prefix: ASSETS_PREFIX, client, referer: Some(base.as_str()) };

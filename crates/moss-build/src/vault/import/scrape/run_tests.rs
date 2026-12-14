@@ -3030,3 +3030,65 @@ async fn a_path_with_and_without_its_trailing_slash_is_imported_once() {
     assert_eq!(res.total_pages, 2);
     assert_eq!(res.duplicate_pages, 1, "the second copy is counted as the duplicate it is");
 }
+
+/// Two sites in one folder, each with a picture of the same file name: the
+/// second import names its own copy apart instead of writing over the file
+/// the first site's page shows, and a re-import of the first site still
+/// writes its own name.
+#[tokio::test]
+async fn a_second_sites_picture_does_not_replace_the_first_sites_of_the_same_name() {
+    async fn site(server: &mut mockito::ServerGuard, picture: &str, bytes: &str) -> [mockito::Mock; 2] {
+        let page = server
+            .mock("GET", "/")
+            .with_status(200)
+            .with_header("content-type", "text/html")
+            .with_body(format!(
+                "<html><head><title>Home</title></head><body><article><h1>Home</h1>\
+                 <p>Real page body, long enough to be extracted as content.</p>\
+                 <img src=\"{picture}\" alt=\"\"></article></body></html>"
+            ))
+            .create_async()
+            .await;
+        let image = server.mock("GET", picture).with_status(200).with_header("content-type", "image/jpeg").with_body(bytes).create_async().await;
+        [page, image]
+    }
+    let mut newsletter = test_server().await;
+    let mut portfolio = test_server().await;
+    let _mocks = [
+        site(&mut newsletter, "/content/images/nine-questions.jpg", "newsletter picture").await,
+        site(&mut portfolio, "/uploads/nine-questions.jpg", "portfolio picture").await,
+    ];
+    let public = crate::system::address::AddressClass::Public;
+    crate::vault::import::scrape::fetch::test_name_as("newsletter.example", &newsletter, public);
+    crate::vault::import::scrape::fetch::test_name_as("portfolio.example", &portfolio, public);
+    let at = |name: &str, server: &mockito::ServerGuard| format!("http://{name}:{}/", server.socket_address().port());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let assets = tmp.path().join("assets/imported");
+    for base in [at("newsletter.example", &newsletter), at("portfolio.example", &portfolio), at("newsletter.example", &newsletter)] {
+        scrape_to_folder(ScrapeConfig::new(base, tmp.path()), |_| {}).await.expect("the crawl itself succeeds");
+        assert_eq!(std::fs::read_to_string(assets.join("nine-questions.jpg")).unwrap(), "newsletter picture");
+    }
+    let home = std::fs::read_to_string(tmp.path().join("portfolio-example.md")).unwrap();
+    let link = home.split("](./assets/imported/").nth(1).and_then(|rest| rest.split(')').next()).expect("the portfolio's home shows its picture");
+    assert_ne!(link, "nine-questions.jpg", "{home}");
+    assert_eq!(std::fs::read_to_string(assets.join(link)).unwrap(), "portfolio picture");
+    let mut files: Vec<_> = std::fs::read_dir(&assets).unwrap().map(|e| e.unwrap().file_name()).collect();
+    files.sort();
+    assert_eq!(files.len(), 2, "no copy left that no page shows: {files:?}");
+}
+
+/// The names another site's pages show are read as files: decoded, without
+/// a query, from a nested page as from a top one; the import's own pages
+/// reserve nothing.
+#[test]
+fn the_pictures_other_pages_show_are_read_as_file_names() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("posts")).unwrap();
+    std::fs::write(tmp.path().join("posts/first.md"), "---\norigin: \"https://first.example/post/\"\ncover: \"../assets/imported/cover.jpg\"\n---\n\n![](../assets/imported/my%20pic.jpg?w=2)\n").unwrap();
+    std::fs::write(tmp.path().join("notes.md"), "# Notes\n\n<img src=\"./assets/imported/own.png\">\n").unwrap();
+    std::fs::write(tmp.path().join("second.md"), "---\norigin: \"https://second.example/\"\n---\n\n![](./assets/imported/second.jpg)\n").unwrap();
+    let mut names: Vec<_> = crate::vault::import::items::assets_shown_beside(tmp.path(), "https://second.example/").unwrap().into_iter().collect();
+    names.sort();
+    assert_eq!(names, ["cover.jpg", "my pic.jpg", "own.png"]);
+}

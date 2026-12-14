@@ -401,7 +401,8 @@ pub(crate) async fn scrape_into(
     // detection, the asset map, the outcome tally) instead of a dozen loose
     // mutables threaded through the loop by hand — see `crawl_state` for
     // the rules each sub-record owns and why.
-    let mut state = CrawlState::new(&config.start_url, &sitemap);
+    let assets = super::crawl_state::AssetMap::beside(out_dir, Some(&config.start_url))?;
+    let mut state = CrawlState::new(&config.start_url, &sitemap, assets);
     let mut pending = Vec::new();
     let mut restricted_pages = 0;
     let mut left_site = HashMap::new();
