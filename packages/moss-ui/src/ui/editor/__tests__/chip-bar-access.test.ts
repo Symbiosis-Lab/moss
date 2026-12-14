@@ -39,8 +39,8 @@ describe('the Who can read chip', () => {
     expect(store.getValues()).toEqual({ access: 'friends' });
   });
 
-  it('removes access for everyone, and members with it', () => {
+  it('writes everyone, so a folder rule for subscribers does not come back, and drops members', () => {
     const store = choose({ access: 'subscribers', members: 'subscribers' }, 'everyone');
-    expect(store.getValues()).toEqual({});
+    expect(store.getValues()).toEqual({ access: 'everyone' });
   });
 });

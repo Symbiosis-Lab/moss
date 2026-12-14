@@ -1325,10 +1325,10 @@ export class ChipBar {
    */
   private commitField(key: string, value: unknown, opts: { immediate?: boolean } = {}): void {
     if (key === 'access') {
-      // The build refuses a page whose `members:` and `access:` disagree, and
-      // absence is "everyone", so the old key goes and everyone is no key.
+      // The build refuses a page whose `members:` and `access:` disagree, so
+      // the old key goes. Everyone stays written: an absent key inherits a
+      // folder's rule.
       this.store.removeField('members');
-      if (value === 'everyone') value = null;
     }
     if (value === null) {
       // A provisional chip cleared to empty has nothing to remove — the key
