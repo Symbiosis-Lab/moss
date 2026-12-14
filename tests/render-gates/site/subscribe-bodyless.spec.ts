@@ -1,9 +1,10 @@
 // The one-line `:::subscribe` form, through every state a reader can reach:
 // idle, the button spinning while the post waits, the check and "check your
-// email", the error line, the host's bot check and each way it ends, the
-// members lead above the form, and a German page's words and scope. The
-// returning reader's "Subscribed" is subscribed-state.spec.ts. Each state is
-// also saved as a picture, so two builds can be compared pixel for pixel.
+// email", the error line and its "try again later", the host's bot check and
+// each way it ends, the members lead above the form, and a German page's words
+// and scope. The returning reader's "Subscribed" is subscribed-state.spec.ts.
+// Each state is also saved as a picture, so two builds can be compared pixel
+// for pixel.
 import { test, expect, newPage, type BrowserContext, type Page, type Route } from '../../support/browser-test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -144,6 +145,18 @@ for (const scheme of ['light', 'dark'] as const) {
         await expect(form(page).locator('[data-copy="error"]')).toHaveText('Something went wrong. Try again?');
         await expect(form(page).locator('input[type=email]')).toHaveValue('reader@example.com');
         await shot(page, 'fail');
+      });
+
+      // Pressing again at once gets the same 429, so the line says later, not again.
+      test('a service that takes no sign-ups for now says to try again later, in the page\'s language', async ({ page, context }) => {
+        await serve(context, always(json(429, { error: 'Too many sign-ups' })));
+        for (const [url, says] of [['/', 'Try again later.'], ['/de/', 'Bitte versuchen Sie es später erneut.']] as const) {
+          await submit(page, url);
+          await expect.poll(() => state(page)).toBe('error');
+          await expect(form(page).locator('[data-copy="error"]')).toHaveText(says);
+          await expect(form(page).locator('input[type=email]')).toHaveValue('reader@example.com');
+        }
+        await shot(page, 'later-de');
       });
 
       test('a 2xx that does not say subscribed is an error, not a subscription', async ({ page, context }) => {

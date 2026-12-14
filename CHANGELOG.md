@@ -36,6 +36,7 @@ All notable changes to moss will be documented here.
 - Support log streaming keeps its buffered warnings while the folder's config is unreadable for a moment, instead of switching off and dropping them.
 - The publish receipt keeps the network’s answer and warns if moss couldn’t save it locally. Check that network before sending the same copy again.
 - Sending an article into a network's editor no longer reports a draft as filled when the editor kept only part of it; the send stops and says the draft differs. An article whose opening paragraph comes back later in it is no longer refused as pasted twice.
+- The subscribe form says "Try again later." when the site takes no sign-ups for now. It said "Something went wrong. Try again?", and trying again at once got the same answer.
 
 ## [0.15.34] - 2026-12-13
 
