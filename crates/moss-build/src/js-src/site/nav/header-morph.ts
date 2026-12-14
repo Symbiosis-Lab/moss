@@ -49,8 +49,10 @@ export function rowStandIn(header: HTMLElement): HTMLElement {
   return frame;
 }
 
-/** The parts that move, in both the header and its copy, in the same order. */
-const PARTS = ".nav-left > *, .nav-links:not(.mobile-open) > *, .nav-icons > *, .nav-right > :not(.nav-links, .nav-icons), .nav-content > :not(.nav-left, .nav-right)";
+/** The parts that move, in both the header and its copy, in the same order.
+ *  A group whose children move is never a part itself, wherever it sits:
+ *  the two transforms would add. */
+const PARTS = ".nav-left > *, .nav-links:not(.mobile-open) > *, .nav-icons > *, .nav-right > :not(.nav-links, .nav-icons), .nav-content > :not(.nav-left, .nav-right, .nav-links, .nav-icons)";
 
 export interface Morph {
   /** Draws the parts at scroll `y` where no scroll timeline does. */
@@ -193,7 +195,11 @@ export function beginMorph(header: HTMLElement, zone: number, rowHeight: number,
       }
       const n = near(i);
       const p = n >= 0 ? paths[n]! : null;
-      add(el, (y) => ({ transform: p ? `translate(${p(y).dx}px, ${p(y).dy}px)` : "none", opacity: smooth(((p ? p(y).s : 1 - y / last) - 0.3) / 0.7) }));
+      // Its neighbour's shift could carry it, or what overhangs its box, past
+      // the window's edge, which would widen the page.
+      const reach = Math.max(q.w, el.scrollWidth);
+      const across = (dx: number): number => (dx > 0 ? Math.min(dx, Math.max(0, root.clientWidth - q.x - reach)) : Math.max(dx, Math.min(0, -q.x)));
+      add(el, (y) => ({ transform: p ? `translate(${across(p(y).dx)}px, ${p(y).dy}px)` : "none", opacity: smooth(((p ? p(y).s : 1 - y / last) - 0.3) / 0.7) }));
     };
     if (isSep(el)) seps.push(() => fromNeighbour(el, i) || own());
     else own();

@@ -8,7 +8,7 @@
  */
 import { test, expect, type Page } from '../../support/browser-test';
 import { gatePort } from '../../../playwright/gate-ports';
-import { COVER_PATH, PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID, TRAIL_PAGE } from '../../e2e/helpers/header-scroll-site';
+import { COVER_PATH, PATH_PAGE, SHAPE_LANGS, SHAPE_PAGE, TARGET_ID, TRAIL_PAGE, TRANSLATED_PAGE } from '../../e2e/helpers/header-scroll-site';
 
 const WIDTHS = [390, 768, 1100, 1440];
 const STICKY = `http://localhost:${gatePort('header-scroll:sticky')}`;
@@ -584,6 +584,42 @@ for (const [width, path] of [[1440, PATH_PAGE], [390, PATH_PAGE], [390, TRAIL]] 
     await frame(page, 0);
     expect(await page.locator('.moss-row-stand-in').count()).toBe(0);
     expect(await page.evaluate(() => document.querySelector('body > header')!.getAnimations({ subtree: true }).length)).toBe(0);
+  });
+}
+
+/** A part the row folds away (the language switch, the theme button) rides
+ *  its neighbour while it fades; the shift that brings the neighbour to the
+ *  row's end must not carry it past the window and make the page scroll
+ *  sideways. */
+for (const shape of ['menu', 'path'] as const) for (const width of [390, 768, 1100, 1280, 1440]) {
+  test(`morph at ${width} on a translated page, ${shape}: no part drawn on the way widens the page`, async ({ page }) => {
+    const url = `http://localhost:${gatePort('header-scroll:en')}${TRANSLATED_PAGE}`;
+    if (shape === 'path') {
+      await page.route(url, async (route) => {
+        const res = await route.fetch();
+        const body = (await res.text()).replace(/<div class="nav-links"[^>]*>[\s\S]*?<\/div>/, '');
+        await route.fulfill({ response: res, body });
+      });
+    }
+    await open(page, url, width);
+    await showRow(page);
+    const zone = await zoneOf(page);
+    await frame(page, Math.ceil(zone) + 2);
+    let morphed = false;
+    await walkUp(page, Math.floor(zone) - 1, 0, 3, async (y) => {
+      const s = await page.evaluate(() => {
+        const w = document.documentElement.clientWidth;
+        const past = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > w + 0.5);
+        return {
+          over: document.documentElement.scrollWidth - w,
+          past: past.map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')}`).join(' '),
+          morph: document.querySelector('body > header')!.hasAttribute('data-row-morph'),
+        };
+      });
+      morphed ||= s.morph;
+      expect(s.over, `at ${y}: ${s.past}`).toBeLessThanOrEqual(0);
+    });
+    expect(morphed).toBe(true);
   });
 }
 

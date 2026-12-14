@@ -136,6 +136,9 @@ export const HEADER_SCROLL_TRAIL_GATE: ScratchSiteSpec = {
  *  words, `SHAPE_PAGE` has a path and the menu words; the spec strips the
  *  menu from it in the response for the path alone. */
 export const SHAPE_PAGE = "/archive/volume/letters/";
+/** A page of the English site with a translation, so its header has the
+ *  language switch, which the row folds away with the theme button. */
+export const TRANSLATED_PAGE = "/archive/volume/replies/";
 const SHAPE_WORDS = {
   en: { name: "Alder Street Press", menu: ["Reading", "Contributors", "Submissions", "About", "Events", "Support"], archive: "Archive", volume: "The Second Volume", page: "Letters written in the rainy season" },
   de: { name: "Verlag an der Erlenstraße", menu: ["Lesungen", "Mitwirkende", "Einreichungen", "Über uns", "Veranstaltungen", "Unterstützung"], archive: "Archiv", volume: "Der zweite Jahrgang", page: "Briefe aus der Regenzeit an die Freunde" },
@@ -154,6 +157,10 @@ export const shapeSite = (lang: ShapeLang): ScratchSiteSpec => {
     "archive/volume/letters.md": page(w.page, `hss${lang}03`),
     ".moss/config.toml": `schema_version = 5\n\n[site]\nlang = "${lang}"\nname = "${w.name}"\nfloating_nav = true\nsearch = true\n`,
   };
+  if (lang === "en") {
+    files["archive/volume/replies.md"] = page("Replies from the coast", "hssenr1");
+    files["zh-hans/archive/volume/replies.md"] = page("海边的回信", "hssenr2");
+  }
   w.menu.forEach((word, i) => (files[`m${i}.md`] = `---\ntitle: ${word}\nuid: "hss${lang}m${i}"\nnav: true\n---\n\n${paragraphs(1)}\n`));
   return { name: `header-scroll-shape-${lang}`, files };
 };
