@@ -86,7 +86,11 @@
       "id": "moss-hosting",
       "kind": "service",
       "page": "hosting",
-      "name": "seta",
+      "name": {
+        "en": "moss hosting",
+        "zh-hans": "青苔托管",
+        "zh-hant": "青苔託管"
+      },
       "state": "ready",
       "link": "https://www.symbiosis-lab.org/services/hosting/"
     },
@@ -164,7 +168,11 @@
       "id": "moss-newsletter",
       "kind": "service",
       "page": "newsletter",
-      "name": "seta",
+      "name": {
+        "en": "moss hosting",
+        "zh-hans": "青苔托管",
+        "zh-hant": "青苔託管"
+      },
       "state": "ready",
       "link": "https://www.symbiosis-lab.org/services/newsletter/"
     },

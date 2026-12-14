@@ -71,7 +71,7 @@ moss publish . --to deploy@example.org:/var/www/studio --check
 
 `--to` saves the destination in `.moss/config.toml` even if the check fails. The check tests access without publishing the site. Verify the fingerprint with your host before using `moss publish . --check --trust <fingerprint>`. If the server needs a key, ask its administrator to add the public key shown by the check. If you already have SSH access, `moss publish . --connect` can add it for you.
 
-Run `moss publish . --check` on each computer that will publish. Once the check passes and you are ready to go live, run `moss publish .`. No seta account is required.
+Run `moss publish . --check` on each computer that will publish. Once the check passes and you are ready to go live, run `moss publish .`. No moss hosting account is required.
 
 ### Other static hosts
 

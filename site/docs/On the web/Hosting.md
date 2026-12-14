@@ -3,7 +3,7 @@ title: Hosting
 url: hosting
 uid: 36d59578
 order: 11
-description: "Publish to seta, your own server or another host."
+description: "Publish to moss hosting, your own server or another host."
 translationKey: docs-deploy
 builds_on:
   - "[[How moss works]]"
@@ -13,7 +13,7 @@ goes_on_to:
 cover: false
 ---
 
-moss builds your site on your computer. Choose where to publish it. The default host is seta. You can use your own server without a seta account.
+moss builds your site on your computer. Choose where to publish it. The default host is moss hosting. You can use your own server without a moss hosting account.
 
 ## Your own server
 
@@ -23,7 +23,7 @@ On your first **Publish**, choose **Publish to your own server instead**. Enter 
 
 Include `.moss/config.toml` with the site files and theme. It keeps the destination. Review private drafts, history and reader data before sharing. On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
 
-## Publish with seta
+## Publish with moss hosting
 
 Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
 
@@ -32,7 +32,7 @@ Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.lig
 <video class="app-clip on-dark" src="/assets/app/first-publish.en.dark.mp4" poster="/assets/app/first-publish.en.dark.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses Publish. An email address is typed, moss waits for the link in the email to be opened, an address is picked, and moss says: Your site is live."></video>
 </figure>
 
-The first time, seta emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
+The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
 ## Change the host
 
@@ -40,7 +40,7 @@ Your pages stay in the folder. Before switching, check which services the new ho
 
 <!-- providers:hosting -->
 <ul class="providers">
-<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://www.symbiosis-lab.org/services/hosting/">seta</a><span class="state">Ready</span></li>
+<li data-state="ready"><span class="mark" aria-hidden="true">m</span><a href="https://www.symbiosis-lab.org/services/hosting/">moss hosting</a><span class="state">Ready</span></li>
 <li data-state="ready"><span class="mark" aria-hidden="true">Y</span><span>Your own server</span><span class="state">Ready</span></li>
 <li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github">GitHub Pages</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs">IPFS</a><span class="state">In preview</span></li>
@@ -66,7 +66,7 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 
 For a host with its own upload API, a developer can add a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
 
-Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on seta, write to hi@symbiosis-lab.org.
+Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss hosting, write to hi@symbiosis-lab.org.
 
 A new host gives your site a new address, unless you use [[Address|your own domain]].
 
