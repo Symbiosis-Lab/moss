@@ -1324,6 +1324,12 @@ export class ChipBar {
    * through `store.setField` directly.
    */
   private commitField(key: string, value: unknown, opts: { immediate?: boolean } = {}): void {
+    if (key === 'access') {
+      // The build refuses a page whose `members:` and `access:` disagree, and
+      // absence is "everyone", so the old key goes and everyone is no key.
+      this.store.removeField('members');
+      if (value === 'everyone') value = null;
+    }
     if (value === null) {
       // A provisional chip cleared to empty has nothing to remove — the key
       // was never written. It stays provisional; dismissal drops the ghost.
