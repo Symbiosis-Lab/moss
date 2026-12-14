@@ -29,17 +29,15 @@ const noDomain = (deployed_at: string | null) => ({
   ...live(deployed_at),
   get_domain_status: { domain: null, dns_configured: false, deploy_method: 'moss', site_id: 'gate', dns_target: null },
 });
-const pending = () => {
-  return {
-    ...live(ago(3 * DAY)),
-    probe_domain: {
-      host: 'example.com', checked_at: Math.floor(Date.now() / 1000) - 30, https: { kind: 'silent', reason: 'connection refused' },
-      records: [{ status: 'missing', expected: record }],
-    },
-    get_domain_status: { domain: 'example.com', deploy_method: 'moss', site_id: 'gate', dns_target: { records: [record] } },
-    get_domain_status_for_host: { dns_ok: false, cert_ok: false, last_checked: 0, first_configured_at: Math.floor(Date.now() / 1000) - 3600 },
-  };
-};
+const pending = () => ({
+  ...live(ago(3 * DAY)),
+  probe_domain: {
+    host: 'example.com', checked_at: Math.floor(Date.now() / 1000) - 30, https: { kind: 'silent', reason: 'connection refused' },
+    records: [{ status: 'missing', expected: record }],
+  },
+  get_domain_status: { domain: 'example.com', deploy_method: 'moss', site_id: 'gate', dns_target: { records: [record] } },
+  get_domain_status_for_host: { dns_ok: false, cert_ok: false, last_checked: 0, first_configured_at: Math.floor(Date.now() / 1000) - 3600 },
+});
 
 type State = {
   answers: Record<string, unknown>;
@@ -80,6 +78,8 @@ for (const [name, state] of STATES)
   for (const [layout, band] of LAYOUTS) {
     if (layout === 'narrowest' && !['live-3-days', 'no-custom-domain', 'de', 'publish-failed-older-live'].includes(name)) continue;
     test(`Publishing shows ${name} at the ${layout} split`, async ({ page }, info) => {
+      // A state with no words of its own to check runs only to be pictured.
+      test.skip(!(state.text ?? state.caption ?? state.host) && !process.env.SETTINGS_SHOTS);
       await page.setViewportSize({ width: band + 390, height: 760 });
       await openSettings(page, 'deployment', { locale: state.locale ?? 'en', inset: 390, answers: state.answers });
       if (state.publish)
