@@ -157,6 +157,7 @@ All notable changes to moss will be documented here.
 
 ### Fixed
 
+- A site with a video publishes on a computer without FFmpeg. Publish used to wait on a video thumbnail that nothing could make.
 - A scrolling row with more cards than fit (`:::grid 3 {scroll}`) inside a narrow box on a wide screen, such as one half of a two-column grid, shows one card and a slice of the next, as on a phone, where it squeezed every card into the box and broke words mid-word. Rows 28rem wide and wider are unchanged.
 - Settings → Channels no longer shows the previous folder's channels when you open another folder while the first one's plugin list is still loading.
 - On Linux, the preview and the side panel follow the window when you resize it; after one resize they kept the old height.
