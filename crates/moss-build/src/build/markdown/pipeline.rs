@@ -270,9 +270,9 @@ fn schema_frontmatter_warnings(
     moss_core::validation::validate_frontmatter(frontmatter, schema)
         .into_iter()
         .filter(|d| matches!(d.severity, Severity::Error | Severity::Warning))
-        // A plugin may contribute the style, which this static schema cannot
-        // know; `listing_style::apply` judges the value against the plugins.
-        .filter(|d| d.path.as_deref() != Some("children_style"))
+        // Values this static schema cannot know, judged elsewhere: a plugin's
+        // style by `listing_style::apply`, a site's list by `Lists::require`.
+        .filter(|d| !matches!(d.path.as_deref(), Some("children_style" | "access")))
         .map(|d| format!("[{}] frontmatter: {}", file_path, d.message))
         .collect()
 }

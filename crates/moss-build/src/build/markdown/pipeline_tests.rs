@@ -3956,6 +3956,14 @@ fn children_style_is_judged_by_the_listing_pass_not_the_static_schema() {
     assert!(warnings.is_empty(), "got: {warnings:?}");
 }
 
+/// `access` may name one of the site's lists, which this static schema cannot
+/// know; the build's list check refuses a name with no list file.
+#[test]
+fn a_page_for_a_list_builds_without_an_access_warning() {
+    let warnings = schema_frontmatter_warnings("apply.md", &fm_of("title: Apply\naccess: applicants"));
+    assert!(warnings.is_empty(), "got: {warnings:?}");
+}
+
 /// Date-format problems are `Warning`, not `Error` — both severities surface.
 #[test]
 fn schema_bad_date_format_warns_at_build() {
