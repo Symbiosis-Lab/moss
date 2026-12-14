@@ -217,8 +217,9 @@ impl BuildArgs {
 }
 
 /// The last line of a build that ends: the folder to upload, for a person
-/// on stderr and, under `--json`, as `{"output": ...}` on stdout.
-fn report_output(folder: &str, json: bool, unwritten: bool, code: i32) -> i32 {
+/// on stderr and, under `--json`, as `{"output": ..., "problems": [...]}` on
+/// stdout, each problem the line stderr printed for it.
+fn report_output(folder: &str, json: bool, problems: &[String], unwritten: bool, code: i32) -> i32 {
     let paths = crate::moss_paths::MossPaths::new(std::path::Path::new(folder));
     let generation = paths.current_generation_id().ok().filter(|_| !unwritten);
     let output = match generation.map(|id| crate::build::manifest::public_output::public_output(&paths, &id)).transpose() {
@@ -227,7 +228,7 @@ fn report_output(folder: &str, json: bool, unwritten: bool, code: i32) -> i32 {
     };
     match (output, json) {
         (Some(output), true) => {
-            println!("{}", serde_json::json!({ "output": output }));
+            println!("{}", serde_json::json!({ "output": output, "problems": problems }));
             code
         }
         (Some(output), false) => {
@@ -447,6 +448,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 // The build that exits writes its site before the pipeline
                 // returns, so the record is final here.
                 let unwritten = exits_after_build && crate::system::build_records::records().last_build_failed(&run.folder_path);
+                let problem_lines = crate::build::cli_output::printed_since_take();
                 let problems = finish_cli_build(&msg, &run.folder_path, run.flags.strict, unwritten);
                 let missing_packs = crate::system::build_records::records().pack_misses(&run.folder_path);
                 for file in &missing_packs {
@@ -548,7 +550,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 } else {
                     0
                 };
-                if exits_after_build { report_output(&run.folder_path, run.flags.json, unwritten, code) } else { code }
+                if exits_after_build { report_output(&run.folder_path, run.flags.json, &problem_lines, unwritten, code) } else { code }
             }
             Err(e) => report_failure(&e, run.flags.json),
         }

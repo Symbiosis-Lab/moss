@@ -483,7 +483,7 @@ fn invalid_kind_values_keep_other_kinds_and_are_stored_not_logged() {
 fn a_site_that_turned_heading_anchors_off_stays_off_without_a_warning() {
     let config = ConfigFile::parse("[site]\nheading_anchors = false\n").unwrap();
     assert_eq!(config.site_bool("heading_anchors"), Some(false));
-    assert!(config.unknown_site_keys().is_empty(), "{:?}", config.unknown_site_keys());
+    assert!(config.warnings().is_empty() && config.notes().is_empty(), "{:?} {:?}", config.warnings(), config.notes());
     assert_eq!(crate::config::site_settings::SITE_SETTINGS.iter().filter(|s| s.name == "heading_anchors").count(), 1, "describe lists it");
 }
 
@@ -492,16 +492,17 @@ fn a_site_key_is_known_exactly_when_the_live_key_set_has_it() {
     let config = ConfigFile::parse("[site]\nlang = \"en\"\nlangg = \"en\"\n").unwrap();
     assert!(crate::config::site_settings::config_keys().any(|k| k == "site.lang"));
     assert_eq!(
-        config.unknown_site_keys(),
-        ["[site] has an unknown key \"langg\" in .moss/config.toml; did you mean \"lang\"?"]
+        config.warnings(),
+        ["[site] langg in .moss/config.toml is not a setting; did you mean lang?"]
     );
+    assert!(config.notes().is_empty(), "a typo is a problem, not also a note");
 }
 
 #[test]
 fn a_retired_site_key_gets_one_note_in_its_retired_wording() {
     let config = ConfigFile::parse("[site]\ndomain = \"example.com\"\n").unwrap();
     assert_eq!(
-        config.unknown_site_keys(),
+        config.notes(),
         ["[site] domain in .moss/config.toml was renamed `url` in moss 0.15.21; it holds the site's address, path included"]
     );
 }
@@ -510,9 +511,36 @@ fn a_retired_site_key_gets_one_note_in_its_retired_wording() {
 fn a_renamed_site_key_s_note_names_the_key_that_replaced_it() {
     let config = ConfigFile::parse("[site]\narchival = true\n").unwrap();
     assert_eq!(
-        config.unknown_site_keys(),
+        config.notes(),
         ["[site] archival in .moss/config.toml was renamed `publish_source` in moss 0.15.35; pages no longer show an edition line and a citation"]
     );
+}
+
+#[test]
+fn a_wrong_typed_site_value_is_one_problem_naming_what_it_takes() {
+    let config = ConfigFile::parse("[site]\nai_answers = \"yes\"\nsharing_cards = 1\nheader = false\nme = \"https://social.example/@ana\"\n").unwrap();
+    assert_eq!(
+        config.warnings(),
+        [
+            "[site] ai_answers in .moss/config.toml is the text \"yes\"; it takes true or false",
+            "[site] header in .moss/config.toml is false; it takes text in quotes",
+            "[site] sharing_cards in .moss/config.toml is the number 1; it takes true or false",
+        ],
+        "a list key takes one string as a list of one"
+    );
+}
+
+#[test]
+fn a_site_value_core_already_checks_is_reported_once() {
+    let config = ConfigFile::parse("[site]\nmath = \"yes\"\n").unwrap();
+    assert_eq!(config.warnings(), ["[site] math must be true or false; ignoring it"]);
+}
+
+#[test]
+fn a_site_key_near_no_setting_stays_a_note() {
+    let config = ConfigFile::parse("[site]\nfizzbuzz = 1\n").unwrap();
+    assert!(config.warnings().is_empty(), "{:?}", config.warnings());
+    assert_eq!(config.notes(), ["[site] fizzbuzz in .moss/config.toml is not a setting; the build does not read it"]);
 }
 
 #[test]

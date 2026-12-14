@@ -23,6 +23,7 @@ All notable changes to moss will be documented here.
 - On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
 - Post again, from the channel button or a receipt row, turns the page's channel back on as it readies the copy. Keep, on a copy waiting to be deleted, keeps the copy and leaves the channel off. A Remove copy whose page could not be saved no longer queues the deletion.
 - The link-preview card moss draws for a page with no picture takes the site's own background, text and muted colours (`--moss-color-bg`, `--moss-color-text`, `--moss-color-muted` in the theme's `:root`) when the theme sets no `--moss-share-card-*` colour, so a themed site's previews no longer come out on moss's paper.
+- A misspelt `[site]` key and a `[site]` value of the wrong kind are now build problems, counted and failing `--strict`: `publish_sourse = true` names `publish_source`, and `ai_answers = "yes"` says it takes true or false. A key near no setting, and a retired one, stay notes. `moss build --json` lists each problem the build printed under `problems`.
 
 ### Removed
 
