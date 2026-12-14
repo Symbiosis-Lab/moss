@@ -54,12 +54,12 @@ A previously sealed generation cannot clear an error in a later attempt. [Build 
 ```mermaid
 flowchart TD
     route["DeployRoute"]:::symbol --> pre{"Prebuilt directory?"}
-    pre -->|Yes| upload["Upload as built"]
+    pre -->|Yes| Prebuilt["Upload as built"]
     pre -->|No| direct{"Direct target?"}
-    direct -->|Yes| files["Write files to server"]
+    direct -->|Yes| Direct["Write files to server"]
     direct -->|No| plugin{"Deploy plugin selected?"}
-    plugin -->|Yes| hook["Plugin publishes"]
-    plugin -->|No| hosted["Build and upload to moss hosting"]
+    plugin -->|Yes| Plugin["Plugin publishes"]
+    plugin -->|No| Hosted["Build and upload to moss hosting"]
 ```
 
 Hosted uploads use the [Seta client](crates/moss-build/src/seta) and requests signed with the folder's identity key. A deploy plugin owns site delivery. A channel plugin handles one network's copy of a page.
@@ -88,6 +88,18 @@ flowchart TD
 | Why is a button lit? | The [desktop manager](apps/desktop/app/workflows/publication/publication-manager.ts) combines [channel marks](apps/desktop/app/workflows/publication/channel-mark.ts) with pending actions. A draft already open in an editor can stay lit without being selected again. |
 | Which copies can run? | [Desktop Publish](apps/desktop/app/workflows/deploy/deploy-handler.ts) requests a post or named channels. The [send loop](crates/moss-build/src/syndication/send.rs) rereads records, runs editors one at a time and lets other channels work independently. The CLI can send folder-wide. |
 | What proves the outcome? | [Editor signals](crates/moss-build/src/syndication/signals.rs) distinguish a draft from a confirmed post. Closing a panel alone proves neither. Confirmed addresses can be written back under `syndicated:`. |
+
+### What can finish after navigation?
+
+The desktop can be showing a different article when a file read, a provider check or a send finishes. Trace these paths separately when investigating a wrong badge or receipt.
+
+| Work in flight | Where the answer goes | What to check |
+|---|---|---|
+| Page choice read or write | [ChannelChoices](apps/desktop/app/workflows/publication/channel-choices.ts) paints through the publication manager | Which folder and source supplied the rows, and whether another edit intervened |
+| Account or draft check | [PublicationManager](apps/desktop/app/workflows/publication/publication-manager.ts) updates the pending selection | Whether the author cancelled or the draft changed during the check |
+| Editor, network call or retry | [Copy receipt](apps/desktop/app/workflows/deploy/receipt-copies.ts) projects the answer for the source and channel | Which request ran, what the provider confirmed and whether moss saved the result locally |
+
+A fresh button state alone cannot tell you which targets an earlier press sent. Inspect the request too. A whole-post request can still consider other due channels on the page.
 
 See the [syndication proposal](docs/proposals/syndication/README.md) for the intended plugin contract. The table above describes the implementation.
 

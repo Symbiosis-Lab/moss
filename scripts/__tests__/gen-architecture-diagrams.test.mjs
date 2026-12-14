@@ -59,3 +59,12 @@ test('the build module map covers every public module exactly once', () => {
   assert.ok(modules.length);
   assert.deepEqual(names(map.matchAll(/^- `(\w+)`/gm)), modules);
 });
+
+test('the Publish diagram has one destination for each engine route', () => {
+  const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+  const routes = read('crates/moss-build/src/deploy/route.rs').split('pub enum DeployRoute {')[1].split('\n}')[0];
+  const diagram = read('ARCHITECTURE.md').split('## Where Publish sends the site')[1].split('\n## ')[0];
+  const variants = Array.from(routes.matchAll(/^    (\w+)(?:,| \{)/gm), m => m[1]);
+  assert.ok(variants.length);
+  assert.deepEqual(Array.from(diagram.matchAll(/-->\|\w+\| (\w+)\["/g), m => m[1]).sort(), variants.sort());
+});
