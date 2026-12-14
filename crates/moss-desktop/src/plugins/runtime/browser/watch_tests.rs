@@ -84,6 +84,8 @@ fn a_fills_end_is_a_word_and_two_counts() {
     assert_eq!(Line::fill_end(&Ok(refused), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=no-change");
     let kept = json!({ "result": "refused", "why": "not-cleared" });
     assert_eq!(Line::fill_end(&Ok(kept), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=not-cleared");
+    let short = json!({ "result": "refused", "why": "differs" });
+    assert_eq!(Line::fill_end(&Ok(short), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes why=differs");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "refused", "why": "My private title" })), "yes").to_string(), "fill-end result=refused placed=0 missing=0 at=yes");
     assert_eq!(Line::fill_end(&Ok(json!({ "result": "My private title" })), "no").to_string(), "fill-end result=other placed=0 missing=0 at=no");
     assert_eq!(Line::fill_end(&Err("My private title".into()), "unset").to_string(), "fill-end result=failed placed=0 missing=0 at=unset");

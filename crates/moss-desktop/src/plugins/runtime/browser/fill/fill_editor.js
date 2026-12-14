@@ -246,17 +246,17 @@ async function cleared(el) {
   return empty(el);
 }
 
-// How many times `html`'s text stands in `el`: a saved draft that arrives after a paste is added to it, not replaced.
-function times(el, html) {
-  var want = text(parse(html)).slice(0, 120), all = text(el), n = 0, at = all.indexOf(want);
-  if (!want) return 1;
-  for (; at >= 0; at = all.indexOf(want, at + want.length)) n++;
-  return n;
+// Whether `el`'s text is `html`'s whole text ("once"), all of it and more ("more": a saved draft
+// added after the paste, or a second paste), or not all of it ("differs": the editor dropped some).
+// Spacing between blocks is the editor's own, so it is left out. Pictures are counted on their own.
+function stands(el, html) {
+  var bare = function (node) { return (node.textContent || "").replace(/\s+/g, ""); };
+  var want = bare(parse(html)), all = bare(el);
+  return all === want ? "once" : all.indexOf(want) >= 0 ? "more" : "differs";
 }
 // Whether the editor's text and picture count already are the html's.
 function holds(el, html) {
-  var want = parse(html);
-  return text(el) === text(want) && el.querySelectorAll("img").length === want.querySelectorAll("img").length;
+  return stands(el, html) === "once" && el.querySelectorAll("img").length === parse(html).querySelectorAll("img").length;
 }
 
 async function setTitle(el, value) {
@@ -430,16 +430,20 @@ async function fill(job) {
     paste(body, shaped);
     // A draft already holding this content shows no change to a replacing paste.
     if (!(await changed(body, before, 3000)) && !holds(body, shaped.html)) { answer.result = "refused"; answer.why = "no-change"; return answer; }
-    // The editor may still be taking a saved draft in, or a rerun of this step may have pasted before: once the page is quiet the article stands once, else it is cleared and pasted again, once.
+    // Once the page is quiet the editor holds exactly the article. A saved draft taken in late, or a
+    // rerun's earlier paste, leaves it with more: it is cleared and pasted again, once.
     await stillFor(body, 1500, wait);
-    if (times(body, shaped.html) !== 1) {
+    var stand = stands(body, shaped.html);
+    if (stand === "more") {
       if (!(await cleared(body))) { answer.result = "refused"; answer.why = "not-cleared"; return answer; }
       var again = body.innerHTML;
       paste(body, shaped);
       await changed(body, again, 3000);
       await stillFor(body, 1500, wait);
-      if (times(body, shaped.html) !== 1) { answer.result = "refused"; answer.why = "repeated"; return answer; }
+      stand = stands(body, shaped.html);
+      if (stand === "more") { answer.result = "refused"; answer.why = "repeated"; return answer; }
     }
+    if (stand !== "once") { answer.result = "refused"; answer.why = "differs"; return answer; }
     // An editor that shows no change within this long after a picture's paste
     // does not take pasted files, so the rest are not pasted. One with a picture
     // control may only preview a pasted file, so none is pasted.

@@ -240,6 +240,25 @@ test('a fill that keeps adding the article is refused as repeated, not left doub
   expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'refused', why: 'repeated' });
 });
 
+const opening = '<p>' + 'Water and light cross the valley. '.repeat(5).trim() + '</p>';
+
+test('an article whose opening paragraph comes back after a middle section is filled, not refused as repeated', async ({ page }) => {
+  await editor(page, { files: true });
+  const html = opening + '<p>Middle section.</p>' + opening + '<p>The last paragraph.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'filled' });
+  expect(await body(page)).toBe(html);
+});
+
+test('a paste the editor keeps only the first paragraph of is refused as differing, not reported filled', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => {
+    const ed = document.getElementById('ed')!;
+    new MutationObserver(() => ed.querySelectorAll('p + p').forEach((p) => p.remove())).observe(ed, { childList: true });
+  });
+  const html = opening + '<p>The last paragraph must be present.</p>';
+  expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
+});
+
 test('a draft moss cannot empty is refused as not cleared, with nothing pasted on top', async ({ page }) => {
   const draft = '<p>The old article.</p>';
   await editor(page, { files: true, draft });
@@ -306,6 +325,19 @@ test('a draft already holding the article is answered as filled and left as it i
   const answer = await fill(page, { editor: target, parts: [{ html: '<p>First.</p>' }, picture('a.png', ''), { html: '<p>Second.</p>' }] });
   expect(answer).toMatchObject({ result: 'filled', missing: ['https://site.example/a.png'] });
   expect(answer).not.toHaveProperty('why');
+  expect(await body(page)).toBe(held);
+});
+
+test('a draft already holding the article, with the editor\'s own line breaks between paragraphs, is filled without a delete', async ({ page }) => {
+  const held = '<p>First.</p>\n<p>Second.</p>';
+  await editor(page, { files: true, draft: held, replaces: true });
+  // It draws itself from its own model: a delete is put back, and a paste gets its spacing.
+  await page.evaluate((held) => {
+    const ed = document.getElementById('ed')!;
+    ed.addEventListener('input', () => { if (ed.innerHTML !== held) ed.innerHTML = held; });
+    ed.addEventListener('paste', () => { ed.innerHTML = ed.innerHTML.replace(/<\/p><p>/g, '</p>\n<p>'); });
+  }, held);
+  expect(await fill(page, { editor: target, parts: [{ html: '<p>First.</p><p>Second.</p>' }] })).toMatchObject({ result: 'filled' });
   expect(await body(page)).toBe(held);
 });
 
