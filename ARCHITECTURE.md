@@ -12,6 +12,10 @@ Both hold at once, and neither is bought with the other. A capability that makes
 
 Real sites are the test. Each site built with moss is checked against both goals: which simple parts needed anything moss-specific, and which parts of the design moss could not ship.
 
+## Independent developers
+
+Our design goal is that a developer can build a business on moss as independently as Symbiosis Lab can build seta. For changes to a public interface, show how a second implementation can do the same job using the published contract. Trace who controls the files, service account and credentials. Check that the client can keep editing and publishing after the original developer loses access. Document any step that still requires the default provider.
+
 ## What moss touches
 
 An author edits a folder. A visitor sees the published site. Between them, the [build](#when-a-preview-is-safe-to-publish), [publish destination](#where-publish-sends-the-site) and [channel copies](#how-a-page-reaches-a-channel) each have their own decision.

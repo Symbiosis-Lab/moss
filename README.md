@@ -19,7 +19,7 @@ Like its namesake, moss thrives in the spaces others overlook. It doesn't compet
 - **No setup.** Point moss at a folder. Sensible defaults stand in for a build config.
 - **Any editor.** moss's own app, Obsidian, Typora, or anything else that saves markdown.
 - **Media handled.** Images, video, HTML and Jupyter notebooks. Drop them in the folder.
-- **Publish and syndicate.** To mosspub.com hosting (provided by Symbiosis Lab), or anywhere a deploy target or plugin reaches, then on to other platforms, with comments synced back.
+- **Publish and syndicate.** Publish to your own server, a hosting plugin or the default host, seta by Symbiosis Lab. Send copies to other platforms and sync comments back.
 - **Yours to extend.** CSS, JavaScript and plugins, with no generator config to learn.
 - **Ready for coding agents.** `moss guide` and `moss describe` give an agent the conventions, the contract and the checks it needs to build a site correctly.
 
@@ -68,6 +68,16 @@ moss deploy ~/blog/           # build and publish on every later run
 `moss edit <folder>` opens the folder in moss desktop when it is installed and you run it from a terminal; otherwise it serves the editor in your browser, and `moss edit <folder> --serve` asks for the browser editor outright. `moss preview` opens a window, so it needs moss desktop: the CLI hands off to it if installed, or tells you how to get it. Run `moss --help` for the full command list.
 
 For a coding agent, `moss guide` prints the conventions and rules, and `moss describe --json` prints the whole contract: tokens, components, frontmatter and commands.
+
+## Build for clients
+
+You can sell site design, maintenance or hosting around moss. For a client with their own server, start with the [hosting guide](site/docs/On%20the%20web/Hosting.md). You can publish over SFTP without a seta account.
+
+If you work with a coding agent, give it the site folder and ask it to read `moss guide publishing`, identify the current destination and check access without publishing. Review the files together before the first upload. Keep private media outside the site folder.
+
+At handoff, have the client authorize their own computer and publish a small correction. Remove your access with their permission and have them publish again. Check who controls the domain, backups and renewals. Keep a copy of the public output alongside the editable source in a separate archive.
+
+To offer hosting through moss, start with the [deploy plugin example](packages/moss-api/README.md) and [plugin guide](crates/moss-build/src/assets/skills/moss/references/plugins.md). Your service can manage its own accounts and billing. After a successful publish, return your public plans or account page in `deployment.metadata.provider_url` so clients can find it in Settings.
 
 ## Where moss is going
 
