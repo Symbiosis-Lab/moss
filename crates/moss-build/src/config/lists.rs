@@ -19,23 +19,7 @@ impl Lists {
     /// Every `.moss/lists/*.csv` of the site folder `root`. A name outside the
     /// list grammar, a file over the caps or one with no `email` column stops the build.
     pub fn load(root: &Path) -> Result<Self, String> {
-        let Ok(entries) = std::fs::read_dir(root.join(DIR)) else { return Ok(Self::default()) };
-        let mut lists = BTreeMap::new();
-        for entry in entries.flatten() {
-            let file = entry.file_name().to_string_lossy().into_owned();
-            let Some(name) = file.strip_suffix(".csv") else { continue };
-            if ListName::parse(name).is_none() {
-                return Err(format!("{DIR}/{file} is not a usable list name: use 1 to 40 lowercase letters, digits and hyphens, and not a name moss keeps (everyone, public, subscribers, paid, members, staff, team, admin, owner, all, null, true, false)."));
-            }
-            let size = entry.metadata().map_or(0, |meta| meta.len());
-            if size > MAX_BYTES {
-                return Err(format!("{DIR}/{file} is larger than {} KB, the most a list may hold.", MAX_BYTES / 1024));
-            }
-            // allow:raw_read a site source file read by the build, like its config
-            let text = std::fs::read_to_string(entry.path()).map_err(|e| format!("Cannot read {DIR}/{file}: {e}"))?;
-            lists.insert(name.to_string(), parse(&file, &text)?);
-        }
-        Ok(Self(lists))
+        read_each(root).into_iter().map(|(name, read)| read.map(|addresses| (name, addresses))).collect::<Result<_, _>>().map(Self)
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -66,6 +50,35 @@ impl Lists {
     }
 }
 
+/// Each `.moss/lists/*.csv` of the site folder `root` by file name: its folded
+/// addresses, or why the build refuses it.
+pub fn read_each(root: &Path) -> BTreeMap<String, Result<Vec<String>, String>> {
+    let Ok(entries) = std::fs::read_dir(root.join(DIR)) else { return BTreeMap::new() };
+    entries.flatten().filter_map(|entry| {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let name = file.strip_suffix(".csv")?.to_string();
+        Some((name.clone(), read_one(&entry.path(), &name, &file)))
+    }).collect()
+}
+
+fn read_one(path: &Path, name: &str, file: &str) -> Result<Vec<String>, String> {
+    if ListName::parse(name).is_none() {
+        return Err(format!("{DIR}/{file} is not a usable list name: use 1 to 40 lowercase letters, digits and hyphens, and not a name moss keeps (everyone, public, subscribers, paid, members, staff, team, admin, owner, all, null, true, false)."));
+    }
+    let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
+    if size > MAX_BYTES {
+        return Err(format!("{DIR}/{file} is larger than {} KB, the most a list may hold.", MAX_BYTES / 1024));
+    }
+    // allow:raw_read a site source file read by the build, like its config
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {DIR}/{file}: {e}"))?;
+    parse(file, &text)
+}
+
+fn delimiter_of(text: &str) -> char {
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+    if first.contains(';') && !first.contains(',') { ';' } else { ',' }
+}
+
 /// Every list a page or a data file under a rule is for, with where it is named.
 pub fn named_by<'a>(
     documents: &'a [crate::build::types::ParsedDocument],
@@ -88,9 +101,7 @@ pub fn named_by<'a>(
 /// The `email` column of a list file, folded, without duplicates, sorted. A
 /// row that is not an address stops the build.
 fn parse(file: &str, text: &str) -> Result<Vec<String>, String> {
-    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
-    let delimiter = if first.contains(';') && !first.contains(',') { ';' } else { ',' };
-    let mut rows = moss_core::csv_table::read_table(text, delimiter).rows.into_iter();
+    let mut rows = moss_core::csv_table::read_table(text, delimiter_of(text)).rows.into_iter();
     let header = rows.next().unwrap_or_default();
     let Some(column) = header.iter().position(|cell| cell.trim().eq_ignore_ascii_case("email")) else {
         return Err(format!("{DIR}/{file} needs a first row with an `email` column."));
@@ -125,6 +136,22 @@ fn is_address(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn site() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn each_list_is_read_on_its_own() {
+        let root = site();
+        std::fs::create_dir_all(root.path().join(DIR)).unwrap();
+        std::fs::write(root.path().join(DIR).join("good.csv"), "email\na@example.org\n").unwrap();
+        std::fs::write(root.path().join(DIR).join("bad.csv"), "email\nnope\n").unwrap();
+        let each = read_each(root.path());
+        assert_eq!(each["good"], Ok(vec!["a@example.org".to_string()]));
+        assert!(each["bad"].is_err());
+        assert!(Lists::load(root.path()).is_err());
+    }
 
     #[test]
     fn a_list_is_folded_deduplicated_and_sorted() {
