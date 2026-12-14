@@ -332,6 +332,7 @@ A site is its folder, but not all of `.moss/` goes where the folder goes. What a
 - `.moss/identity/`, the folder's sign-in key: whoever has a copy of the folder can publish it. A folder other people write in can keep it outside: set `MOSS_IDENTITY_DIR` to the folder that holds it, and moss reads the key there and never writes one into the site;
 - `.moss/keys/`, the other keys a publish signs with;
 - `.moss/data/`, the visits, subscribers, form answers and other records ([[Data files]]);
+- `.moss/lists/`, the lists of readers a page can be for, one address per row;
 - `.moss/history/`, the earlier versions of pages;
 - `.moss/agents/`, `.moss/maps/`, `.moss/logs/` and `.moss/cache/`.
 
