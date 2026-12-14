@@ -30,4 +30,4 @@ Readers can subscribe or sign in from the page. The link in their email brings t
 
 ## On a different host
 
-If you choose another host in moss, such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on seta still works with members-only pages.
+If you choose another host in moss ([[Services]]), such as GitHub Pages, everyone sees the public preview. That host does not unlock the full page for your subscribers. A custom domain on seta still works with members-only pages.

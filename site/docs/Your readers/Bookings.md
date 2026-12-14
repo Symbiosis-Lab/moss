@@ -12,7 +12,7 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Readers choose a service and a time on your site, pay, and get an email with a link to move or cancel. Your site describes what you offer; a booking service keeps the times, takes the payment and sends the emails.
+Readers choose a service and a time on your site, pay, and get an email with a link to move or cancel. Your site describes what you offer; a booking service keeps the times, takes the payment and sends the emails. It is one of your site's [[Services|services]]: your offer and your bookings stay in your folder, whichever provider runs it.
 
 ## Choose a booking service
 
@@ -21,7 +21,11 @@ A booking service comes as a plugin. Turn on **Preview features** in **App Setti
 In moss
 : Settings (the gear) › + Install plugin
 
-- [Booking by Symbiosis Lab](https://www.symbiosis-lab.org/services/booking/): open times from your calendar, payment through your own Stripe account. In preview.
+<!-- providers:booking -->
+<ul class="providers">
+<li data-state="preview"><span class="mark" aria-hidden="true">B</span><a href="https://www.symbiosis-lab.org/services/booking/">Booking by Symbiosis Lab</a><span class="state">In preview</span></li>
+</ul>
+<!-- /providers -->
 
 Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Booking).
 

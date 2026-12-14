@@ -40,7 +40,7 @@ Your pages stay in the folder. Before switching, check which services the new ho
 
 <!-- providers:hosting -->
 <ul class="providers">
-<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://symbiosis-lab.org/#hosting">seta</a><span class="state">Ready</span></li>
+<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://www.symbiosis-lab.org/services/hosting/">seta</a><span class="state">Ready</span></li>
 <li data-state="ready"><span class="mark" aria-hidden="true">Y</span><span>Your own server</span><span class="state">Ready</span></li>
 <li data-state="preview"><img class="on-light" src="/assets/providers/github.svg" alt="" width="20" height="20"><img class="on-dark" src="/assets/providers/github-dark.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/github">GitHub Pages</a><span class="state">In preview</span></li>
 <li data-state="preview"><img src="/assets/providers/ipfs.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/ipfs">IPFS</a><span class="state">In preview</span></li>

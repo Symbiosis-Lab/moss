@@ -53,11 +53,11 @@ Replies come to the email you sign in with. To change that, set **Reply-to**: pr
 
 ## Change the newsletter service
 
-Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list.
+Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list ([[Services]]).
 
 <!-- providers:newsletter -->
 <ul class="providers">
-<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://symbiosis-lab.org/#hosting">seta</a><span class="state">Ready</span></li>
+<li data-state="ready"><span class="mark" aria-hidden="true">s</span><a href="https://www.symbiosis-lab.org/services/newsletter/">seta</a><span class="state">Ready</span></li>
 <li data-state="preview"><img src="/assets/providers/sendgrid.svg" alt="" width="20" height="20"><a href="https://github.com/Symbiosis-Lab/moss-registry/tree/main/plugins/sendgrid">SendGrid</a><span class="state">In preview</span></li>
 </ul>
 
