@@ -2,10 +2,10 @@
 
 Read `moss guide` first: it holds the rules every task shares. This is the one loop for "redesign this site with moss", "make this site look better" and a new site's look. A site that is not a moss folder yet is imported and measured first (`moss guide import-and-redesign`, steps 1 and 2), then comes here; after the pick it goes back to that guide's step 4, and sections 5 and 6 here are its build and review checks. Work in this order:
 
-1. **Mood board and local references** (section 1). Look in the folder, then ask the person what else they have. Stop for their answer unless no one can be asked.
+1. **Mood board and local references** (section 1). Look in the folder, then ask the person what else they have. Stop for their answer unless no one can be asked: when a person gave you the task in a conversation, end your turn with the question, and choose for yourself only in a run no one is watching.
 2. **Prior art** (section 2). Dispatch the research to subagents, one per angle, and write down the patterns worth taking.
 3. **Two or three visionary versions** (section 3), each shown as pictures of the site's key pages with one line on what it is for.
-4. **The person picks** one, or a mix. Stop here: nothing is built in moss before the answer.
+4. **The person picks** one, or a mix. Stop here: nothing is built in moss before the answer. A redesign that went straight to the theme, with no research and no versions, has skipped the steps that keep it from looking like any other site.
 5. **Build** the chosen version in moss (section 5) and **review** it in a real browser (section 6).
 
 This page decides what the site should look like and checks the result; `moss guide authoring` says how to build that look in moss. A site designed without a source of its own comes out as the generic template, so say which source you used at each step. The fallback taste (section 4) is for when nothing else gives a direction; what has held up in practice is in section 8.
