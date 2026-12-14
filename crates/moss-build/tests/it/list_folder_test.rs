@@ -53,3 +53,22 @@ fn every_listing_style_carries_the_folder() {
         assert_eq!(attr(&site.html("index.html"), ".moss-cards", "data-list-folder"), ["/reading/"], "{style}");
     }
 }
+
+/// A gift guide lists its sections as a grid and then each section under its
+/// heading: the section's card leads down the page, not away from it.
+#[test]
+fn a_folder_card_leads_to_its_own_listing_on_the_same_page() {
+    let site = Site::new(&[
+        ("index.md", "---\ntitle: Gifts\nchildren: false\n---\n\n![[Gifts/|style:grid]]\n\n## Books\n\n![[Gifts/Books/|style:summary]]\n"),
+        ("Gifts/index.md", "---\ntitle: Gifts\n---\n"),
+        ("Gifts/Books/index.md", "---\ntitle: Books\n---\n"),
+        ("Gifts/Books/novel.md", "---\ntitle: A Novel\n---\n\nText.\n"),
+        ("Gifts/Tickets/index.md", "---\ntitle: Tickets\n---\n"),
+        ("Gifts/Tickets/show.md", "---\ntitle: A Show\n---\n\nText.\n"),
+    ]);
+    let home = site.html("index.html");
+    let grid = r#"[data-list-folder="/gifts/"] a.moss-card"#;
+    let hrefs = attr(&home, grid, "href");
+    assert!(hrefs.iter().any(|h| h == "#books"), "the Books card leads to its heading: {hrefs:?}");
+    assert!(hrefs.iter().any(|h| h.contains("gifts/tickets")), "a section listed nowhere on the page keeps its own address: {hrefs:?}");
+}

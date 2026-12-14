@@ -269,6 +269,11 @@ fn resolve_folder_embed(
     (verdict, folder_id)
 }
 
+/// The `url_path` of the home page of the folder served at `slug`.
+fn folder_home(slug: &str) -> String {
+    if slug.is_empty() { "index.html".to_string() } else { format!("{slug}/index.html") }
+}
+
 /// The folders (source paths) the unexpanded folder embeds of a page at `from`
 /// name, whether the embed lists the folder or frames it.
 fn embedded_folders(html: &str, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Vec<String> {
@@ -334,6 +339,9 @@ pub(crate) fn generate_children(
             }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
+            if let Some(id) = rows.sections.and_then(|s| s.get(&doc.url_path)) {
+                props.url = Some(format!("#{id}"));
+            }
             props
         })
         .collect();
@@ -409,6 +417,8 @@ pub(crate) struct ListingRowOptions<'a> {
     /// The id prefixes already taken on that page, shared by every listing on
     /// it so a page drawn whole twice keeps its ids apart.
     pub id_scopes: Option<&'a std::cell::RefCell<moss_core::render::cards::stream::IdScopes>>,
+    /// A listed folder whose own listing is on the same page leads there.
+    pub sections: Option<&'a std::collections::HashMap<String, String>>,
 }
 
 /// Where a page's own listing goes when the body asks for it with `![[./]]`.
@@ -559,7 +569,8 @@ fn expand_document(
     // Every marker here came from an authored `![[folder/|…]]`, never from
     // `synthesize_children_marker`. One SVG identity sequence per page.
     let run = EmbedRun { terms, date_style, ..Default::default() };
-    let shown = ListingHost::of(&documents[i], counts);
+    let folders = crate::build::folder_index::BuildFolderIndex { docs: documents, html_files: &project.html_files, dir_overrides };
+    let shown = ListingHost::of(&documents[i], counts).with_sections(plan.as_ref(), &from, &folders);
     // The markers still carry the authored options, so the page's script
     // gate is read from them before they are replaced by the listing.
     documents[i].features.marquee |= has_marquee_marker(&documents[i]);
@@ -944,9 +955,7 @@ fn list_pages<'a>(
     // Compute the slugified form for URL-space lookups (target_doc match,
     // folder_prefix filter, "more" href). Keep `folder_id` for source-side
     // lookups (e.g. `project.html_files` carries raw on-disk paths).
-    let url_slug = |id: &str| {
-        moss_core::slug::slugify_path_segments(&crate::build::scan::page_map::resolve_path_with_overrides(id, dir_overrides))
-    };
+    let url_slug = |id: &str| folder_idx.url_slug(id);
     let folder_id_slug = url_slug(&folder_id);
     let classified = verdict.resolved;
     use moss_core::resolve::reference::ReferenceKind;
@@ -1141,7 +1150,7 @@ fn render_one(
         None => parsed.placement.clone(),
     };
 
-    let folder_home = if folder_id_slug.is_empty() { "index.html".to_string() } else { format!("{folder_id_slug}/index.html") };
+    let folder_home = folder_home(&folder_id_slug);
     let rows = ListingRowOptions {
         is_embed,
         placement: container_placement,
@@ -1156,6 +1165,7 @@ fn render_one(
         host_url_path: &host.url_path,
         folder: Some(crate::build::served_path::served_address(&folder_home)),
         id_scopes: Some(&host.id_scopes),
+        sections: Some(&host.sections),
     };
 
     // Dispatch rendering based on style.

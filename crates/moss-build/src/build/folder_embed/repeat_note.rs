@@ -3,9 +3,10 @@
 //! text is cut short.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use moss_core::render::cards::stream::IdScopes;
+use crate::build::markdown::body_plan::BodyPlan;
 use crate::build::types::ParsedDocument;
 
 /// What the listings of one build count their cards in where a page says
@@ -48,6 +49,9 @@ pub(crate) struct ListingHost {
     pub count: Option<moss_core::frontmatter_union::ChildrenCount>,
     /// A card on it counted in `count`'s place, set or not.
     pub count_read: Cell<bool>,
+    /// The id of the heading right above each folder's own listing on it, by
+    /// the folder home's `url_path`: that folder's card leads there.
+    pub sections: HashMap<String, String>,
 }
 
 impl ListingHost {
@@ -63,7 +67,20 @@ impl ListingHost {
             streamed: Default::default(),
             id_scopes: RefCell::new(IdScopes::around(&own_html)),
             count_read: Cell::new(false),
+            sections: HashMap::new(),
         }
+    }
+
+    /// Reads [`Self::sections`] from the page's unexpanded body: a heading
+    /// over nothing but folder embeds is where each of those folders' cards leads.
+    pub(crate) fn with_sections(mut self, plan: Option<&BodyPlan>, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Self {
+        for (id, marker) in plan.map(BodyPlan::section_embeds).unwrap_or_default() {
+            for folder in super::embedded_folders(marker, from, folders) {
+                let home = super::folder_home(&folders.url_slug(&folder));
+                self.sections.entry(home).or_insert_with(|| id.to_string());
+            }
+        }
+        self
     }
 }
 
