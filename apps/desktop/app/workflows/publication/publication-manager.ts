@@ -661,6 +661,12 @@ export class PublicationManager {
     await this.ask(platform, { about: 'signed-out', failed: false }, press);
   }
 
+  /** A publish whose copy check found the pressed networks signed out asks the first of them to sign in. */
+  askSignIn(platforms: readonly string[]): void {
+    const platform = platforms.find((p) => this.markOf(p).ask?.about === 'signed-out');
+    if (platform) void this.ask(platform, this.markOf(platform).ask!, this.choices.begin(platform));
+  }
+
   /**
    * Turn on a channel whose copy opens the network's editor, holds a draft, or
    * whose state is unread. The account is checked first where it matters; only

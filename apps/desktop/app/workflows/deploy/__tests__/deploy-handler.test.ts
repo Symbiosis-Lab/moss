@@ -653,6 +653,27 @@ describe("DeployHandler", () => {
       expect((commands as any).sendCopies).not.toHaveBeenCalled();
     });
 
+    // A site already up to date and Substack turned on while signed out: the
+    // check reads the account and withdraws the only channel the press had.
+    test("a press the check left nothing to send asks the signed-out network to sign in", async () => {
+      deployed();
+      const onlySubstack = { ...withCopy, enabledPlatforms: ["substack"], copiesDue: ["substack"] };
+      const askSignIn = vi.fn();
+      vi.stubGlobal("mossPublicationManager", {
+        checkCopies: async () => {
+          eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
+          return true;
+        },
+        askSignIn, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id,
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(onlySubstack);
+      mockButton.click();
+      await vi.waitFor(() => expect(askSignIn).toHaveBeenCalledWith(["substack"]));
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+      expect(mockButton.classList.contains("loading")).toBe(false);
+    });
+
     test("an added channel cannot widen a publish that already had one copy", async () => {
       deployed();
       rail(async () => {

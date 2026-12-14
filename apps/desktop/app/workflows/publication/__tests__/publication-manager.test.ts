@@ -1112,6 +1112,26 @@ describe("PublicationManager", () => {
         expect(now.sendOnly).not.toHaveBeenCalled();
       });
 
+      test("a publish the sign-in held asks to sign in, and signing in leaves the copy due", async () => {
+        account = { state: 'signed-out', name: null };
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('bang');
+        manager.askSignIn(['website', 'matters']);
+        await pick('Sign in');
+        await shows('dot');
+        expect(state.on).toBe(true);
+      });
+
+      test("a publish held for no sign-in asks nothing", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await shows('dot');
+        manager.askSignIn(['matters']);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+      });
+
       test.each(['matters', 'substack', 'xcom', 'bluesky', 'threads', 'mastodon'])("%s, signed out: turning it off never asks, turning it on asks to sign in", async (channel) => {
         account = { state: 'signed-out', name: null };
         state.rest = { at: 'goes', second: false };

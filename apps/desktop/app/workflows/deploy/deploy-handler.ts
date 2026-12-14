@@ -734,7 +734,10 @@ export class DeployHandler {
     await checkCopiesBriefly();
     if (this.isSuperseded(deploySeq)) return;
     const scope = checkedScope(pressed, this.page);
-    if (!scope.platforms.length) return this.setNormalState();
+    if (!scope.platforms.length) {
+      this.setNormalState();
+      return window.mossPublicationManager?.askSignIn(pressed.platforms);
+    }
     if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
     // Before the site's gates: they read the folder's sealed build, and an open
