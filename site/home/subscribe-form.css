@@ -241,9 +241,11 @@
 }
 
 .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed { display: none; }
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] > :not(.moss-subscribe-subscribed) { display: none; }
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) > :not(.moss-subscribe-subscribed) { display: none; }
+:root:not([data-moss-subscribed]) .moss-list-door[data-signed-in],
+:root[data-moss-subscribed] .moss-list-door:not([data-signed-in]) { display: none; }
 
-:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"] .moss-subscribe-subscribed {
+:root[data-moss-subscribed] .moss-subscribe-form[data-moss-hosted="true"]:not([data-door="list"]) .moss-subscribe-subscribed {
   display: flex;
   flex: 1;
   align-items: center;

@@ -2094,6 +2094,23 @@ const CORE: &[ComponentEntry] = &[
         description: "Shown in place of the field and button while the page's root carries `data-moss-subscribed` (a browser signed in to the site); hidden otherwise.",
     },
     ComponentEntry {
+        class: "moss-list-door",
+        kind: "instance",
+        parent: "",
+        data_attrs: &[DataAttr {
+            name: "data-signed-in",
+            values: &[],
+            default: "",
+            description: "The line for a signed-in reader, shown only while the root carries `data-moss-subscribed`; the line without it is shown only otherwise.",
+        }],
+        example_html: r#"<p class="moss-list-door">Only people on the list can read this. Sign in with your email.</p>
+<p class="moss-list-door" data-signed-in>The email you signed in with isn’t on the list. Sign in with another.</p>"#,
+        example_markdown: "",
+        status: Status::Emerging,
+        since: "0",
+        description: "The line above a list page's sign-in box. A signed-in reader the host still shows the public version to is not on the list, so that reader reads the signed-in line and keeps the field to sign in with another email.",
+    },
+    ComponentEntry {
         class: "moss-subscribe-status__icon",
         kind: "instance",
         parent: "moss-subscribe-status",
