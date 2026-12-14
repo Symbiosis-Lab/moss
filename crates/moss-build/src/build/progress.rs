@@ -1152,7 +1152,7 @@ mod tests {
 /// under `task`, carrying advisories and nothing else, its message the first
 /// advisory's text. `None` when there is nothing to say, so every caller can
 /// build its list unconditionally and hand it over.
-fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
+pub(crate) fn advisory_event(task: &str, advisories: Vec<Advisory>) -> Option<PipelineEvent> {
     let message = advisories.first()?.what.clone();
     Some(PipelineEvent::BackgroundProgress {
         task: task.into(),

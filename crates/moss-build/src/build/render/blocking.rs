@@ -1088,11 +1088,12 @@ pub fn generate_blocking_content_for_build(
     }
     page_source_hashes.extend(parse_session.replayed_sources());
     crate::build::scan::members::check_build(source_path, &gated_embeds, &project_structure.other_files, source_policy)?;
-    let lists = crate::config::lists::Lists::load(Path::new(source_path))?.require(crate::config::lists::named_by(&documents, &project_structure.other_files, source_policy))?;
+    let lists = crate::config::lists::Lists::load(Path::new(source_path));
     drop(evidence_phase);
-    if let Some(event) = crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders) {
+    for event in [crate::build::progress::make_empty_folder_advisory(&project_structure.empty_folders), crate::build::progress::advisory_event("scan", lists.advisories())].into_iter().flatten() {
         reporter.report(&event);
     }
+    let lists = lists.require(crate::config::lists::named_by(&documents, &project_structure.other_files, source_policy))?;
     // A drive's copy of a page leaves before uids are assigned, so it claims no
     // address and no uid; the file stays, and the person is asked.
     let held_copies = super::drive_copies::held_copies(&documents, || load_publish_record(&paths, &input_evidence));
