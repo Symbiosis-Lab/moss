@@ -293,8 +293,14 @@ fn is_page_candidate(url: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct AssetMap {
     assets: HashMap<String, Asset>,
-    /// File name in the assets folder → the URL that owns it in this run.
+    /// File name in the assets folder, as [`disk_key`] folds it → the URL
+    /// that owns it in this run.
     names: HashMap<String, String>,
+}
+
+/// Names a case-insensitive disk (APFS, NTFS) stores as one file share a key.
+fn disk_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 /// What became of one remote URL the crawl tried to carry in.
@@ -312,7 +318,7 @@ impl AssetMap {
     /// site there is no telling its pages from others, so nothing is owned.
     pub(crate) fn beside(folder: &std::path::Path, site: Option<&str>) -> Result<Self, String> {
         let Some(site) = site else { return Ok(Self::default()) };
-        let names = crate::vault::import::items::assets_shown_beside(folder, site)?.into_iter().map(|name| (name, String::new())).collect();
+        let names = crate::vault::import::items::assets_shown_beside(folder, site)?.into_iter().map(|name| (disk_key(&name), String::new())).collect();
         Ok(Self { assets: HashMap::new(), names })
     }
 
@@ -327,7 +333,7 @@ impl AssetMap {
     /// shows is not owned: the new file replaces it, so a re-import keeps
     /// its links stable.
     pub(crate) fn claim_name(&mut self, preferred: String, url: &str) -> String {
-        let owner = self.names.get(&preferred).map(String::as_str);
+        let owner = self.names.get(&disk_key(&preferred)).map(String::as_str);
         let name = if owner.is_none_or(|o| o == url) {
             preferred
         } else {
@@ -337,7 +343,7 @@ impl AssetMap {
                 None => format!("{preferred}-{}", &hash[..8]),
             }
         };
-        self.names.insert(name.clone(), url.to_string());
+        self.names.insert(disk_key(&name), url.to_string());
         name
     }
 
@@ -1127,5 +1133,22 @@ mod tests {
         assert_eq!(tally.duplicate(), 1);
         assert_eq!(tally.unreachable_variants(), 1);
         assert_eq!(tally.unreachable_files(), 1);
+    }
+
+    // ── AssetMap ──────────────────────────────────────────────────────
+
+    /// A case-insensitive disk (APFS, NTFS) holds `Photo.JPG` and
+    /// `photo.jpg` as one file, so a name differing only in case is taken.
+    #[test]
+    fn a_picture_name_differing_only_in_case_is_already_owned() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("first.md"), "---\norigin: \"https://first.example/\"\n---\n\n![](./assets/imported/Photo.JPG)\n").unwrap();
+        let mut map = AssetMap::beside(tmp.path(), Some("https://second.example/")).unwrap();
+        assert_ne!(map.claim_name("photo.jpg".into(), "https://second.example/photo.jpg"), "photo.jpg");
+
+        let mut map = AssetMap::default();
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png");
+        assert_ne!(map.claim_name("cover.png".into(), "https://a.example/cover.png"), "cover.png");
+        assert_eq!(map.claim_name("Cover.png".into(), "https://a.example/Cover.png"), "Cover.png", "its own URL keeps it");
     }
 }
