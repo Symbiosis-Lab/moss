@@ -119,6 +119,11 @@ impl ImportedPages {
         reached
     }
 
+    /// Hold a page this import wrote and the person has since changed.
+    pub fn hold(&mut self, key: String, path: String) {
+        self.pages.insert(key, HeldPage { path, state: PageState::Earlier });
+    }
+
     /// The untouched placeholder an earlier import wrote for the address `key`:
     /// a page that loads now is written over it, so its address stays.
     pub fn stub_path(&self, key: &str) -> Option<&str> {
@@ -143,7 +148,7 @@ pub(crate) fn write_items(
     redirects: Vec<(String, String)>, mut report: Vec<String>, mut scrape: ScrapeResult, progress: Progress<'_>,
 ) -> Result<(ImportResult, OutputPaths), String> {
     let scope = UrlScope::new(base_of(site).as_str()).map_err(|e| e.to_string())?;
-    let paths = OutputPaths::reserve_with(folder, &scope, pages, held)?;
+    let paths = OutputPaths::reserve_with(folder, &scope, pages, held, &Default::default())?;
     let written = paths.write(folder, pages, &HashMap::new(), true)?;
     scrape.kept_pages += held.note(pages, &paths);
     scrape.total_pages += written.len();
@@ -164,7 +169,7 @@ pub(crate) fn pages_line(scrape: &ScrapeResult) -> String {
 pub(crate) fn write_report(folder: &Path, report: &[String], scrape: &ScrapeResult) -> Result<(), String> {
     let lines: Vec<_> = report.iter().map(|s| format!("- {s}")).collect();
     let mut text = format!("# Import report\n\n{}\n", lines.join("\n"));
-    let sections = super::scrape::failures::report_sections(&scrape.failures, &scrape.kept_stubs);
+    let sections = super::scrape::failures::report_sections(&scrape.failures, &scrape.kept_stubs, &scrape.kept_edited);
     if !sections.is_empty() { text.push_str(&format!("\n{}\n", sections.trim_end())); }
     super::page::write_note(folder, ".moss/data/import/report.md", &text)
 }

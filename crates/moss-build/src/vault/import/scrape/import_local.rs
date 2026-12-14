@@ -132,6 +132,7 @@ pub(crate) async fn import_local_file(path: &Path, output_dir: &Path, client: &C
         broken_pages: 0,
         failures: Vec::new(),
         kept_stubs: Vec::new(),
+        kept_edited: Vec::new(),
         skipped_pages: 0,
         duplicate_pages: 0,
         unreachable_variants: 0,

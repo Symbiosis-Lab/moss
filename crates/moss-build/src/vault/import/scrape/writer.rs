@@ -231,20 +231,14 @@ pub(crate) struct OutputPaths {
 impl OutputPaths {
     #[cfg(test)]
     pub fn reserve(folder: &Path, scope: &UrlScope, pages: &[PendingPage]) -> Result<Self, String> {
-        Self::reserve_with(folder, scope, pages, &ImportedPages::scan(folder))
+        Self::reserve_with(folder, scope, pages, &ImportedPages::scan(folder), &HashSet::new())
     }
 
     /// One origin, one page: a page the folder already has keeps its file.
-    pub fn reserve_with(folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages) -> Result<Self, String> {
-        let proposed: Vec<String> = pages.iter().map(|p| url_to_file_path(&p.source, scope)).collect();
-        let desired: Vec<String> = proposed.iter().map(|proposed_path| {
-            let leaf = proposed_path.strip_suffix("/index.md").filter(|folder| {
-                !proposed.iter().any(|other| {
-                    other != proposed_path && other.starts_with(&format!("{folder}/"))
-                })
-            });
-            leaf.map_or_else(|| proposed_path.clone(), |folder| format!("{folder}.md"))
-        }).collect();
+    /// `own` names this run's untouched first writes, which are placed again
+    /// rather than counted as taken.
+    pub fn reserve_with(folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages, own: &HashSet<String>) -> Result<Self, String> {
+        let desired = desired_paths(scope, pages);
         // Only the final paths' parents can contain filename collisions. An
         // unrelated subtree may be unreadable or expensive to enumerate.
         let parents: HashSet<&Path> = desired.iter().filter_map(|path| Path::new(path).parent()).collect();
@@ -257,7 +251,10 @@ impl OutputPaths {
             };
             for entry in entries {
                 let entry = entry.map_err(|e| format!("Cannot inspect import destination {}: {e}", folder.join(parent).display()))?;
-                occupied.insert(normalize_path(&parent.join(entry.file_name()).to_string_lossy()));
+                let path = normalize_path(&parent.join(entry.file_name()).to_string_lossy());
+                if !own.contains(&path) {
+                    occupied.insert(path);
+                }
             }
         }
         let mut reserved = HashMap::new();
@@ -273,17 +270,10 @@ impl OutputPaths {
                 }
                 None => match page.identity().and_then(|key| held.stub_path(&key)) {
                     Some(stub) => stub.to_string(),
-                    None => {
-                        let taken = |candidate: &str| folder.join(candidate).exists() || occupied.contains(&normalize_path(candidate));
-                        // Another page holds the folder's root `index.md`: this home
-                        // is named after its host, not numbered.
-                        let desired = if is_home && desired == "index.md" && taken(desired) {
-                            format!("{}.md", moss_core::slug::generate_slug(&scope.bare_host().replace('.', " ")))
-                        } else {
-                            desired.clone()
-                        };
-                        available_path(&desired, taken)
-                    }
+                    None => new_page_path(scope, is_home, desired, |candidate| {
+                        let key = normalize_path(candidate);
+                        occupied.contains(&key) || (!own.contains(&key) && folder.join(candidate).exists())
+                    }),
                 },
             };
             if is_home {
@@ -347,6 +337,117 @@ impl OutputPaths {
         }
         if members { crate::vault::config::require_moss(folder, crate::vault::config::MEMBERS_MOSS)?; }
         Ok(written)
+    }
+}
+
+/// Each page's path before collisions: `x/index.md` becomes `x.md` when no
+/// other page sits under `x/`.
+fn desired_paths(scope: &UrlScope, pages: &[PendingPage]) -> Vec<String> {
+    let proposed: Vec<String> = pages.iter().map(|p| url_to_file_path(&p.source, scope)).collect();
+    proposed.iter().map(|path| desired_path(path, &proposed)).collect()
+}
+
+fn desired_path(proposed: &str, all: &[String]) -> String {
+    let Some(folder) = proposed.strip_suffix("/index.md") else { return proposed.to_string() };
+    let under = format!("{folder}/");
+    if all.iter().any(|other| other != proposed && other.starts_with(&under)) {
+        proposed.to_string()
+    } else {
+        format!("{folder}.md")
+    }
+}
+
+/// Where a page the folder does not hold lands: its desired path, numbered
+/// past what is taken.
+fn new_page_path(scope: &UrlScope, is_home: bool, desired: &str, taken: impl Fn(&str) -> bool) -> String {
+    // Another page holds the folder's root `index.md`: this home is named
+    // after its host, not numbered.
+    let desired = if is_home && desired == "index.md" && taken(desired) {
+        format!("{}.md", moss_core::slug::generate_slug(&scope.bare_host().replace('.', " ")))
+    } else {
+        desired.to_string()
+    };
+    available_path(&desired, taken)
+}
+
+/// Pages written as they import, so the open site fills while the crawl
+/// runs; the end pass settles each. Only the person writes a source page
+/// during an import, so a file that changed since is theirs: it is held like
+/// any page the folder had. An untouched one is placed again.
+#[derive(Default)]
+pub(crate) struct FirstWrites {
+    /// By path: the page's source address, its identity and the hash of what
+    /// was written.
+    files: HashMap<String, (String, String, u64)>,
+}
+
+fn content_hash(content: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.hash(&mut hasher);
+    hasher.finish()
+}
+
+impl FirstWrites {
+    /// Write the last of `pages`, unless the folder already holds it. Its
+    /// links name pages by their path on the site, which still holds when a
+    /// page moves at the end or the import stops.
+    pub fn write(&mut self, folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages) -> Result<(), String> {
+        let Some(page) = pages.last() else { return Ok(()) };
+        let Some(key) = page.identity() else { return Ok(()) };
+        if held.get(&key).is_some() || held.stub_path(&key).is_some() {
+            return Ok(());
+        }
+        let is_home = scope.path_on_site(&page.source).as_deref() == Some("/");
+        let all: Vec<String> = pages.iter().map(|p| url_to_file_path(&p.source, scope)).collect();
+        let desired = desired_path(&url_to_file_path(&page.source, scope), &all);
+        let relative = new_page_path(scope, is_home, &desired, |candidate| folder.join(candidate).exists());
+        // allow:raw_read a temporary spool written by this import, never a cloud-backed input
+        let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
+        let content = render_note(&source, &page.source, &relative, &HashMap::new(), &HashMap::new(), Some(scope));
+        crate::vault::import::page::write_note(folder, &relative, &content)?;
+        self.files.insert(relative, (page.source.clone(), key, content_hash(&content)));
+        Ok(())
+    }
+
+    /// Hold each page the person changed; return the untouched ones, to be
+    /// placed again, and the held ones' paths, for the report.
+    pub fn settle(&self, folder: &Path, held: &mut ImportedPages) -> (HashSet<String>, Vec<String>) {
+        let mut own = HashSet::new();
+        let mut edited = Vec::new();
+        for (path, (_, key, hash)) in &self.files {
+            // allow:raw_read a page this import wrote moments ago
+            match std::fs::read_to_string(folder.join(path)) {
+                Ok(now) if content_hash(&now) != *hash => {
+                    held.hold(key.clone(), path.clone());
+                    edited.push(path.clone());
+                }
+                _ => { own.insert(normalize_path(path)); }
+            }
+        }
+        edited.sort();
+        (own, edited)
+    }
+
+    /// Move each untouched page to its final path, renaming so an editor
+    /// showing it follows, and remove one no page lands on.
+    pub fn place(&self, folder: &Path, paths: &OutputPaths, own: &HashSet<String>) {
+        let finals: HashSet<String> = paths.pages.values().map(|p| normalize_path(p)).collect();
+        for (path, (source, _, _)) in &self.files {
+            if !own.contains(&normalize_path(path)) { continue; }
+            let from = folder.join(path);
+            if let Some(to) = paths.get(source).filter(|to| *to != path).map(|to| folder.join(to)) {
+                if !to.exists() {
+                    let moved = to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::rename(&from, &to));
+                    if let Err(e) = moved { log::warn!("import: could not move {path}: {e}"); }
+                    continue;
+                }
+            }
+            if !finals.contains(&normalize_path(path)) {
+                // allow:raw_write a page this import wrote moments ago and no page now lands on
+                if let Err(e) = std::fs::remove_file(&from) { log::warn!("import: could not remove {path}: {e}"); }
+            }
+        }
     }
 }
 

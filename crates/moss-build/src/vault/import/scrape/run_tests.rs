@@ -3092,3 +3092,121 @@ fn the_pictures_other_pages_show_are_read_as_file_names() {
     names.sort();
     assert_eq!(names, ["cover.jpg", "my pic.jpg", "own.png"]);
 }
+
+/// A crawl whose pages each fetch many pictures runs for hours. A page goes
+/// into the folder as soon as it is imported, so the open site fills while the
+/// crawl runs instead of staying empty until the last page.
+#[tokio::test]
+async fn a_page_is_in_the_folder_before_the_next_page_is_fetched() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let ghost = |body: &str| format!(
+        "<html><head><meta name=\"generator\" content=\"Ghost 5.0\"><title>Studio</title></head>\
+         <body><article class=\"gh-article\"><section class=\"gh-content\">{body}</section></article></body></html>");
+    let _home = server.mock("GET", "/").with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost("<p>Home body, long enough to be extracted as content.</p>\
+             <img src=\"/content/images/work.jpg\" alt=\"Work\"><a href=\"/a-post/\">A post</a>"))
+        .create_async().await;
+    let _post = server.mock("GET", "/a-post/").with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost("<p>Post body, long enough to be extracted as content.</p>"))
+        .create_async().await;
+    let _picture = server.mock("GET", "/content/images/work.jpg").with_status(200)
+        .with_header("content-type", "image/jpeg").with_body("jpg").create_async().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().to_path_buf();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/a-post/")) {
+            record.lock().unwrap().push(folder.join("index.md").exists());
+        }
+    }).await.expect("the crawl itself succeeds");
+    assert_eq!(*seen.lock().unwrap(), vec![true], "the home page is in the folder when the post starts");
+}
+
+fn ghost_page(body: &str) -> String {
+    format!("<html><head><meta name=\"generator\" content=\"Ghost 5.0\"><title>Studio</title></head>\
+         <body><article class=\"gh-article\"><section class=\"gh-content\">{body}</section></article></body></html>")
+}
+
+async fn serve_ghost(server: &mut mockito::ServerGuard, path: &str, body: &str) -> mockito::Mock {
+    server.mock("GET", path).with_status(200).with_header("content-type", "text/html")
+        .with_body(ghost_page(body)).create_async().await
+}
+
+/// A page the person edits while the import runs is theirs: the end pass
+/// keeps the edit, and the tail the other pages share is not cut from it.
+#[tokio::test]
+async fn a_page_edited_during_the_import_keeps_the_edit_and_its_tail() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let tail = "<p>Write to the studio for commissions, talks and workshops.</p>";
+    let _home = serve_ghost(&mut server, "/", &format!("<p>Home body, long enough to be extracted as content.</p>\
+         <a href=\"/a/\">A</a> <a href=\"/b/\">B</a> <a href=\"/c/\">C</a>{tail}")).await;
+    let mut pages = Vec::new();
+    for name in ["a", "b", "c"] {
+        pages.push(serve_ghost(&mut server, &format!("/{name}/"),
+            &format!("<p>Page {name} body, long enough to be extracted as content.</p>{tail}")).await);
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("index.md");
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/c/")) {
+            let mut text = std::fs::read_to_string(&home).unwrap();
+            text.push_str("\nHAND-EDIT\n");
+            std::fs::write(&home, text).unwrap();
+        }
+    }).await.expect("the crawl itself succeeds");
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("HAND-EDIT"), "{home}");
+    assert!(home.contains("commissions, talks"), "the edited page keeps its tail: {home}");
+    let a = std::fs::read_to_string(tmp.path().join("a.md")).unwrap();
+    assert!(!a.contains("commissions, talks"), "the tail is lifted from the pages it wrote: {a}");
+    let report = std::fs::read_to_string(tmp.path().join(".moss/data/import/report.md")).unwrap();
+    let edited = report.split_once("## Edited during the import").map(|(_, rest)| rest).unwrap_or_default();
+    assert!(edited.contains("- index.md"), "the report names the page edited during the import: {report}");
+}
+
+/// A page written as a leaf moves under its folder when a child arrives later.
+/// It moves by rename, so an editor showing it follows, and a page that links
+/// to it names its path on the site, which the move leaves unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_leaf_page_moves_by_rename_and_a_held_link_to_it_still_names_it() {
+    use std::os::unix::fs::MetadataExt;
+    let mut server = test_server().await;
+    let base = server.url();
+    // Ghost writes links in a post's content as full addresses.
+    let _home = serve_ghost(&mut server, "/", &format!("<p>Home body, long enough to be extracted as content.</p>\
+         <a href=\"{base}/work/\">Work</a>")).await;
+    let _work = serve_ghost(&mut server, "/work/", "<p>Work body, long enough to be extracted as content.</p>\
+         <a href=\"/work/a/\">A</a>").await;
+    let _a = serve_ghost(&mut server, "/work/a/", "<p>Work a body, long enough to be extracted as content.</p>").await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().to_path_buf();
+    let inode = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let record = inode.clone();
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/work/a/")) {
+            *record.lock().unwrap() = std::fs::metadata(folder.join("work.md")).ok().map(|m| m.ino());
+            let home = folder.join("index.md");
+            let text = std::fs::read_to_string(&home).unwrap();
+            std::fs::write(&home, format!("{text}\nHAND-EDIT\n")).unwrap();
+        }
+    }).await.expect("the crawl itself succeeds");
+    let before = inode.lock().unwrap().expect("the work page is written as a leaf first");
+    assert!(!tmp.path().join("work.md").exists());
+    let after = std::fs::metadata(tmp.path().join("work/index.md")).unwrap().ino();
+    assert_eq!(before, after, "the work page moved by rename");
+    let home = std::fs::read_to_string(tmp.path().join("index.md")).unwrap();
+    assert!(home.contains("HAND-EDIT") && home.contains("](/work/)"), "{home}");
+}

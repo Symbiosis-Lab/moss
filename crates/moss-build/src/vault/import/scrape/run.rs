@@ -108,6 +108,10 @@ pub struct ScrapeResult {
     /// in the folder: those edited since, and those whose page did not load.
     #[serde(default)]
     pub kept_stubs: Vec<String>,
+    /// Pages this import wrote that the person changed before it finished,
+    /// kept as they left them, by their path in the folder.
+    #[serde(default)]
+    pub kept_edited: Vec<String>,
     /// Fetched responses whose Content-Type (declared, or sniffed when
     /// missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
     /// file, an RSS feed, and the like. Never written as a `.md` page.
@@ -404,6 +408,7 @@ pub(crate) async fn scrape_into(
     let assets = super::crawl_state::AssetMap::beside(out_dir, Some(&config.start_url))?;
     let mut state = CrawlState::new(&config.start_url, &sitemap, assets);
     let mut pending = Vec::new();
+    let mut first_writes = super::writer::FirstWrites::default();
     let mut restricted_pages = 0;
     let mut left_site = HashMap::new();
     // Addresses that serve a page already written, by that page's address.
@@ -683,6 +688,9 @@ pub(crate) async fn scrape_into(
                     }
                 }
                 pending.push(PendingPage::new(&url, &note)?);
+                if config.recursive {
+                    first_writes.write(out_dir, &scope, &pending, held)?;
+                }
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());
                 state.tally.record_widgets(&page, &widgets);
@@ -730,7 +738,9 @@ pub(crate) async fn scrape_into(
 
     let failures = state.tally.failures();
     let redirects = link_rewrites(left_site.clone(), &duplicates, &scope);
-    let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held)?;
+    let (own, kept_edited) = first_writes.settle(out_dir, held);
+    let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
+    first_writes.place(out_dir, &paths, &own);
     let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
@@ -798,6 +808,7 @@ pub(crate) async fn scrape_into(
         broken_pages: state.tally.broken(),
         failures,
         kept_stubs,
+        kept_edited,
         skipped_pages: state.tally.skipped(),
         duplicate_pages: state.tally.duplicate(),
         unreachable_variants: state.tally.unreachable_variants(),

@@ -8324,6 +8324,11 @@ failures?: PageFailure[];
  */
 kept_stubs?: string[]; 
 /**
+ * Pages this import wrote that the person changed before it finished,
+ * kept as they left them, by their path in the folder.
+ */
+kept_edited?: string[]; 
+/**
  * Fetched responses whose Content-Type (declared, or sniffed when
  * missing/generic) was not HTML/XHTML — a PDF, an image, a calendar
  * file, an RSS feed, and the like. Never written as a `.md` page.
