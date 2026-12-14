@@ -24,7 +24,7 @@ import { eventBus, Events, type SyndicationStateChangedEvent, type EmailSendResu
 import { reportPublishProgress, resetPublishProgress } from "../../shared/publish-progress";
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
-import { runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
@@ -695,7 +695,7 @@ export class DeployHandler {
   }
 
   private async handleDeployClick(asked?: PublishScope): Promise<void> {
-    let scope = asked ?? this.page;
+    const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
 
     if (this.verificationPhase) {
@@ -716,7 +716,7 @@ export class DeployHandler {
     // the double-click guard, since it sets `isDeploying` itself, and every
     // gate that stops the publish calls `setNormalState()` before its modal.
     this.setLoadingState();
-    this.openEditorOnPress(scope);
+    this.openEditorOnPress(pressed);
     const deploySeq = ++this.deploySeq;
     dropLeftNotice();
     // The last run's sheet is not this one's, even when this run has no ship to forget it at.
@@ -726,7 +726,9 @@ export class DeployHandler {
     // A copy deleted on its network switches its channel off; this run must see that.
     await checkCopiesBriefly();
     if (this.isSuperseded(deploySeq)) return;
-    scope = asked ?? this.page;
+    const scope = checkedScope(pressed, this.page);
+    if (!scope.platforms.length) return this.setNormalState();
+    if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
     // Before the site's gates: they read the folder's sealed build, and an open
     // that ended unchanged has not adopted one in this session. A send to
@@ -746,7 +748,7 @@ export class DeployHandler {
     // already opened its own way out; the button goes back to normal under it,
     // and answering re-fires this click.
     const gates = await runPrePublishGates({
-      retry: () => void this.handleDeployClick(scope.retry ? scope : undefined),
+      retry: () => { if (deploySeq === this.deploySeq) void this.handleDeployClick(scope); },
       publishPreflight: () => runPublishPreflightGate(
         publishPreflightStore,
         this.folderPath,

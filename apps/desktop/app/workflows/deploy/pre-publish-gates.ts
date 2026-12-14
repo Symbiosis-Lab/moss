@@ -21,6 +21,7 @@ import { eventBus, Events, type PushNoticeEvent, type ClearNoticeEvent } from "@
 import { t } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { CredentialModal, type CredentialNeeds } from "./credential-modal";
 import { probeModalIfNotReady, type Probe } from "./setup-probe-modal";
+import type { PublishScope } from './publish-receipt';
 import type { PublishPreflightProjection, PendingRemovals } from '../../platform/fs';
 import {
   refreshAndOpenPublishPreflight,
@@ -30,6 +31,25 @@ import {
 } from './publish-preflight-modal';
 import type { PublishPreflightStore } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { error } from '@symbiosis-lab/moss-ui/ui/log';
+
+/** Checking can withdraw a target. A replacement draft or another page's rail cannot grant one. */
+export function checkedScope(pressed: PublishScope, current: PublishScope): PublishScope {
+  if (pressed === current || pressed.retry) return pressed;
+  if (pressed.sourcePath !== current.sourcePath) return { ...pressed, byName: true };
+  // The manager retains the selected object across equivalent reads. Only that
+  // selection can be consumed, even if a new press picks the very same draft.
+  const draft = pressed.resumeDraft;
+  const keep = (p: string) => current.platforms.includes(p) &&
+    (draft === current.resumeDraft || (draft?.channel !== p && current.resumeDraft?.channel !== p));
+  const platforms = pressed.platforms.filter(keep);
+  return {
+    ...pressed, platforms,
+    copiesDue: pressed.copiesDue.filter(keep),
+    editors: pressed.editors?.filter(keep),
+    resumeDraft: draft && keep(draft.channel) ? draft : undefined,
+    byName: pressed.byName || current.byName || platforms.length !== current.platforms.length || platforms.length !== pressed.platforms.length,
+  };
+}
 
 /** The projection gate is fail-open only when its transport read rejects; Rust
  * remains the deploy authority. A broken projection still stops immediately. */

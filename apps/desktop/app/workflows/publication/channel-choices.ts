@@ -17,9 +17,8 @@ export function postPage(folder: string, source: string): ChoicePage {
   return { folder, source: postInFolder(folder, source) };
 }
 
-export async function readChoices(page: ChoicePage): Promise<ChannelChoice[]> {
-  const res = await readPostChannels(page.folder, page.source);
-  return (res.status === 'ok' && res.data) || [];
+function samePage(a: ChoicePage | null, b: ChoicePage | null): boolean {
+  return a?.folder === b?.folder && a?.source === b?.source;
 }
 
 /** One page's channel buttons: the latest answer from its files, and the writes. */
@@ -27,13 +26,13 @@ export class ChannelChoices {
   private seq = 0;
   private saving?: Promise<unknown>;
   private choices = new Map<string, ChannelChoice>();
-  private readFrom: string | null = null;
+  private readFrom: ChoicePage | null = null;
 
   constructor(private readonly deps: { page(): ChoicePage | null; paint(choices: ChannelChoice[]): void }) {}
 
   /** Whether the answer held is the page on screen's, not the one before it. */
   get settled(): boolean {
-    return this.readFrom === (this.deps.page()?.source ?? null);
+    return samePage(this.readFrom, this.deps.page());
   }
 
   get writing(): boolean {
@@ -65,41 +64,52 @@ export class ChannelChoices {
     return choice?.origin === 'unavailable' ? (choice.reason ?? '') : undefined;
   }
 
-  note(choices: ChannelChoice[]): void {
-    this.choices = new Map(choices.map((c) => [c.channel, c]));
+  /** Invalidate in-flight answers even when the same file is opened again. */
+  reset(): void {
+    this.seq++;
+    this.readFrom = null;
+    this.choices.clear();
   }
 
   /** Read the page's channels and paint them; a slower read is dropped. */
   async refresh(): Promise<void> {
+    // A read cannot supersede a write with the file from before it.
+    const before = this.seq;
+    if (this.saving) await this.saving.catch(() => {});
+    if (before !== this.seq) return;
     const seq = ++this.seq;
     const page = this.deps.page();
-    const choices = page ? await readChoices(page) : [];
-    if (seq === this.seq) this.paint(page, choices);
+    if (!page) return this.paint(null, []);
+    const res = await readPostChannels(page.folder, page.source).catch(() => null);
+    if (seq !== this.seq || !samePage(page, this.deps.page())) return;
+    if (res?.status === 'ok' && res.data) this.paint(page, res.data);
+    else this.paint(null, []);
   }
 
   private paint(page: ChoicePage | null, choices: ChannelChoice[]): void {
-    this.readFrom = page?.source ?? null;
+    this.readFrom = page;
+    this.choices = new Map(choices.map((c) => [c.channel, c]));
     this.deps.paint(choices);
   }
 
   /** Turn the channel on or off: its choice is written to the page's file. */
-  toggle(channel: string, on: boolean): Promise<void> {
+  toggle(channel: string, on: boolean): Promise<boolean> {
     return this.write((p) => setPostChannel(p.folder, p.source, channel, on));
   }
 
   /** Make its copy go out a second time with the next publish, or take that back. */
-  again(channel: string, again: boolean): Promise<void> {
+  again(channel: string, again: boolean): Promise<boolean> {
     return this.write((p) => postAgain(p.folder, p.source, channel, again));
   }
 
   /** Ask for its copy to be deleted from its network, or keep one whose deletion still waits. */
-  remove(channel: string, remove: boolean): Promise<void> {
+  remove(channel: string, remove: boolean): Promise<boolean> {
     return this.write((p) => removeCopy(p.folder, p.source, channel, remove));
   }
 
-  private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<void> {
+  private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<boolean> {
     const page = this.deps.page();
-    if (!page) return;
+    if (!page) return false;
     const seq = ++this.seq;
     // Preserve click order on disk as well as on screen. Capture the page
     // before waiting so a later navigation cannot redirect a queued write.
@@ -109,12 +119,15 @@ export class ChannelChoices {
     try {
       const res = await saving;
       if (res.status !== 'ok') throw new Error(res.error);
+      if (!samePage(page, this.deps.page())) return false;
       if (seq === this.seq) this.paint(page, res.data);
+      return true;
     } catch (e) {
-      if (seq !== this.seq) return;
+      if (!samePage(page, this.deps.page())) return false;
       warn(`[ChannelChoices] not written: ${e}`);
       showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
-      void this.refresh();
+      if (seq === this.seq) void this.refresh();
+      return false;
     } finally {
       if (this.saving === saving) this.saving = undefined;
     }

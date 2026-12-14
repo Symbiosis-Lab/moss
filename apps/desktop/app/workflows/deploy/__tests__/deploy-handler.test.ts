@@ -616,7 +616,81 @@ describe("DeployHandler", () => {
 
     afterEach(() => vi.unstubAllGlobals());
 
-    /** A copy deleted on its network switches the channel off before this run reads its channels. */
+    test("a check cannot retarget the click to another article", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, articleSourcePath: "posts/other.md" });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(withCopy);
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request.only_source)).toEqual(["posts/test.md"]);
+    });
+
+    test("a website-only click cannot add a copy during checking", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, withCopy);
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["website"], copiesDue: [] });
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect((commands as any).sendCopies).not.toHaveBeenCalled();
+    });
+
+    test("an added channel cannot widen a publish that already had one copy", async () => {
+      deployed();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, enabledPlatforms: ["website", "matters", "bluesky"], copiesDue: ["matters", "bluesky"] });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(withCopy);
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(vi.mocked(commands.sendCopies).mock.calls.map(([, , , request]) => request)).toEqual([
+        { only_source: "posts/test.md", only_channel: "matters", retry: [] },
+      ]);
+    });
+
+    test("dropping the last copy in a channel-only send cannot publish the site", async () => {
+      deployed();
+      const check = vi.fn(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...withCopy, enabledPlatforms: [], copiesDue: [] });
+        return true;
+      });
+      rail(check);
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: ["matters"], editors: ["matters"] });
+      mockButton.click();
+      expect(commands.openActionPanel).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(mockButton.classList.contains("loading")).toBe(false));
+      expect(commands.closeActionPanel).toHaveBeenCalledOnce();
+      expect(commands.deploySite).not.toHaveBeenCalled();
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+    });
+
+    test("another selection of the same draft cannot inherit an earlier press", async () => {
+      deployed();
+      const draft = { uid: "u", channel: "linkedin", id: "a", account: "owner" };
+      const selected = { ...withCopy, enabledPlatforms: ["website", "linkedin"], copiesDue: ["linkedin"], editors: ["linkedin"], resumeDraft: draft };
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...selected, resumeDraft: { ...draft } });
+        return true;
+      });
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(selected);
+      mockButton.click();
+      await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
+      expect(commands.closeActionPanel).toHaveBeenCalledOnce();
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+    });
+
     test("a channel the check switched off sends no copy", async () => {
       deployed();
       rail(async () => {

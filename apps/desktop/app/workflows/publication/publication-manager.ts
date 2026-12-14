@@ -123,7 +123,7 @@ export class PublicationManager {
   private currentSourcePath: string | null = null;
   private pageGeneration = 0;
   /** Copy channels whose press is being answered: they read as going while the write settles. */
-  private readonly resending = new Set<string>();
+  private readonly resending = new Map<string, Promise<boolean>>();
   private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   /** The draft the running send took from the person's choice: it stays marked on while it is that channel's draft. */
   private takenDraft?: ResumeDraft;
@@ -210,10 +210,9 @@ export class PublicationManager {
     // Subscribe to preview URL changes to enable/disable syndicator buttons
     this.setupPreviewUrlListener();
     // A `syndicated:` edited on disk changes the page's channels with no navigation.
-    // Not while a click's own write is in flight: its answer paints, and a read now sees the file before it.
     this.fileChanged = onMossEvent('FileChanged', ({ payload }) => {
       const page = this.choicePage();
-      if (page && !this.choices.writing && payload.modified_paths?.includes(page.source)) void this.choices.refresh();
+      if (page && payload.modified_paths?.includes(page.source)) void this.choices.refresh();
     });
 
     // Subscribe to email-channel state changes so the email button tooltip
@@ -259,9 +258,8 @@ export class PublicationManager {
         const source = data.isArticle ? data.sourcePath : null;
         const opened = source !== this.currentSourcePath;
         if (opened) {
-          this.pageGeneration++;
+          this.beginVisit();
           this.currentArticleId = null;
-          this.linkedinIntent = undefined;
         }
         this.currentSourcePath = source;
         this.updateSyndicatorDisabledState();
@@ -289,10 +287,10 @@ export class PublicationManager {
 
   /** Check the copies, then run a removal that waited for the network. */
   private async checkThenRemove(): Promise<void> {
-    const source = this.currentSourcePath;
-    if (!(await this.checkCopies())) return;
+    const visit = this.pageGeneration;
+    if (!(await this.checkCopies()) || visit !== this.pageGeneration) return;
     const waiting = this.choices.removing();
-    if (waiting.length && source === this.currentSourcePath) this.now?.sendOnly(...waiting);
+    if (waiting.length) this.now?.sendOnly(...waiting);
   }
 
   /**
@@ -302,11 +300,11 @@ export class PublicationManager {
   async checkCopies(): Promise<boolean> {
     const page = this.choicePage();
     if (!navigator.onLine || !page || (this.choices.settled && !this.choices.hasCopy())) return false;
-    const source = this.currentSourcePath;
+    const visit = this.pageGeneration;
     const res = await checkCopies(page.folder, page.source);
-    if (source !== this.currentSourcePath) return false;
+    if (visit !== this.pageGeneration) return false;
     if (!this.choices.settled || (res.status === 'ok' && res.data.length)) await this.choices.refresh();
-    return source === this.currentSourcePath;
+    return visit === this.pageGeneration && this.choices.settled;
   }
 
   /** Re-read the channels and repaint each one's state, so a refusal lifted since the last read is lifted here too. */
@@ -331,17 +329,28 @@ export class PublicationManager {
     return platform !== 'website' && platform !== 'email';
   }
 
+  private beginVisit(): void {
+    this.pageGeneration++;
+    this.linkedinIntent = undefined;
+    this.resending.clear();
+    this.choices.reset();
+    this.resetCopyButtons();
+  }
+
   /** The page behind this page's channel buttons. */
   private choicePage(): ChoicePage | null {
     return this.folderPath && this.isOnArticle && this.currentSourcePath ? postPage(this.folderPath, this.currentSourcePath) : null;
   }
 
-  private paintChoices(choices: ChannelChoice[]): void {
+  private resetCopyButtons(): void {
     for (const p of Object.keys(this.state)) {
       if (this.isCopyChannel(p)) this.state[p] = false;
     }
+  }
+
+  private paintChoices(choices: ChannelChoice[]): void {
+    this.resetCopyButtons();
     for (const { channel, on } of choices) this.state[channel] = on;
-    this.choices.note(choices);
     const selected = this.linkedinIntent?.target;
     if (selected) {
       const choice = this.choices.of(selected.channel);
@@ -441,8 +450,7 @@ export class PublicationManager {
    */
   setFolderPath(folderPath: string): void {
     if (this.folderPath !== folderPath) {
-      this.pageGeneration++;
-      this.linkedinIntent = undefined;
+      this.beginVisit();
       this.emailSent.clear();
       this.signedOut.clear();
       this.accountsAsked = new Set();
@@ -595,11 +603,11 @@ export class PublicationManager {
       event.preventDefault();
       const choice = this.isCopyChannel(platform) ? this.choices.of(platform) : undefined;
       const copy = choice && copyOf(choice);
-      const source = this.currentSourcePath;
-      if (copy) {
+      const visit = this.pageGeneration;
+      if (copy && this.choices.settled) {
         return openCopyMenu(event, this.getPluginDisplayName(platform), copy, {
-          remove: () => void this.removeCopy(platform, source),
-          keep: () => void this.choices.remove(platform, false),
+          remove: () => void this.changeRemoval(platform, visit, true),
+          keep: () => void this.changeRemoval(platform, visit, false),
           settings: () => this.openChannelSettings(platform),
         });
       }
@@ -608,10 +616,9 @@ export class PublicationManager {
   }
 
   /** Delete the copy on its network: now when online, else once the network returns. */
-  private async removeCopy(platform: string, source: string | null): Promise<void> {
-    if (source !== this.currentSourcePath) return;
-    await this.choices.remove(platform, true);
-    if (navigator.onLine && source === this.currentSourcePath) this.now?.sendOnly(platform);
+  private async changeRemoval(platform: string, visit: number, remove: boolean): Promise<void> {
+    if (visit !== this.pageGeneration || !(await this.choices.remove(platform, remove))) return;
+    if (remove && navigator.onLine && visit === this.pageGeneration && this.choices.of(platform)?.rest.at === 'removing') this.now?.sendOnly(platform);
   }
 
   /**
@@ -637,6 +644,7 @@ export class PublicationManager {
       void this.choices.refresh().then(() => { if (page === this.pageGeneration && this.choices.settled) this.togglePlatform(platform); });
       return;
     }
+    if (this.resending.delete(platform)) return this.turn(platform, false);
     const choice = this.choices.of(platform);
     if (choice && linkedinToggle(choice)) {
       if (this.isEnabled(platform) || this.waitsTaken(choice)) {
@@ -702,10 +710,10 @@ export class PublicationManager {
       return;
     }
     const resend = unsure(choice);
-    if (resend) await this.choices.again(channel, true);
+    const saved = !resend || await this.choices.again(channel, true);
     if (this.linkedinIntent !== intent) return;
     const current = this.choices.of(channel);
-    if (!(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
+    if (!saved || !(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
       this.linkedinIntent = undefined;
       this.applyStates();
       return;
@@ -725,16 +733,14 @@ export class PublicationManager {
 
   /** Turn an unread copy on and send it again. The press shows at once; the write follows only while the same page is on screen. */
   private async resend(platform: string): Promise<void> {
-    const source = this.currentSourcePath;
-    this.resending.add(platform);
+    const attempt = this.choices.again(platform, true);
+    this.resending.set(platform, attempt);
     this.applyStates();
-    try {
-      await this.choices.again(platform, true);
-      if (source === this.currentSourcePath) await this.choices.toggle(platform, true);
-    } finally {
-      this.resending.delete(platform);
-      this.applyStates();
-    }
+    const saved = await attempt;
+    if (saved && this.resending.get(platform) === attempt) await this.choices.toggle(platform, true);
+    if (this.resending.get(platform) !== attempt) return;
+    this.resending.delete(platform);
+    this.applyStates();
   }
 
   private turn(platform: string, newState: boolean): void {
@@ -781,7 +787,7 @@ export class PublicationManager {
       this.clearChannelError('email');
       return this.now?.publish();
     }
-    if (act === 'again') return this.choices.again(platform, true);
+    if (act === 'again') { await this.choices.again(platform, true); return; }
     this.now?.sendOnly(platform);
   }
 
@@ -1258,8 +1264,7 @@ export class PublicationManager {
    * Called when switching to a different website
    */
   async reloadPlugins(): Promise<void> {
-    this.pageGeneration++;
-    this.linkedinIntent = undefined;
+    this.beginVisit();
     // Buttons are NOT cleared here: loadPluginButtons reconciles the live
     // buttons against the new channel list, so an install/uninstall morphs
     // the pill (new button scales in, removed scales out) instead of

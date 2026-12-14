@@ -554,6 +554,31 @@ describe("PublicationManager", () => {
         find()!.click();
       };
 
+      test("a new page cannot send the previous page's channels while it loads", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+        expect(sent.at(-1)?.copiesDue).toEqual([]);
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+      });
+
+      test("an unreadable page drops its targets and a click cannot write a guess", async () => {
+        state.rest = { at: 'goes', second: false };
+        onPost();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['matters']));
+        const base = invokeMock.getMockImplementation()!;
+        invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) =>
+          cmd === 'read_post_channels' ? Promise.reject('unreadable') : base(cmd, args));
+        manager.refreshChannels();
+        await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual([]));
+        const before = callsOf('read_post_channels').length;
+        button().click();
+        await vi.waitFor(() => expect(callsOf('read_post_channels').length).toBeGreaterThan(before));
+        expect(callsOf('set_post_channel')).toEqual([]);
+        expect(now.sendOnly).not.toHaveBeenCalled();
+      });
+
       describe("a copy's menu", () => {
         let online: boolean;
         let gone: unknown[];
@@ -584,6 +609,24 @@ describe("PublicationManager", () => {
           await shows('check');
           rightClick();
           await vi.waitFor(() => expect(items()).toEqual(['open-copy', 'remove-copy', 'settings']));
+        });
+
+        test("a failed removal never starts a send", async () => {
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'remove_copy') return Promise.reject('its copies are being sent');
+            return base(cmd, args);
+          });
+          onPost();
+          await shows('check');
+          rightClick();
+          await vi.waitFor(() => expect(item('remove-copy')).not.toBeNull());
+          item('remove-copy')!.click();
+          const reads = callsOf('read_post_channels').length;
+          await pick(t('pubmgr.copy.delete'));
+          await vi.waitFor(() => expect(callsOf('remove_copy')).toHaveLength(1));
+          await vi.waitFor(() => expect(callsOf('read_post_channels').length).toBeGreaterThan(reads));
+          expect(now.sendOnly).not.toHaveBeenCalled();
         });
 
         test("Remove copy deletes it after one confirm, at once when online", async () => {
@@ -694,6 +737,41 @@ describe("PublicationManager", () => {
           await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
           return finish;
         };
+
+        test("second press before post_again returns leaves channel off", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          button().click();
+          finish();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          expect(sent.at(-1)?.copiesDue).toEqual([]);
+          expect(callsOf('set_post_channel')).toEqual([expect.objectContaining({ on: false })]);
+        });
+
+        test("leaving and returning does not re-arm the old press", async () => {
+          const finish = await unread();
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          eventBus.emit(Events.PREVIEW_URL_CHANGED, { pending: null, urlPath: 'posts/other', sourcePath: '/site/posts/other.md', isArticle: true, syndicated: [], takeover: null });
+          onPost();
+          finish();
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
+
+        test("failed post_again does not trigger a follow-up enable", async () => {
+          await unread();
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'post_again') return Promise.reject('its copies are being sent');
+            return base(cmd, args);
+          });
+          button().click();
+          await vi.waitFor(() => expect(callsOf('post_again')).toHaveLength(1));
+          await vi.waitFor(() => expect(button().getAttribute('aria-pressed')).toBe('false'));
+          expect(callsOf('set_post_channel')).toEqual([]);
+        });
 
         test("the press answers at once, and Send waits for the write", async () => {
           const finish = await unread();
