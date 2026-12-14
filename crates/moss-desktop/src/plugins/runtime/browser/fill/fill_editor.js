@@ -400,7 +400,7 @@ async function fill(job) {
       if (!(await beforeMedia(job.editor, true)) || control(job.editor.upload) !== field || field.files.length) return refuse();
       answer.placed = upload(field, shots, answer.missing);
       // Nothing was chosen, so the page has no reason to draw its editor.
-      if (!answer.placed) { answer.result = "refused"; answer.why = "no-upload"; return answer; }
+      if (!answer.placed) return refuse("no-upload");
     }
     var ready = await waitFor(job.editor.ready || job.editor.body, wait);
     body = ready && document.querySelector(job.editor.body);
@@ -420,7 +420,8 @@ async function fill(job) {
     var titleEl = title();
     var current = function () { return control(job.editor.body) === body && title() === titleEl; };
     var same = function () { return titleEl && job.title && fieldHolds(titleEl, job.title); };
-    if (!current() || (occupied(titleEl) && !same())) return refuse();
+    var titleTaken = function () { return occupied(titleEl) && !same(); };
+    if (!current() || titleTaken()) return refuse();
     if (occupied(body)) {
       if (pictures.length || (job.title && job.editor.title && !same()) || !identical(body, shaped.html)) return refuse();
       await pastedPictures(job.editor, shaped.html, answer);
@@ -430,7 +431,7 @@ async function fill(job) {
     if (hasBody) {
       caret(body);
       await sleep(SELECT_MS);
-      if (!current() || occupied(body) || (occupied(titleEl) && !same())) return refuse();
+      if (!current() || occupied(body) || titleTaken()) return refuse();
       var before = body.innerHTML;
       paste(body, shaped);
       if (!(await changed(body, before, 3000))) return refuse("no-change");
@@ -440,7 +441,7 @@ async function fill(job) {
     // Leave the title alone until the body has settled, then check both
     // again after a contenteditable title has taken the selection.
     var safe = function () { return body && current() && (hasBody ? matchesPaste(body, shaped.html) : !occupied(body)); };
-    if (!safe() || (occupied(titleEl) && !same())) return refuse("differs");
+    if (!safe() || titleTaken()) return refuse("differs");
     if (job.title && job.editor.title && !same()) {
       if (!titleEl || !(await setTitle(titleEl, job.title, safe))) {
         if (!safe() || occupied(titleEl)) return refuse("differs");

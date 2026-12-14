@@ -731,6 +731,18 @@ test.describe('an editor known by its addresses', () => {
       expect(await wrote(page)).toMatchObject({ title: 'My title', body: 'My article' });
     }
   });
+
+  // How a fresh Tiptap editor draws itself empty. Read as a draft, it would refuse every fill.
+  test('an empty editor drawn with its placeholder paragraph is filled', async ({ page }) => {
+    await open(page, 'https://www.linkedin.com/article/new/');
+    await page.evaluate(() => {
+      document.querySelector('.ProseMirror')!.innerHTML = '<p class="is-empty is-editor-empty" data-placeholder="Write here.">'
+        + '<br class="ProseMirror-trailingBreak"></p>';
+    });
+    expect(await fill(page, job({ step: 'first', targets: ['text:Done', 'text:Add a cover'], ms: 0, editor: LINKEDIN }))).toEqual({ first: 1, safe: true });
+    expect(await fill(page, text)).toMatchObject({ result: 'filled', missing: [] });
+    expect(await wrote(page)).toMatchObject({ title: 'My title', body: 'My article' });
+  });
 });
 
 test.describe('host steps', () => {

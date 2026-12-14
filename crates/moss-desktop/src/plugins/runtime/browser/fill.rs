@@ -269,6 +269,7 @@ where
         return Ok(if bare.load(Ordering::Relaxed) { Cover::Placed } else { Cover::Kept });
     }
     if check["first"] != 1 {
+        note("open", false);
         return Ok(Cover::Missing);
     }
     if check["safe"] != true {
@@ -565,7 +566,7 @@ mod tests {
     #[tokio::test]
     async fn a_cover_goes_through_its_steps_and_the_one_that_ends_it_is_told() {
         assert_eq!(placed(1, "").await, (Cover::Placed, "open file confirm done ".into()));
-        assert_eq!(placed(-1, "open").await, (Cover::Missing, "".into()));
+        assert_eq!(placed(-1, "open").await, (Cover::Missing, "no-open ".into()));
         assert_eq!(placed(1, "open").await, (Cover::Missing, "no-open ".into()));
         assert_eq!(placed(1, "file").await, (Cover::Missing, "open no-file ".into()));
         assert_eq!(placed(1, "confirm").await, (Cover::Missing, "open file no-confirm ".into()));
