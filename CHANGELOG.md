@@ -4,14 +4,11 @@ All notable changes to moss will be documented here.
 
 ## [Unreleased]
 
-### New
-
-- A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
-
 ## [0.15.34] - 2026-12-13
 
 ### New
 
+- A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
 - A page can be for some readers only: `access: everyone`, `subscribers` or the name of a list of email addresses you keep in `.moss/lists/<name>.csv` (an `email` column; the file is never published). Someone not on the list sees the page's public part and a sign-in box, and a form on such a page can be sent only by the people it admits. `members:` still works as before.
 - A domain bought through moss asks, in its Domain row, for the email confirmation the registrar needs, with the date the domain would pause and a Send again link, until the buyer confirms.
 - The Linux command-line program is a static build, so `moss` runs on any Linux, including Ubuntu 22.04 and 24.04 and Alpine. It used to need a very recent system library and failed on older systems.
