@@ -13,13 +13,13 @@ When you make the same kind of page again and again, save one as a template. New
 
 ## Make one
 
-Right-click the page's name, choose **Save as Template…** and name it.
+Right-click the page's name, choose **Save as Template…** and name it. [▶](#scene=save-as-template)
 
 The whole page is copied, so save one with only what they all share. You can then fill that page in, or delete it.
 
 ## Start a page from it
 
-Press the arrow <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> at the top right of the editor and choose the template. Then type a title, which names the page.
+Press the arrow <img class="app-ico on-light" src="/assets/app/ico-caret.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-caret.dark.png" alt="" width="26" height="26"> at the top right of the editor and choose the template. Then type a title, which names the page. [▶](#scene=from-template)
 
 When you're already in that folder, the page with a plus <img class="app-ico on-light" src="/assets/app/ico-newpage.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-newpage.dark.png" alt="" width="26" height="26"> starts from the template too, unless the folder has several. **Blank page**, in the arrow's menu, starts an empty one.
 

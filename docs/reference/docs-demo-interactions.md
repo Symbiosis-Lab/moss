@@ -63,7 +63,7 @@ The window replaced two films on this page: `Intro to moss.mp4`, and the earlier
 | A photo dragged in from Finder, shown on the page | Dropped: the drag starts in Finder, which a web page cannot show live, and the sample folder has no pictures. The `new folder` film keeps Finder in the shot |
 | Page settings on a page, such as its date | The `change-date` and `properties` demos on Page settings and The editor |
 | The formatting bar at the bottom of the editor | The `format-text` demo on The editor and Markdown |
-| Choosing a starter site and starting from it | The `from-template` demo on The editor shows starting a page from a template. Picking a whole starter site is dropped: it needs the app's start screen |
+| Choosing a starter site and starting from it | On Templates, the `save-as-template` demo saves a page as a template and the `from-template` demo starts a page from one. Picking a whole starter site is dropped: it needs the app's start screen |
 | Editing a starter's title and text and seeing the site change | The live window, with the reader's own typing |
 | Publishing the site | The `first time publish` film on Hosting, kept because the email and name steps are system UI
 
