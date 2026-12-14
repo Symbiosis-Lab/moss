@@ -818,19 +818,24 @@ async fn a_rendition_encoded_again_under_its_published_key_is_not_sent() {
     assert_eq!(crate::deploy::publish_record_for(dir.path(), SITE).unwrap().live_generation_id(), "kept");
 }
 
-/// The host lost the renditions the record names: each goes with its own
-/// bytes, and the record names those. Four of them, since the transfer's
-/// drift self-heal would quietly correct up to three entries and then refuse
-/// the rest as a systemic mismatch.
+/// The server's only generation is an older build, and the folder's record
+/// names a newer one that never landed there: each kept rendition goes with
+/// its own bytes and the record names those, the image variant the server
+/// lacks goes too, nothing it holds is sent, and the new build goes live. Four
+/// renditions, since the transfer's drift self-heal would quietly correct up
+/// to three entries and then refuse the rest as a systemic mismatch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes() {
+async fn a_server_that_lost_the_newest_build_gets_every_rendition_it_lacks() {
     let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let seta = DeployStandIn::start(4 << 20, Box::new(|_, _| None)).await;
+    let entry = |bytes: &[u8]| crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes));
+    let (kept_image, new_image): (&[u8], &[u8]) = (b"an image variant the older build served", b"an image variant only the newer builds made");
+    let older = Seta { holds: vec![entry(b"<h1>home</h1>"), entry(kept_image)], ..Seta::default() };
+    let seta = DeployStandIn::serve(older, Box::new(|_, _| None)).await;
     let dir = tempfile::tempdir().unwrap();
     let paths = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"];
     let served: Vec<String> = (0..paths.len()).map(|i| crate::types::content::file_entry(&format!("{:016x}", 0xaa + i))).collect();
     let pairs: Vec<(&str, &str)> = paths.iter().zip(&served).map(|(p, e)| (*p, e.as_str())).collect();
-    let (sealed, encoded) = re_encoded(dir.path(), &pairs, &[]);
+    let (sealed, encoded) = re_encoded(dir.path(), &pairs, &[("kept.800.webp", kept_image), ("new.800.webp", new_image)]);
 
     let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
 
@@ -841,35 +846,6 @@ async fn kept_renditions_the_host_no_longer_holds_are_sent_with_their_own_bytes(
         assert_eq!(last_opened(&seen)[*path], entry.as_str(), "{path}");
         assert!(sent.contains(entry), "{path}'s encode was never sent");
         assert_eq!(recorded_rendition(dir.path(), path), (entry.clone(), "k1".to_string()));
-    }
-}
-
-/// The server's only generation is an older build, and the folder's record
-/// names a newer one that never landed there: the publish sends every image
-/// variant and rendition the server lacks, each with the bytes on disk, sends
-/// nothing it holds, and the new build goes live. Four renditions, past the
-/// transfer's drift self-heal.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_server_that_lost_the_newest_build_gets_every_rendition_it_lacks() {
-    let _env = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-    let entry = |bytes: &[u8]| crate::types::content::file_entry(&crate::build::assets::paths::compute_binary_hash(bytes));
-    let (kept_image, new_image): (&[u8], &[u8]) = (b"an image variant the older build served", b"an image variant only the newer builds made");
-    let older = Seta { holds: vec![entry(b"<h1>home</h1>"), entry(kept_image)], ..Seta::default() };
-    let seta = DeployStandIn::serve(older, Box::new(|_, _| None)).await;
-    let dir = tempfile::tempdir().unwrap();
-    let clips = ["a.mp4", "b.mp4", "c.mp4", "d.mp4"];
-    let recorded: Vec<String> = (0..clips.len()).map(|i| crate::types::content::file_entry(&format!("{:016x}", 0xbb + i))).collect();
-    let pairs: Vec<(&str, &str)> = clips.iter().zip(&recorded).map(|(p, e)| (*p, e.as_str())).collect();
-    let (sealed, encoded) = re_encoded(dir.path(), &pairs, &[("kept.800.webp", kept_image), ("new.800.webp", new_image)]);
-
-    let (result, _) = publish(dir.path(), &sealed, &seta.url).await;
-
-    let seen = seta.requests();
-    assert_published(&result, &seen);
-    let sent: Vec<String> = seen.iter().flat_map(part_entries).collect();
-    for (path, entry) in clips.iter().zip(&encoded) {
-        assert_eq!(last_opened(&seen)[*path], entry.as_str(), "{path}");
-        assert!(sent.contains(entry), "{path}'s encode was never sent");
     }
     assert!(sent.contains(&entry(new_image)), "the image variant the server lacks was never sent");
     assert!(!sent.contains(&entry(kept_image)) && !sent.contains(&entry(b"<h1>home</h1>")), "sent what the server holds: {sent:?}");
