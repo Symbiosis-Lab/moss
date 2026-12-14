@@ -165,7 +165,7 @@ test('a picture the editor makes a block of leaves no empty paragraph under it, 
   expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('after'));
 });
 
-test('an editor and a contenteditable title holding a previous article are replaced, not appended to', async ({ page }) => {
+test('a contenteditable title is filled only when empty', async ({ page }) => {
   await editor(page, { files: true });
   await page.evaluate(() => {
     const title = document.createElement('div');
@@ -177,67 +177,105 @@ test('an editor and a contenteditable title holding a previous article are repla
       range.deleteContents();
       range.insertNode(document.createTextNode(e.clipboardData!.getData('text/plain')));
     });
-    title.textContent = 'Old title';
     document.getElementById('title')!.replaceWith(title);
-    document.getElementById('ed')!.innerHTML = '<h2>Old section</h2><p>Old text with <strong>bold</strong>.</p><img alt="old.png">';
   });
-  const answer = await fill(page, { editor: target, title: 'New title', parts: [article[0], picture('a.png'), { html: '<p>tail</p>' }], picture_ms: 2000 });
-  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
-  expect(await page.locator('#title').textContent()).toBe('New title');
-  const html = await body(page);
-  expect(html).not.toContain('Old');
-  expect(html).not.toContain('old.png');
-  expect(html.split('Section').length - 1).toBe(1);
-  expect(html.indexOf('two')).toBeLessThan(html.indexOf('alt="a.png"'));
-  expect(html.indexOf('alt="a.png"')).toBeLessThan(html.indexOf('tail'));
+  const job = { editor: target, title: 'My title', parts: article, timeout_ms: 1 };
+  expect(await fill(page, job)).toMatchObject({ result: 'filled', missing: [] });
+  expect(await page.locator('#title').textContent()).toBe('My title');
+  await page.locator('#ed').fill('');
+  expect(await fill(page, { ...job, title: 'Other title' })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await page.locator('#title').textContent()).toBe('My title');
+  expect(await page.locator('#ed').textContent()).toBe('');
 });
 
-test('a draft the editor loaded and keeps its own selection over is replaced, not appended to', async ({ page }) => {
-  const once = [{ html: '<p>This essay was originally a talk.</p>' }, picture('a.png'), { html: '<p>Originally published on Example.</p>' }];
-  await editor(page, { files: true, draft: '<p>This essay was originally a talk.</p><img alt="a.png"><p>Originally published on Example.</p>' });
-  const answer = await fill(page, { editor: target, parts: once, picture_ms: 2000 });
-  expect(answer).toMatchObject({ result: 'filled', placed: 1, missing: [] });
-  const html = await body(page);
-  expect(html.split('originally a talk').length - 1).toBe(1);
-  expect(html.split('alt="a.png"').length - 1).toBe(1);
-  expect(html).not.toContain(MARK);
-});
+const essay = '<p>This essay was originally a talk.</p>';
+const note = '<p>Remember to check the dates</p>';
+const send = { editor: target, title: 'My title', parts: [{ html: essay }] };
 
-test('sending again into a draft whose editor keeps its own caret at the end holds the article once', async ({ page }) => {
-  await editor(page, { files: true, draft: '<h2>Section</h2><p>First send.</p>', deaf: true });
-  expect(await fill(page, { editor: target, parts: [{ html: '<h2>Section</h2><p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
-  const html = await body(page);
-  expect(html.split('Section').length - 1).toBe(1);
-  expect(html).toContain('Second send');
-  expect(html).not.toContain('First send');
-});
-
-test('a draft that loads after its editor appears is waited for, then replaced', async ({ page }) => {
-  await editor(page, { files: true, draft: '<p>First send.</p>', late: 800 });
-  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
-  await page.waitForTimeout(1000);
-  const html = await body(page);
-  expect(html).toContain('Second send');
-  expect(html).not.toContain('First send');
-});
-
-test('a saved draft that arrives after the paste is cleared and the article pasted once more, so it stands once', async ({ page }) => {
-  await editor(page, { files: true });
-  // The draft is added to what the paste put in, as an editor that hydrates late does.
-  await page.evaluate(() => setTimeout(() => document.getElementById('ed')!.insertAdjacentHTML('beforeend', '<p>Second send.</p>'), 2600));
-  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'filled' });
-  expect((await body(page)).split('Second send').length - 1).toBe(1);
-});
-
-test('a fill that keeps adding the article is refused as repeated, not left doubled', async ({ page }) => {
-  await editor(page, { files: true });
-  await page.evaluate(() => {
-    const ed = document.getElementById('ed')!;
-    new MutationObserver(() => {
-      if (ed.textContent!.split('Second send').length === 2) setTimeout(() => ed.insertAdjacentHTML('beforeend', '<p>Second send.</p>'), 300);
-    }).observe(ed, { childList: true, subtree: true, characterData: true });
+for (const [what, draft] of [
+  ['another draft', '<h2>Old section</h2><p>Old text with <strong>bold</strong>.</p>'],
+  ['a note before the article', note + essay],
+  ['a note after the article', essay + note],
+  ['only a picture', '<figure><img alt="old.png"></figure>'],
+  ['only audio', '<audio controls=""></audio>'],
+  ['a picture beside matching text', essay + '<img alt="old.png">'],
+]) {
+  test(`a draft holding ${what} keeps its body and empty title`, async ({ page }) => {
+    await editor(page, { files: true, draft });
+    const answer = await fill(page, { ...send, timeout_ms: 1 });
+    expect(await body(page)).toBe(draft);
+    expect(await page.inputValue('#title')).toBe('');
+    expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared', left: [] });
   });
-  expect(await fill(page, { editor: target, parts: [{ html: '<p>Second send.</p>' }] })).toMatchObject({ result: 'refused', why: 'repeated' });
+}
+
+test('a different picture with the same text and picture count is preserved', async ({ page }) => {
+  const draft = essay + '<img alt="old.png">';
+  await editor(page, { files: true, draft, replaces: true });
+  const answer = await fill(page, { editor: target, parts: [{ html: essay + '<img alt="new.png">' }], timeout_ms: 1 });
+  expect(await body(page)).toBe(draft);
+  expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared' });
+});
+
+test('an occupied editor is checked before a picture upload', async ({ page }) => {
+  await editor(page, { files: true, draft: note });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input class="upload" type="file">'));
+  const answer = await fill(page, { editor: { ...target, upload: '.upload' }, parts: [picture('a.png'), ...send.parts], timeout_ms: 1 });
+  expect(await page.locator('.upload').evaluate((field: HTMLInputElement) => field.files!.length)).toBe(0);
+  expect(await body(page)).toBe(note);
+  expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared' });
+});
+
+test('a draft that loads after its editor appears is preserved', async ({ page }) => {
+  await editor(page, { files: true, draft: note, late: 800 });
+  const answer = await fill(page, send);
+  expect(await body(page)).toBe(note);
+  expect(await page.inputValue('#title')).toBe('');
+  expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared' });
+});
+
+test('a draft arriving during selection is preserved even if the editor replaces on paste', async ({ page }) => {
+  await editor(page, { files: true, replaces: true });
+  await page.locator('#ed').evaluate((ed, note) => ed.addEventListener('focus', () => { ed.innerHTML = note; }), note);
+  expect(await fill(page, { ...send, timeout_ms: 1 })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await body(page)).toBe(note);
+  expect(await page.inputValue('#title')).toBe('');
+});
+
+for (const [what, before, after] of [
+  ['a prefix', note, ''],
+  ['a suffix', '', note],
+  ['a second copy', '', essay],
+  ['a picture', '', '<img alt="old.png">'],
+]) {
+  test(`late hydration adds ${what} without a delete or second paste`, async ({ page }) => {
+    await editor(page, { files: true });
+    await page.locator('#ed').evaluate((ed, [before, after]) => {
+      ed.addEventListener('paste', () => {
+        ed.dataset.pastes = String(Number(ed.dataset.pastes || 0) + 1);
+        if (ed.dataset.pastes === '1') setTimeout(() => {
+          ed.insertAdjacentHTML('afterbegin', before);
+          ed.insertAdjacentHTML('beforeend', after);
+        }, 200);
+      });
+    }, [before, after]);
+    const answer = await fill(page, send);
+    expect(await body(page)).toBe(before + essay + after);
+    expect(await page.inputValue('#title')).toBe('');
+    expect(await page.locator('#ed').getAttribute('data-pastes')).toBe('1');
+    expect(answer).toMatchObject({ result: 'refused', why: 'differs', left: [] });
+  });
+}
+
+test('a second send neither appends the same article nor overwrites an edit', async ({ page }) => {
+  await editor(page, { files: true, draft: '', deaf: true });
+  const job = { ...send, timeout_ms: 1 };
+  expect(await fill(page, job)).toMatchObject({ result: 'filled' });
+  expect(await fill(page, job)).toMatchObject({ result: 'filled' });
+  expect(await body(page)).toBe(essay);
+  await page.locator('#ed').evaluate((ed, note) => ed.insertAdjacentHTML('beforeend', note), note);
+  expect(await fill(page, job)).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await body(page)).toBe(essay + note);
 });
 
 const opening = '<p>' + 'Water and light cross the valley. '.repeat(5).trim() + '</p>';
@@ -259,28 +297,12 @@ test('a paste the editor keeps only the first paragraph of is refused as differi
   expect(await fill(page, { editor: target, parts: [{ html }] })).toMatchObject({ result: 'refused', why: 'differs' });
 });
 
-test('a draft moss cannot empty is refused as not cleared, with nothing pasted on top', async ({ page }) => {
-  const draft = '<p>The old article.</p>';
+test('refusing a draft does not clean up a picture mark that was already there', async ({ page }) => {
+  const draft = '<p>⟦moss-picture-1⟧</p>';
   await editor(page, { files: true, draft });
-  // Like an editor that draws itself from its own model, it puts back what a delete took.
-  await page.evaluate((draft) => {
-    const ed = document.getElementById('ed')!;
-    ed.addEventListener('input', () => { if (ed.innerHTML !== draft) ed.innerHTML = draft; });
-  }, draft);
-  expect(await fill(page, { editor: target, parts: article })).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  const answer = await fill(page, { editor: target, parts: [picture('a.png')], timeout_ms: 1 });
   expect(await body(page)).toBe(draft);
-});
-
-test('an editor holding only a picture is replaced, not appended to', async ({ page }) => {
-  await editor(page, { files: true });
-  await page.evaluate(() => {
-    document.getElementById('ed')!.innerHTML = '<figure><img alt="old.png"></figure>';
-  });
-  const answer = await fill(page, { editor: target, parts: [{ html: '<p>new text</p>' }] });
-  expect(answer).toMatchObject({ result: 'filled', missing: [] });
-  const html = await body(page);
-  expect(html).toContain('new text');
-  expect(html).not.toContain('old.png');
+  expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared', left: [] });
 });
 
 test('a picture the editor does not take is named, and its mark removed', async ({ page }) => {
@@ -315,7 +337,7 @@ test('a picture moss could not read is named, and the text around it goes in', a
 
 test('an editor that ignores the paste is reported as refusing it', async ({ page }) => {
   await editor(page, { files: true, refuses: true });
-  expect((await fill(page, { editor: target, parts: article })).result).toBe('refused');
+  expect(await fill(page, { editor: target, parts: article })).toMatchObject({ result: 'refused', why: 'no-change' });
 });
 
 test('a draft already holding the article is answered as filled and left as it is', async ({ page }) => {
@@ -341,9 +363,12 @@ test('a draft already holding the article, with the editor\'s own line breaks be
   expect(await body(page)).toBe(held);
 });
 
-test('an editor that ignores the paste and holds other text still refuses, and says which exit', async ({ page }) => {
-  await editor(page, { files: true, refuses: true, draft: '<p>Something else.</p>' });
-  expect(await fill(page, { editor: target, parts: article })).toMatchObject({ result: 'refused', why: 'no-change' });
+test('an editor with an existing title keeps it and gets no paste', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.locator('#title').fill('My other draft');
+  expect(await fill(page, send)).toMatchObject({ result: 'refused', why: 'not-cleared' });
+  expect(await page.inputValue('#title')).toBe('My other draft');
+  expect(await body(page)).toBe('');
 });
 
 type Upload = { multiple?: boolean; opens?: boolean };
