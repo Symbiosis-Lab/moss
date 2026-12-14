@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setLocale } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import {
   requestVerification,
   pollVerification,
@@ -236,5 +237,38 @@ describe('createEmailVerifyInline', () => {
     expect(document.body.contains(widget.el)).toBe(false);
     await vi.advanceTimersByTimeAsync(9000);
     expect(cmds.checkEmailVerification).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sign-in sent while new accounts are limited', () => {
+  afterEach(() => setLocale('en'));
+
+  async function waitingFor(data: unknown): Promise<HTMLElement> {
+    const cmds = makeCommands({ requestEmailVerification: vi.fn().mockResolvedValue({ status: 'ok', data }) });
+    const widget = createEmailVerifyInline({ commands: cmds, onVerified: vi.fn() });
+    document.body.appendChild(widget.el);
+    widget.el.querySelector<HTMLInputElement>('input')!.value = 'new@example.com';
+    widget.el.querySelector<HTMLButtonElement>('[data-action="verify"]')!.click();
+    await vi.advanceTimersByTimeAsync(10);
+    return widget.el.querySelector<HTMLElement>('.moss-pill-waiting')!;
+  }
+
+  it.each([
+    ['en', 'New accounts are limited today.'],
+    ['de', 'Neue Konten sind heute begrenzt.'],
+    ['zh-hans', '今日新账户名额有限。'],
+    ['zh-hant', '今日新帳戶名額有限。'],
+  ] as const)('says so beside the address in %s', async (locale, line) => {
+    setLocale(locale);
+    const waiting = await waitingFor({ new_accounts_limited: true });
+    expect(waiting.querySelector('[data-slot="new-accounts-limited"]')?.textContent?.trim()).toBe(line);
+  });
+
+  it('says nothing when the server does not say it', async () => {
+    for (const data of [{ new_accounts_limited: false }, null]) {
+      const waiting = await waitingFor(data);
+      expect(waiting.querySelector('[data-slot="new-accounts-limited"]')).toBeNull();
+      document.body.innerHTML = '';
+    }
   });
 });

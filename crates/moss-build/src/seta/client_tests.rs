@@ -1595,3 +1595,18 @@ async fn delete_json_sends_a_signed_delete_and_reads_the_answer() {
     assert_eq!((seen[0].method.as_str(), seen[0].path_and_query.as_str()), ("DELETE", "/api/sites/s1/newsletter/connection"));
     assert_eq!(seen[0].signer(), identity.pubkey);
 }
+
+/// A sent link's answer says when new accounts are limited, as seta's reply
+/// does while its new-account mail is held; without the word it says nothing.
+#[tokio::test]
+async fn a_sent_sign_in_says_when_new_accounts_are_limited() {
+    let sent = |body: &'static str| async move {
+        let server = StandIn::json(200, body).await;
+        MossSetaClient::with_url(&server.url()).request_auth("new@example.com", "pk", "sid", None, &SignInFolder::default()).await.expect("sent")
+    };
+    let limited = r#"{"success":true,"new_accounts":"limited","session_id":"sid","mode":"verify","message":"Magic link sent to email"}"#;
+    assert!(sent(limited).await.new_accounts_limited);
+    let open = r#"{"success":true,"session_id":"sid","mode":"verify","message":"Magic link sent to email"}"#;
+    assert!(!sent(open).await.new_accounts_limited);
+    assert!(!sent("{}").await.new_accounts_limited);
+}

@@ -1676,7 +1676,7 @@ async getMossSetaUrl() : Promise<string> {
 /**
  * Send a sign-in link for the open folder; the frontend polls `session_id`.
  */
-async requestEmailVerification(email: string, sessionId: string) : Promise<Result<null, string>> {
+async requestEmailVerification(email: string, sessionId: string) : Promise<Result<SignInSent, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("request_email_verification", { email, sessionId }) };
 } catch (e) {
@@ -9083,6 +9083,12 @@ export type SignIn =
  * plugin's own sentence, or nothing to say beyond the channel's name.
  */
 export type SignInFailure = { kind: "said"; message: string } | { kind: "unsaid" }
+/**
+ * What the server says beside a sign-in link it sent. While new accounts are
+ * limited, an address with no account gets no link until the next day; the
+ * server says it to every address alike.
+ */
+export type SignInSent = { new_accounts_limited: boolean }
 /**
  * One step in a synthesized PanelTask script. The frontend constructs
  * these inline (`{ kind: "progress", fraction: 0.42 }`) so a Playwright

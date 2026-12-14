@@ -12,7 +12,7 @@
 //! initiates a publish operation.
 
 use super::keypair::Identity;
-use crate::domain::seta::client::MossSetaClient;
+use crate::domain::seta::client::{MossSetaClient, SignInSent};
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -506,7 +506,7 @@ pub async fn reconcile_identity_email_if_needed(
 /// Send a sign-in link for the open folder through moss's one sign-in
 /// request, which names the folder and its site, and gives a folder holding a
 /// key signed in to another site a key of its own.
-async fn send_sign_in(state: &AppState, email: &str, session_id: &str) -> Result<(), String> {
+async fn send_sign_in(state: &AppState, email: &str, session_id: &str) -> Result<SignInSent, String> {
     let email_regex = regex::Regex::new(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
         .map_err(|e| e.to_string())?;
     if !email_regex.is_match(email) {
@@ -521,7 +521,7 @@ async fn send_sign_in(state: &AppState, email: &str, session_id: &str) -> Result
     if let Some(service) = state.identity_service().as_mut() {
         service.clear_cache();
     }
-    sent.map(|_| ()).map_err(|e| {
+    sent.map_err(|e| {
         log::error!(target: "identity", "sign-in request failed: {e}");
         match &e {
             crate::domain::seta::client::SetaError::Http(_) => "Could not reach server. Check your connection.".to_string(),
@@ -538,7 +538,7 @@ pub async fn request_email_verification(
     email: String,
     session_id: String,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<SignInSent, String> {
     if session_id.len() != 64 {
         return Err("Invalid session ID".to_string());
     }

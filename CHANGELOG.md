@@ -11,6 +11,7 @@ All notable changes to moss will be documented here.
 - A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
 - A picture can mark the area every frame keeps in view: `![[eagles.jpg|focus:30%,10%,40%,50%]]` gives its left edge, top edge, width and height. A hero, a listing card and a grid cell each place it for their own shape, on a desktop and on a phone. `|whole` says the same as `|contain`.
 - `moss guide <topic> --list` prints that topic's headings with their word counts, for a short topic as for a long one, instead of failing.
+- When the server is holding new accounts for the day, the screen waiting for your sign-in link says that new accounts are limited today, and so does `moss` on the command line.
 
 ### Changed
 
