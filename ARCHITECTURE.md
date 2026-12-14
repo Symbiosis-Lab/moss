@@ -1,14 +1,6 @@
-# Architecture
+# Moss architecture
 
-What each crate in this repository is for, what it may depend on, and where new code goes. Read it before creating or moving a file.
-
-## What moss is designed for: a low floor and a high ceiling
-
-The floor is how little a person must learn to make a simple site. It should be close to nothing moss-specific: a folder of markdown files is the site, the folders are its structure, and the syntax is the one other tools already read — CommonMark, YAML frontmatter, wikilinks, pandoc-style fenced divs and attributes. A site written for moss should read correctly in Obsidian, on GitHub or in a plain editor, and a folder written for those should build in moss.
-
-The ceiling is what a site can ship. Anything a hand-built website can put on the web, a moss site can put there too. Where markdown cannot say something, there is an escape hatch — raw HTML in a page, a partial, the theme's own CSS and JavaScript, a plugin — and the hatch is still a better place to author than starting from scratch: the words stay in markdown a person can read and edit, and moss keeps doing everything else (images, navigation, feeds, publishing).
-
-Both hold at once, and neither is bought with the other. A capability that makes a simple site learn new syntax raises the floor; a convenience that makes some web feature impossible lowers the ceiling. When a site built with moss has to ship less than its hand-built version, or reach it only through a workaround, that is a moss defect, and it is fixed in moss rather than in the site. The logic stays small enough to say: a rule fits in one sentence ("a `footer.md` at the top of the site is the footer"), and a feature composes concepts moss already has before it adds a new one.
+A folder of Markdown files is a site. The desktop app, CLI and local server share one engine. Keep simple sites portable and let authors extend them with HTML, CSS, JavaScript and plugins.
 
 Real sites are the test. Each site built with moss is checked against both goals: which simple parts needed anything moss-specific, and which parts of the design moss could not ship.
 
@@ -19,37 +11,42 @@ An author edits a folder. A visitor sees the published site. Between them, the [
 ```mermaid
 flowchart TD
     folder["Site folder"] --> build["moss-build"]:::crate
-    app["moss-desktop"]:::crate --> build
-    cli["moss-cli"]:::crate --> build
-    server["moss-server"]:::crate --> build
     build --> preview["Local preview"]
-    build --> publish["Publish a site"]
-    publish --> site["Live website"]
-    site --> readers["Visitors"]
-    site -.->|source for| copies["Optional channel copies"]
+    build --> check{"Site ready?"}
+    check -->|Yes| host["Publish website"]
+    check -->|No| wait["Wait for missing inputs or fixes"]
+    host --> live["Live site"]
+    live --> readers["Readers"]
+    live --> copies["Optional channel copies"]
 ```
-
-The desktop app and command line can both publish. The standalone server runs the build, watcher and browser editor on loopback. [HostPorts](crates/moss-build/src/build/ports.rs) supplies the services the windowless engine needs from its host. Plugins run in [QuickJS](crates/moss-build/src/engine) and the registry client uses `REGISTRY_ORIGIN` to find them.
 
 ## When a preview is safe to publish
 
-A complete preview of one page can coexist with an incomplete site. For example, a cloud folder may still be downloading another article. The preview can keep the last verified page visible while the publish check waits for all required inputs.
+A page can be ready while another file is still downloading. Preview can show the last verified page. Publish checks the latest site build, including assets and removals.
+
+<details>
+<summary>How preview and upload use the same evidence</summary>
 
 ```mermaid
 flowchart TD
-    evidence["InputEvidence"]:::symbol --> page{"Requested page ready?"}
-    evidence --> all{"Latest attempt complete?"}
-    page -->|Yes| fresh["Show new page"]
-    page -->|No| old["Keep a verified prior page or wait"]
-    all -->|No| stop["Block upload"]
-    all -->|Yes| next["Check outputs, assets and removals"]
+    input["InputEvidence"]:::symbol --> page{"Page ready?"}
+    input --> site{"Latest build complete?"}
+    page -->|Yes| show["Show new page"]
+    page -->|No| prior["Show verified page or wait"]
+    site -->|No| block["Block upload"]
+    site -->|Yes| verify["Check outputs, assets and removals"]
 ```
 
-A previously sealed generation cannot clear an error in a later attempt. [Build inputs and preview readiness](docs/reference/build-inputs-and-preview-readiness.md) explains how moss verifies a prior page and what happens when the missing file arrives.
+[Build inputs and preview readiness](docs/reference/build-inputs-and-preview-readiness.md)
+
+</details>
 
 ## Where Publish sends the site
 
-[DeployRoute::resolve](crates/moss-build/src/deploy/route.rs) checks these conditions in order for a folder. A configured plugin can win even when the folder already has a hosted site ID.
+[DeployRoute](crates/moss-build/src/deploy/route.rs) uses the first matching destination. A selected deployment plugin takes precedence over an existing hosted site ID.
+
+<details>
+<summary>Four publishing routes in priority order</summary>
 
 ```mermaid
 flowchart TD
@@ -62,63 +59,142 @@ flowchart TD
     plugin -->|No| Hosted["Build and upload to moss hosting"]
 ```
 
-Hosted uploads use the [Seta client](crates/moss-build/src/seta) and requests signed with the folder's identity key. A deploy plugin owns site delivery. A channel plugin handles one network's copy of a page.
+The [Seta client](crates/moss-build/src/seta) signs hosted requests with the folder's identity key.
+
+</details>
 
 ## How a page reaches a channel
 
-Publishing the website and sending copies have separate outcomes. If an editor is waiting for its author, the website can already be live. Sending just a copy uses the published page, even when the author has made newer edits locally.
+A website can be live while a channel waits for the author. Sending a copy alone uses the published page, even if the local draft has changed.
 
 ```mermaid
 flowchart TD
-    live["Site goes live"] --> plan["PostPlan"]:::symbol
-    choices["Page and folder choices"] --> plan
+    page["Page and folder choices"] --> plan["PostPlan"]:::symbol
+    live["Published site"] --> plan
     plan --> record["CopyRecord"]:::symbol
-    record --> send{"Work due and allowed?"}
-    send -->|No| stay["Keep the recorded outcome"]
-    send -->|Yes| network["Channel plugin"]
-    network -->|Confirmed| posted["Record the copy address"]
-    network -->|Handed off| editor["Wait for the author"]
-    network -->|Uncertain| check["Check before retrying"]
+    record --> due{"Due and allowed?"}
+    due -->|No| keep["Keep previous outcome"]
+    due -->|Yes| send["Channel plugin"]
+    send -->|Confirmed| save["Record address"]
+    send -->|Editor opened| author["Wait for author"]
+    send -->|Uncertain| verify["Check before retrying"]
 ```
 
-| Question | Where to look |
-|---|---|
-| Which channels does the author want? | [Page choices](crates/moss-build/src/syndication/choose.rs) and [folder inheritance](crates/moss-build/src/syndication.rs). A page's own `syndicate:` wins. Without it, local choices can override the inherited list. Hidden pages have an empty selection. |
-| What changes when a site goes live? | [Landing](crates/moss-build/src/syndication/landing.rs) applies the plan. The [copy record](crates/moss-build/src/syndication/record.rs) keeps each post UID and channel together so a later visit can see the outcome. |
-| Why is a button lit? | The [desktop manager](apps/desktop/app/workflows/publication/publication-manager.ts) combines [channel marks](apps/desktop/app/workflows/publication/channel-mark.ts) with pending actions. A draft already open in an editor can stay lit without being selected again. |
-| Which copies can run? | [Desktop Publish](apps/desktop/app/workflows/deploy/deploy-handler.ts) requests a post or named channels. The [send loop](crates/moss-build/src/syndication/send.rs) rereads records, runs editors one at a time and lets other channels work independently. The CLI can send folder-wide. |
-| What proves the outcome? | [Editor signals](crates/moss-build/src/syndication/signals.rs) distinguish a draft from a confirmed post. Closing a panel alone proves neither. Confirmed addresses can be written back under `syndicated:`. |
+<details>
+<summary>Why a lit button can stay out of a send</summary>
 
-### What can finish after navigation?
+[Page choices](crates/moss-build/src/syndication/choose.rs) take precedence over inherited choices. The [desktop](apps/desktop/app/workflows/publication/publication-manager.ts) can keep an open draft lit without selecting it again.
 
-The desktop can be showing a different article when a file read, a provider check or a send finishes. Trace these paths separately when investigating a wrong badge or receipt.
+```mermaid
+flowchart TD
+    choice["Saved choice and copy status"] --> ui["Desktop selection"]
+    actions["Pending actions and account checks"] --> ui
+    ui --> mark["Button appearance"]
+    ui --> selected{"Selected to send?"}
+    selected -->|Yes| request["Include in request"]
+    selected -->|No| wait["Leave out"]
+```
 
-| Work in flight | Where the answer goes | What to check |
-|---|---|---|
-| Page choice read or write | [ChannelChoices](apps/desktop/app/workflows/publication/channel-choices.ts) paints through the publication manager | Which folder and source supplied the rows, and whether another edit intervened |
-| Account or draft check | [PublicationManager](apps/desktop/app/workflows/publication/publication-manager.ts) updates the pending selection | Whether the author cancelled or the draft changed during the check |
-| Editor, network call or retry | [Copy receipt](apps/desktop/app/workflows/deploy/receipt-copies.ts) projects the answer for the source and channel | Which request ran, what the provider confirmed and whether moss saved the result locally |
+</details>
 
-A fresh button state alone cannot tell you which targets an earlier press sent. Inspect the request too. A whole-post request can still consider other due channels on the page.
+<details>
+<summary>What happens when a page changes during a read</summary>
 
-See the [syndication proposal](docs/proposals/syndication/README.md) for the intended plugin contract. The table above describes the implementation.
+[ChannelChoices](apps/desktop/app/workflows/publication/channel-choices.ts) checks the folder, source and read sequence. Returning to the same file still invalidates the earlier read.
+
+```mermaid
+sequenceDiagram
+    participant A as Author
+    participant C as Channel choices
+    participant F as Files
+    A->>C: Open A
+    C->>F: Read choices for A
+    A->>C: Visit B, then return to A
+    C->>F: Read A again
+    F-->>C: First answer
+    C->>C: Discard obsolete answer
+    F-->>C: Current answer
+    C-->>A: Show current choices
+```
+
+</details>
+
+<details>
+<summary>What Publish checks before sending</summary>
+
+[Publish](apps/desktop/app/workflows/deploy/deploy-handler.ts) captures the page and destinations. [Preflight](apps/desktop/app/workflows/deploy/pre-publish-gates.ts) can remove a destination. Switching pages cannot add one to the captured selection. A whole-post request can include other due copies of that post.
+
+```mermaid
+sequenceDiagram
+    participant A as Author
+    participant D as Desktop
+    participant E as Engine
+    A->>D: Publish
+    D->>D: Capture selection and check copies
+    alt No targets or attempt replaced
+        D-->>A: Stop
+    else Gate needs an answer
+        D-->>A: Show issue
+        A->>D: Cancel or retry
+    else Ready
+        opt Website selected
+            D->>E: Deploy verified build
+            E-->>D: Site result
+        end
+        opt Site ready or copies use a previous URL
+            D->>D: Offer newsletter if selected
+            D->>E: Request copies
+        end
+    end
+```
+
+</details>
+
+<details>
+<summary>What to check before retrying</summary>
+
+The [send loop](crates/moss-build/src/syndication/send.rs) opens editors one at a time. Other channels can run independently. Check the [receipt](apps/desktop/app/workflows/deploy/receipt-copies.ts) and provider before retrying. An editor can close before delivery is confirmed.
+
+```mermaid
+sequenceDiagram
+    participant E as Engine
+    participant L as Local records
+    participant P as Provider
+    participant R as Receipt
+    E->>L: Save prerequisites when required
+    alt Required save fails
+        E-->>R: Held before send
+    else Send allowed
+        E->>P: Send copy
+        P-->>E: Outcome
+        E->>L: Save result
+        alt Confirmed remotely but save failed
+            E-->>R: Confirmation with local warning
+        else Saved
+            E-->>R: Recorded outcome
+        end
+    end
+```
+
+</details>
 
 ## Crates
 
-| Crate | What it's for | What it must never depend on |
+| Crate | Owns | Boundary |
 |---|---|---|
-| `moss-core` | pure Rust: source-folder editing policy, markdown parsing, frontmatter typing, schema validation, wikilink/embed resolution, site-config interpretation (`[site] lang`, `[terms]`, the page-facing plugin manifest fields), the design-token and HTML-class contract, the interface strings chrome draws in each language, the page map from paths and frontmatter (folder homes, addresses, duplicate-address resolution, a file name's language, what a page takes from the folder homes above it: `cascade:` and `search_engines: false`), a page's description and excerpt from its markdown, and the whole-site page passes (series navigation) over the `SitePage` trait the build's document and a host's page both implement | filesystem I/O, network I/O, any async runtime |
-| `moss-bindings` | the JSON boundary moss-core's page and source-edit APIs cross into WebAssembly and Swift | moss-build, any I/O |
-| `moss-build` | everything that runs without a window: the build pipeline (scan → render → emit), the preview server, the publish path, the plugin engine, the HTTP client for the hosting service | any GUI toolkit, direct or transitive (no Tauri, no wry, no webview) |
-| `moss-cli` | the `moss` binary | anything beyond `moss-build` — it links `moss-build` only, never `moss-core` directly |
-| `moss-desktop` | the desktop app's native side: windows, menus, the updater, and the commands its webviews call | `moss-cli` |
-| `moss-server` | serves a folder's preview and editor to a browser, without a window | any GUI toolkit, `moss-desktop` |
-
-`moss-core` carries no rendering engine of its own: it is published to crates.io (`publish = true` in its `Cargo.toml`), so every dependency it adds is a commitment every consumer's `Cargo.lock` inherits, and an engine with embedded fonts or a rasterizer — math typesetting (RaTeX, pinned in `moss-build`'s `Cargo.toml`) and the place map (resvg/usvg plus an embedded tile pack) — stays out; both live in `moss-build` instead and reach page output through `moss-core`'s `RenderHooks` trait, whose `render_math` default just emits the plain escaped-source fallback rather than typesetting anything.
+| `moss-core` | Markdown, page structure and editing rules | Pure Rust, no I/O or async runtime |
+| `moss-bindings` | WebAssembly and Swift access to core | No build engine or I/O |
+| `moss-build` | Build, preview, plugins and publishing | No GUI dependencies |
+| `moss-cli` | Command line | Uses the engine through `moss-build` |
+| `moss-desktop` | Windows, menus and native commands | Independent of the CLI |
+| `moss-server` | Local browser editor and preview | Independent of desktop and GUI |
 
 ## Dependency direction
 
-The engine depends on nothing that uses it: not the CLI, not the desktop app, not any other consumer.
+Hosts supply services through [HostPorts](crates/moss-build/src/build/ports.rs). Rendering libraries for math and maps stay in the engine behind `RenderHooks`.
+
+<details>
+<summary>Crate dependencies</summary>
 
 <!-- architecture:crate-graph:start -->
 <!-- Generated by `node scripts/gen-architecture-diagrams.mjs` from `cargo metadata`; do not hand-edit. -->
@@ -144,66 +220,70 @@ flowchart LR
 
 <!-- architecture:crate-graph:end -->
 
-`node scripts/gen-architecture-diagrams.mjs` writes the graph above from `cargo metadata`, and `--check` fails when it is stale, when a diagram in this file does not parse in [pele](https://pele.run/) (the Mermaid renderer the diagrams are drawn for; GitHub draws the same source with Mermaid), or when a node marked `:::crate`, `:::path` or `:::symbol` names a crate, file or item that does not exist.
+Run `node scripts/gen-architecture-diagrams.mjs --check` to verify the graph and diagram references.
 
-The desktop app (`crates/moss-desktop`, with its windows in `apps/desktop`) and `crates/moss-server` use the engine, never the other way around: nothing in `moss-core`, `moss-build` or `moss-cli` may depend on them, reference their paths or assume they exist. `apps/desktop/scripts/check-crate-dag.mjs` checks the crates' half of that.
+</details>
 
 ## `moss-build/src` module map
 
-The [diagram tests](scripts/__tests__/gen-architecture-diagrams.test.mjs) compare this list with the public modules in [the crate root](crates/moss-build/src/lib.rs).
+<details>
+<summary>Find the module that owns a change</summary>
 
-- `advisory` — the recovery/advisory vocabulary shared by every long-running job producer (build, domain, deploy, plugins); pure values, no I/O.
-- `config` — the `.moss/config.toml` reader, the pure migration transform, and the one write primitive shared by the CLI and the compiler.
-- `moss_paths` — owns the on-disk build layout: the paths every build generation writes to.
-- `nested_roots` — detects and classifies nested moss roots, so a build never treats a cloud mount, a home directory, or a folder that is itself a site as safe to descend into.
-- `templates` — reads and writes page templates for the create menu and `moss new`. The pure planning code lives in `moss-core`.
-- `vault_root` — the compiler's root identity: which folder is the site being built.
-- `build` — the compiler itself: scan → render → emit, the staging/generations build-directory model, file watching. How it records the inputs it read and decides when the preview may show a render: [build inputs and preview readiness](docs/reference/build-inputs-and-preview-readiness.md).
-- `commands` — the engine's command table: every command a moss UI sends, one typed function each, and the `CommandHost` a transport supplies (the HTTP carrier's `Session`, or a host's in-process one).
-- `editor` — the editor backend: path resolution, source I/O and history, source-asset bytes; delegates pure file policy to `moss-core::source_edit`.
-- `engine` — the QuickJS plugin execution engine.
-- `i18n` — language detection, UI string translation, and translation linking for multilingual sites.
-- `ops` — long-running processes over a built site: the preview server (`ops/serve`) and the file-watch debouncer (`ops/watch`).
-- `tasks` — the task/progress primitive: the registry, the plugin-task router, and the wire snapshot sent to any frontend.
-- `types` — data types shared across the build tree.
-- `cli` — CLI-facing pieces that ride the build itself: agent-guidance sync, the `describe`/`doctor`/`list` commands, the shared command table.
-- `deploy` — the windowless half of publishing: the upload latch, the upload window, the mass-removal safety gate, progress reporting, the landed-publish record.
-- `identity` — vault identity: the keypair vocabulary, the on-disk identity service, the file-based keystore.
-- `infra` — shared infrastructure the build tree and the plugin runtime both reach: atomic file writers, the advisory display vocabulary, the app-data directory resolver, the surgical `config.toml` editor.
-- `platform` — cloud-file materialization primitives (today: macOS file-provider I/O policy and file coordination), and the moss folder icon a full build gives a site's root folder.
-- `seta` — the HTTP client for the hosting service: sites, domains, newsletter, DNS, CDN, TLS, request signing.
-- `plugins` — the plugin vocabulary, the bundled-plugin installer and registry client, and the plugin manager runtime.
-- `syndication` — [channel choices, planning, sending and recording copies](#how-a-page-reaches-a-channel).
-- `system` — small OS-facing utilities the build tree needs: per-folder session state, proxy resolution, a resumable verified download, "reveal in file manager".
-- `vault` — the vault family's crossed members: path aliases and the plugin-facing filesystem sandbox.
+- `advisory` — recovery messages for long-running jobs
+- `build` — scanning, rendering and staged output
+- `cli` — CLI commands and guidance
+- `commands` — typed commands shared by hosts
+- `config` — site configuration and migrations
+- `deploy` — upload checks, progress and deployment records
+- `editor` — source files, history and assets
+- `engine` — QuickJS plugin execution
+- `i18n` — language detection and translation
+- `identity` — site keys and storage
+- `infra` — atomic writes and shared file utilities
+- `moss_paths` — build directory layout
+- `nested_roots` — boundaries between sites and mounted folders
+- `ops` — preview server and file watching
+- `platform` — cloud files and OS integration
+- `plugins` — installation, registry and lifecycle
+- `seta` — hosting API and request signing
+- `syndication` — channel choices, sends and records
+- `system` — sessions, proxies and downloads
+- `tasks` — task registry and progress
+- `templates` — page template storage
+- `types` — shared build types
+- `vault` — path aliases and plugin filesystem access
+- `vault_root` — site root identity
 
-## Size rules
-
-A Rust or TypeScript source file (tests excluded) whose production code-line count exceeds 800 needs a baseline entry in `scripts/ratchet-baseline.open.json`: a ceiling that is a multiple of 100. Code lines exclude blank lines and comment-only lines, so a file is not penalised for documenting itself; a line with code and a trailing comment counts. The ceiling can only shrink, except through an explicit, reasoned `accept`. A file over 1000 code lines needs a further, written disposition: a one-line reason (and what would retire it) in the baseline's `prod_lines_per_file.oversized{}` map, the same shape a directory with 30 or more direct children already needs. A file over that line with no disposition is red; a disposition whose file has dropped back to 1000 lines or under is stale, and `tighten` removes it.
-
-A file whose length measures a vocabulary rather than logic (a table of component classes, schema fields or UI strings) is listed with a reason in `prod_lines_per_file.data_tables{}` and is exempt from both limits. `check` re-verifies every listed file on each run: at most 5 function definitions and at most 2 branch points per 100 code lines, so logic cannot hide in a table; a file that breaks a bound turns red and says which.
-
-A file ceiling alone invites moving code around a long function without improving it, so a second row measures functions: every production function over 200 code lines is keyed `<path>::<fn name>` and gets a ceiling banded to 50 that can only shrink, with the same `tighten` and `accept --path <path>::<fn name>` mechanics. A function over 500 code lines needs a written disposition in that row's `oversized{}` saying what decomposition it needs. A disposition that waits on something is written `{"reason": "...", "waits_on": "<repo-relative path>"}`: `check` is red once that path exists, and red for prose that says it waits without naming a path. `scripts/ratchet.mjs check` enforces all of this; see that script's own header for the exact rules and commands. The Known-debt list below is generated from the `oversized{}` maps by `node scripts/ratchet.mjs docs`, and `check` fails if it has drifted — edit the baseline to change it, not this file directly.
-
-Each crate's production dependencies (`[dependencies]` and `[target.*.dependencies]`) are counted the same way: the count can only shrink, and a new dependency needs an `accept` whose reason says what needs it, since one direct entry can bring in hundreds of transitive crates.
-
-Byte-index slices of a `&str` (`&s[..n]`) panic when `n` falls inside a multi-byte character, so moss-core denies `clippy::string_slice` in production code. moss-build and moss-cli do not, and a count per crate (`string_slices_per_crate`) lets existing slices be fixed one at a time while no new one lands: `node scripts/ratchet.mjs slices` measures it with a clippy build (so `check` only validates the row's shape), `--tighten` lowers it, and `--accept "<reason>"` raises it.
-
-A corner or a shadow in the shared UI is a token, so the surfaces that share one stay alike when it changes. `raw_radius_shadow_ui` counts the `border-radius` and `box-shadow` declarations under `packages/moss-ui/src/ui` whose value reads no custom property (square corners and a circle's `50%` aside); the count can only shrink, and the pre-commit hook runs `check`, so a new literal is refused at the commit that adds it.
+</details>
 
 ## Where new code goes
 
-New code lands in the module that already owns the concern it touches. A relocation — moving existing code to a different module — is never scheduled for its own sake; it happens only alongside a change that already has a reason to touch that code.
+Extend the module that owns the behavior. Derive public content through `SourcePolicy::public_source` and cover new outputs in `members_public_test` so private text stays private.
 
-Code that reads a page's source to derive anything a reader can see (HTML, a listing, search, a feed, Open Graph, `llms.txt`, the archived source, a transclusion) reads it through `SourcePolicy::public_source`, never the raw file, so members-only text stays out of it. A new derived output is added to `members_public_test`, whose site tries every leak path and searches the whole output for a private sentinel.
+### Before adding an abstraction
 
-## Before adding an abstraction
+Which callers need it today? What would it cost to remove? What test would show the design is wrong?
 
-Three questions, answered before building: how many real callers exist today (two or more)? What does undoing it cost? What observable event would prove it wrong?
+## Size rules
+
+Count production code only. [The ratchet](scripts/ratchet.mjs) requires a ceiling above 800 lines per file or 200 per function. Above 1,000 or 500 respectively, explain how to reduce it. Raising a ceiling requires a reason.
+
+<details>
+<summary>Other checks</summary>
+
+- Keep data tables free of application logic. The ratchet checks function and branch density.
+- Justify new production dependencies and use shared UI tokens for corners and shadows.
+- Avoid byte offsets that can split a UTF-8 character. Check existing slices with `node scripts/ratchet.mjs slices`.
+- Check generated pages with `cargo test -p moss-build --test snapshot_tests`.
+
+</details>
 
 ## Known debt
 
-Every function over 500 code lines, then every file over 1000 (tests excluded, counted the same way `scripts/ratchet.mjs` counts them), with the reason recorded for it in `scripts/ratchet-baseline.open.json`'s `lines_per_function.oversized{}` and `prod_lines_per_file.oversized{}`. Generated by `node scripts/ratchet.mjs docs` — edit the baseline, then regenerate, rather than editing the table below by hand; `scripts/ratchet.mjs check` fails if the two disagree.
+<details>
+<summary>Oversized functions and files</summary>
+
+Update the [baseline](scripts/ratchet-baseline.open.json) and run `node scripts/ratchet.mjs docs` to refresh this list.
 
 <!-- ratchet:known-debt:start -->
 Functions over 500 code lines:
@@ -241,6 +321,4 @@ Files over 1000 code lines:
 | `packages/moss-ui/src/ui/editor/tree/controller.ts` | 1072 | The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods. |
 <!-- ratchet:known-debt:end -->
 
-None of these are a waiver by design; each is unfinished decomposition, tracked (and only allowed to shrink) through the baseline referenced above.
-
-Build output is checked byte-for-byte by a snapshot suite: `crates/moss-build/tests/snapshot_tests.rs`, with fixtures under `crates/moss-build/tests/fixtures/snapshot-sites/`. Run it with `cargo test -p moss-build --test snapshot_tests`; regenerate the fixtures with `SNAPSHOTS=overwrite cargo test -p moss-build --test snapshot_tests`.
+</details>
