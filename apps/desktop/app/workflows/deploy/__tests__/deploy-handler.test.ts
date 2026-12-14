@@ -5321,7 +5321,9 @@ describe("DeployHandler", () => {
 
     // The long-form article channels wait for the composer the same way.
     const NETWORKS = [["matters"], ["linkedin", "substack", "xcom"]];
-    test.each(EMAIL_TERMINALS.flatMap(([label, fire]) => NETWORKS.map((n) => [`${label}, ${n.join("+")}`, fire, n] as const)))(
+    const TERMINAL_NETWORKS = EMAIL_TERMINALS.flatMap(([label, fire]) =>
+      NETWORKS.map((n) => [`${label}, ${n.join("+")}`, fire, n] as const));
+    test.each(TERMINAL_NETWORKS)(
       "(a) email+networks: sendCopies is NOT called until the email terminal [%s]",
       async (_label, fireTerminal, networks) => {
         armEmailMattersMoss();

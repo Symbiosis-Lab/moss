@@ -243,8 +243,8 @@ async fn skipping_a_place_goes_on_to_the_next() {
     assert_eq!(posted(&sent), [("zeta", "https://zeta.example.net/1")]);
 }
 
-/// The long-form channels in one run: a closed editor stops the run, the next
-/// Publish opens the first not done, a skip goes on, and what is done stays shut.
+/// The article channels in one run: a closed editor stops the run, the next
+/// Publish opens the first place not done, a skip goes on, and a posted copy stays shut.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
     let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
@@ -264,7 +264,8 @@ async fn the_article_editors_stop_resume_and_skip_in_the_rails_order() {
     manager.skip_copy("substack", true);
     let sent = ended(next).await;
     assert_eq!(posted(&sent), [("xcom", "https://xcom.example.net/1")]);
-    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "close linkedin", "page substack", "page substack", "page xcom", "close xcom"]);
+    let second = ["page substack", "page xcom", "close xcom"];
+    assert_eq!(*desk.log.lock().unwrap(), [&["page linkedin", "close linkedin", "page substack"][..], &second].concat());
     assert_eq!(state(root, "linkedin"), State::Posted, "a done channel is not opened again");
 }
 
