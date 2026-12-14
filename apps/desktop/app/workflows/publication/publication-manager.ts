@@ -29,7 +29,7 @@ import { openCopyMenu } from './copy-menu';
 import { checkCopies } from '../../platform/copies';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
-import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
+import { ChannelChoices, postPage, type ChoicePage, type ChoiceWrite } from './channel-choices';
 import { postAudience } from '../email/composer-context';
 import {
   getEmailIconState,
@@ -123,7 +123,7 @@ export class PublicationManager {
   private currentSourcePath: string | null = null;
   private pageGeneration = 0;
   /** Copy channels whose press is being answered: they read as going while the write settles. */
-  private readonly resending = new Map<string, Promise<boolean>>();
+  private readonly resending = new Map<string, Promise<ChoiceWrite>>();
   private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   /** The draft the running send took from the person's choice: it stays marked on while it is that channel's draft. */
   private takenDraft?: ResumeDraft;
@@ -617,8 +617,10 @@ export class PublicationManager {
 
   /** Delete the copy on its network: now when online, else once the network returns. */
   private async changeRemoval(platform: string, visit: number, remove: boolean): Promise<void> {
-    if (visit !== this.pageGeneration || !(await this.choices.remove(platform, remove))) return;
-    if (remove && navigator.onLine && visit === this.pageGeneration && this.choices.of(platform)?.rest.at === 'removing') this.now?.sendOnly(platform);
+    if (visit !== this.pageGeneration) return;
+    const result = await this.choices.remove(platform, remove);
+    if (result.kind !== 'committed' || visit !== this.pageGeneration) return;
+    if (remove && navigator.onLine && this.choices.of(platform)?.rest.at === 'removing') this.now?.sendOnly(platform);
   }
 
   /**
@@ -676,9 +678,9 @@ export class PublicationManager {
   }
 
   /** Turning a channel on while nobody is signed in to it asks to sign in, the one moment the sign-in matters. */
-  private async askToSignIn(platform: string, source: string | null): Promise<void> {
+  private async askToSignIn(platform: string, visit: number): Promise<void> {
     if (!this.rows.get(platform)?.login_capable || !(await this.accountOut(platform))) return;
-    if (source !== this.currentSourcePath || !this.isEnabled(platform)) return;
+    if (visit !== this.pageGeneration || !this.isEnabled(platform)) return;
     this.signedOut.set(platform, true);
     await this.ask(platform, { about: 'signed-out', failed: false });
   }
@@ -710,7 +712,7 @@ export class PublicationManager {
       return;
     }
     const resend = unsure(choice);
-    const saved = !resend || await this.choices.again(channel, true);
+    const saved = !resend || (await this.choices.again(channel, true)).kind === 'committed';
     if (this.linkedinIntent !== intent) return;
     const current = this.choices.of(channel);
     if (!saved || !(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
@@ -720,10 +722,10 @@ export class PublicationManager {
     }
     this.signedOut.set(channel, false);
     this.accountsAsked.add(channel);
-    if (!current?.on || this.choices.writing) await this.choices.toggle(channel, true);
+    const enabled = (current?.on && !this.choices.writing) || (await this.choices.toggle(channel, true)).kind === 'committed';
     if (this.linkedinIntent !== intent) return;
     const confirmed = this.choices.of(channel);
-    if (confirmed?.on && target && sameDraft(confirmed.resume_draft, target)) {
+    if (enabled && confirmed?.on && target && sameDraft(confirmed.resume_draft, target)) {
       intent.ready = true;
     } else {
       this.linkedinIntent = undefined;
@@ -737,7 +739,7 @@ export class PublicationManager {
     this.resending.set(platform, attempt);
     this.applyStates();
     const saved = await attempt;
-    if (saved && this.resending.get(platform) === attempt) await this.choices.toggle(platform, true);
+    if (saved.kind === 'committed' && this.resending.get(platform) === attempt) await this.choices.toggle(platform, true);
     if (this.resending.get(platform) !== attempt) return;
     this.resending.delete(platform);
     this.applyStates();
@@ -745,8 +747,10 @@ export class PublicationManager {
 
   private turn(platform: string, newState: boolean): void {
     if (this.isCopyChannel(platform)) {
-      void this.choices.toggle(platform, newState);
-      if (newState) void this.askToSignIn(platform, this.currentSourcePath);
+      const visit = this.pageGeneration;
+      void this.choices.toggle(platform, newState).then((result) => {
+        if (newState && result.kind === 'committed' && visit === this.pageGeneration) void this.askToSignIn(platform, visit);
+      });
       return;
     }
     this.state[platform] = newState;

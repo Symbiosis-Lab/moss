@@ -12,6 +12,10 @@ import type { ChannelOrigin } from './channel-badge';
 import { copyOf } from './channel-mark';
 
 export type ChoicePage = { folder: string; source: string };
+export type ChoiceWrite =
+  | { kind: 'rejected' }
+  | { kind: 'committed'; page: ChoicePage }
+  | { kind: 'unknown'; page: ChoicePage };
 
 export function postPage(folder: string, source: string): ChoicePage {
   return { folder, source: postInFolder(folder, source) };
@@ -75,7 +79,7 @@ export class ChannelChoices {
   async refresh(): Promise<void> {
     // A read cannot supersede a write with the file from before it.
     const before = this.seq;
-    if (this.saving) await this.saving.catch(() => {});
+    if (this.saving) await this.saving;
     if (before !== this.seq) return;
     const seq = ++this.seq;
     const page = this.deps.page();
@@ -93,43 +97,51 @@ export class ChannelChoices {
   }
 
   /** Turn the channel on or off: its choice is written to the page's file. */
-  toggle(channel: string, on: boolean): Promise<boolean> {
+  toggle(channel: string, on: boolean): Promise<ChoiceWrite> {
     return this.write((p) => setPostChannel(p.folder, p.source, channel, on));
   }
 
   /** Make its copy go out a second time with the next publish, or take that back. */
-  again(channel: string, again: boolean): Promise<boolean> {
+  again(channel: string, again: boolean): Promise<ChoiceWrite> {
     return this.write((p) => postAgain(p.folder, p.source, channel, again));
   }
 
   /** Ask for its copy to be deleted from its network, or keep one whose deletion still waits. */
-  remove(channel: string, remove: boolean): Promise<boolean> {
+  remove(channel: string, remove: boolean): Promise<ChoiceWrite> {
     return this.write((p) => removeCopy(p.folder, p.source, channel, remove));
   }
 
-  private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<boolean> {
+  private async write(send: (page: ChoicePage) => ReturnType<typeof setPostChannel>): Promise<ChoiceWrite> {
     const page = this.deps.page();
-    if (!page) return false;
+    if (!page) return { kind: 'rejected' };
     const seq = ++this.seq;
     // Preserve click order on disk as well as on screen. Capture the page
     // before waiting so a later navigation cannot redirect a queued write.
     const previous = this.saving;
-    const saving = previous ? previous.then(() => send(page), () => send(page)) : send(page);
+    const saving = (previous ? previous.then(() => send(page)) : send(page))
+      .catch((error) => ({ status: 'error' as const, error }));
     this.saving = saving;
-    try {
-      const res = await saving;
-      if (res.status !== 'ok') throw new Error(res.error);
-      if (!samePage(page, this.deps.page())) return false;
-      if (seq === this.seq) this.paint(page, res.data);
-      return true;
-    } catch (e) {
-      if (!samePage(page, this.deps.page())) return false;
-      warn(`[ChannelChoices] not written: ${e}`);
-      showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
-      if (seq === this.seq) void this.refresh();
-      return false;
-    } finally {
-      if (this.saving === saving) this.saving = undefined;
+    const res = await saving;
+    if (this.saving === saving) this.saving = undefined;
+
+    // A stale reply still invalidates its page, even if the author has left.
+    if (samePage(page, this.readFrom)) this.readFrom = null;
+    const current = samePage(page, this.deps.page());
+    if (res.status === 'ok') {
+      if (current && seq === this.seq) this.paint(page, res.data);
+      return { kind: 'committed', page };
     }
+
+    // The engine can fail on readback after saving. Neither an error string
+    // nor a lost reply proves it is safe to repeat the operation.
+    warn(`[ChannelChoices] write unconfirmed: ${res.error}`);
+    if (current) {
+      showToast({ what: t('pubmgr.channel.save_failed'), severity: 'Blocking' });
+      if (seq === this.seq) {
+        this.paint(null, []);
+        void this.refresh();
+      }
+    }
+    return { kind: 'unknown', page };
   }
 }

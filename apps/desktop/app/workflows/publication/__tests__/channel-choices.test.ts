@@ -23,7 +23,7 @@ async function setup() {
   });
   vi.mocked(readPostChannels).mockResolvedValue(answer(false));
   await choices.refresh();
-  return { choices, paint, move: () => { folder = '/b'; } };
+  return { choices, paint, move: (to = '/b') => { folder = to; } };
 }
 
 test('successful write survives a read started before it commits', async () => {
@@ -56,4 +56,33 @@ test('an unsuccessful channel read is unsettled', async () => {
   vi.mocked(readPostChannels).mockResolvedValue({ status: 'error', error: 'unreadable' });
   await choices.refresh();
   expect(choices.settled).toBe(false);
+});
+
+test('a visit ending cannot turn a committed write into a rejection or leave its old rows settled', async () => {
+  const { choices, paint, move } = await setup();
+  vi.mocked(setPostChannel).mockResolvedValueOnce(answer(true));
+  const saving = choices.toggle('matters', true);
+  move();
+  expect(await saving).toEqual({ kind: 'committed', page: { folder: '/a', source: 'one.md' } });
+  expect(paint).toHaveBeenCalledOnce();
+  move('/a');
+  expect(choices.settled).toBe(false);
+});
+
+test('no page rejects a write before a command is sent', async () => {
+  const choices = new ChannelChoices({ page: () => null, paint: vi.fn() });
+  vi.mocked(setPostChannel).mockClear();
+  expect(await choices.toggle('matters', true)).toEqual({ kind: 'rejected' });
+  expect(setPostChannel).not.toHaveBeenCalled();
+});
+
+test.each(['command', 'transport'])('a %s failure may follow a write and causes a reread without retry', async (kind) => {
+  const { choices, paint } = await setup();
+  const write = vi.mocked(setPostChannel).mockClear();
+  if (kind === 'command') write.mockResolvedValueOnce({ status: 'error', error: 'the post could not be read back' });
+  else write.mockRejectedValueOnce(new Error('reply lost'));
+  vi.mocked(readPostChannels).mockResolvedValue(answer(true));
+  expect(await choices.toggle('matters', true)).toEqual({ kind: 'unknown', page: { folder: '/a', source: 'one.md' } });
+  await vi.waitFor(() => expect(paint).toHaveBeenLastCalledWith(answer(true).data));
+  expect(write).toHaveBeenCalledOnce();
 });
