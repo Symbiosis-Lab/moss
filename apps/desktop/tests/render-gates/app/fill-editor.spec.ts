@@ -226,6 +226,59 @@ test('an occupied editor is checked before a picture upload', async ({ page }) =
   expect(answer).toMatchObject({ result: 'refused', why: 'not-cleared' });
 });
 
+const coverStep = { step: 'first', editor: target, targets: ['#done', '#open'], ms: 1 };
+
+test('cover preflight checks the editor again on a retry and keeps a cover that appears late', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button>'));
+  expect(await fill(page, coverStep)).toMatchObject({ first: 1, safe: true });
+  await page.locator('#ed').evaluate((ed, note) => { ed.innerHTML = note; }, note);
+  expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+  await page.locator('#ed').fill('');
+  await page.evaluate(() => setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<img id="done">'), 200));
+  expect(await fill(page, coverStep)).toMatchObject({ first: 0 });
+});
+
+test('cover preflight refuses a missing editor or a title on its own', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button>'));
+  await page.locator('#title').fill('My draft');
+  expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+  await page.locator('#title').fill('');
+  await page.locator('#ed').evaluate((ed) => ed.remove());
+  expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+});
+
+test('cover file handoff refuses a draft restored while the dialog opened', async ({ page }) => {
+  await editor(page, { files: true, draft: note });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<input id="file" type="file">'));
+  const job = { step: 'file', editor: target, target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, job)).toMatchObject({ blocked: true });
+  expect(await page.locator('#file').evaluate((field: HTMLInputElement) => field.files!.length)).toBe(0);
+});
+
+test('cover file handoff keeps a cover restored while the dialog opened', async ({ page }) => {
+  await editor(page, { files: true });
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<img id="done"><input id="file" type="file">'));
+  const job = { step: 'file', editor: target, done: '#done', target: '#file', picture: picture('a.png').picture };
+  expect(await fill(page, job)).toMatchObject({ blocked: true });
+  expect(await page.locator('#file').evaluate((field: HTMLInputElement) => field.files!.length)).toBe(0);
+});
+
+for (const media of ['a cover', 'an upload']) {
+  test(`a draft restored before ${media} prevents the file handoff`, async ({ page }) => {
+    await editor(page, { files: true, draft: note, late: 200 });
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<button id="open"></button><input id="file" type="file">'));
+    if (media === 'a cover') expect(await fill(page, coverStep)).toMatchObject({ safe: false });
+    else {
+      const job = { editor: { ...target, upload: '#file' }, parts: [picture('a.png'), ...send.parts] };
+      expect(await fill(page, job)).toMatchObject({ result: 'refused', why: 'not-cleared', placed: 0 });
+    }
+    expect(await page.locator('#file').evaluate((field: HTMLInputElement) => field.files!.length)).toBe(0);
+    expect(await body(page)).toBe(note);
+  });
+}
+
 test('a draft that loads after its editor appears is preserved', async ({ page }) => {
   await editor(page, { files: true, draft: note, late: 800 });
   const answer = await fill(page, send);

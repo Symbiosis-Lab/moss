@@ -242,6 +242,7 @@ enum Cover {
     Placed,
     /// The draft showed one before moss did anything.
     Kept,
+    Blocked,
     Missing,
 }
 
@@ -262,12 +263,23 @@ where
 {
     let control = &cover.control;
     let first = serde_json::json!({ "step": "first", "targets": [control.done, control.open], "ms": COVER_OPEN_MS });
-    if step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?["first"] == 0 {
+    let check = step(first, COVER_OPEN_MS + STEP_MARGIN_MS).await?;
+    if check["first"] == 0 {
         note("already", true);
         return Ok(if bare.load(Ordering::Relaxed) { Cover::Placed } else { Cover::Kept });
     }
+    if check["first"] != 1 {
+        return Ok(Cover::Missing);
+    }
+    if check["safe"] != true {
+        return Ok(Cover::Blocked);
+    }
     bare.store(true, Ordering::Relaxed);
-    Ok(if through_control(control, &cover.picture, &step, &click, &note).await?.is_ok() { Cover::Placed } else { Cover::Missing })
+    Ok(match through_control(control, &cover.picture, &step, &click, &note).await? {
+        Ok(()) => Cover::Placed,
+        Err("draft") => Cover::Blocked,
+        Err(_) => Cover::Missing,
+    })
 }
 
 /// One picture through the editor's own control: open it, give its field the
@@ -294,7 +306,11 @@ where
         return Ok(Err(step));
     }
     let file = serde_json::json!({ "step": "file", "target": control.field, "ms": COVER_FIELD_MS, "picture": picture });
-    if let Err(step) = told("file", step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?["placed"] == true) {
+    let file = step(file, COVER_FIELD_MS + STEP_MARGIN_MS).await?;
+    if file["blocked"] == true {
+        return Ok(Err("draft"));
+    }
+    if let Err(step) = told("file", file["placed"] == true) {
         return Ok(Err(step));
     }
     if let Some(confirm) = &control.confirm {
@@ -387,7 +403,15 @@ async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration
         place_cover(
             cover,
             &bare,
-            |job, ms| fill_step(app, fill, job, ms),
+            |mut job, ms| {
+                // Only the cover precedes the article. Check again at file handoff
+                // in case the draft arrived while the dialog opened.
+                if job["step"] == "first" || job["step"] == "file" {
+                    job["editor"] = serde_json::json!(fill.editor);
+                    job["done"] = serde_json::json!(cover.control.done);
+                }
+                fill_step(app, fill, job, ms)
+            },
             |target, ms| async move { click(app, fill, &target, ms).await },
             |step, found| park::note(Line::Cover { step, found }),
         )
@@ -426,6 +450,12 @@ where
         })),
         None => None,
     };
+    if cover == Some(Cover::Blocked) {
+        return Ok(serde_json::json!({
+            "result": "refused", "why": "not-cleared", "placed": 0, "missing": [],
+            "url": super::panel_url().unwrap_or_default(), "cover": "missing"
+        }));
+    }
     if cover == Some(Cover::Missing) {
         clear().await;
     }
@@ -494,6 +524,7 @@ mod tests {
     async fn a_failed_cover_is_cleared_away_before_the_text_and_a_placed_one_is_not() {
         for (cover, steps) in [
             (Ok(Cover::Missing), "clear text "),
+            (Ok(Cover::Blocked), ""),
             (Err("the panel closed".to_string()), "clear text "),
             (Ok(Cover::Placed), "text "),
             (Ok(Cover::Kept), "text "),
@@ -522,7 +553,7 @@ mod tests {
             &started,
             |job, _| async move {
                 let there = job["target"] != missing;
-                Ok(serde_json::json!({ "first": first, "placed": there, "found": there }))
+                Ok(serde_json::json!({ "first": first, "safe": missing != "safe", "blocked": missing == "draft", "placed": there, "found": there }))
             },
             |target, _| async move { Ok(target != missing) },
             |step, found| log.borrow_mut().push_str(&format!("{} ", if found { step.to_string() } else { format!("no-{step}") })),
@@ -534,10 +565,19 @@ mod tests {
     #[tokio::test]
     async fn a_cover_goes_through_its_steps_and_the_one_that_ends_it_is_told() {
         assert_eq!(placed(1, "").await, (Cover::Placed, "open file confirm done ".into()));
-        assert_eq!(placed(-1, "open").await, (Cover::Missing, "no-open ".into()));
+        assert_eq!(placed(-1, "open").await, (Cover::Missing, "".into()));
+        assert_eq!(placed(1, "open").await, (Cover::Missing, "no-open ".into()));
         assert_eq!(placed(1, "file").await, (Cover::Missing, "open no-file ".into()));
         assert_eq!(placed(1, "confirm").await, (Cover::Missing, "open file no-confirm ".into()));
         assert_eq!(placed(1, "done").await, (Cover::Missing, "open file confirm no-done ".into()));
+    }
+
+    #[tokio::test]
+    async fn a_draft_seen_before_or_during_a_cover_stops_the_fill() {
+        assert_eq!(placed(1, "safe").await, (Cover::Blocked, "".into()));
+        assert_eq!(placed(1, "draft").await, (Cover::Blocked, "open ".into()));
+        let (covers, texts, answer) = runs(Some(Ok(Cover::Blocked)), Ok(())).await;
+        assert_eq!((covers, texts, answer.unwrap()["result"].as_str()), (1, 0, Some("refused")));
     }
 
     #[tokio::test]
@@ -554,7 +594,7 @@ mod tests {
                 &bare,
                 |job, _| {
                     let cut_now = job["step"] == cut && cuts.replace(cuts.get() + 1) == 0;
-                    let answer = serde_json::json!({ "first": if shown.get() { 0 } else { 1 }, "placed": true, "found": shown.get() });
+                    let answer = serde_json::json!({ "first": if shown.get() { 0 } else { 1 }, "safe": true, "placed": true, "found": shown.get() });
                     async move { if cut_now { Err(cut_off()) } else { Ok(answer) } }
                 },
                 |target, _| {

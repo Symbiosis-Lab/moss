@@ -218,6 +218,19 @@ function fieldHolds(el, value) {
 
 function occupied(el) { return el && !fieldHolds(el, ""); }
 
+// Some pages draw the editor only after the first upload. A cover, on the
+// other hand, needs an editor whose contents we can check before opening it.
+function emptyEditor(editor, upload) {
+  var body = control(editor.body);
+  return !outside() && (body || upload) && !occupied(body) && !occupied(editor.title && control(editor.title));
+}
+
+async function beforeMedia(editor, upload) {
+  if (!emptyEditor(editor, upload)) return false;
+  await sleep(1500);
+  return !!emptyEditor(editor, upload);
+}
+
 // Only an identical article needs no write. A picture count cannot establish
 // identity, and an existing picture mark is never ours to replace.
 function identical(el, html) {
@@ -384,7 +397,7 @@ async function fill(job) {
     if (job.editor.upload) {
       var field = await waitFor(job.editor.upload, wait);
       if (!field) { answer.result = "no-editor"; return answer; }
-      if (field.files.length || occupied(document.querySelector(job.editor.body)) || occupied(title())) return refuse();
+      if (!(await beforeMedia(job.editor, true)) || control(job.editor.upload) !== field || field.files.length) return refuse();
       answer.placed = upload(field, shots, answer.missing);
       // Nothing was chosen, so the page has no reason to draw its editor.
       if (!answer.placed) { answer.result = "refused"; answer.why = "no-upload"; return answer; }
@@ -722,6 +735,10 @@ async function step(job) {
   if (job.step === "first") {
     for (var end = Date.now() + job.ms; ; await sleep(200)) {
       var first = job.targets.findIndex(control);
+      if (first === 1 && job.editor) {
+        var safe = await beforeMedia(job.editor);
+        return { first: job.targets.findIndex(control), safe: safe };
+      }
       if (first >= 0 || Date.now() > end || signIn()) return { first: first };
     }
   }
@@ -746,6 +763,7 @@ async function step(job) {
   }
   if (job.step === "click") { el.click(); return { clicked: true }; }
   if (job.step === "file") {
+    if (job.editor && (!emptyEditor(job.editor) || el.files.length || (job.done && control(job.done)))) return { blocked: true };
     var dt = new DataTransfer();
     dt.items.add(toFile(job.picture));
     el.files = dt.files;
