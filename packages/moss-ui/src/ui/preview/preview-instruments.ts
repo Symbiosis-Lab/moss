@@ -207,18 +207,29 @@ export function bindPreviewInstruments(
     if (idle) clearTimeout(idle);
     idle = setTimeout(() => { idle = null; void refresh(); }, SCROLL_IDLE_MS);
   };
+  /**
+   * The picture the editor last asked to measure. The editor asks once per caret move and shows no dot until
+   * answered, so a page that replaces the one asked (a rebuild's reload) is measured again when its bridge arrives.
+   */
+  let frameAt: { path: string; line: number } | null = null;
+  async function answerFrame(): Promise<void> {
+    const at = frameAt;
+    if (!at || !previewed(at.path)) return;
+    const rect = await rectOf(pictureSelector(at.line));
+    if (rect && rect.width > 0 && rect.height > 0) host.bus.emit(HERO_FRAME, { line: at.line, width: rect.width, height: rect.height } satisfies HeroFrame);
+  }
   const onMessage = (e: MessageEvent) => {
     const type = (e.data as { type?: unknown } | null)?.type;
+    if (type === 'moss-navigation') void answerFrame();
     if (wordsAt && (type === 'moss-scroll-position' || type === 'moss-navigation')) quiet();
   };
   window.addEventListener('message', onMessage);
   window.addEventListener('resize', quiet);
 
   const offs = [
-    host.bus.on<HeroFrameRequest>(HERO_FRAME_REQUEST, async ({ path, line }) => {
-      if (!isLine(line) || !previewed(path)) return;
-      const rect = await rectOf(pictureSelector(line));
-      if (rect && rect.width > 0 && rect.height > 0) host.bus.emit(HERO_FRAME, { line, width: rect.width, height: rect.height } satisfies HeroFrame);
+    host.bus.on<HeroFrameRequest>(HERO_FRAME_REQUEST, ({ path, line }) => {
+      frameAt = isLine(line) && typeof path === 'string' ? { path, line } : null;
+      void answerFrame();
     }),
     host.bus.on<HeroImageFocus>(HERO_IMAGE_FOCUS, (focus) => {
       const { path, line, position } = focus;

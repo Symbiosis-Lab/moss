@@ -180,6 +180,25 @@ describe('with preview features off, the preview is the published page', () => {
   });
 });
 
+describe("a picture's frame for the editor's focus point", () => {
+  test('is measured again on the page that replaced the one asked, so the dot still comes', async () => {
+    vi.mocked(host.bus.emit).mockClear();
+    let arrived = false;
+    const callBridge = vi.fn(async (method: string) => {
+      if (!arrived) throw new Error('the page asked is gone');
+      return method === 'document.querySelector' ? { boundingRect: { left: 0, top: 0, width: 300, height: 100 } } : true;
+    });
+    bound = bindPreviewInstruments({ callBridge } as never, null, () => 'p.md', () => true);
+    handlers.get(HERO_FRAME_REQUEST)!({ path: 'p.md', line: 7 });
+    await settle(); await settle();
+    expect(host.bus.emit).not.toHaveBeenCalled();
+    arrived = true;
+    window.dispatchEvent(new MessageEvent('message', { data: { type: 'moss-navigation', url: 'http://localhost/' } }));
+    await settle(); await settle();
+    expect(host.bus.emit).toHaveBeenCalledWith(HERO_FRAME, { line: 7, width: 300, height: 100 });
+  });
+});
+
 describe('pointOfCssPosition', () => {
   test.each([
     ['20% 62%', { x: 20, y: 62 }],
