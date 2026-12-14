@@ -148,8 +148,9 @@ fn unpack_and_admit(bytes: &[u8], staging: &Path, entry: &IndexEntry) -> Result<
     zip_extract::extract_zip_safe(bytes, staging)
         .map_err(|e| format!("unpack {}: {e:?}", entry.id))?;
 
-    let manifest = crate::plugins::bundled::read_installed_manifest(staging)
-        .ok_or_else(|| format!("{} has no readable manifest.json", entry.id))?;
+    let text = std::fs::read_to_string(staging.join("manifest.json"))
+        .map_err(|_| format!("{} has no readable manifest.json", entry.id))?;
+    let manifest = crate::plugins::bundled::parse_manifest(&text).map_err(|why| format!("{} cannot be installed: {why}", entry.id))?;
     if manifest.name != entry.id || manifest.version != entry.version {
         return Err(format!(
             "the registry lists {} {} but the archive contains {} {}",

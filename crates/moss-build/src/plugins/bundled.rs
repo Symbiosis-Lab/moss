@@ -101,9 +101,44 @@ pub fn read_installed_manifest(plugin_path: &Path) -> Option<PluginManifest> {
     PluginManifest::parse(&read_manifest_text(plugin_path).ok()??).ok()
 }
 
-/// The fields a version floor needs. A manifest written for a newer moss is the
-/// one whose floor matters, and the full manifest type refuses it at the first
-/// setting type or contribution this moss does not know.
+/// The full manifest, or the sentence saying why this moss can't use it.
+///
+/// A manifest written for a newer moss fails the full parse at the first
+/// setting type or contribution this moss does not know. Its floor says why
+/// when this moss is below it; when the floor was set too low, the unknown
+/// name does. Either way the reader learns the plugin needs a newer moss, not
+/// that its file is broken.
+pub fn parse_manifest(text: &str) -> Result<PluginManifest, String> {
+    PluginManifest::parse(text).map_err(|e| {
+        let Some(floor) = ManifestFloor::parse(text) else { return format!("Failed to parse manifest.json: {e}") };
+        if let Some(refusal) = floor.refusal() {
+            return refusal.sentence_for(&floor.name, &floor.version);
+        }
+        match unknown_name(&e.to_string()) {
+            Some(unknown) => {
+                use moss_core::untrusted_text::{bounded, MAX_NAME};
+                format!(
+                    "{} {} needs a newer moss: its manifest uses `{}`, which moss {} does not know",
+                    bounded(&floor.name, MAX_NAME),
+                    bounded(&floor.version, MAX_NAME),
+                    bounded(unknown, MAX_NAME),
+                    crate::system::app_version(),
+                )
+            }
+            None => format!("Failed to parse manifest.json: {e}"),
+        }
+    })
+}
+
+/// The name in serde's "unknown variant `x`" or "unknown field `x`": a value
+/// outside a set this moss closes, which a newer moss may have opened.
+fn unknown_name(error: &str) -> Option<&str> {
+    let rest = error.strip_prefix("unknown variant `").or_else(|| error.strip_prefix("unknown field `"))?;
+    rest.split('`').next()
+}
+
+/// The fields a version floor needs, read from a manifest the full type may
+/// refuse.
 #[derive(Debug, serde::Deserialize)]
 pub struct ManifestFloor {
     pub name: String,
@@ -117,12 +152,9 @@ impl ManifestFloor {
         serde_json::from_str(manifest).ok()
     }
 
-    /// The refusal sentence when this moss is below the floor.
-    pub fn unmet(&self) -> Option<String> {
-        let floor = self.min_moss_version.as_deref()?;
-        (crate::system::meets_floor(floor) == Some(false)).then(|| {
-            super::install::registry_client::enforce::incompatible_sentence(&self.name, &self.version, floor, crate::system::app_version())
-        })
+    /// What the loader refuses this plugin for by its floor alone.
+    pub(crate) fn refusal(&self) -> Option<super::install::registry_client::enforce::Refusal> {
+        super::install::registry_client::enforce::floor_refusal(self.min_moss_version.as_deref()?)
     }
 }
 

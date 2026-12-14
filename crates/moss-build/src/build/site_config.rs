@@ -109,6 +109,9 @@ pub enum Unmet {
     SchemaAhead { found: u32 },
     /// A `min_moss_version` above this moss, from the site or a plugin.
     Needs { version: String, by: NeededBy },
+    /// A plugin `min_moss_version` that is not a version: the loader refuses
+    /// the plugin, so the doors refuse the site.
+    UnreadableFloor { floor: String, plugin: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -145,41 +148,50 @@ impl std::fmt::Display for Unmet {
                 "The {name} plugin in this site needs moss {version} or later; this is moss \
                  {running}. Update moss first.",
             ),
+            Unmet::UnreadableFloor { floor, plugin } => write!(
+                f,
+                "The {plugin} plugin in this site names a moss version moss can't read: \
+                 {floor}. Update or remove the plugin.",
+            ),
         }
     }
 }
 
 /// Whether this moss is new enough for the site: the folder's settings
 /// schema, its `min_moss_version`, and each plugin manifest's, whichever asks
-/// for most. A floor that does not parse asks for nothing, as a plugin's
-/// unparseable floor already does.
+/// for most. The site's own floor asks for nothing when it does not parse; a
+/// plugin's refuses, as the loader refuses that plugin.
 pub fn moss_requirement(cfg: &ConfigFile, plugins_dir: &Path) -> Option<Unmet> {
     if let Some(found) = cfg.schema_version_ahead() {
         return Some(Unmet::SchemaAhead { found });
     }
-    let site = cfg.min_moss_version().map(|v| (v.to_string(), NeededBy::Site));
+    let site = cfg.min_moss_version().and_then(|v| Unmet::needs(v, NeededBy::Site));
     // Site last, so it names the requirement when a plugin asks for the same.
-    plugin_floors(plugins_dir)
+    plugin_requirements(plugins_dir)
         .into_iter()
         .chain(site)
-        .filter_map(|(floor, by)| Unmet::needs(&floor, by))
         .max_by_key(|unmet| match unmet {
             Unmet::Needs { version, .. } => crate::system::version_core(version),
-            Unmet::SchemaAhead { .. } => None,
+            Unmet::SchemaAhead { .. } | Unmet::UnreadableFloor { .. } => None,
         })
 }
 
-/// Each plugin manifest's `min_moss_version`, read without loading the
+/// Each plugin floor this moss does not meet, read without loading the
 /// plugin: a refused plugin's floor still counts, since the site may not work
 /// without it. A manifest that cannot be read or is not JSON contributes nothing.
-fn plugin_floors(plugins_dir: &Path) -> Vec<(String, NeededBy)> {
+fn plugin_requirements(plugins_dir: &Path) -> Vec<Unmet> {
+    use crate::plugins::install::registry_client::enforce::Refusal;
     let Ok(entries) = std::fs::read_dir(plugins_dir) else { return Vec::new() };
     entries
         .flatten()
         .filter_map(|entry| {
             let manifest = crate::plugins::bundled::read_installed_floor(&entry.path())?;
-            let name = moss_core::untrusted_text::bounded(&manifest.name, moss_core::untrusted_text::MAX_NAME);
-            Some((manifest.min_moss_version?, NeededBy::Plugin(name)))
+            let plugin = moss_core::untrusted_text::bounded(&manifest.name, moss_core::untrusted_text::MAX_NAME);
+            match manifest.refusal()? {
+                Refusal::Incompatible { needs, .. } => Some(Unmet::Needs { version: needs, by: NeededBy::Plugin(plugin) }),
+                Refusal::UnreadableFloor { floor } => Some(Unmet::UnreadableFloor { floor, plugin }),
+                _ => None,
+            }
         })
         .collect()
 }
@@ -832,6 +844,19 @@ mod version_ahead_guard_tests {
         std::fs::write(moss.join("config.toml"), "min_moss_version = \"99.0.0\"\n").unwrap();
         let err = ensure_config_current(dir.path().to_str().unwrap()).unwrap_err();
         assert!(err.contains("needs moss 99.0.0"), "got: {err}");
+    }
+
+    /// The loader refuses a plugin whose floor it can't read, so the outward
+    /// doors refuse the site that carries it, naming the plugin.
+    #[test]
+    fn ensure_config_current_refuses_a_plugin_floor_moss_cannot_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let plugin = dir.path().join(".moss/plugins/research");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(dir.path().join(".moss/config.toml"), "[site]\n").unwrap();
+        std::fs::write(plugin.join("manifest.json"), r#"{"name":"research","version":"1.0.0","entry":"main.js","min_moss_version":"0.15"}"#).unwrap();
+        let err = ensure_config_current(dir.path().to_str().unwrap()).unwrap_err();
+        assert!(err.contains("research plugin") && err.contains("names a moss version moss can't read: 0.15"), "got: {err}");
     }
 }
 

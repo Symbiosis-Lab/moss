@@ -39,6 +39,14 @@ from the `moss-api` package (published as `@symbiosis-lab/moss-api` on npm).
 
 The bundle runs in QuickJS, not a browser or Node. Its web globals are `console`, `atob`/`btoa`, `TextEncoder`/`TextDecoder`, timers, `URL`, a buffered `fetch`, `crypto.randomUUID` and part of `crypto.subtle`: `digest`, HMAC (`importKey("raw")`, `sign`) and ECDSA P-256 with SHA-256 (`generateKey`, `exportKey` as a public `jwk` or a `pkcs8` private key, `importKey("pkcs8")`, `sign`), enough for a DPoP sign-in. There is no `crypto.getRandomValues`, no `subtle.verify`, no DOM and no Web Streams; a call outside this list throws, so a plugin whose tests pass under Node can still fail in moss.
 
+## Which moss a plugin needs
+
+A plugin names the oldest moss it works with as `min_moss_version` in its manifest, and nothing else: there is no upper bound and no API version. Raise it whenever the plugin starts using a hook, host function, setting type or manifest field that an older moss lacks.
+
+When moss is older than that floor, it does not run the plugin. Preview still builds the site and shows a notice that names the plugin and says it needs a newer moss; publishing, syndicating and sending email refuse until moss is updated. A floor that is not a version (`0.15`, `latest`) is refused the same way, and so is a manifest using something this moss doesn't know when the floor was set too low. The registry never offers, and an update never installs, a version whose floor this moss doesn't meet.
+
+moss never changes what an existing hook means. A change that would break plugins arrives under a new hook or capability name, so a plugin that runs today keeps running on later versions of moss.
+
 ## Capabilities (the hooks)
 
 A hook is a JS function the bundle exports, and moss calls it when the manifest declares what turns it on under `contributes`; a `capabilities` list is read only from old manifests. For the hooks this moss has, when each runs, whether it accepts one plugin or several, and in `capability` the declaration that turns it on:
