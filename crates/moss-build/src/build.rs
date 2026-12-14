@@ -1815,7 +1815,7 @@ pub(crate) struct SealGuards {
     pub cache_lease: Option<crate::build::lifecycle::CacheWriteLease>,
     /// Where the finished seal goes; see [`Handoff`].
     pub handoff: Handoff,
-    /// The render gave way to a newer change and was not shown, so the
+    /// The render gave way to a fresh walk and was not shown, so the
     /// generation is withheld too (`WithholdReason::GaveWay`).
     pub gave_way: bool,
 }

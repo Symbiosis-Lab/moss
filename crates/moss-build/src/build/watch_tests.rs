@@ -3397,11 +3397,23 @@ async fn a_watch_rebuild_sends_file_changed_when_it_shows_the_render() {
 }
 
 /// A root page renamed after a preview build's walk listed it and before the
-/// build read it, while the watcher already queues the rename: that build gives
-/// way instead of announcing the page deleted, and the next build announces a
-/// move, so the preview follows the page instead of going home.
+/// build read it: that build gives way instead of announcing the page deleted,
+/// and the next build announces a move, so the preview follows the page
+/// instead of going home.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_move() {
+    rename_between_walk_and_read(true).await;
+}
+
+/// The same when the watcher reports the rename only after that build has
+/// ended, as macOS's file events often do: the build must not wait on the
+/// report to walk again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rename_the_watcher_reports_after_the_build_is_still_announced_as_a_move() {
+    rename_between_walk_and_read(false).await;
+}
+
+async fn rename_between_walk_and_read(watcher_reports_first: bool) {
     use crate::build::cloud_readiness::storage::TestHold;
     use crate::build::progress::PipelineEvent;
     use crate::build::{run_pipeline, BuildTrigger, PipelineConfig, PluginMode};
@@ -3475,7 +3487,9 @@ async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_mov
     let reached = tokio::task::spawn_blocking(move || waiting.reached(std::time::Duration::from_secs(30))).await.unwrap();
     assert!(reached.is_some(), "the build's walk stops in notes/");
     std::fs::rename(folder.join("about.md"), folder.join("about-us.md")).unwrap();
-    worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    if watcher_reports_first {
+        worker.enqueue(crate::ops::watch::worker::RebuildRequest::full());
+    }
     hold.release();
     in_flight.await.unwrap().expect("the build in flight");
     assert!(
@@ -3483,7 +3497,7 @@ async fn a_page_renamed_between_a_builds_walk_and_its_read_is_announced_as_a_mov
         "the build that lost about.md mid-build does not announce it deleted: {:?}", mid.changes()
     );
 
-    worker.take();
+    assert!(worker.take().is_some(), "a build is queued to walk the folder again");
     let next = std::sync::Arc::new(Heard::default());
     build(next.clone()).await.expect("the queued build");
     crate::ops::watch::worker::deregister(&folder_key, &worker);

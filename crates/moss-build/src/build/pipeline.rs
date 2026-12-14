@@ -882,7 +882,7 @@ pub struct PipelineRunOutput {
     /// tail separately checks complete-generation evidence before changing
     /// the durable manifest or `current` generation.
     pub publishable: bool,
-    /// This build gave way to a newer queued change
+    /// This build gave way to a fresh walk it queued
     /// (`ops::watch::worker::gives_way`); its seal is withheld.
     pub gave_way: bool,
     /// Whether the preview reloads for this build (`watch::RefreshPlan::announce`);
