@@ -45,6 +45,9 @@ impl Facts {
 }
 
 struct Copy {
+    run: u64,
+    /// Its place among every copy begun.
+    serial: u64,
     stop: CancellationToken,
     shown: Arc<Notify>,
     facts: Facts,
@@ -61,6 +64,11 @@ struct Inner {
     runs: Vec<(u64, String, CancellationToken)>,
     last: u64,
     copies: Vec<(Holder, Copy)>,
+    /// Copies whose page is in the panel, by send. One whose draft still waits
+    /// there stays after its copy ends: the page is the person's until it closes.
+    in_panel: Vec<(u64, u64, Holder)>,
+    panel: Arc<Notify>,
+    begun: u64,
 }
 
 #[derive(Clone, Default)]
@@ -95,9 +103,11 @@ impl CopyRuns {
     /// `press`: where the network can say that the author published it.
     pub fn begin_copy(&self, holder: Holder, draft: Option<DraftCheck>, press: Option<PressCheck>) -> CopyHeld {
         let mut inner = self.inner();
-        let stop = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(_, _, stop)| stop.clone()).unwrap_or_default();
+        let (run, stop) = inner.runs.iter().rev().find(|(_, f, _)| *f == holder.folder).map(|(id, _, stop)| (*id, stop.clone())).unwrap_or_default();
         let shown = Arc::new(Notify::new());
-        inner.copies.push((holder.clone(), Copy { stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None, missing: Vec::new() }));
+        inner.begun += 1;
+        let serial = inner.begun;
+        inner.copies.push((holder.clone(), Copy { run, serial, stop, shown: shown.clone(), facts: Facts::default(), draft: draft.map(Arc::new), press, found: None, missing: Vec::new() }));
         CopyHeld { runs: self.clone(), holder, shown }
     }
 
@@ -122,16 +132,58 @@ impl CopyRuns {
     }
 
     pub fn page_shown(&self, holder: &Holder) {
-        self.with_copy(holder, |c| {
+        let mut inner = self.inner();
+        let Some((run, serial)) = inner.copies.iter_mut().find(|(h, _)| h == holder).map(|(_, c)| {
             c.facts.shown = true;
             c.shown.notify_one();
-        });
+            (c.run, c.serial)
+        }) else { return };
+        inner.in_panel.retain(|(_, _, h)| h != holder);
+        inner.in_panel.push((run, serial, holder.clone()));
     }
 
     /// `holder`'s page was shut by anyone but its plugin; `seen`: it had
     /// shown to the person.
     pub fn page_shut(&self, holder: &Holder, seen: bool) {
         self.with_copy(holder, |c| (c.facts.shut, c.facts.unseen) = (true, !seen));
+        self.page_left(holder);
+    }
+
+    /// Until no copy of `folder`'s send has a page in the panel, or the send
+    /// is stopped. An editor left with the person (a draft handed over, a
+    /// re-fill refused) is theirs until they publish, skip or close it.
+    pub async fn panel_free(&self, folder: &str) {
+        let Some((run, stop)) = self.inner().runs.iter().rev().find(|(_, f, _)| f == folder).map(|(id, _, stop)| (*id, stop.clone())) else { return };
+        loop {
+            let panel = self.inner().panel.clone();
+            let mut changed = std::pin::pin!(panel.notified());
+            changed.as_mut().enable();
+            if stop.is_cancelled() || !self.inner().in_panel.iter().any(|(r, _, _)| *r == run) {
+                return;
+            }
+            tokio::select! {
+                () = changed => {}
+                () = stop.cancelled() => {}
+            }
+        }
+    }
+
+    /// `holder`'s page is no longer the person's: it closed, by its plugin or
+    /// anyone, its draft went out, or its copy finished with no draft there.
+    pub fn page_left(&self, holder: &Holder) {
+        self.pages_left(holder, 0);
+    }
+
+    /// The copies begun so far, to tell a page shown after this from one before.
+    pub fn mark(&self) -> u64 {
+        self.inner().begun
+    }
+
+    /// `holder`'s pages shown by copies begun after `mark` are no longer the person's.
+    pub fn pages_left(&self, holder: &Holder, mark: u64) {
+        let mut inner = self.inner();
+        inner.in_panel.retain(|(_, serial, h)| h != holder || *serial <= mark);
+        inner.panel.notify_waiters();
     }
 
     /// Before `holder`'s copy sends a request that may change something.
@@ -159,13 +211,17 @@ impl CopyRuns {
     /// `holder`'s draft stands as `found`. One that is published or scheduled
     /// ends its copy: it shows and sends nothing more.
     pub fn found_standing(&self, holder: &Holder, found: Standing) {
+        let out = found.is_out();
         self.with_copy(holder, |c| {
-            if found.is_out() {
+            if out {
                 c.facts.shut = true;
                 c.shown.notify_one();
             }
             c.found = Some(found);
         });
+        if out {
+            self.page_left(holder);
+        }
     }
 
     /// A fill of `holder`'s draft ended, its page at `url` if it named one, with
@@ -214,7 +270,10 @@ pub struct RunHeld {
 
 impl Drop for RunHeld {
     fn drop(&mut self) {
-        self.runs.inner().runs.retain(|(id, _, _)| *id != self.id);
+        let mut inner = self.runs.inner();
+        inner.runs.retain(|(id, _, _)| *id != self.id);
+        inner.in_panel.retain(|(run, _, _)| *run != self.id);
+        inner.panel.notify_waiters();
     }
 }
 

@@ -462,3 +462,113 @@ async fn a_draft_found_live_is_not_opened_again() {
     assert_eq!(posted(&sent), [("alpha", "https://alpha.example.net/9")]);
     assert!(desk.log.lock().unwrap().is_empty());
 }
+
+/// A later post due to LinkedIn after the refused re-fill.
+#[derive(Clone, Copy, PartialEq)]
+enum Later {
+    None,
+    /// Shaped, so it reaches the wait for the panel.
+    Waits,
+    /// Its kept form no longer fits, so it settles before that wait.
+    Settles,
+}
+
+/// LinkedIn with a waiting draft that its re-fill is refused on (the editor
+/// already holds one), `after` run once the refusal is in, then Substack.
+fn a_refused_refill(root: &Path, after: &str, later: Later) -> Records {
+    let refused = "{ parts: [], answer: { result: 'refused', why: 'not-cleared' } }";
+    let refuses = format!("{} {} {after} return {{ success: false, message: 'the editor already holds a draft' }};", page("linkedin"), fills(refused));
+    channel(root, "linkedin", true, &refuses);
+    let bundle = root.join(".moss/plugins/linkedin/main.bundle.js");
+    let finds = "find_copy: async function () { return { success: true, copy: { draft: true, \
+        handoff: { text: '', open_url: 'https://linkedin.example.net/9', id: '9' } } }; }, update_copy:";
+    std::fs::write(&bundle, std::fs::read_to_string(&bundle).unwrap().replace("publish_copy:", finds)).unwrap();
+    super::retry_tests::declare(root, "linkedin", "finds_drafts", true.into());
+    channel(root, "substack", true, &format!("{} {CLOSES}", page("substack")));
+    let paths = crate::moss_paths::MossPaths::new(root);
+    let mut articles = site(root, &["linkedin", "substack"]);
+    let records = Records::in_vault(&paths);
+    if later != Later::None {
+        std::fs::write(root.join("b.md"), "---\ntitle: B\n---\nLater.\n").unwrap(); // allow:raw_write test fixture site
+        let mut due = CopyRecord::due("bbbb0002", "linkedin", "b.md", "b/");
+        if later == Later::Settles {
+            (due.form, due.part_count) = (Some(crate::syndication::channel::Form::Thread), Some(9));
+        }
+        records.save(&due).unwrap();
+        // Stored with the first post: a second store of bodies replaces the first.
+        let post = |path: &str, uid: &str, content: &str, channels: &[&str]| crate::syndication::record::PublishedPost::fixture(serde_json::json!({ "source_path": path,
+            "title": "", "content": content, "url_path": path.replace(".md", "/"), "date": null, "uid": uid, "syndicate": channels }));
+        let both = [post("a.md", UID, "Body.\n", &["linkedin", "substack"]), post("b.md", "bbbb0002", "Later.\n", &["linkedin"])];
+        crate::syndication::record::PublishedPost::put_all(root, &mut articles, both);
+    }
+    std::fs::create_dir_all(paths.article_map().parent().unwrap()).unwrap();
+    std::fs::write(paths.article_map(), serde_json::to_vec(&articles).unwrap()).unwrap();
+    let mut record = records.get(UID, "linkedin").unwrap();
+    record.state = State::HandedOff;
+    record.update_due = true;
+    (record.form, record.hash) = (Some(crate::syndication::channel::Form::Short), Some("the post before its last edit".into()));
+    record.handoff = Some(super::super::record::Handoff { id: Some("9".into()), open_url: Some("https://linkedin.example.net/9".into()), ..Default::default() });
+    records.save(&record).unwrap();
+    records
+}
+
+/// The send, which notes each channel whose copy settled.
+fn settling(root: &Path, manager: &std::sync::Arc<PluginManager>) -> (tokio::task::JoinHandle<Vec<Sent>>, &'static std::sync::Mutex<Vec<String>>) {
+    let (root, manager, seen) = (root.to_path_buf(), manager.clone(), nobody());
+    let send = tokio::spawn(async move {
+        let emit = |s: &Sent| if !matches!(s.outcome, Outcome::Sending | Outcome::Open) { seen.lock().unwrap().push(s.channel.clone()) };
+        after_live(&root, &SendOptions::test("https://example.org", &emit), || Ok(manager)).await
+    });
+    (send, seen)
+}
+
+/// The owner's case: the re-fill of LinkedIn's waiting draft is refused, its
+/// editor still in the panel holding what the author left there. Substack's
+/// editor opens only once the author skips LinkedIn, and so does a later
+/// LinkedIn post's; one that settles first does not free the first editor.
+async fn waits_for_the_skip(later: Later) {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    let records = a_refused_refill(root, "", later);
+    let manager = manager_at(root, &desk);
+    let (send, settled) = settling(root, &manager);
+    let wait = async { while settled.lock().unwrap().is_empty() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("LinkedIn's copy settles");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    let expected: &[&str] = if later == Later::Settles { &["linkedin", "linkedin"] } else { &["linkedin"] };
+    assert_eq!(*settled.lock().unwrap(), expected, "nothing else is sent while LinkedIn's editor is in the author's hands");
+    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin"]);
+    manager.skip_copy("linkedin", true);
+    let sent = ended(send).await;
+    assert_eq!(posted(&sent), [("substack", "https://substack.example.net/1")]);
+    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin", "page substack", "close substack"]);
+    assert_eq!(records.get(UID, "linkedin").unwrap().state, State::HandedOff, "its draft still waits");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_refill_keeps_its_editor_until_the_author_skips_it() {
+    waits_for_the_skip(Later::None).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_refill_holds_the_next_post_on_its_own_channel_too() {
+    waits_for_the_skip(Later::Waits).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_refill_is_still_waited_on_after_a_later_post_on_its_channel_settles() {
+    waits_for_the_skip(Later::Settles).await;
+}
+
+/// A plugin that closes its own page after the refusal leaves nothing to wait on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_refill_whose_plugin_closes_its_page_lets_the_next_editor_open() {
+    let (dir, desk) = (tempfile::tempdir().unwrap(), Desk::default());
+    let root = dir.path();
+    a_refused_refill(root, CLOSES, Later::None);
+    let manager = manager_at(root, &desk);
+    let (send, _) = settling(root, &manager);
+    let sent = ended(send).await;
+    assert_eq!(posted(&sent), [("substack", "https://substack.example.net/1")]);
+    assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin", "close linkedin", "page substack", "close substack"]);
+}

@@ -264,13 +264,18 @@ fn holder(host: &EngineHost<'_>) -> Option<super::app_host::Holder> {
 
 /// A copy whose turn has passed closes nothing: the page showing is the next copy's.
 async fn close_panel(host: &EngineHost<'_>, app: &dyn AppHost) -> std::result::Result<(), String> {
-    if let Some(me) = holder(host) {
-        if app.panel_turn().holder().is_some_and(|h| h != me) {
+    let me = holder(host);
+    if let Some(me) = &me {
+        if app.panel_turn().holder().is_some_and(|h| h != *me) {
             log::info!(target: "plugin", "{}: its panel close was refused; another copy holds the panel", me.plugin);
             return Ok(());
         }
     }
-    app.close_action_panel(host.plugin.map(String::from)).await
+    app.close_action_panel(host.plugin.map(String::from)).await?;
+    if let Some(me) = &me {
+        host.state.hooks.copies.page_left(me);
+    }
+    Ok(())
 }
 
 /// A copy hook waits for the panel's turn before it shows a page, and keeps
