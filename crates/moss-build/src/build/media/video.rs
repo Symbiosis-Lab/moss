@@ -1689,20 +1689,16 @@ pub(crate) fn compute_video_item_fingerprint(
 /// a gate vouches for what SHOULD be on disk, not for a read that raced a
 /// write and lost. `None` (no gate at all — a narrow source, or a ladder
 /// mid-encode with nothing to advertise yet) contributes no ladder keys,
-/// same as before. mp4/thumbnail are never filtered by the census here: every
-/// caller only ever reaches this after confirming (or just healing) their
-/// presence, so `emit_video_outputs_via_channel` still catches a genuine
-/// last-instant loss of one, which is the check this file's module doc says
-/// never to weaken.
+/// same as before. The mp4 is never filtered here: every caller confirmed (or
+/// just healed) it, so `emit_video_outputs_via_channel` still catches a genuine
+/// last-instant loss, the check this file's module doc says never to weaken.
+/// The thumbnail is optional like the poster: an original shipped without
+/// FFmpeg, or after a failed encode, has neither.
 fn present_video_output_keys(mapped: &str, staging: &Path) -> Vec<String> {
     use moss_core::asset_paths;
-    let mut keys = vec![asset_paths::to_mp4(mapped), asset_paths::to_thumb(mapped)];
-    // Optional like the ladder: a video whose poster could not be cut is
-    // still a delivered video.
-    let poster = asset_paths::to_poster(mapped);
-    if crate::build::io_utils::output_present(&staging.join(&poster)) {
-        keys.push(poster);
-    }
+    let mut keys = vec![asset_paths::to_mp4(mapped)];
+    keys.extend([asset_paths::to_thumb(mapped), asset_paths::to_poster(mapped)].into_iter()
+        .filter(|key| crate::build::io_utils::output_present(&staging.join(key))));
     let hls_dir = asset_paths::to_hls_dir(mapped);
     if let Some(members) = crate::build::media::hls::ladder_members_from_master(&staging.join(&hls_dir)) {
         keys.extend(
@@ -2056,10 +2052,7 @@ pub(crate) fn dispatch_video_conversions(
                         unverified += 1;
                         if let Some(tx) = &tx {
                             for key in [&mp4, &thumb, &asset_paths::to_poster(&mapped)] {
-                                let _ = tx.blocking_send(EmitMessage::Unverified {
-                                    rel_path: key.clone(),
-                                    detail: detail.clone(),
-                                });
+                                let _ = tx.blocking_send(EmitMessage::Unverified { rel_path: key.clone(), detail: detail.clone() });
                             }
                         }
                         continue;
@@ -2074,6 +2067,9 @@ pub(crate) fn dispatch_video_conversions(
                     } else {
                         carried += 1;
                     }
+                    // The render promised this mp4 as pending and no run will settle it; left pending,
+                    // publish waits on its thumbnail, which a video shipped without FFmpeg never gets.
+                    if let Some(registry) = &svc.assets { registry.set_ready(mp4.clone()); }
                     // Re-register every key the encode path delivers for this
                     // video so seal() keeps them. `present_video_output_keys`
                     // already narrowed the HLS half to what's actually staged,
@@ -3637,9 +3633,15 @@ pub(crate) mod tests {
         assert!(!staging.join(asset_paths::to_thumb(&item)).exists(), "premise: no thumbnail without FFmpeg");
 
         for build in 2..=3 {
+            // Each build promises the mp4 afresh, as the render does; the publish gate
+            // waits on a pending video's thumbnail, which no FFmpeg will ever cut.
+            let assets = std::sync::Arc::new(crate::types::assets::AssetRegistry::new());
+            assets.set_pending(asset_paths::to_mp4(&item), None, None);
+            svc.assets = Some(assets.clone());
             let (_, spawner) =
                 dispatch_with_ffmpeg(&mut svc, &vault, &staging, &moss_dir, vec![item.clone()], None).await;
             assert_eq!(spawner.captured_count(), 0, "build {build}: the shipped original is carried forward");
+            assert!(assets.pending_keys().is_empty(), "build {build}: a carried video is not still pending");
         }
         let (_, spawner) =
             dispatch_with_controlled_spawner(&mut svc, &vault, &staging, &moss_dir, vec![item.clone()]).await;
