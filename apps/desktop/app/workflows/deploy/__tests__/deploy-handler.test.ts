@@ -5319,13 +5319,15 @@ describe("DeployHandler", () => {
       ["email-room-skipped (cancel)", () => fireTauriEvent("email-room-skipped")],
     ];
 
-    test.each(EMAIL_TERMINALS)(
-      "(a) email+matters: sendCopies is NOT called until the email terminal [%s]",
-      async (_label, fireTerminal) => {
+    // The long-form article channels wait for the composer the same way.
+    const NETWORKS = [["matters"], ["linkedin", "substack", "xcom"]];
+    test.each(EMAIL_TERMINALS.flatMap(([label, fire]) => NETWORKS.map((n) => [`${label}, ${n.join("+")}`, fire, n] as const)))(
+      "(a) email+networks: sendCopies is NOT called until the email terminal [%s]",
+      async (_label, fireTerminal, networks) => {
         armEmailMattersMoss();
         deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
         eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
-          enabledPlatforms: ["website", "email", "matters"],
+          enabledPlatforms: ["website", "email", ...networks],
           isOnArticle: true,
           articleSourcePath: "posts/test.md",
         });
