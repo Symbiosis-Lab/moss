@@ -24,13 +24,13 @@ import {
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
 import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
 import { refusalWords } from '../deploy/receipt-copies';
-import { channelMark, channelQuestion, copyOf, type ChannelAsk, type ChannelMark } from './channel-mark';
+import { channelDecision, channelQuestion, copyOf, sameDraft, type ChannelAsk, type ChannelMark, type Decision, type Target, type Token } from './channel-mark';
 import { mossAlert, mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
 import { openCopyMenu } from './copy-menu';
 import { checkCopies } from '../../platform/copies';
 import { openExternal } from '@symbiosis-lab/moss-ui/ui/utils/open-external';
 import { onMossEvent } from '@symbiosis-lab/moss-ui/ui/utils/moss-events';
-import { ChannelChoices, postPage, type ChoicePage, type ChoiceWrite } from './channel-choices';
+import { ChannelChoices, postPage, type ChoicePage } from './channel-choices';
 import { postAudience } from '../email/composer-context';
 import {
   getEmailIconState,
@@ -45,21 +45,8 @@ function setLampTooltip(button: HTMLElement, text: string): void {
   button.setAttribute('aria-label', text);
 }
 
-/** Only a normal LinkedIn selection or an article waiting in its editor gets
- * the enable-time account check. Posted and scheduled copies keep their menu. */
-function linkedinToggle(choice?: ChannelChoice): boolean {
-  return choice?.channel === 'linkedin' && choice.origin !== 'unavailable'
-    && (!!choice.resume_draft || unsure(choice) || (choice.rest.at === 'goes' && !choice.rest.second));
-}
-
-/** moss cannot tell whether the copy went out or which draft it is: turning it on sends it again, the user's call. */
-function unsure(choice?: ChannelChoice): boolean {
-  return choice?.rest.at === 'needs' && !choice.rest.failed && !choice.resume_draft && choice.origin !== 'unavailable';
-}
-
-function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | undefined): boolean {
-  return a?.uid === b?.uid && a?.channel === b?.channel && a?.account === b?.account && a?.id === b?.id;
-}
+/** A send of this channel's copy alone, a refused or uncertain one too. */
+const retry = (channel: string) => ({ channel, kind: 'retry' as const });
 
 /**
  * Globe glyph for the website button. Inlined here rather than fetched via
@@ -86,8 +73,8 @@ export interface PublicationState {
 /** What a question's answer sets going at once. */
 export interface PublishNow {
   publish(): void;
-  /** Send this post's copy on one network, and nothing else. */
-  sendOnly(...channels: string[]): void;
+  /** Send this post's copy to these networks, and nothing else. */
+  sendOnly(...targets: Array<{ channel: string } & Target>): void;
 }
 
 export class PublicationManager {
@@ -122,10 +109,6 @@ export class PublicationManager {
    * the preview URL. Null when not on an article.
    */
   private currentSourcePath: string | null = null;
-  private pageGeneration = 0;
-  /** Copy channels whose press is being answered: they read as going while the write settles. */
-  private readonly resending = new Map<string, Promise<ChoiceWrite>>();
-  private linkedinIntent?: { target: ResumeDraft | null; ready: boolean };
   /** The draft the running send took from the person's choice: it stays marked on while it is that channel's draft. */
   private takenDraft?: ResumeDraft;
   private choices = new ChannelChoices({
@@ -151,16 +134,13 @@ export class PublicationManager {
   private siteAgain = false;
   /** The website or newsletter whose last send failed. Not wiped on navigation: a failure you can navigate away from is one nobody fixes. */
   private channelErrors: Map<string, 'failed' | 'unreachable'> = new Map();
-  /** Whether each network's account is signed out, as last answered. */
-  private signedOut: Map<string, boolean> = new Map();
-  /** The networks asked since an account could last have changed. */
-  private accountsAsked: Set<string> = new Set();
   /** Whether each post's newsletter went out, so a seen post paints its mark
    * at once instead of blinking for the IPC round-trip. */
   private emailSent: Map<string, boolean> = new Map();
   private unsubscribeUrlChanged: (() => void) | null = null;
   private unsubscribeEmailSubscribersChanged: (() => void) | null = null;
   private fileChanged: Promise<() => void> | null = null;
+  private signInClosing: Promise<() => void> | null = null;
 
   // Project path for backend commands that need it (e.g. email channel
   // tooltip needs to know which folder to query). Set via setFolderPath()
@@ -215,6 +195,8 @@ export class PublicationManager {
       const page = this.choicePage();
       if (page && payload.modified_paths?.includes(page.source)) void this.choices.refresh();
     });
+    // A sign-in anywhere can change any network's account.
+    this.signInClosing = onMossEvent('SignInClosing', () => this.forgetAccounts());
 
     // Subscribe to email-channel state changes so the email button tooltip
     // (audience count / send mode) refreshes without polling.
@@ -229,10 +211,7 @@ export class PublicationManager {
     // Load plugin buttons dynamically
     await this.loadPluginButtons();
 
-    this.unsubscribeSettings = eventBus.on(Events.SETTINGS_MODAL_CLOSED, () => {
-      this.accountsAsked = new Set();
-      this.applyStates();
-    });
+    this.unsubscribeSettings = eventBus.on(Events.SETTINGS_MODAL_CLOSED, () => this.forgetAccounts());
 
     // Apply initial states (including website button)
     this.applyStates();
@@ -288,10 +267,10 @@ export class PublicationManager {
 
   /** Check the copies, then run a removal that waited for the network. */
   private async checkThenRemove(): Promise<void> {
-    const visit = this.pageGeneration;
-    if (!(await this.checkCopies()) || visit !== this.pageGeneration) return;
+    const visit = this.choices.visit;
+    if (!(await this.checkCopies()) || visit !== this.choices.visit) return;
     const waiting = this.choices.removing();
-    if (waiting.length) this.now?.sendOnly(...waiting);
+    if (waiting.length) this.now?.sendOnly(...waiting.map(retry));
   }
 
   /**
@@ -301,11 +280,11 @@ export class PublicationManager {
   async checkCopies(): Promise<boolean> {
     const page = this.choicePage();
     if (!navigator.onLine || !page || (this.choices.settled && !this.choices.hasCopy())) return false;
-    const visit = this.pageGeneration;
+    const visit = this.choices.visit;
     const res = await checkCopies(page.folder, page.source);
-    if (visit !== this.pageGeneration) return false;
+    if (visit !== this.choices.visit) return false;
     if (!this.choices.settled || (res.status === 'ok' && res.data.length)) await this.choices.refresh();
-    return visit === this.pageGeneration && this.choices.settled;
+    return visit === this.choices.visit && this.choices.settled;
   }
 
   /** Re-read the channels and repaint each one's state, so a refusal lifted since the last read is lifted here too. */
@@ -322,8 +301,13 @@ export class PublicationManager {
 
   /** Repaint this page's channels; a send or a receipt fix can change them without a navigation. */
   refreshChannels(): void {
-    this.accountsAsked = new Set();
+    this.choices.forgetAccounts();
     void this.choices.refresh();
+  }
+
+  private forgetAccounts(): void {
+    this.choices.forgetAccounts();
+    this.applyStates();
   }
 
   private isCopyChannel(platform: string): boolean {
@@ -331,11 +315,7 @@ export class PublicationManager {
   }
 
   private beginVisit(): void {
-    this.pageGeneration++;
-    this.linkedinIntent = undefined;
-    this.resending.clear();
     this.choices.reset();
-    this.resetCopyButtons();
   }
 
   /** The page behind this page's channel buttons. */
@@ -343,21 +323,13 @@ export class PublicationManager {
     return this.folderPath && this.isOnArticle && this.currentSourcePath ? postPage(this.folderPath, this.currentSourcePath) : null;
   }
 
-  private resetCopyButtons(): void {
-    for (const p of Object.keys(this.state)) {
-      if (this.isCopyChannel(p)) this.state[p] = false;
-    }
-  }
-
+  /** A selected draft the page no longer holds, or a selection the file turned off, is dropped. */
   private paintChoices(choices: ChannelChoice[]): void {
-    this.resetCopyButtons();
-    for (const { channel, on } of choices) this.state[channel] = on;
-    const selected = this.linkedinIntent?.target;
-    if (selected) {
-      const choice = this.choices.of(selected.channel);
-      const draft = choice?.resume_draft;
-      if (!sameDraft(draft, selected)
-          || (this.linkedinIntent?.ready && !choice?.on)) this.linkedinIntent = undefined;
+    for (const choice of choices) {
+      const intent = this.choices.intentOf(choice.channel);
+      if (intent.kind === 'selected' && (!choice.on || (intent.draft && !sameDraft(choice.resume_draft, intent.draft)))) {
+        this.choices.begin(choice.channel);
+      }
     }
     if (this.isOnArticle) this.updateSyndicatorDisabledState();
     this.applyStates();
@@ -453,8 +425,6 @@ export class PublicationManager {
     if (this.folderPath !== folderPath) {
       this.beginVisit();
       this.emailSent.clear();
-      this.signedOut.clear();
-      this.accountsAsked = new Set();
     }
     this.folderPath = folderPath;
     void this.refreshEmailButtonTooltip();
@@ -604,7 +574,7 @@ export class PublicationManager {
       event.preventDefault();
       const choice = this.isCopyChannel(platform) ? this.choices.of(platform) : undefined;
       const copy = choice && copyOf(choice);
-      const visit = this.pageGeneration;
+      const visit = this.choices.visit;
       if (copy && this.choices.settled) {
         return openCopyMenu(event, this.getPluginDisplayName(platform), copy, {
           remove: () => void this.changeRemoval(platform, visit, true),
@@ -618,10 +588,10 @@ export class PublicationManager {
 
   /** Delete the copy on its network: now when online, else once the network returns. */
   private async changeRemoval(platform: string, visit: number, remove: boolean): Promise<void> {
-    if (visit !== this.pageGeneration) return;
+    if (visit !== this.choices.visit) return;
     const result = await this.choices.remove(platform, remove);
-    if (result.kind !== 'committed' || visit !== this.pageGeneration) return;
-    if (remove && navigator.onLine && this.choices.of(platform)?.rest.at === 'removing') this.now?.sendOnly(platform);
+    if (result.kind !== 'committed' || visit !== this.choices.visit) return;
+    if (remove && navigator.onLine && this.choices.of(platform)?.rest.at === 'removing') this.now?.sendOnly(retry(platform));
   }
 
   /**
@@ -641,120 +611,116 @@ export class PublicationManager {
    * memory.
    */
   togglePlatform(platform: string): void {
-    if (this.isCopyChannel(platform) && !this.choices.settled) {
-      const page = this.pageGeneration;
+    if (!this.isCopyChannel(platform)) {
+      const { ask, second } = this.markOf(platform);
+      if (ask) return void this.ask(platform, ask, null);
+      if (second) {
+        this.siteAgain = false;
+        return this.applyStates();
+      }
+      return this.turn(platform, !this.state[platform]);
+    }
+    if (!this.choices.settled) {
+      const visit = this.choices.visit;
       void this.choices.refresh().then((result) => {
-        if (page !== this.pageGeneration) return;
+        if (visit !== this.choices.visit) return;
         // A simultaneous refresh can supply the answer for this visit.
         if (result === 'failed') showToast({ what: t('channels.load_failed'), severity: 'Blocking' });
         else if (this.choices.settled) this.togglePlatform(platform);
       });
       return;
     }
-    if (this.resending.delete(platform)) return this.turn(platform, false);
-    const choice = this.choices.of(platform);
-    if (choice && linkedinToggle(choice)) {
-      if (this.isEnabled(platform) || this.waitsTaken(choice)) {
-        this.linkedinIntent = undefined;
-        this.takenDraft = undefined;
-        this.state[platform] = false;
-        this.applyStates();
-        void this.choices.toggle(platform, false);
-      } else {
-        void this.enableLinkedIn(choice);
-      }
-      return;
-    }
-    const { ask, second } = this.markOf(platform);
-    // Only a channel that is on wears this mark, so the click is a turn-off, which never asks.
-    if (ask?.about === 'signed-out' && !ask.failed) return this.turn(platform, false);
-    if (ask) {
-      void this.ask(platform, ask);
-    } else if (second && platform === 'website') {
-      this.siteAgain = false;
+    const { click } = this.decisionOf(platform);
+    // Every press ends the one before it on this channel.
+    const press = this.choices.begin(platform);
+    if (click === 'off') {
+      this.takenDraft = undefined;
+      this.choices.hold(press, { kind: 'saving', t: press, on: false });
       this.applyStates();
-    } else if (second) {
+      void this.choices.toggle(platform, false).then(() => this.drop(press));
+    } else if (click === 'take-back') {
       void this.choices.again(platform, false);
-    } else if (!this.isEnabled(platform) && unsure(choice)) {
-      void this.resend(platform);
+    } else if (click === 'enable') {
+      void this.enable(press);
+    } else if (click === 'turn-on') {
+      void this.choices.toggle(platform, true).then((result) => {
+        if (result.kind === 'committed') void this.askToSignIn(press);
+      });
     } else {
-      this.turn(platform, !this.state[platform]);
+      void this.ask(platform, click.ask, press);
     }
   }
 
   /** Turning a channel on while nobody is signed in to it asks to sign in, the one moment the sign-in matters. */
-  private async askToSignIn(platform: string, visit: number): Promise<void> {
-    if (!this.rows.get(platform)?.login_capable || !(await this.accountOut(platform))) return;
-    if (visit !== this.pageGeneration || !this.isEnabled(platform)) return;
-    this.signedOut.set(platform, true);
-    await this.ask(platform, { about: 'signed-out', failed: false });
+  private async askToSignIn(press: Token): Promise<void> {
+    const platform = press.channel;
+    if (!this.rows.get(platform)?.login_capable) return;
+    const out = await this.accountOut(platform);
+    if (!out || !this.choices.owns(press)) return;
+    this.choices.setAccount(platform, true);
+    await this.ask(platform, { about: 'signed-out', failed: false }, press);
   }
 
-  /** Signing in can finish after an OFF click or a page switch. Only this enable
-   * action can select the draft, and only Publish can subsequently send it. */
-  private async enableLinkedIn(choice: ChannelChoice): Promise<void> {
-    const channel = choice.channel;
+  /**
+   * Turn on a channel whose copy opens the network's editor, holds a draft, or
+   * whose state is unread. The account is checked first where it matters; only
+   * this press can select the draft, and only Publish can send it.
+   */
+  private async enable(press: Token): Promise<void> {
+    const channel = press.channel;
+    const choice = this.choices.of(channel);
+    if (!choice) return;
     const target = choice.resume_draft ?? null;
-    this.linkedinIntent = { target, ready: false };
-    const intent = this.linkedinIntent;
-    this.applyStates();
-    let account = await this.account(channel);
-    if (this.linkedinIntent !== intent) return;
-    if (account?.state === 'signed-out' || account?.state === 'no-account') {
-      const connected = await commands.connectAccount(channel, {}).catch(() => null);
-      if (this.linkedinIntent !== intent) return;
-      account = connected?.status === 'ok' ? await this.account(channel) : null;
-      if (this.linkedinIntent !== intent) return;
-    }
-    if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account)) {
-      this.linkedinIntent = undefined;
+    const resend = choice.rest.at === 'needs' && !target;
+    const checks = !!target || (!!this.rows.get(channel)?.login_capable && !!choice.opens_editor);
+    if (checks) {
+      this.choices.hold(press, { kind: 'checking', t: press });
       this.applyStates();
-      if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
-        this.openChannelSettings(channel);
-      } else if (account.state === 'signed-in') {
-        void mossAlert(t('pubmgr.linkedin.article_account'));
+      let account = await this.account(channel);
+      if (!this.choices.owns(press)) return;
+      if (account?.state === 'signed-out' || account?.state === 'no-account') {
+        const connected = await commands.connectAccount(channel, {}).catch(() => null);
+        if (!this.choices.owns(press)) return;
+        account = connected?.status === 'ok' ? await this.account(channel) : null;
+        if (!this.choices.owns(press)) return;
       }
-      return;
+      if (account?.state !== 'signed-in' || (target && account.verified_id !== target.account)) {
+        this.drop(press);
+        if (!account || account.state === 'unread' || (target && account.state === 'signed-in' && !account.verified_id)) {
+          this.openChannelSettings(channel);
+        } else if (account.state === 'signed-in') {
+          void mossAlert(t('pubmgr.linkedin.article_account'));
+        }
+        return;
+      }
+      this.choices.setAccount(channel, false);
     }
-    const resend = unsure(choice);
-    const saved = !resend || (await this.choices.again(channel, true)).kind === 'committed';
-    if (this.linkedinIntent !== intent) return;
-    const current = this.choices.of(channel);
-    if (!saved || !(resend ? current?.rest.at === 'goes' : linkedinToggle(current)) || !sameDraft(current?.resume_draft, target)) {
-      this.linkedinIntent = undefined;
+    if (resend) {
+      this.choices.hold(press, { kind: 'saving', t: press, on: true });
       this.applyStates();
-      return;
+      const saved = (await this.choices.again(channel, true)).kind === 'committed';
+      if (!this.choices.owns(press)) return;
+      if (!saved || this.choices.of(channel)?.rest.at !== 'goes') return this.drop(press);
     }
-    this.signedOut.set(channel, false);
-    this.accountsAsked.add(channel);
-    const enabled = (current?.on && !this.choices.writing) || (await this.choices.toggle(channel, true)).kind === 'committed';
-    if (this.linkedinIntent !== intent) return;
+    if (!checks) return this.drop(press);
+    const current = this.choices.of(channel);
+    if (!sameDraft(current?.resume_draft, target)) return this.drop(press);
+    const on = (current?.on && !this.choices.writing) || (await this.choices.toggle(channel, true)).kind === 'committed';
+    if (!this.choices.owns(press)) return;
     const confirmed = this.choices.of(channel);
-    if (enabled && confirmed?.on && target && sameDraft(confirmed.resume_draft, target)) {
-      intent.ready = true;
-    } else {
-      this.linkedinIntent = undefined;
-    }
+    if (on && confirmed?.on && sameDraft(confirmed.resume_draft, target)) this.choices.hold(press, { kind: 'selected', t: press, draft: target });
+    else this.choices.hold(press, { kind: 'idle' });
     this.applyStates();
   }
 
-  /** Turn an unread copy on and send it again, as one engine write. The press shows at once. */
-  private async resend(platform: string): Promise<void> {
-    const attempt = this.choices.again(platform, true);
-    this.resending.set(platform, attempt);
-    this.applyStates();
-    await attempt;
-    if (this.resending.get(platform) !== attempt) return;
-    this.resending.delete(platform);
-    this.applyStates();
+  /** The press is over: the channel rests as its file says. */
+  private drop(press: Token): void {
+    if (this.choices.hold(press, { kind: 'idle' })) this.applyStates();
   }
 
   private turn(platform: string, newState: boolean): void {
     if (this.isCopyChannel(platform)) {
-      const visit = this.pageGeneration;
-      void this.choices.toggle(platform, newState).then((result) => {
-        if (newState && result.kind === 'committed' && visit === this.pageGeneration) void this.askToSignIn(platform, visit);
-      });
+      void this.choices.toggle(platform, newState);
       return;
     }
     this.state[platform] = newState;
@@ -775,16 +741,17 @@ export class PublicationManager {
     this.applyStates();
   }
 
-  private async ask(platform: string, asked: ChannelAsk): Promise<void> {
+  /** `press`: the one that opened the question; null for the website and email, which hold no page choice. */
+  private async ask(platform: string, asked: ChannelAsk, press: Token | null): Promise<void> {
     const source = this.currentSourcePath;
     const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
     const { title, body, choices } = channelQuestion(await this.dated(asked), name);
     const act = choices[await mossChoose(title, choices.map(([label]) => label), body)]?.[1] ?? 'cancel';
     if (typeof act === 'object') return openExternal(act.open).catch((e) => warn(`[publication] not opened: ${e}`));
-    // The answer was about the page it was asked on.
-    if (act === 'cancel' || source !== this.currentSourcePath) return;
+    // The answer was about the press, on the visit, it was asked on.
+    if (act === 'cancel' || (press ? !this.choices.owns(press) : source !== this.currentSourcePath)) return;
     if (act === 'leave-out') return this.turn(platform, false);
-    if (act === 'sign-in') return this.signIn(platform, source, asked.about === 'signed-out' && asked.failed);
+    if (act === 'sign-in' && press) return this.signIn(press, asked.about === 'signed-out' && asked.failed);
     if (platform === 'website') {
       if (act === 'try-again') return this.now?.publish();
       this.state.website = true;
@@ -796,7 +763,7 @@ export class PublicationManager {
       return this.now?.publish();
     }
     if (act === 'again') { await this.choices.again(platform, true); return; }
-    this.now?.sendOnly(platform);
+    this.now?.sendOnly(retry(platform));
   }
 
   /** When and where it went out, for the two channels whose record is not in the page's choices. */
@@ -817,28 +784,26 @@ export class PublicationManager {
   }
 
   /** A copy that failed for want of the sign-in goes out after it; one that only waited turns green. */
-  private async signIn(platform: string, source: string | null, failed: boolean): Promise<void> {
+  private async signIn(press: Token, failed: boolean): Promise<void> {
+    const platform = press.channel;
     const res = await commands.connectAccount(platform, {}).catch(() => null);
+    if (!this.choices.owns(press)) return;
     // Some networks ask for a server or a key first, which their settings hold.
     if (res?.status !== 'ok') return this.openChannelSettings(platform);
     // A window closed without signing in is `ok` too; only the account says which it was.
     const out = (await this.accountOut(platform)) ?? false;
-    this.signedOut.set(platform, out);
+    if (!this.choices.owns(press)) return;
+    this.choices.setAccount(platform, out);
     this.applyStates();
-    if (out) return;
-    if (failed && source === this.currentSourcePath && this.markOf(platform).ask?.about === 'failed') this.now?.sendOnly(platform);
+    if (!out && failed && this.markOf(platform).ask?.about === 'failed') this.now?.sendOnly(retry(platform));
   }
 
   /** Ask a network's account once, where a sign-in is all that stands between its copy and the next publish. */
   private async readAccount(platform: string): Promise<void> {
-    if (!this.rows.get(platform)?.login_capable || this.accountsAsked.has(platform)) return;
+    if (!this.rows.get(platform)?.login_capable) return;
     const { lamp, ask } = this.markOf(platform);
     if (lamp !== 'pending' && ask?.about !== 'signed-out') return;
-    const asked = this.accountsAsked.add(platform);
-    const out = await this.accountOut(platform);
-    if (asked !== this.accountsAsked || out === null || this.signedOut.get(platform) === out) return;
-    this.signedOut.set(platform, out);
-    this.applyStates();
+    if (await this.choices.readAccount(platform, () => this.accountOut(platform))) this.applyStates();
   }
 
   private async account(platform: string) {
@@ -923,7 +888,8 @@ export class PublicationManager {
       return;
     }
     const choice = this.choices.of(platform);
-    if (this.isCopyChannel(platform) && !choice?.resume_draft && !unsure(choice) && !(platform === 'linkedin' && this.linkedinIntent)) void this.readAccount(platform);
+    // A press being answered, or one that checks the account itself, needs no read here.
+    if (this.isCopyChannel(platform) && !choice?.resume_draft && this.choices.intentOf(platform).kind === 'idle' && this.decisionOf(platform).click !== 'enable') void this.readAccount(platform);
     // A "navigate to an article first" chip outranks the lamp; its tooltip is updateSyndicatorDisabledState's.
     if (!button.classList.contains('syndicator-disabled')) {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
@@ -950,13 +916,20 @@ export class PublicationManager {
       if (failed) return { lamp: 'attention', ask: { about: 'mail-failed' } };
       return { lamp: on ? 'pending' : 'off' };
     }
+    return this.decisionOf(platform).mark;
+  }
+
+  /** A copy channel's button, from its page choice, this visit's press and its account. */
+  private decisionOf(platform: string): Decision {
     const choice = this.choices.of(platform);
-    if (this.resending.has(platform)) return { lamp: 'pending' };
-    if (choice && this.waitsTaken(choice)) return { lamp: 'pending' };
-    if ((linkedinToggle(choice) || unsure(choice)) && !this.isEnabled(platform)) return { lamp: 'off' };
-    if (platform === 'linkedin' && this.linkedinIntent && !this.linkedinIntent.ready) return { lamp: 'off' };
-    if (choice?.resume_draft) return { lamp: this.linkedinIntent?.ready ? 'pending' : 'off' };
-    return choice ? channelMark(choice, this.pageEdited(), this.signedOut.get(platform)) : { lamp: 'off' };
+    return channelDecision({
+      choice,
+      edited: this.pageEdited(),
+      account: this.choices.accountOf(platform),
+      intent: this.choices.intentOf(platform),
+      taken: this.takenDraft,
+      editor: !!this.rows.get(platform)?.login_capable && !!choice?.opens_editor,
+    });
   }
 
   private pageEdited(): boolean | null {
@@ -1014,27 +987,33 @@ export class PublicationManager {
   /**
    * Notify deploy handler to update its disabled state via EventBus
    */
+  /** What the next publish is for: the green places. A website already up to date is live for the copies to link to, so it stays home, on or off, as its look says. */
+  private goesOut(): string[] {
+    return Object.keys(this.state).filter((p) => this.markOf(p).lamp === 'pending' && (this.isCopyChannel(p) ? !!this.decisionOf(p).target : this.isEnabled(p)));
+  }
+
   private notifyDeployHandler(): void {
     const going = this.goesOut();
-    const linkedin = this.choices.of('linkedin');
+    const copies = this.isOnArticle ? Object.keys(this.state).filter((p) => this.isCopyChannel(p)).map((p) => [p, this.decisionOf(p)] as const) : [];
+    const due = this.isOnArticle ? going.filter((p) => p !== 'website') : [];
+    const resume = copies.map(([p, d]) => (going.includes(p) ? d.target : undefined)).find((target) => target?.kind === 'resume');
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
       isOnArticle: this.isOnArticle,
       // Forward the navigation-resolved source so the deploy-handler's email
       // send consumes it directly (no url→source re-derivation at publish).
       articleSourcePath: this.currentSourcePath,
-      copiesDue: this.isOnArticle ? going.filter((p) => p !== 'website') : [],
-      editors: this.isOnArticle ? going.filter((p) => this.choices.of(p)?.opens_editor) : [],
-      ...(this.linkedinIntent?.ready && this.linkedinIntent.target && going.includes(this.linkedinIntent.target.channel) ? { resumeDraft: this.linkedinIntent.target } : {}),
-      byName: !!this.linkedinIntent || !!linkedin?.resume_draft || (!!linkedin?.on && !this.isEnabled('linkedin'))
-        || this.getEnabledPlatforms().some((p) => this.markOf(p).ask?.about === 'signed-out'),
+      visit: this.choices.visit,
+      copiesDue: due,
+      editors: due.filter((p) => this.choices.of(p)?.opens_editor),
+      ...(resume?.kind === 'resume' ? { resumeDraft: resume.draft } : {}),
+      // A channel the post is set for that this publish won't send waits for the author, so the send names its channels.
+      byName: copies.some(([p, d]) => d.target?.kind === 'resume' || d.mark.ask?.about === 'signed-out'
+        || this.choices.intentOf(p).kind !== 'idle' || !!this.choices.of(p)?.resume_draft || (!!this.choices.of(p)?.on && !d.pressed)),
     });
   }
 
-  /** What the next publish is for: the green places. A website already up to date is live for the copies to link to, so it stays home, on or off, as its look says. */
-  private goesOut(): string[] {
-    return this.getEnabledPlatforms().filter((p) => !this.resending.has(p) && this.markOf(p).lamp === 'pending');
-  }
+
 
   /**
    * Load channel buttons dynamically
@@ -1234,7 +1213,7 @@ export class PublicationManager {
    * Get current publication state
    */
   getState(): PublicationState {
-    return 'linkedin' in this.state ? { ...this.state, linkedin: this.isEnabled('linkedin') } : { ...this.state };
+    return Object.fromEntries(Object.keys(this.state).map((p) => [p, this.isEnabled(p)])) as PublicationState;
   }
 
   /**
@@ -1248,20 +1227,17 @@ export class PublicationManager {
    * Check if a platform is enabled
    */
   isEnabled(platform: string): boolean {
-    if (this.resending.has(platform) || (platform === 'linkedin' && this.linkedinIntent)) return true;
-    const choice = this.choices.of(platform);
-    if (choice?.resume_draft || unsure(choice)) return false;
+    if (this.isCopyChannel(platform)) return this.decisionOf(platform).pressed;
     return this.state[platform] ?? false;
   }
 
-  /** The channel's unsent draft is the one the running send took: it reads as on, and a press turns it off. */
-  private waitsTaken(choice: ChannelChoice): boolean {
-    return !!choice.resume_draft && sameDraft(choice.resume_draft, this.takenDraft);
-  }
-
+  /** The send took the selected draft: the press is spent, and the lamp stays lit while that draft waits in its editor. */
   consumeDraft(source: string | null, selected: ResumeDraft): void {
-    if (this.currentSourcePath === source && this.linkedinIntent?.target === selected) {
-      this.linkedinIntent = undefined;
+    if (this.currentSourcePath !== source) return;
+    for (const p of Object.keys(this.state)) {
+      const intent = this.choices.intentOf(p);
+      if (intent.kind !== 'selected' || intent.draft !== selected) continue;
+      this.choices.begin(p);
       this.takenDraft = selected;
       this.applyStates();
     }
@@ -1308,6 +1284,8 @@ export class PublicationManager {
     this.unsubscribeUrlChanged = null;
     void this.fileChanged?.then((off) => off());
     this.fileChanged = null;
+    void this.signInClosing?.then((off) => off());
+    this.signInClosing = null;
     window.removeEventListener('online', this.onOnline);
     this.unsubscribeEmailSubscribersChanged?.();
     this.unsubscribeEmailSubscribersChanged = null;

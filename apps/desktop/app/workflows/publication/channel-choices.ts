@@ -9,9 +9,11 @@ import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manag
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { warn } from '@symbiosis-lab/moss-ui/ui/log';
 import type { ChannelOrigin } from './channel-badge';
-import { copyOf } from './channel-mark';
+import { copyOf, type Intent, type Token } from './channel-mark';
 
 export type ChoicePage = { folder: string; source: string };
+/** What the channel's account said; `asked` is false once it may have changed. */
+type Account = { readonly out?: boolean; readonly asked: boolean };
 export type ChoiceWrite =
   | { kind: 'rejected' }
   | { kind: 'committed'; page: ChoicePage }
@@ -31,6 +33,9 @@ export class ChannelChoices {
   private saving?: Promise<unknown>;
   private choices = new Map<string, ChannelChoice>();
   private readFrom: ChoicePage | null = null;
+  private visitN = 0;
+  private presses = new Map<string, { n: number; intent: Intent }>();
+  private accounts = new Map<string, Account>();
 
   constructor(private readonly deps: { page(): ChoicePage | null; paint(choices: ChannelChoice[]): void }) {}
 
@@ -68,11 +73,68 @@ export class ChannelChoices {
     return choice?.origin === 'unavailable' ? (choice.reason ?? '') : undefined;
   }
 
-  /** Invalidate in-flight answers even when the same file is opened again. */
+  /** A page opened, or opened again: every answer, press and account read in flight ends here. */
   reset(): void {
     this.seq++;
+    this.visitN++;
     this.readFrom = null;
     this.choices.clear();
+    this.presses.clear();
+    this.accounts.clear();
+  }
+
+  get visit(): number {
+    return this.visitN;
+  }
+
+  /** A press on the channel: it ends the one before it, whose effects check `owns` after every await. */
+  begin(channel: string, intent: Intent = { kind: 'idle' }): Token {
+    const n = (this.presses.get(channel)?.n ?? 0) + 1;
+    this.presses.set(channel, { n, intent });
+    return { visit: this.visitN, channel, n };
+  }
+
+  owns(t: Token): boolean {
+    return t.visit === this.visitN && this.presses.get(t.channel)?.n === t.n;
+  }
+
+  /** Move a press on; false when a later press or another visit owns the channel. */
+  hold(t: Token, intent: Intent): boolean {
+    if (!this.owns(t)) return false;
+    this.presses.set(t.channel, { n: t.n, intent });
+    return true;
+  }
+
+  intentOf(channel: string): Intent {
+    return this.presses.get(channel)?.intent ?? { kind: 'idle' };
+  }
+
+  /** Whether the channel's account is signed in, as last answered this visit. */
+  accountOf(channel: string): 'in' | 'out' | undefined {
+    const out = this.accounts.get(channel)?.out;
+    return out === undefined ? undefined : out ? 'out' : 'in';
+  }
+
+  /** Ask the account once a visit, and again after `forgetAccounts`; a late answer is dropped. */
+  async readAccount(channel: string, read: () => Promise<boolean | null>): Promise<boolean> {
+    const was = this.accounts.get(channel);
+    if (was?.asked) return false;
+    const asking: Account = { out: was?.out, asked: true };
+    this.accounts.set(channel, asking);
+    const out = await read();
+    if (this.accounts.get(channel) !== asking || out === null || out === was?.out) return false;
+    this.accounts.set(channel, { out, asked: true });
+    return true;
+  }
+
+  /** What a sign-in just showed; the read it replaces is dropped. */
+  setAccount(channel: string, out: boolean): void {
+    this.accounts.set(channel, { out, asked: true });
+  }
+
+  /** An account may have changed: ask again, keeping the last answer on screen until then. */
+  forgetAccounts(): void {
+    for (const [channel, { out }] of this.accounts) this.accounts.set(channel, { out, asked: false });
   }
 
   /** Read the page's channels and paint them; a slower read is dropped. */

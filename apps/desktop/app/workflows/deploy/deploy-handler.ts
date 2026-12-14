@@ -25,6 +25,7 @@ import { reportPublishProgress, resetPublishProgress } from "../../shared/publis
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, SETA_PAGE, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
@@ -610,7 +611,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -688,10 +689,16 @@ export class DeployHandler {
     this.clickHandler();
   }
 
-  /** Send the post on screen to these networks and nothing else, a refused or uncertain copy too. */
-  public sendOnly(...channels: string[]): void {
+  /** Send the post on screen to these networks and nothing else; a `retry` target sends a refused or uncertain copy too. */
+  public sendOnly(...targets: Array<{ channel: string } & Target>): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true, resumeDraft: undefined, retry: channels });
+    const channels = targets.map((target) => target.channel);
+    const resume = targets.find((target) => target.kind === 'resume');
+    void this.handleDeployClick({
+      ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true,
+      resumeDraft: resume?.kind === 'resume' ? resume.draft : undefined,
+      retry: targets.some((target) => target.kind === 'retry') ? targets.filter((target) => target.kind === 'retry').map((target) => target.channel) : undefined,
+    });
   }
 
   private async handleDeployClick(asked?: PublishScope): Promise<void> {

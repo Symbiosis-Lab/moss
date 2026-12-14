@@ -5759,7 +5759,7 @@ describe("DeployHandler", () => {
 
       test("sendOnly sends the post to that network, a refused copy too, and pushes no site", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => { expect(asked()).toEqual([{ only_source: "posts/test.md", only_channel: "bluesky", retry: ["bluesky"] }]); });
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.pushSite).not.toHaveBeenCalled();
@@ -5771,7 +5771,7 @@ describe("DeployHandler", () => {
         let ready!: (v: unknown) => void;
         (commands.readyToPublishFolder as any).mockReturnValueOnce(new Promise((r) => { ready = r; }));
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         expect((commands.openActionPanel as any).mock.calls[0][0]).toBeNull();
         let answer!: (v: unknown) => void;
@@ -5786,7 +5786,7 @@ describe("DeployHandler", () => {
 
       test("a press's editor panel closes when the send ends with no page in it", async () => {
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
@@ -5794,7 +5794,7 @@ describe("DeployHandler", () => {
 
       test("a send whose network posts by itself opens no panel", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.openActionPanel).not.toHaveBeenCalled();

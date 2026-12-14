@@ -4,6 +4,11 @@
  */
 
 import type { Cause, ChannelChoice } from '../../platform/copies';
+
+type ResumeDraft = NonNullable<ChannelChoice['resume_draft']>;
+
+/** One press on one channel in one visit of a page; a later press, or leaving the page, ends it. */
+export type Token = { readonly visit: number; readonly channel: string; readonly n: number };
 import { refusalWords } from '../deploy/receipt-copies';
 import { formatDate, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { ChannelLampState } from './channel-badge';
@@ -25,11 +30,87 @@ export interface ChannelMark {
 }
 
 /**
+ * A press still being answered. `checking`: an enable reads the account first,
+ * unlit. `saving`: the press's write is in flight, showing what it writes: on
+ * (an unread copy set to go again, sending nothing yet) or off.
+ * `selected`: the enable finished, with the draft it chose if any.
+ */
+export type Intent =
+  | { kind: 'idle' }
+  | { kind: 'checking'; t: Token }
+  | { kind: 'saving'; t: Token; on: boolean }
+  | { kind: 'selected'; t: Token; draft: ResumeDraft | null };
+
+/** What a send is asked to do with a channel's copy. */
+export type Target = { kind: 'due' } | { kind: 'resume'; draft: ResumeDraft } | { kind: 'retry' };
+
+/** `turn-on` writes the choice; `enable` checks the account, then writes it. */
+export type Click = 'turn-on' | 'enable' | 'off' | 'take-back' | { ask: ChannelAsk };
+
+/** `target`: present exactly when the next publish sends this channel's copy. */
+export interface Decision {
+  pressed: boolean;
+  mark: ChannelMark;
+  click: Click;
+  target?: Extract<Target, { kind: 'due' | 'resume' }>;
+}
+
+export interface DecisionFacts {
+  choice?: ChannelChoice;
+  edited: boolean | null;
+  account?: 'in' | 'out';
+  intent: Intent;
+  /** The draft the running send took from the person's choice. */
+  taken?: ResumeDraft;
+  /** A sign-in can be asked for and the copy opens the network's editor: an enable checks the account before it writes. */
+  editor: boolean;
+}
+
+/** moss cannot tell whether the copy went out or which draft it is: turning it on sends it again, the user's call. */
+function unsure(choice: ChannelChoice): boolean {
+  return choice.rest.at === 'needs' && !choice.rest.failed && !choice.resume_draft;
+}
+
+export function sameDraft(a: ResumeDraft | null | undefined, b: ResumeDraft | null | undefined): boolean {
+  return a?.uid === b?.uid && a?.channel === b?.channel && a?.account === b?.account && a?.id === b?.id;
+}
+
+/** One channel's button for the post on screen: pressed, its mark, what a click does, what a publish sends. */
+export function channelDecision(f: DecisionFacts): Decision {
+  const { choice, intent } = f;
+  if (!choice || choice.origin === 'unavailable') {
+    const on = !!choice?.on;
+    return { pressed: on, mark: { lamp: 'off' }, click: on ? 'off' : 'turn-on' };
+  }
+  const going = (d: Omit<Decision, 'target'>, target: Decision['target'] = { kind: 'due' }): Decision =>
+    d.pressed && d.mark.lamp === 'pending' ? { ...d, target } : d;
+  const signedOut = f.account === undefined ? undefined : f.account === 'out';
+  switch (intent.kind) {
+    case 'checking': return { pressed: true, mark: { lamp: 'off' }, click: 'off' };
+    case 'saving': return intent.on ? { pressed: true, mark: { lamp: 'pending' }, click: 'off' }
+      : { pressed: false, mark: { lamp: 'off' }, click: choice.resume_draft || unsure(choice) || f.editor ? 'enable' : 'turn-on' };
+    case 'selected': {
+      const mark = choice.resume_draft ? { lamp: 'pending' as const } : restingMark(choice, f.edited, signedOut);
+      return going({ pressed: true, mark, click: 'off' }, intent.draft ? { kind: 'resume', draft: intent.draft } : { kind: 'due' });
+    }
+  }
+  if (choice.resume_draft && sameDraft(choice.resume_draft, f.taken)) return { pressed: false, mark: { lamp: 'pending' }, click: 'off' };
+  const fresh = choice.rest.at === 'goes' && !choice.rest.second && !choice.on;
+  if (choice.resume_draft || unsure(choice) || (f.editor && fresh)) return { pressed: false, mark: { lamp: 'off' }, click: 'enable' };
+  const mark = restingMark(choice, f.edited, signedOut);
+  // Only a channel that is on wears a signed-out mark that did not fail, so its click is a turn-off, which never asks.
+  const click: Click = mark.second ? 'take-back'
+    : mark.ask && !(mark.ask.about === 'signed-out' && !mark.ask.failed) ? { ask: mark.ask }
+    : choice.on ? 'off' : 'turn-on';
+  return going({ pressed: choice.on, mark, click });
+}
+
+/**
  * `edited`: whether the page changed since its last publish, null while moss
  * doesn't know; then a copy an edit would update stays green, never a false
  * check. `signedOut`: what the channel's account said, undefined until asked.
  */
-export function channelMark(choice: ChannelChoice, edited: boolean | null, signedOut?: boolean): ChannelMark {
+function restingMark(choice: ChannelChoice, edited: boolean | null, signedOut?: boolean): ChannelMark {
   const { on, origin, rest, edit_goes } = choice;
   if (origin === 'unavailable') return { lamp: 'off' };
   const goes = (second = false): ChannelMark =>
@@ -49,7 +130,7 @@ export function channelMark(choice: ChannelChoice, edited: boolean | null, signe
   return { lamp: 'attention', ask: needs(rest, signedOut) };
 }
 
-/** A copy whose state is unread never reaches here: the manager shows it off, and turning it on sends it again. */
+/** A copy whose state is unread never reaches here: it shows off, and turning it on sends it again. */
 function needs(rest: Extract<ChannelChoice['rest'], { at: 'needs' }>, signedOut?: boolean): ChannelAsk {
   return signedOut ?? rest.cause === 'auth'
     ? { about: 'signed-out', failed: true }
