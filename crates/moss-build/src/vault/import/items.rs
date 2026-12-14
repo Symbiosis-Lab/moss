@@ -55,11 +55,9 @@ pub(crate) struct ImportedPages {
 impl ImportedPages {
     pub fn scan(folder: &Path) -> Self {
         let mut held = Self::default();
-        let walk = walkdir::WalkDir::new(folder).into_iter()
-            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'));
-        for entry in walk.filter_map(Result::ok) {
+        for entry in markdown_files(folder) {
             let path = entry.path();
-            if !entry.file_type().is_file() || path.extension().is_none_or(|e| e != "md") || crate::build::icloud::is_evicted(path) { continue; }
+            if crate::build::icloud::is_evicted(path) { continue; }
             let (Ok(fields), Ok(relative)) = (crate::editor::filesystem::read_frontmatter_only(path), path.strip_prefix(folder)) else { continue };
             let field = |key: &str| fields.get(key).and_then(moss_core::frontmatter::value_as_string);
             let relative = moss_core::slug::slashed(relative);
@@ -204,18 +202,31 @@ pub(crate) fn add_redirects(folder: &Path, site: Option<&url::Url>, paths: &Outp
 /// Forward each page's old address to where the build serves it, for the
 /// pages whose served address differs from their `origin:` path. The served
 /// path comes from the build's own address function, not a copy of its rules.
+/// An old address another page in the folder serves (a second site's `/`
+/// beside the first site's home) is left to that page.
 pub(crate) fn add_changed_address_redirects(folder: &Path, site: Option<&url::Url>, paths: &OutputPaths, pages: &[PendingPage]) -> Result<(), String> {
     let Some(site) = site else { return Ok(()) };
     let decoded = |p: &str| urlencoding::decode(p).map(|d| d.trim_end_matches('/').to_string()).unwrap_or_else(|_| p.trim_end_matches('/').to_string());
+    let served_here: HashSet<String> = markdown_files(folder)
+        .filter_map(|e| e.path().strip_prefix(folder).ok().map(|r| decoded(&served_path(&moss_core::slug::slashed(r)))))
+        .collect();
     let rows: Vec<(String, String)> = pages.iter()
         .filter_map(|page| {
             let old = own_path(page.address(), site)?;
             let served = served_path(paths.get(&page.source)?);
-            (decoded(&old) != decoded(&served)).then(|| (old, page.source.clone()))
+            (decoded(&old) != decoded(&served) && !served_here.contains(&decoded(&old))).then(|| (old, page.source.clone()))
         })
         .collect();
     if rows.is_empty() { return Ok(()); }
     add_redirects(folder, Some(site), paths, rows, &mut Vec::new())
+}
+
+/// The folder's `.md` files, outside hidden folders such as `.moss`.
+fn markdown_files(folder: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
+    walkdir::WalkDir::new(folder).into_iter()
+        .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == "md"))
 }
 
 fn own_path(value: &str, site: &url::Url) -> Option<String> {

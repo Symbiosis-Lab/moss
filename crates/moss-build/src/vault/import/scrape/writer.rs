@@ -666,22 +666,40 @@ mod tests {
     #[test]
     fn a_page_served_at_a_changed_address_forwards_from_the_old_one() {
         let folder = tempfile::tempdir().unwrap();
-        let site = Url::parse("https://nezhynska.com/").unwrap();
-        let long = "what-is-your-design-taboo-or-a-lost-treasure-advertising-exercise-that-helps-your-product-stand-out-in-a-competitive-market";
+        let site = Url::parse("https://portfolio.test/").unwrap();
+        let long = "an-invented-title-long-enough-that-the-build-cuts-it-to-its-own-length-before-it-serves-the-page-at-a-shorter-address-than-it-had";
         let sources = [
-            "https://nezhynska.com/author/nezhynska_7wsj3x".to_string(),
-            format!("https://nezhynska.com/{long}"),
-            "https://nezhynska.com/plain-page".to_string(),
+            "https://portfolio.test/author/writer_7wsj3x".to_string(),
+            format!("https://portfolio.test/{long}"),
+            "https://portfolio.test/plain-page".to_string(),
         ];
         let pages: Vec<_> = sources.iter().map(|s| PendingPage::new(s, &imported(s, "")).unwrap()).collect();
-        let paths = OutputPaths::reserve(folder.path(), &scope("https://nezhynska.com/"), &pages).unwrap();
+        let paths = OutputPaths::reserve(folder.path(), &scope("https://portfolio.test/"), &pages).unwrap();
         crate::vault::import::items::add_changed_address_redirects(folder.path(), Some(&site), &paths, &pages).unwrap();
         let config: toml::Table = std::fs::read_to_string(folder.path().join(".moss/config.toml")).unwrap().parse().unwrap();
         let redirects = config["redirects"].as_table().unwrap();
-        assert_eq!(redirects.get("/author/nezhynska_7wsj3x").and_then(|v| v.as_str()), Some("/author/nezhynska-7wsj3x/"), "{redirects:?}");
+        assert_eq!(redirects.get("/author/writer_7wsj3x").and_then(|v| v.as_str()), Some("/author/writer-7wsj3x/"), "{redirects:?}");
         let cut = redirects.get(&format!("/{long}")).and_then(|v| v.as_str()).unwrap_or_else(|| panic!("{redirects:?}"));
-        assert!(cut.starts_with("/what-is-your-design-taboo-") && cut.len() < long.len() + 2, "{cut}");
+        assert!(cut.starts_with("/an-invented-title-") && cut.len() < long.len() + 2, "{cut}");
         assert_eq!(redirects.len(), 2, "{redirects:?}");
+    }
+
+    /// A second site's home and its `/blog/` land beside the first site's,
+    /// whose pages already serve `/` and `/blog/`: forwarding those addresses
+    /// would fight pages the folder serves, so none is written.
+    #[test]
+    fn an_old_address_another_page_serves_is_not_forwarded() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("index.md"), imported("https://first.test/", "")).unwrap();
+        std::fs::write(folder.path().join("blog.md"), imported("https://first.test/blog/", "")).unwrap();
+        let site = Url::parse("https://second.test/").unwrap();
+        let sources = ["https://second.test/", "https://second.test/blog/"];
+        let pages: Vec<_> = sources.iter().map(|s| PendingPage::new(s, &imported(s, "")).unwrap()).collect();
+        let paths = OutputPaths::reserve(folder.path(), &scope("https://second.test/"), &pages).unwrap();
+        paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
+        crate::vault::import::items::add_changed_address_redirects(folder.path(), Some(&site), &paths, &pages).unwrap();
+        let config = std::fs::read_to_string(folder.path().join(".moss/config.toml")).unwrap_or_default();
+        assert!(!config.contains("[redirects]"), "{config}");
     }
 
     /// A page served at its own address needs no redirect, however the
