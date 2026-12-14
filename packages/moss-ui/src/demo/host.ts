@@ -37,7 +37,7 @@ HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options
 
 // What the docs page's preview pane renders from (site/home/ui/demo/surfaces/window.js): the
 // folder's texts, read again after every command the editor sends.
-(window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { rootName: vault.rootName, texts: () => vault.texts() };
+(window as unknown as { __mossDemoFolder: unknown }).__mossDemoFolder = { root: vault.root, rootName: vault.rootName, texts: () => vault.texts() };
 const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
 const call = demoTransport(vault, comments);
 

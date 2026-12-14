@@ -100,12 +100,14 @@ for (const [selector, command] of IN_APP) {
   });
 }
 
-// The editor's scroll moves the preview, one way, as in the app. The page renders in an inner pane
-// whose own scripts are off, so the window scrolls it from here.
+// The editor's scroll moves the preview, one way, as in the app, and only while the preview shows
+// the editor's file. The page renders in an inner pane whose own scripts are off, so the window
+// scrolls it from here.
 addEventListener('message', (event) => {
   if (event.origin !== location.origin || event.source !== editorFrame.contentWindow) return;
-  const sync = (event.data as { mossScrollSync?: ScrollRequest & { line: number } } | null)?.mossScrollSync;
-  const pane = previewFrame.contentDocument?.querySelector('iframe')?.contentWindow;
+  const sync = (event.data as { mossScrollSync?: ScrollRequest & { line: number; sourceFile?: string | null } } | null)?.mossScrollSync;
+  const preview = previewFrame.contentWindow as (Window & { __mossPreview?: { paneFor(sourceFile: string | null | undefined): Window | null } }) | null;
+  const pane = sync && preview?.__mossPreview?.paneFor(sync.sourceFile);
   if (sync && pane) scrollToSourceLine(pane, sync.line, sync);
 });
 

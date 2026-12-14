@@ -1267,6 +1267,21 @@ const WINDOW_TESTS = {
       await wheel(40000);
       const end = await seen();
       assert(end.end > 0 && Math.abs(end.scrollY - end.end) <= 2, `[${engine}] scrolling the editor to its end: the pane is not at its own end ${JSON.stringify(end)}`);
+
+      // A link clicked in the pane opens another page there while the editor keeps its file:
+      // the editor's scroll no longer moves the pane, as in the app.
+      const own = (await windowState(page)).path;
+      await clickInPane(page, 'a.breadcrumb-segment');
+      await waitWindow(page, ({ hostDoc, arg }) => hostDoc.documentElement.dataset.path !== arg, own, 8000);
+      await previewQuiet(page);
+      const other = await seen();
+      assert(other.end > 0, `[${engine}] the page the link opens is too short to show a stray scroll ${JSON.stringify(other)}`);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await wheel(-3000);
+      await wheel(40000); // the editor at its end asks the pane for its own end
+      const after = await seen();
+      assert(Math.abs(after.scrollY - other.scrollY) <= 2,
+        `[${engine}] the pane shows another page, yet the editor's scroll moved it from ${other.scrollY} to ${after.scrollY}`);
     });
   },
 
