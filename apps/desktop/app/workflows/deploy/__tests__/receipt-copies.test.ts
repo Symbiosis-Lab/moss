@@ -178,3 +178,15 @@ describe('copyFromSent outcomes', () => {
     expect(row.querySelector('[data-action]')).toBeNull();
   });
 });
+
+test.each(['handed_off', 'posted', 'deleted', 'unconfirmed'] as const)('a local save error preserves the %s result on the receipt', (outcome) => {
+  const answer = { channel: 'social', source_path: 'a.md', outcome };
+  const rowText = (write_back?: string) => {
+    const copy = copyFromSent('social', 'Social', [{ ...answer, write_back }], 'a.md');
+    return buildCopiesRow({ kind: 'new', post: 'a.md', copies: [copy] }, { openUrl: () => {} }, true).querySelector('.receipt-copies .receipt-detail-line1 span')!.textContent!;
+  };
+  const message = rowText('internal details');
+  expect(message).toContain(rowText());
+  expect(message).toContain('couldn’t save');
+  expect(message).not.toContain('internal details');
+});

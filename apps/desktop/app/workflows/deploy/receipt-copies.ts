@@ -49,7 +49,7 @@ export interface ReceiptCopy {
   why?: HeldWhy;
   /** A hand-off's text, for Copy text. */
   text?: string;
-  /** The copy went out, but its address could not be written into the post. */
+  /** The remote outcome still stands when a local write fails. */
   unrecorded?: boolean;
 }
 
@@ -308,7 +308,8 @@ function copyDetail(x: ReceiptCopy, deps: CopiesActions): HTMLElement {
   const line1 = document.createElement('span');
   line1.className = 'receipt-detail-line1';
   const text = document.createElement('span');
-  text.textContent = x.unrecorded ? t('copies.state.posted_unrecorded') : (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
+  text.textContent = (x.state === 'failed' || x.state === 'held' || x.state === 'draft-saved') && x.message ? x.message : t(STATUS[x.state], { name: x.name });
+  if (x.unrecorded) text.textContent += ' · ' + t('copies.state.local_save_failed');
   line1.appendChild(text);
   const note = formNote(x);
   if (note && (x.state === 'posted' || x.state === 'sending' || WAITING.has(x.state))) {
@@ -431,7 +432,9 @@ export function copyFromSent(channel: string, name: string, sent: readonly CopyS
   const mine = sent.filter((s) => s.channel === channel && s.source_path === sourcePath);
   const s = mine[mine.length - 1];
   if (!s) return { channel, name, state: noRecord };
-  return { channel, name, ...copyState(s, name) };
+  const copy = copyState(s, name);
+  if (s.write_back) copy.unrecorded = true;
+  return { channel, name, ...copy };
 }
 
 /** What one copy's last answer means, for its row and its ring segment alike. */
@@ -443,7 +446,7 @@ export function copyState(s: CopySent, name: string): Omit<ReceiptCopy, 'channel
       return { state: 'in-editor' };
     case 'posted':
     case 'updated':
-      return { state: s.outcome, url: s.url, unrecorded: Boolean(s.write_back) };
+      return { state: s.outcome, url: s.url };
     case 'unchanged':
       return { state: 'posted' };
     case 'already_posted':

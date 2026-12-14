@@ -271,8 +271,8 @@ pub(super) fn forget(folder: &Path, records: &Records, mut record: CopyRecord, o
     let url = record.remote.as_ref().map(|r| r.url.clone()).unwrap_or_default();
     record.start_over();
     let source = record.source_path.clone();
-    let mut s = super::send::settle(records, record, Outcome::Deleted { url: url.clone() });
-    s.write_back = super::send::write_back(folder, &source, &url, false).err();
+    let s = super::send::settle(records, record, Outcome::Deleted { url: url.clone() })
+        .with_page_write(super::send::write_back(folder, &source, &url, false).err());
     if off {
         if let Err(e) = super::choose::set_post(folder, &source, &s.channel, false) {
             log::warn!(target: "syndication", "{} stays on for {source}: {e}", crate::plugins::registry::listed_name(&s.channel));

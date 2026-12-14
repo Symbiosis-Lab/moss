@@ -405,7 +405,7 @@ pub fn remove_copy(folder: &Path, source: &str, channel: &str, remove: bool) -> 
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct Adopted {
-    /// The address could not be written into the page.
+    /// A local write to the copy record or page failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back: Option<String>,
 }

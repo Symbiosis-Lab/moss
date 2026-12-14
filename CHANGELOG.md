@@ -32,6 +32,7 @@ All notable changes to moss will be documented here.
 - A plugin whose manifest is still in the cloud is left as it is instead of being reinstalled over a newer copy.
 - Send Logs builds its report without waiting on a config or key file still in the cloud, and says `unknown` for the environment until the config arrives.
 - Support log streaming keeps its buffered warnings while the folder's config is unreadable for a moment, instead of switching off and dropping them.
+- The publish receipt keeps the network’s answer and warns if moss couldn’t save it locally. Check that network before sending the same copy again.
 
 ## [0.15.34] - 2026-12-13
 

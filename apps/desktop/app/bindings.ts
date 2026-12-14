@@ -3749,7 +3749,7 @@ nameservers: string[] }
 export type AdoptRefusal = "unknown-channel" | { "off-host": { expected: string } } | "not-a-post" | "busy" | "unreadable" | { "already-posted": { url: string } }
 export type Adopted = { 
 /**
- * The address could not be written into the page.
+ * A local write to the copy record or page failed.
  */
 write_back?: string | null }
 /**
@@ -8596,7 +8596,7 @@ export type Sent = (
  */
 { outcome: "held"; why: HeldWhy; reason: string }) & { source_path: string; channel: string; 
 /**
- * The address is in moss's record but could not be written into the page.
+ * A local write to the copy record or page failed.
  */
 write_back?: string | null }
 export type SentRecord = { send_id: string; article_id: string; audience: Audience; status?: SentStatus; recipient_count: number | null; sent_at: string; left_out?: string[]; audience_size?: number | null }

@@ -205,7 +205,7 @@ pub struct Sent {
     pub channel: String,
     #[serde(flatten)]
     pub outcome: Outcome,
-    /// The address is in moss's record but could not be written into the page.
+    /// A local write to the copy record or page failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub write_back: Option<String>,
     /// The draft is in its network's editor and no press was seen: worth one
@@ -482,7 +482,7 @@ impl Run<'_> {
                     if record.stays().is_some() { record.update_due = false; } else { record.reason = Some(CANNOT_EDIT.into()); }
                     let outcome = stays_posted(&record);
                     let s = settle(&records, record, outcome);
-                    if news { push(s); }
+                    if news || s.write_back.is_some() { push(s); }
                 }
                 continue;
             };
@@ -516,29 +516,20 @@ impl Run<'_> {
                 push(sent(&record, Outcome::not_opened(true)));
                 continue;
             }
-            match accounts.check(manager, &mut record, resume).await {
-                // Said once for each time the copy is held.
-                Err(held @ Outcome::Held { why: HeldWhy::OtherAccount, .. }) => {
-                    if !record.held_for_account {
-                        record.held_for_account = true;
-                        let _ = records.save(&record);
-                    } else if resume.is_none() {
-                        continue;
-                    }
+            let account = accounts.check(manager, &mut record, resume).await;
+            let other = matches!(account, Err(Outcome::Held { why: HeldWhy::OtherAccount, .. }));
+            // An account read error leaves a mismatch alone. Report it once unless resuming a draft.
+            if other && record.held_for_account && resume.is_none() { continue; }
+            if (other || account.is_ok()) && other != record.held_for_account {
+                record.held_for_account = other;
+                if let Err(held) = save_before_send(records, &record) {
                     push(sent(&record, held));
                     continue;
                 }
-                // A handed-off copy with no draft to rewrite has nothing to send, so it waits without a word.
-                Err(_) if rests && !reopen => continue,
-                Err(held) => {
-                    push(sent(&record, held));
-                    continue;
-                }
-                Ok(()) if record.held_for_account => {
-                    record.held_for_account = false;
-                    let _ = records.save(&record);
-                }
-                Ok(()) => {}
+            }
+            if let Err(held) = account {
+                if other || !rests || reopen { push(sent(&record, held)); }
+                continue;
             }
             let page_of = |record: &CopyRecord, op: Op| pages.of(record, record.site(opts.site_url), op == Op::Update || record.definite_first());
             let not_published = |record: &CopyRecord| held(record, "its page is not in this publish".into());
@@ -708,8 +699,7 @@ async fn send_one(
     if op == Op::Update && !press && record.state == State::Posted && record.hash.as_deref() == Some(hash.as_str()) {
         record.update_due = false;
         record.touch();
-        let _ = records.save(&record);
-        return Step::Done(Some(sent(&record, Outcome::Unchanged)));
+        return Step::Done(Some(sent(&record, save_before_send(records, &record).err().unwrap_or(Outcome::Unchanged))));
     }
 
     if let Some(copy) = &job.copy {
@@ -724,9 +714,7 @@ async fn send_one(
         record.post = kept();
         record.state = State::Sending;
         record.touch();
-        if let Err(e) = records.save(&record) {
-            return Step::Done(Some(sent(&record, Outcome::Held { why: HeldWhy::NotRecorded, reason: format!("its record could not be written, so nothing was sent ({e})") })));
-        }
+        if let Err(held) = save_before_send(records, &record) { return Step::Done(Some(sent(&record, held))); }
     }
 
     let unknown = |mut record: CopyRecord, reason: String| {
@@ -735,13 +723,12 @@ async fn send_one(
         }
         record.state = if channel.spec.idempotent { State::Due } else { State::Unconfirmed };
         record.reason = Some(reason.clone());
-        record.touch();
-        let _ = records.save(&record);
-        if channel.spec.idempotent {
-            sent(&record, Outcome::Held { why: HeldWhy::Failed, reason: format!("{reason}; sent again next run with the same key") })
+        let outcome = if channel.spec.idempotent {
+            Outcome::Held { why: HeldWhy::Failed, reason: format!("{reason}; sent again next run with the same key") }
         } else {
-            sent(&record, Outcome::Unconfirmed { reason })
-        }
+            Outcome::Unconfirmed { reason }
+        };
+        settle(records, record, outcome)
     };
 
     let call = {
@@ -845,9 +832,7 @@ async fn send_one(
                 record.handoff = None;
                 let write_back = write_back(folder, &record.source_path, &url, true).err();
                 let outcome = if op == Op::Update { Outcome::Updated { url } } else { Outcome::Posted { url } };
-                let mut s = settle(records, record, outcome);
-                s.write_back = write_back;
-                s
+                settle(records, record, outcome).with_page_write(write_back)
             }
             _ => unknown(record, format!("{} answered without the copy's id and address", op.hook())),
         },
@@ -855,14 +840,14 @@ async fn send_one(
             let said = opts.only_source.is_some() || record.update_due;
             let outcome = Outcome::left_unread(&mut record, false);
             let s = settle(records, record, outcome);
-            return Step::NoUpdate(said.then_some(s));
+            return Step::NoUpdate((said || s.write_back.is_some()).then_some(s));
         }
         CopyCall::NoExport if op == Op::Update => {
             if press { return again(record); }
             let news = record.reason.is_none();
             record.reason = Some(CANNOT_EDIT.into());
             let outcome = stays_posted(&record);
-            return Step::NoUpdate(Some(settle(records, record, outcome)).filter(|_| news));
+            return Step::NoUpdate(Some(settle(records, record, outcome)).filter(|s| news || s.write_back.is_some()));
         }
         CopyCall::NoExport if had_uncertain_attempt => unknown(record, "the channel exports no publish_copy".into()),
         CopyCall::NoExport => {
@@ -918,9 +903,9 @@ pub(super) fn adopt(folder: &Path, records: &Records, channel: &ChannelSpec, mut
     }
     record.reason = None;
     record.handoff = None;
-    let mut s = settle(records, record, Outcome::Posted { url: url.clone() });
-    s.write_back = write_back(folder, &s.source_path, &url, true).err();
-    s
+    let s = settle(records, record, Outcome::Posted { url: url.clone() });
+    let error = write_back(folder, &s.source_path, &url, true).err();
+    s.with_page_write(error)
 }
 
 /// The job for one copy, and the hash of the copy it carries.
@@ -957,14 +942,32 @@ pub(super) fn build_job(record: &CopyRecord, channel: &CopyChannel, post: &Bodie
     Ok((job, hash))
 }
 
+fn save_before_send(records: &Records, record: &CopyRecord) -> Result<(), Outcome> {
+    records.save(record).map_err(|e| Outcome::Held {
+        why: HeldWhy::NotRecorded, reason: format!("its record could not be written, so nothing was sent ({e})"),
+    })
+}
+
+impl Sent {
+    pub(super) fn with_page_write(mut self, error: Option<String>) -> Self {
+        self.write_back = match (self.write_back.take(), error) {
+            (Some(first), Some(second)) => Some(format!("{first}; {second}")),
+            (first, second) => first.or(second),
+        };
+        self
+    }
+}
+
+/// Once a network has answered, a local error cannot undo its result.
 pub(super) fn settle(records: &Records, mut record: CopyRecord, outcome: Outcome) -> Sent {
     if let Outcome::Refused { reason, cause } = &outcome {
         (record.reason, record.cause) = (Some(reason.clone()), Some(*cause));
     }
     record.touch();
-    let s = sent(&record, outcome);
+    let mut s = sent(&record, outcome);
     if let Err(e) = records.save(&record) {
         log::warn!(target: "syndication", "copy record for {} on {} not saved: {e}", record.source_path, record.channel);
+        s.write_back = Some("the copy record could not be saved".into());
     }
     s
 }
