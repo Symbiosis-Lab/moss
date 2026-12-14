@@ -568,7 +568,7 @@ fn refusals() -> Vec<(u16, serde_json::Value, String)> {
         (403, serde_json::json!({ "error": "This folder is not signed in.", "code": "folder_not_signed_in", "site": "other-site" }), "This folder isn't signed in to other-site. Sign it in again to publish it.".into()),
         (403, serde_json::json!({ "error": "subscription_expired" }), "API error: 403 - subscription_expired".into()),
         (403, serde_json::json!({ "error": "Not authorized for this site" }), "API error: 403 - Not authorized for this site".into()),
-        (422, serde_json::json!({ "error": "This server cannot keep members-only files private.", "code": "gated_not_enforceable" }), "This server cannot keep members-only files private.".into()),
+        (422, serde_json::json!({ "error": "unknown access for _gated/index.html: list", "code": "gated_not_enforceable" }), "Not published: this host can't yet limit pages to their readers.".into()),
         (410, serde_json::json!({ "error": "update", "code": "update_required", "message": "Update moss to publish.", "min_version": "0.16.0" }), "Update moss to publish. This needs moss 0.16.0 or newer.".into()),
         (409, serde_json::json!({ "error": "A newer publish replaced this one.", "code": "deploy_superseded" }), "A newer publish replaced this one.".into()),
         (409, serde_json::json!({ "error": "mass_removal", "code": "mass_removal", "files": 3, "live_files": 40, "removed": 37 }), crate::deploy::mass_remove::wipe_refusal(3, 40, 37)),
