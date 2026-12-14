@@ -578,13 +578,11 @@ pub fn generate_blocking_content_for_build(
             // MIRROR OF `process_markdown_file`'s SIGNATURE. Every build-level
             // scalar that reaches that call below — and therefore can change a
             // page's `html_content` without changing its bytes — must appear
-            // here, or a cache hit replays HTML rendered under the old value.
-            // `heading_anchors` was missing until 2026-08-06: it was masked
-            // only by the old markdown-only gate, which a `config.toml` edit
-            // could never pass. Add a parameter there, add it here, in the
-            // same commit. The `[site]` flags ride as one `SiteMarkdown`, the
-            // same value the call takes, so a field added to it needs no edit
-            // here.
+            // here, or a cache hit replays HTML rendered under the old value,
+            // since a `config.toml` edit keeps the cache. Add a parameter
+            // there, add it here. The `[site]` flags ride as one
+            // `SiteMarkdown`, the same value the call takes, so a field added
+            // to it needs no edit here.
             &(crate::build::scan::members::CACHE_REVISION, source_policy, crate::build::parse_cache::site_scalars(
                 site_lang,
                 site_id.as_deref(),
@@ -597,7 +595,7 @@ pub fn generate_blocking_content_for_build(
         ),
     );
 
-    let parse_answers = crate::build::parse_cache::Answers { graph: &content_graph, page_map: &page_map, folder_languages: &folder_languages, home_winners: &home_file_winners };
+    let parse_answers = crate::build::parse_cache::Answers { graph: &content_graph, page_map: &page_map, folder_languages: &folder_languages, home_winners: &home_file_winners, derived: site_config.derivations.as_deref() };
 
     // Process markdown files. Emits `MossEvent::BackgroundProgress` under task
     // "markdown" every MARKDOWN_PROGRESS_STRIDE files so both the GUI
@@ -800,7 +798,7 @@ pub fn generate_blocking_content_for_build(
                     // its parse is not replayed once the text exists.
                     let shows_unready = std::cell::Cell::new(false);
                     let read_derived = |path: &str, fragment: &str| {
-                        let state = derived_site.map_or(moss_core::resolve::embeds::derived::DerivedFragment::Pending, |d| d.read(path, fragment));
+                        let state = parse_session.read_derived(&file_info.path, derived_site, path, fragment);
                         if matches!(
                             state,
                             moss_core::resolve::embeds::derived::DerivedFragment::Pending
@@ -844,6 +842,9 @@ pub fn generate_blocking_content_for_build(
                     // final raw bytes, not from this expanded representation.
                     for diag in &resolve_result.diagnostics {
                         if diag.kind == moss_core::resolve::DiagnosticKind::UnderivedEmbed {
+                            // No reader ran, so no read is recorded that a plugin
+                            // switched back on would fail.
+                            parse_session.withhold(&file_info.path);
                             if site_config.plugins_skipped {
                                 if !plugins_off_noted.swap(true, std::sync::atomic::Ordering::Relaxed) {
                                     log::warn!("Resolve: text embeds show no text because plugins are off for this build (--no-plugins)");

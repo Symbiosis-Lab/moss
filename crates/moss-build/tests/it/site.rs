@@ -84,6 +84,12 @@ pub fn turn() -> Turn {
     Turn { _guard: Guard::Quiet(guard) }
 }
 
+/// A turn no other build overlaps, for a test that reads process-wide state
+/// a parallel build would overwrite, such as the parse cache's stats.
+pub fn alone() -> Turn {
+    reading_turn().0
+}
+
 fn reading_turn() -> Reading {
     let guard = SEQUENTIAL.write().unwrap_or_else(PoisonError::into_inner);
     ready_logger();

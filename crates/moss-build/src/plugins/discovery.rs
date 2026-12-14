@@ -197,7 +197,7 @@ pub struct Declaring {
     pub untrusted: Vec<Plugin>,
 }
 
-fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
+pub(crate) fn not_switched_off(project_path: &str, plugin: &Plugin) -> bool {
     get_plugin_config(project_path, &plugin.manifest.name)
         .map_or(true, |config| config.get("enabled") != Some(&serde_json::Value::Bool(false)))
 }
