@@ -578,6 +578,11 @@ fn decide_anchor_action(a: &ElementRef<'_>, media_selector: &Selector) -> Anchor
     if !text.trim().is_empty() || has_media {
         return AnchorAction::Keep;
     }
+    // An empty link to a place on its own page (a heading's permalink mark) points nowhere once
+    // moss gives the heading its own; its label would become heading text.
+    if href.starts_with('#') {
+        return AnchorAction::Drop;
+    }
     let label = a
         .attr("aria-label")
         .map(str::trim)
@@ -1030,6 +1035,20 @@ mod tests {
             !md.contains("[](https://example.test/events/1)"),
             "no bare empty link should reach the markdown: {md}"
         );
+    }
+
+    #[test]
+    fn empty_heading_permalink_is_dropped_not_labelled() {
+        let html = r##"<html><body>
+            <article>
+              <h2 id="setup">Setup<a class="anchor" href="#setup" aria-label="Permalink to this section"></a></h2>
+              <p>Some text to satisfy the content scorer here.</p>
+            </article>
+        </body></html>"##;
+        let inner = extract_main_content(html);
+        let md = crate::vault::import::widgets::html_to_markdown(&inner).unwrap();
+        assert!(md.contains("## Setup"), "got: {md}");
+        assert!(!md.contains("Permalink"), "got: {md}");
     }
 
     #[test]
