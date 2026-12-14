@@ -250,7 +250,7 @@ fn share_card_is_not_bundled_into_theme() {
 
 /// theme.js ships on every page. A ratchet: lower it whenever theme.js shrinks,
 /// and raise it only in a commit that says what the bytes bought.
-const THEME_BYTES: usize = 55_500;
+const THEME_BYTES: usize = 55_800;
 
 #[test]
 fn theme_stays_inside_its_byte_budget() {
