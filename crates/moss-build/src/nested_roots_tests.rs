@@ -74,6 +74,19 @@ fn published_root_carries_site_id() {
     assert_eq!(report.nested[0].site_id.as_deref(), Some("my-blog"));
 }
 
+/// A synced copy keeps `config.toml` but not the publishing computer's `state.toml`.
+#[test]
+fn a_copy_without_its_publish_record_is_published_by_its_config() {
+    let tmp = tempfile::tempdir().unwrap();
+    let blog = tmp.path().join("blog");
+    make_root(&blog, None);
+    fs::write(blog.join(".moss/config.toml"), "[deploy.moss]\nsite = \"my-blog\"\n").unwrap();
+
+    let report = find_nested_roots(tmp.path(), None, &limits());
+    assert_eq!(report.nested[0].published, Some(true));
+    assert_eq!(report.nested[0].site_id.as_deref(), Some("my-blog"));
+}
+
 #[test]
 fn empty_site_id_is_preview_only() {
     let tmp = tempfile::tempdir().unwrap();
@@ -567,6 +580,11 @@ fn a_set_aside_counts_only_when_it_records_a_published_site() {
     assert_eq!(report.moss_copies.len(), 1);
     assert!(!report.moss_copies[0].is_site_data(), "an unpublished folder set aside on purpose stays set aside");
     assert_eq!(report.dirs_visited, 1, "and its cache is still not walked");
+
+    let tmp = tempfile::tempdir().unwrap();
+    filled_copy(tmp.path(), ".moss.removed-20261030", None, 1);
+    fs::write(tmp.path().join(".moss.removed-20261030/config.toml"), "[deploy.moss]\nsite = \"real-site\"\n").unwrap();
+    assert!(find_nested_roots(tmp.path(), None, &limits()).moss_copies[0].is_site_data(), "the site named in its config");
 }
 
 /// A set-aside is unpublished only when every trace a publish leaves is

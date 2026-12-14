@@ -114,6 +114,7 @@ fn folder_on(deploy_method: &str, domain: Option<&str>) -> tempfile::TempDir {
         ..Default::default()
     };
     moss_build::vault::deployment_state::save_domain_config(path, &published).unwrap();
+    moss_build::vault::deployment_state::record_site_id(path, "s1").unwrap();
     if deploy_method != "moss" {
         std::fs::write(dir.path().join(".moss/config.toml"), format!("[hooks]\ndeploy = \"{deploy_method}\"\n")).unwrap();
     }

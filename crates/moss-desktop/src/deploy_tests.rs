@@ -151,6 +151,9 @@ fn write_deploy_plugin_naming_its_destination(project: &Path, name: &str, destin
 
 fn write_domain_config(path: &str, cfg: DomainDeploymentConfig) {
     crate::domain::config::save_domain_config(path, &cfg).unwrap();
+    if let Some(site_id) = &cfg.site_id {
+        moss_build::vault::deployment_state::record_site_id(path, site_id).unwrap();
+    }
 }
 
 fn pin_deploy_hook(path: &str, plugin: &str) {

@@ -618,6 +618,7 @@ mod tests {
             ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(dir.path().to_str().unwrap(), &config).unwrap();
+        crate::vault::deployment_state::record_site_id(dir.path().to_str().unwrap(), "her-blog").unwrap();
         dir
     }
 
@@ -654,6 +655,7 @@ mod tests {
             ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(dir.path().to_str().unwrap(), &config).unwrap();
+        crate::vault::deployment_state::record_site_id(dir.path().to_str().unwrap(), "her-blog").unwrap();
         assert_eq!(built_for(&dir, HostingEnvironment::Production), "http://abcdefghijklmnop.onion");
         assert_eq!(built_for(&dir, HostingEnvironment::Staging), "http://abcdefghijklmnop.onion");
     }

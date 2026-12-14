@@ -6854,6 +6854,7 @@ fn moss_root_reads_a_page_as_published_by_the_folders_own_target() {
     assert_eq!(records.len(), 2, "{records:?}");
     let live = crate::config::deployment::DomainDeploymentConfig { site_id: Some("site-1".into()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &live).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "site-1").unwrap();
 
     let (out, unknown) = crate::cli::root::answer(&dir.join("a.md"));
     assert_eq!(out["page"]["published"], serde_json::json!(true), "{out} {unknown:?}");
@@ -6880,6 +6881,7 @@ fn every_page_a_publish_built_reads_back_as_served_or_held_back() {
     publish(&dir, &sealed);
     let live = crate::config::deployment::DomainDeploymentConfig { site_id: Some("site-1".into()), last_deployed_generation_id: Some(sealed.generation_id().to_string()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(dir.to_str().unwrap(), &live).unwrap();
+    crate::vault::deployment_state::record_site_id(dir.to_str().unwrap(), "site-1").unwrap();
     fs::write(dir.join("new.md"), "---\ntitle: New\n---\nLater").unwrap();
 
     // A members page is served, with a public part or without one.

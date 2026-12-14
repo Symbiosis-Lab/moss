@@ -79,6 +79,7 @@ impl Site {
             last_deployed_generation_id: Some(generation.into()), ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(&self.root().to_string_lossy(), &config).unwrap();
+        crate::vault::deployment_state::record_site_id(&self.root().to_string_lossy(), "example").unwrap();
     }
 
     fn records(&self) -> Records { Records::in_vault(&crate::moss_paths::MossPaths::new(self.root())) }

@@ -1060,6 +1060,7 @@ mod tests {
             ..Default::default()
         };
         moss_build::vault::deployment_state::save_domain_config(path, &published).unwrap();
+        moss_build::vault::deployment_state::record_site_id(path, "s1").unwrap();
         moss_build::seta::connect::record_domain(path, domain).unwrap();
         dir
     }

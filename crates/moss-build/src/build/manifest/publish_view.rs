@@ -356,6 +356,7 @@ mod tests {
         hold_back_for_tests(dir.path(), "g1", &["notes/draft/index.html", "wip/index.html"]).unwrap();
         let config = crate::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         crate::vault::deployment_state::save_domain_config(&folder, &config).unwrap();
+        crate::vault::deployment_state::record_site_id(&folder, "example").unwrap();
 
         let decomposed = "notes/cafe\u{301}.md";
         assert_eq!(published_article(dir.path(), decomposed).unwrap().map(|a| a.content).as_deref(), Some("As published."));

@@ -664,9 +664,9 @@ impl DeploymentState {
     ///
     /// The derived fields — `deploy_method`, `domain`, and the `dns_*` trio —
     /// are dropped here: config.toml owns the first two, the observation owns
-    /// the third (written via its own setter, never through this view).
+    /// the third (written via its own setter, never through this view). So is
+    /// `site_id`: `record_site_id` is its one writer.
     pub fn absorb(&mut self, flat: &DomainDeploymentConfig) {
-        self.site_id = flat.site_id.clone();
         self.onion_name = flat.onion_name.clone();
         self.prebuilt_output = flat.prebuilt_output.clone();
         let record = DeploymentRecord {

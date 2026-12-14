@@ -145,6 +145,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("tidal".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "tidal").unwrap();
 
         // Simulate what push_site() now does: save deployment with VPS A records
         record_publish(
@@ -199,6 +200,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("tidal".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "tidal").unwrap();
 
         // Step 2: push_site saves deployment with DnsTarget
         record_publish(
@@ -280,6 +282,7 @@ mod config_tests {
         let mut cfg = get_domain_config(&path).unwrap();
         cfg.site_id = Some("site-a".to_string());
         save_domain_config(&path, &cfg).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&path, "site-a").unwrap();
         record_publish(
             &path,
             "moss:site-a",
