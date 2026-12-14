@@ -59,11 +59,12 @@ fn every_listing_style_carries_the_folder() {
 #[test]
 fn a_folder_card_leads_to_its_own_listing_on_the_same_page() {
     let site = Site::new(&[
-        ("index.md", "---\ntitle: Gifts\nchildren: false\n---\n\n![[Gifts/|style:grid]]\n\n## Books\n\n![[Gifts/Books/|style:summary]]\n"),
+        ("index.md", "---\ntitle: Gifts\nchildren: false\n---\n\n![[Gifts/|style:grid]]\n\n## Books\n\n![[Gifts/Books/|style:summary]]\n\n## Tools\n\n![[Gifts/Tools/|style:summary]]\n"),
         ("Gifts/index.md", "---\ntitle: Gifts\n---\n"),
         ("Gifts/Books/index.md", "---\ntitle: Books\n---\n"),
         ("Gifts/Books/novel.md", "---\ntitle: A Novel\n---\n\nText.\n"),
         ("Gifts/Tickets/index.md", "---\ntitle: Tickets\n---\n"),
+        ("Gifts/Tools/index.md", "---\ntitle: Tools\n---\n"),
         ("Gifts/Tickets/show.md", "---\ntitle: A Show\n---\n\nText.\n"),
     ]);
     let home = site.html("index.html");
@@ -71,4 +72,5 @@ fn a_folder_card_leads_to_its_own_listing_on_the_same_page() {
     let hrefs = attr(&home, grid, "href");
     assert!(hrefs.iter().any(|h| h == "#books"), "the Books card leads to its heading: {hrefs:?}");
     assert!(hrefs.iter().any(|h| h.contains("gifts/tickets")), "a section listed nowhere on the page keeps its own address: {hrefs:?}");
+    assert!(hrefs.iter().any(|h| h.contains("gifts/tools")), "an empty section's heading is dropped, so its card keeps its own address: {hrefs:?}");
 }

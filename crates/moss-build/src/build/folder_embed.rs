@@ -339,7 +339,8 @@ pub(crate) fn generate_children(
             }
             props.marquee = rows.marquee;
             props.lang = rows.listing_tag.and_then(|tag| moss_core::page::card::RowLang::of(*doc, tag, lang));
-            if let Some(id) = rows.sections.and_then(|s| s.get(&doc.url_path)) {
+            // A folder with nothing to list loses its heading with its listing.
+            if let Some(id) = rows.sections.and_then(|s| s.get(&doc.url_path)).filter(|_| props.subfolder) {
                 props.url = Some(format!("#{id}"));
             }
             props

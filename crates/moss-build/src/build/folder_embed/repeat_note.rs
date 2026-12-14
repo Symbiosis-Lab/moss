@@ -72,7 +72,8 @@ impl ListingHost {
     }
 
     /// Reads [`Self::sections`] from the page's unexpanded body: a heading
-    /// over nothing but folder embeds is where each of those folders' cards leads.
+    /// over nothing but folder embeds is where each of those folders' cards
+    /// leads. A folder embedded under two headings leads to the first.
     pub(crate) fn with_sections(mut self, plan: Option<&BodyPlan>, from: &str, folders: &crate::build::folder_index::BuildFolderIndex) -> Self {
         for (id, marker) in plan.map(BodyPlan::section_embeds).unwrap_or_default() {
             for folder in super::embedded_folders(marker, from, folders) {

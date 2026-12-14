@@ -251,10 +251,10 @@ fn a_card_that_leads_off_the_site_names_the_host_in_its_kicker() {
     let mut d = doc("gifts/live-tickets/index.html", "Live tickets");
     d.raw_frontmatter.insert(
         "external_url".to_string(),
-        serde_json::Value::String("https://www.funfacts.de/tickets-kaufen".to_string()),
+        serde_json::Value::String("https://www.example.com/tickets".to_string()),
     );
     let docs = vec![d];
-    assert_eq!(props(&docs[0], &docs).kicker.as_deref(), Some("funfacts.de"));
+    assert_eq!(props(&docs[0], &docs).kicker.as_deref(), Some("example.com"));
 }
 
 #[test]
