@@ -41,6 +41,13 @@ HTMLElement.prototype.focus = function (options) { focus.call(this, { ...options
 const comments = demoComments(`${vault.root}/${vault.rootName}.md`, lang);
 const call = demoTransport(vault, comments);
 
+// The editor in the docs' window follows the app: its scroll goes to the window around it, which
+// moves the preview pane the way the app's preview bridge does.
+const bus = inPageBus();
+bus.on('scroll-sync:editor-to-preview', (sync) => {
+  if (window.parent !== window) window.parent.postMessage({ mossScrollSync: sync }, location.origin);
+});
+
 fillHost({
   engine: {
     call: async (cmd, args) => {
@@ -52,7 +59,7 @@ fillHost({
     },
     on: async () => () => {},
   },
-  bus: inPageBus(),
+  bus,
   comments: comments.moderation,
   sourceAssetBase: '/__moss/source',
   openExternal: async () => refuse('open_external', 'open-external'),

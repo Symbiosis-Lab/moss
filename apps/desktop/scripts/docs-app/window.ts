@@ -6,6 +6,7 @@
 import { answer, invoke } from '../../tests/render-gates/app/harness/tauri-stub/core';
 import './answers';
 import { noteRefusals } from './refusal';
+import { scrollToSourceLine, type ScrollRequest } from '../../../../crates/moss-build/src/js-src/bridge/scroll-interpolate';
 import {
   applyPreviewTiling,
   getDividerPosition,
@@ -98,6 +99,15 @@ for (const [selector, command] of IN_APP) {
     invoke(command).catch(() => {});
   });
 }
+
+// The editor's scroll moves the preview, one way, as in the app. The page renders in an inner pane
+// whose own scripts are off, so the window scrolls it from here.
+addEventListener('message', (event) => {
+  if (event.origin !== location.origin || event.source !== editorFrame.contentWindow) return;
+  const sync = (event.data as { mossScrollSync?: ScrollRequest & { line: number } } | null)?.mossScrollSync;
+  const pane = previewFrame.contentDocument?.querySelector('iframe')?.contentWindow;
+  if (sync && pane) scrollToSourceLine(pane, sync.line, sync);
+});
 
 // The page that shows this window loads both panes, so a replay can reload the editor alone.
 previewFrame.removeAttribute('src');

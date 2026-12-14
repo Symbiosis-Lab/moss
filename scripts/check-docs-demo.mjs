@@ -1227,6 +1227,49 @@ const WINDOW_TESTS = {
     });
   },
 
+  // The preview follows the editor's scroll, one way, as in the app: a line far down comes up in the
+  // pane, and the editor's end brings the pane to its own end.
+  async 'window-scroll-sync'(browser, engine) {
+    await withWindow(browser, engine, {}, async (page) => {
+      await page.locator('moss-window-demo').scrollIntoViewIfNeeded();
+      const last = 'Paragraph 60 of a long page.';
+      await typeAtEnd(page, '\n\n');
+      await page.keyboard.insertText(Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long page.`).join('\n\n'));
+      await waitWindow(page, ({ paneText, arg }) => paneText.includes(arg), last);
+      await previewQuiet(page);
+      const box = await editorFrame(page).locator('.cm-scroller').boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      const wheel = async (dy) => {
+        for (let i = 0; i < 10; i++) await page.mouse.wheel(0, dy / 10);
+        await page.waitForTimeout(1500); // the editor waits out the scroll, the pane scrolls smoothly
+      };
+      const seen = () => inWindow(page, ({ editor, pane }) => {
+        const scroller = editor.contentDocument.querySelector('.cm-scroller');
+        const top = scroller.getBoundingClientRect().top;
+        const line = [...editor.contentDocument.querySelectorAll('.cm-line')]
+          .find((l) => l.getBoundingClientRect().top >= top && l.textContent.trim())?.textContent;
+        const win = pane.contentWindow;
+        const el = line && [...pane.contentDocument.querySelectorAll('p')].find((p) => p.textContent.trim() === line);
+        return {
+          line,
+          at: el ? Math.round(el.getBoundingClientRect().top) : null,
+          height: win.innerHeight,
+          scrollY: Math.round(win.scrollY),
+          end: Math.round(pane.contentDocument.documentElement.scrollHeight - win.innerHeight),
+        };
+      });
+      await page.keyboard.press('ControlOrMeta+Home');
+      await page.waitForTimeout(500);
+      await wheel(2200); // past the scene's own lines, into the paragraphs
+      const mid = await seen();
+      assert(mid.line && mid.scrollY > 0 && mid.at !== null && mid.at >= -8 && mid.at <= mid.height * 0.6,
+        `[${engine}] scrolling the editor to a line far down: the pane did not bring it up ${JSON.stringify(mid)}`);
+      await wheel(40000);
+      const end = await seen();
+      assert(end.end > 0 && Math.abs(end.scrollY - end.end) <= 2, `[${engine}] scrolling the editor to its end: the pane is not at its own end ${JSON.stringify(end)}`);
+    });
+  },
+
   // A press the stub refuses says so beside the control, inside the window, until the next input.
   async 'window-refusal'(browser, engine) {
     await withWindow(browser, engine, {}, async (page) => {
