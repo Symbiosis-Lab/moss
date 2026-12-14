@@ -71,6 +71,7 @@ test('a visit ending cannot turn a committed write into a rejection or leave its
 
 test('no page rejects a write before a command is sent', async () => {
   const choices = new ChannelChoices({ page: () => null, paint: vi.fn() });
+  expect(choices.settled).toBe(false);
   vi.mocked(setPostChannel).mockClear();
   expect(await choices.toggle('matters', true)).toEqual({ kind: 'rejected' });
   expect(setPostChannel).not.toHaveBeenCalled();
@@ -85,4 +86,27 @@ test.each(['command', 'transport'])('a %s failure may follow a write and causes 
   expect(await choices.toggle('matters', true)).toEqual({ kind: 'unknown', page: { folder: '/a', source: 'one.md' } });
   await vi.waitFor(() => expect(paint).toHaveBeenLastCalledWith(answer(true).data));
   expect(write).toHaveBeenCalledOnce();
+});
+
+test('a missing article and a failed read both drop targets, only a real list restores readiness', async () => {
+  const { choices } = await setup();
+  vi.mocked(readPostChannels)
+    .mockResolvedValueOnce({ status: 'ok', data: null })
+    .mockResolvedValueOnce({ status: 'error', error: 'unreadable' })
+    .mockResolvedValueOnce({ status: 'ok', data: [] });
+  expect(await choices.refresh()).toBe('unresolved');
+  expect(choices.of('matters')).toBeUndefined();
+  expect(choices.settled).toBe(false);
+  expect(await choices.refresh()).toBe('failed');
+  expect(choices.settled).toBe(false);
+  expect(await choices.refresh()).toBe('ready');
+  expect(choices.settled).toBe(true);
+});
+
+test('a replaced read reports that a newer answer won', async () => {
+  const { choices } = await setup();
+  const older = choices.refresh();
+  const newer = choices.refresh();
+  expect(await newer).toBe('ready');
+  expect(await older).toBe('superseded');
 });

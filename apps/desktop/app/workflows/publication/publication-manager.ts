@@ -10,6 +10,7 @@
 import { invoke } from '../../platform/invoke';
 import { warn, error } from '@symbiosis-lab/moss-ui/ui/log';
 import { commands, type ChannelChoice, type PluginInfo, type ResumeDraft } from '../../bindings';
+import { showToast } from '@symbiosis-lab/moss-ui/ui/shared/ui/toast/toast-manager';
 import { t, channelName, refusalTooltip, onLocaleChange } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { askTrust, onTrustChange } from '../folder-trust/folder-trust';
 import {
@@ -641,9 +642,13 @@ export class PublicationManager {
    */
   togglePlatform(platform: string): void {
     if (this.isCopyChannel(platform) && !this.choices.settled) {
-      // The mark still on screen is the last page's: read this one's first.
       const page = this.pageGeneration;
-      void this.choices.refresh().then(() => { if (page === this.pageGeneration && this.choices.settled) this.togglePlatform(platform); });
+      void this.choices.refresh().then((result) => {
+        if (page !== this.pageGeneration) return;
+        // A simultaneous refresh can supply the answer for this visit.
+        if (result === 'failed') showToast({ what: t('channels.load_failed'), severity: 'Blocking' });
+        else if (this.choices.settled) this.togglePlatform(platform);
+      });
       return;
     }
     if (this.resending.delete(platform)) return this.turn(platform, false);

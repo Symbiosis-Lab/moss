@@ -36,7 +36,7 @@ export class ChannelChoices {
 
   /** Whether the answer held is the page on screen's, not the one before it. */
   get settled(): boolean {
-    return samePage(this.readFrom, this.deps.page());
+    return !!this.readFrom && samePage(this.readFrom, this.deps.page());
   }
 
   get writing(): boolean {
@@ -76,18 +76,19 @@ export class ChannelChoices {
   }
 
   /** Read the page's channels and paint them; a slower read is dropped. */
-  async refresh(): Promise<void> {
+  async refresh(): Promise<'ready' | 'unresolved' | 'failed' | 'superseded'> {
     // A read cannot supersede a write with the file from before it.
     const before = this.seq;
     if (this.saving) await this.saving;
-    if (before !== this.seq) return;
+    if (before !== this.seq) return 'superseded';
     const seq = ++this.seq;
     const page = this.deps.page();
-    if (!page) return this.paint(null, []);
-    const res = await readPostChannels(page.folder, page.source).catch(() => null);
-    if (seq !== this.seq || !samePage(page, this.deps.page())) return;
-    if (res?.status === 'ok' && res.data) this.paint(page, res.data);
-    else this.paint(null, []);
+    const res = page && await readPostChannels(page.folder, page.source).catch(() => null);
+    if (seq !== this.seq || !samePage(page, this.deps.page())) return 'superseded';
+    const rows = res?.status === 'ok' ? res.data : null;
+    this.paint(rows ? page : null, rows ?? []);
+    if (rows) return 'ready';
+    return !page || res?.status === 'ok' ? 'unresolved' : 'failed';
   }
 
   private paint(page: ChoicePage | null, choices: ChannelChoice[]): void {
