@@ -30,7 +30,7 @@ use super::probe::{self, DomainProbe};
 use super::provider::{self, DnsProvider};
 use crate::state::AppState;
 use moss_build::config::deployment::DnsRecord;
-use moss_build::seta::connect::{connect_domain, normalize_domain, record_domain, required_records};
+use moss_build::seta::connect::{clean_domain, connect_domain, record_domain, required_records};
 use serde::Serialize;
 use specta::Type;
 use std::path::Path;
@@ -210,7 +210,7 @@ async fn connect_folder(client: &MossSetaClient, folder: &Path, domain: &str) ->
     let path = folder.to_string_lossy();
     let deploy_method = get_domain_config(&path)?.deploy_method;
     if deploy_method.is_some_and(|m| m != "moss") {
-        record_domain(&path, &normalize_domain(domain)?)?;
+        record_domain(&path, &clean_domain(domain)?)?;
         return Ok(LinkedDomain { acceleration_failed: false });
     }
     let connected = connect_domain(client, folder, domain).await.map_err(|e| e.to_string())?;

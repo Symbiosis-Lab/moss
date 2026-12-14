@@ -41,6 +41,7 @@ All notable changes to moss will be documented here.
 - On a Mac, a publish pressed while moss is still making pictures it began with its window hidden no longer waits for them at the lowest priority the system has. On a busy Mac that could take many minutes. Pictures are now made at the same pace whether the window is hidden or shown, on a quarter of the cores until you publish.
 - A site published to GitHub Pages or IPFS at a name inside a domain, such as `blog.example.com`, lists the records for that name. The app listed GitHub's records for the whole domain, and adding those would have pointed `example.com` itself at GitHub; it also never counted the name as connected.
 - Publishing to another host tells that host about a domain you own. moss asked its own server to write the domain's records first; the server knows only domains bought through moss, so the domain step failed there and the host's plugin was never called. The domain counts as connected once its DNS has been read.
+- The Domain box takes a name inside a domain, such as `blog.example.com`, for a site another host publishes, and offers to connect it. On moss hosting it says to type a whole domain, instead of a failed search.
 
 ## [0.15.34] - 2026-12-13
 

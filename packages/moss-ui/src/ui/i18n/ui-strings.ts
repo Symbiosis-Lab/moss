@@ -2086,6 +2086,7 @@ const EN = {
   'deployment.domain.hint_leading_hyphen': "Leading hyphen not allowed",
   'deployment.domain.hint_trailing_hyphen': "Trailing hyphen not allowed",
   'deployment.domain.hint_too_long': "Too long — domains have a 63-character limit per label",
+  'deployment.domain.hint_whole_domain': "Type a whole domain, such as example.com",
   'deployment.domain.hint_invalid_chars': "Only letters, digits, and hyphens allowed",
   // [site-id]
   'publish.check_failed': "Check failed",
@@ -4049,6 +4050,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': 'Bindestrich am Anfang ist nicht erlaubt',
     'deployment.domain.hint_trailing_hyphen': 'Bindestrich am Ende ist nicht erlaubt',
     'deployment.domain.hint_too_long': 'Zu lang — Domain-Abschnitte dürfen höchstens 63 Zeichen haben',
+    'deployment.domain.hint_whole_domain': 'Gib eine ganze Domain ein, etwa example.com',
     'deployment.domain.hint_invalid_chars': 'Nur Buchstaben, Ziffern und Bindestriche sind erlaubt',
     'publish.check_failed': 'Prüfung fehlgeschlagen',
     'problem.image_ambiguous': 'Mehrere Dateien heißen {name}. moss verwendet {winner}.',
@@ -6023,6 +6025,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': "不允许以连字符开头",
     'deployment.domain.hint_trailing_hyphen': "不允许以连字符结尾",
     'deployment.domain.hint_too_long': "太长 — 域名每段标签最多 63 个字符",
+    'deployment.domain.hint_whole_domain': "请输入完整域名，例如 example.com",
     'deployment.domain.hint_invalid_chars': "只允许字母、数字和连字符",
     // [site-id]
     'publish.check_failed': "检查失败",
@@ -8008,6 +8011,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': "不允許以連字號開頭",
     'deployment.domain.hint_trailing_hyphen': "不允許以連字號結尾",
     'deployment.domain.hint_too_long': "太長 — 網域每段標籤最多 63 個字元",
+    'deployment.domain.hint_whole_domain': "請輸入完整網域，例如 example.com",
     'deployment.domain.hint_invalid_chars': "只允許字母、數字與連字號",
     // [site-id]
     'publish.check_failed': "檢查失敗",

@@ -155,11 +155,9 @@ async fn start_edge(client: &MossSetaClient, apex: &str, folder: &str) -> Result
     Ok(cdn)
 }
 
-/// Reduce what a person types (`www.Example.com.`, `https://example.com/`) to
-/// the registered domain the hosting service keys its rows by. Only a name of
-/// exactly two labels qualifies: telling `example.co.uk` from `blog.example.com`
-/// takes a public-suffix list, which this does not carry.
-pub fn normalize_domain(input: &str) -> Result<String, String> {
+/// Reduce what a person types (`https://Blog.Example.com/`, `www.example.com.`)
+/// to the name a host serves: a leading `www.` goes while two labels remain.
+pub fn clean_domain(input: &str) -> Result<String, String> {
     let mut d = input.trim().to_ascii_lowercase();
     for scheme in ["https://", "http://"] {
         if let Some(rest) = d.strip_prefix(scheme) {
@@ -167,16 +165,26 @@ pub fn normalize_domain(input: &str) -> Result<String, String> {
         }
     }
     let d = d.trim_end_matches('.');
-    let d = d.strip_prefix("www.").unwrap_or(d);
+    let d = d.strip_prefix("www.").filter(|rest| rest.contains('.')).unwrap_or(d);
     let label_ok = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
     let labels: Vec<&str> = d.split('.').collect();
-    if labels.len() != 2 || !labels.iter().all(|l| label_ok(l)) {
-        return Err(format!(
-            "{}: only a registered domain such as example.com is supported, not a subdomain or any other name",
-            input
-        ));
+    if labels.len() < 2 || !labels.iter().all(|l| label_ok(l)) {
+        return Err(format!("{}: not a domain name such as example.com", input));
     }
     Ok(d.to_string())
+}
+
+/// The registered domain moss's server keys its rows by. Only a name of
+/// exactly two labels qualifies: telling `example.co.uk` from `blog.example.com`
+/// takes a public-suffix list, which this does not carry.
+pub fn normalize_domain(input: &str) -> Result<String, String> {
+    match clean_domain(input) {
+        Ok(d) if d.split('.').count() == 2 => Ok(d),
+        _ => Err(format!(
+            "{}: only a registered domain such as example.com is supported, not a subdomain or any other name",
+            input
+        )),
+    }
 }
 
 /// What the owner must have in their zone: the apex address (the apex

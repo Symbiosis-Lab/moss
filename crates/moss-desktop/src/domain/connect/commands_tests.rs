@@ -180,6 +180,17 @@ async fn a_folder_another_host_publishes_asks_moss_server_for_nothing() {
     assert_eq!(address(&dir).as_deref(), Some(HOST));
 }
 
+/// Another host serves any name it is told; only moss's server needs a registered domain.
+#[tokio::test]
+async fn a_folder_github_publishes_takes_a_subdomain() {
+    let mut server = seta_with("external", PENDING).await;
+    let link = server.mock("POST", mockito::Matcher::Any).expect(0).create_async().await;
+    let dir = folder_on("github", None);
+    connect_folder(&signed_in(&server)().unwrap(), dir.path(), "Blog.Example.com.").await.unwrap();
+    link.assert_async().await;
+    assert_eq!(address(&dir).as_deref(), Some("blog.example.com"));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn only_a_domain_the_server_linked_is_called_linked_when_the_folder_cannot_be_written() {
