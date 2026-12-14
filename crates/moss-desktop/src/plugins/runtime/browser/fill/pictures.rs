@@ -31,6 +31,7 @@ pub async fn drop_left<S, D, C>(
     drag: impl Fn(FileDrag) -> D,
     click: impl Fn(String, u64) -> C,
     note: impl Fn(usize, &'static str),
+    note_step: impl Fn(usize, &'static str, bool, u64),
 ) -> Value
 where
     S: Future<Output = Result<Value, String>>,
@@ -42,20 +43,16 @@ where
     // WebKit reads a dropped file only when the page asks, so every file stays until the last has settled.
     let folder = tempfile::tempdir();
     let (mut placed, mut missing) = (0, Vec::new());
-    // An editor that let one drop go by without a picture will do so for the rest.
-    let mut refused = false;
     for spot in &left {
         let number = spot["picture"].as_u64().unwrap_or(0) as usize;
         let dropped = match (&fill.editor.picture, picture(fill, number)) {
             (_, None) => "no-file",
-            (Some(control), Some(picture)) => through_own(fill, spot, control, picture, &step, &click).await,
+            (Some(control), Some(picture)) => through_own(fill, spot, control, picture, &step, &click, &|step, found, ms| note_step(number, step, found, ms)).await,
             (None, Some(picture)) => match folder.as_ref().ok().and_then(|dir| write(dir.path(), number, picture)) {
-                _ if refused => "skipped",
                 Some(file) => drop_one(fill, spot, file, &step, &drag).await,
                 None => "no-file",
             },
         };
-        refused |= dropped == "not-taken";
         if [DROPPED, PLACED].contains(&dropped) { placed += 1 } else { missing.push(spot["url"].clone()) }
         note(number, dropped);
     }
@@ -97,6 +94,7 @@ async fn through_own<S, C>(
     picture: &EditorFillPicture,
     step: &impl Fn(Value, u64) -> S,
     click: &impl Fn(String, u64) -> C,
+    note: &impl Fn(&'static str, bool, u64),
 ) -> &'static str
 where
     S: Future<Output = Result<Value, String>>,
@@ -107,7 +105,12 @@ where
     if at.get("x").is_none() {
         return "no-place";
     }
-    match through_control(control, picture, step, click, &|_, _| ()).await {
+    let since = std::sync::Mutex::new(std::time::Instant::now());
+    let timed = |name, found| {
+        let before = std::mem::replace(&mut *since.lock().unwrap(), std::time::Instant::now());
+        note(name, found, before.elapsed().as_millis() as u64);
+    };
+    match through_control(control, picture, step, click, &timed).await {
         Ok(Ok(())) => PLACED,
         Ok(Err("open")) => "no-open",
         Ok(Err("file")) => "no-file",
@@ -172,6 +175,7 @@ mod tests {
             },
             |_, _| async { Ok(true) },
             |_, _| (),
+            |_, _, _, _| (),
         )
         .await;
         (said.into_inner(), out)
@@ -191,9 +195,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn once_one_drop_is_not_taken_the_rest_are_not_dropped_and_wait_for_nothing() {
+    async fn a_drop_that_is_not_taken_does_not_stop_the_next_picture() {
         let (said, out) = run(fill(&[("a.png", "YQ=="), ("b.png", "Yg==")]), left(&[(1, "a"), (2, "b")]), at(), Ok(json!({ "placed": false }))).await;
-        assert_eq!(said, ["spot", "a.png=a", "drop", "took", "end", "unmark"]);
+        assert_eq!(said, ["spot", "a.png=a", "drop", "took", "end", "spot", "b.png=b", "drop", "took", "end", "unmark"]);
         assert_eq!(out["missing"], json!(["gone.png", "a", "b"]));
     }
 
@@ -233,6 +237,7 @@ mod tests {
                 async move { Ok(found) }
             },
             |_, _| (),
+            |_, _, _, _| (),
         )
         .await;
         (said.into_inner(), out)
@@ -243,6 +248,33 @@ mod tests {
         let (said, out) = run_own(true).await;
         assert_eq!(said, ["spot", "count", "click #add", "file", "click #ok", "wait", "unmark"]);
         assert_eq!(out, json!({ "result": "filled", "placed": 2, "missing": ["gone.png"] }));
+    }
+
+    #[tokio::test]
+    async fn a_picture_through_the_control_tells_each_step_it_ran() {
+        let mut fill = fill(&[("a.png", "YQ==")]);
+        fill.editor.picture = Some(serde_json::from_value(json!({ "open": "#add", "field": "#file", "confirm": "#ok", "done": "img.up" })).unwrap());
+        let heard = RefCell::new(Vec::new());
+        drop_left(
+            &fill,
+            left(&[(1, "a")]),
+            |job, _| {
+                let answer = match job["step"].as_str() {
+                    Some("spot") => at(),
+                    Some("count") => Ok(json!({ "count": 0 })),
+                    Some("file") => Ok(json!({ "placed": true })),
+                    Some("wait") => Ok(json!({ "found": true })),
+                    _ => Ok(json!({})),
+                };
+                async move { answer }
+            },
+            |_| -> std::future::Ready<()> { panic!("never dropped") },
+            |_, _| async { Ok(true) },
+            |_, _| (),
+            |number, step, found, _| heard.borrow_mut().push((number, step, found)),
+        )
+        .await;
+        assert_eq!(heard.into_inner(), [(1, "open", true), (1, "file", true), (1, "confirm", true), (1, "done", true)]);
     }
 
     #[tokio::test]

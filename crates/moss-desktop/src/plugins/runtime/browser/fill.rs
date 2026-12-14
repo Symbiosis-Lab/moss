@@ -395,7 +395,7 @@ async fn fill_steps(app: &tauri::AppHandle, fill: &EditorFill, timeout: Duration
     let answer = run_steps(LOAD_SETTLE, cover, || clear_cover(app, fill), || run_fill(app, fill, timeout), || park::note(Line::CoverCutOff)).await?;
     // Outside the steps that start again: a second text would go in over the pictures.
     let click = |target: String, ms| async move { click(app, fill, &target, ms).await };
-    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), click, |number, result| park::note(Line::Picture { number, result })).await)
+    Ok(pictures::drop_left(fill, answer, |job, ms| fill_step(app, fill, job, ms), |drag| drag_file(app, drag), click, |number, result| park::note(Line::Picture { number, result }), |number, step, found, ms| park::note(Line::PictureStep { number, step, found, ms })).await)
 }
 
 async fn drag_file(app: &tauri::AppHandle, drag: crate::platform::FileDrag) {

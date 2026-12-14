@@ -160,6 +160,7 @@ mod mac {
             },
             |_, _| std::future::ready(Ok(false)),
             |number, result| println!("{takes}: {number} {result}"),
+            |_, _, _, _| (),
         ));
         // The fill may end before an editor swaps a picture's own address in: that is the editor's, so wait it out.
         let script = NSString::from_str("document.title = ed.innerHTML.replace(/<br>/g, '').replace(/<p><.p>/g, '').replace(/ style=\"[^\"]*\"/g, '')");

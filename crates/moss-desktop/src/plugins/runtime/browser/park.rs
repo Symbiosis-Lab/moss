@@ -28,6 +28,8 @@ pub(super) enum Line {
     FillEnd { result: &'static str, placed: u64, missing: usize, at: &'static str, why: &'static str },
     /// One the editor ignored as a paste, so the host dropped it.
     Picture { number: usize, result: &'static str },
+    /// One step of a picture through the editor's own control, and the ms it took.
+    PictureStep { number: usize, step: &'static str, found: bool, ms: u64 },
     /// How one picture's paste ended in the editor.
     Paste { number: usize, result: &'static str },
     /// How the waiting draft stands, as its load said.
@@ -57,6 +59,7 @@ impl std::fmt::Display for Line {
             Self::FillEnd { result, placed, missing, at, why: "" } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at}"),
             Self::FillEnd { result, placed, missing, at, why } => write!(f, "fill-end result={result} placed={placed} missing={missing} at={at} why={why}"),
             Self::Picture { number, result } => write!(f, "picture number={number} result={result}"),
+            Self::PictureStep { number, step, found, ms } => write!(f, "picture number={number} step={step} found={} ms={ms}", yes_no(*found)),
             Self::Paste { number, result } => write!(f, "picture number={number} paste={result}"),
             Self::Load(standing) => write!(f, "load {standing}"),
             Self::Cover { step, found } => write!(f, "cover step={step} found={}", yes_no(*found)),
