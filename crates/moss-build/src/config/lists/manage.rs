@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use moss_core::frontmatter::FieldEdit;
 use moss_core::frontmatter::members::ListName;
+use moss_core::frontmatter::source_policy::SourcePolicy;
 use serde_yaml::Value;
+use crate::infra::app_advisory::fmt;
 use super::{Entry, Lists, Refused, DIR};
 
 /// A list a page can use.
@@ -66,38 +68,42 @@ pub fn create_list(root: &Path, name: &str) -> Result<(), String> {
     let name: String = name.nfc().collect();
     let key = key_of(&name)?;
     if Lists::load(root).entries().iter().any(|entry| entry.key == Some(key)) {
-        return Err(format!("A list named {name} already exists."));
+        return Err(fmt("list_exists", &[("name", &name)]));
     }
-    let dir = root.join(DIR);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {DIR}: {e}"))?;
+    let (dir, file) = (root.join(DIR), format!("{name}.csv"));
+    let failed = |e: std::io::Error| fmt("list_file_unchanged", &[("file", &file), ("error", &e.to_string())]);
+    std::fs::create_dir_all(&dir).map_err(failed)?;
     // allow:raw_write a new list the person owns in the vault, never regenerated output
-    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("{name}.csv")));
-    std::io::Write::write_all(&mut made.map_err(|e| format!("Cannot create {DIR}/{name}.csv: {e}"))?, b"email\n").map_err(|e| e.to_string())
+    let made = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(&file));
+    std::io::Write::write_all(&mut made.map_err(failed)?, b"email\n").map_err(failed)
 }
 
 /// Renames a list's file and the `access:` of every page and folder rule that
 /// names it. A name with the same key (another case) renames the file only,
-/// since every page naming the old spelling still finds it.
+/// since every page naming the old spelling still finds it. The file moves
+/// first, since a failure there touches nothing; a page that cannot be
+/// written puts back the pages before it and the file's name.
 pub fn rename_list(root: &Path, old: &str, new: &str) -> Result<(), String> {
     use unicode_normalization::UnicodeNormalization;
+    use crate::infra::atomic_write::write_atomic;
     let new: String = new.nfc().collect();
     let (old_key, new_key) = (key_of(old)?, key_of(&new)?);
     let lists = Lists::load(root);
     let from = only(&lists, old_key, old)?.file.clone();
     if old_key != new_key && lists.entries().iter().any(|entry| entry.key == Some(new_key)) {
-        return Err(format!("A list named {new} already exists."));
+        return Err(fmt("list_exists", &[("name", &new)]));
     }
     let rewrites = if old_key == new_key { Vec::new() } else { declaring(root, old_key, &new)? };
-    let folder = root.join(DIR);
-    let written: Vec<(PathBuf, String)> = rewrites.iter().filter_map(|(path, _)| std::fs::read_to_string(path).ok().map(|text| (path.clone(), text))).collect();
-    for (path, text) in &rewrites {
-        crate::infra::atomic_write::write_atomic(path, text)?;
-    }
-    if let Err(e) = std::fs::rename(folder.join(&from), folder.join(format!("{new}.csv"))) {
-        for (path, text) in written {
-            let _ = crate::infra::atomic_write::write_atomic(&path, text);
+    let (folder, to) = (root.join(DIR), format!("{new}.csv"));
+    std::fs::rename(folder.join(&from), folder.join(&to)).map_err(|e| fmt("list_file_unchanged", &[("file", &from), ("error", &e.to_string())]))?;
+    for (done, page) in rewrites.iter().enumerate() {
+        if let Err(e) = write_atomic(&page.path, &page.now) {
+            for page in &rewrites[..done] {
+                let _ = write_atomic(&page.path, &page.was);
+            }
+            let _ = std::fs::rename(folder.join(&to), folder.join(&from));
+            return Err(fmt("list_page_unchanged", &[("file", &page.source), ("error", &e)]));
         }
-        return Err(format!("Cannot rename {DIR}/{from}: {e}"));
     }
     Ok(())
 }
@@ -117,34 +123,65 @@ pub fn delete_list(root: &Path, name: &str) -> Result<Deleted, String> {
     if !pages.is_empty() {
         return Ok(Deleted { deleted: false, pages });
     }
-    std::fs::remove_file(root.join(DIR).join(&file)).map_err(|e| format!("Cannot delete {DIR}/{file}: {e}"))?;
+    std::fs::remove_file(root.join(DIR).join(&file)).map_err(|e| fmt("list_file_unchanged", &[("file", &file), ("error", &e.to_string())]))?;
     Ok(Deleted { deleted: true, pages })
 }
 
 fn key_of(name: &str) -> Result<ListName, String> {
-    ListName::parse(name).ok_or_else(|| crate::infra::app_advisory::fmt("list_name_unusable", &[("file", name)]))
+    ListName::parse(name).ok_or_else(|| fmt("list_name_unusable", &[("file", name)]))
 }
 
 fn only<'a>(lists: &'a Lists, key: ListName, name: &str) -> Result<&'a Entry, String> {
     let mut found = lists.entries().iter().filter(|entry| entry.key == Some(key));
     match (found.next(), found.next()) {
         (Some(entry), None) => Ok(entry),
-        (Some(_), Some(_)) => Err(format!("More than one file is named {name}, once capitals are folded.")),
-        _ => Err(format!("There is no list named {name}.")),
+        (Some(one), Some(other)) => Err(fmt("list_name_twin", &[("file", &one.file), ("other", &other.file)])),
+        _ => Err(fmt("list_missing", &[("name", name)])),
     }
+}
+
+/// A page as a build reads it: `raw` is the file, `read` the text its rule
+/// comes from, which in a plain folder holds neither `access` nor `cascade`.
+struct Page {
+    source: String,
+    path: PathBuf,
+    raw: String,
+    read: String,
+}
+
+/// Every page that can be read, and the folder rules over them. A page that
+/// cannot be read is left out, since its rule is unknown.
+fn pages(root: &Path) -> (Vec<Page>, SourcePolicy) {
+    use crate::build::scan::members::{load, plain_folders, site_pages};
+    let plain = plain_folders(root);
+    let files = site_pages(root, &plain);
+    let policy = load(&files, &crate::vault::paths::VaultRoot::resolve(root), &crate::build::icloud::is_evicted);
+    let reader = SourcePolicy::default().with_plain(plain, []);
+    let pages = files.into_iter().filter_map(|file| {
+        let path = crate::build::scan::path_collision::on_disk(root, &file.path);
+        // allow:raw_read frontmatter only, for the list a page names
+        let raw = std::fs::read_to_string(&path).ok()?;
+        let read = reader.plain_source(&file.path, &raw).into_owned();
+        Some(Page { source: file.path, path, raw, read })
+    }).collect();
+    (pages, policy)
+}
+
+struct Rewrite {
+    source: String,
+    path: PathBuf,
+    was: String,
+    now: String,
 }
 
 /// The pages and folder rules whose own `access:` names `key`, each with its
 /// text rewritten to name `new`; or why one cannot be rewritten.
-fn declaring(root: &Path, key: ListName, new: &str) -> Result<Vec<(PathBuf, String)>, String> {
+fn declaring(root: &Path, key: ListName, new: &str) -> Result<Vec<Rewrite>, String> {
     let names = |value: Option<&Value>| value.and_then(Value::as_str).is_some_and(|text| ListName::parse(text.trim()) == Some(key));
+    let value = || Value::String(new.to_string());
     let mut out = Vec::new();
-    for file in crate::build::scan::members::site_pages(root, &crate::build::scan::members::plain_folders(root)) {
-        let path = crate::build::scan::path_collision::on_disk(root, &file.path);
-        // allow:raw_read frontmatter of a page whose access names a list being renamed
-        let Ok(text) = std::fs::read_to_string(&path) else { continue };
-        let fields = moss_core::frontmatter::parse(&text).frontmatter;
-        let value = || Value::String(new.to_string());
+    for page in pages(root).0 {
+        let fields = moss_core::frontmatter::parse(&page.read).frontmatter;
         let mut edits = Vec::new();
         if names(fields.get("access")) {
             edits.push(FieldEdit::Set { key: "access".into(), value: value() });
@@ -153,32 +190,21 @@ fn declaring(root: &Path, key: ListName, new: &str) -> Result<Vec<(PathBuf, Stri
             edits.push(FieldEdit::SetChild { parent: "cascade".into(), key: "access".into(), value: Some(value()) });
         }
         if edits.is_empty() { continue; }
-        let rewritten = moss_core::frontmatter::edit_fields(&text, &edits).map_err(|e| format!("Cannot update the access of {}: {e}", file.path))?;
-        out.push((path, rewritten));
+        let now = moss_core::frontmatter::edit_fields(&page.raw, &edits).map_err(|e| fmt("list_page_unchanged", &[("file", &page.source), ("error", &e.to_string())]))?;
+        out.push(Rewrite { source: page.source, path: page.path, was: page.raw, now });
     }
     Ok(out)
 }
 
 /// The pages each list gates, by key and source path, under the rule a build
-/// applies: a page's own `access:`, else the folder or site rule that covers
-/// it. A page that cannot be read is left out, since its rule is unknown.
+/// applies: a page's own `access:`, else the folder or site rule that covers it.
 pub fn used_by(root: &Path) -> BTreeMap<String, Vec<String>> {
-    use crate::build::scan::members::{load, plain_folders, site_pages};
     use moss_core::frontmatter::members::{declared_access, Access};
-    use moss_core::frontmatter::source_policy::SourcePolicy;
-    let plain = plain_folders(root);
-    let files = site_pages(root, &plain);
-    let vault = crate::vault::paths::VaultRoot::resolve(root);
-    let policy = load(&files, &vault, &crate::build::icloud::is_evicted);
-    let reader = SourcePolicy::default().with_plain(plain, []);
+    let (pages, policy) = pages(root);
     let mut by_list: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for file in &files {
-        let path = crate::build::scan::path_collision::on_disk(root, &file.path);
-        // allow:raw_read frontmatter only, to name the pages a list gates
-        let Ok(content) = std::fs::read_to_string(path) else { continue };
-        let content = reader.plain_source(&file.path, &content);
-        if let Access::List(name) = SourcePolicy::effective(declared_access(&content), || policy.inherited_declarations(&file.path)) {
-            by_list.entry(name.as_str().to_string()).or_default().push(file.path.clone());
+    for page in pages {
+        if let Access::List(name) = SourcePolicy::effective(declared_access(&page.read), || policy.inherited_declarations(&page.source)) {
+            by_list.entry(name.as_str().to_string()).or_default().push(page.source);
         }
     }
     by_list.values_mut().for_each(|pages| pages.sort());

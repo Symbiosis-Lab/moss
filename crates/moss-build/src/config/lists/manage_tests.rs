@@ -20,7 +20,7 @@ fn a_new_list_holds_the_header_alone_and_a_taken_key_is_refused() {
     create_list(root.path(), "申请人").unwrap();
     assert_eq!(std::fs::read(root.path().join(".moss/lists/申请人.csv")).unwrap(), b"email\n");
     let err = create_list(root.path(), "Applicants").and_then(|_| create_list(root.path(), "applicants")).unwrap_err();
-    assert!(err.contains("already exists"), "{err}");
+    assert_eq!(err, fmt("list_exists", &[("name", "applicants")]));
     assert!(create_list(root.path(), "a/b").is_err());
     assert!(create_list(root.path(), "con").is_err());
     assert!(root.path().join(".moss/lists/Applicants.csv").exists());
@@ -70,9 +70,9 @@ fn a_rename_that_cannot_be_completed_changes_nothing() {
         (".moss/lists/b.csv", "email\n"),
         ("p.md", "---\naccess: a\n---\nP"),
     ]);
-    assert!(rename_list(root.path(), "a", "B").unwrap_err().contains("already exists"));
+    assert_eq!(rename_list(root.path(), "a", "B").unwrap_err(), fmt("list_exists", &[("name", "B")]));
     assert!(rename_list(root.path(), "a", "x:y").is_err());
-    assert!(rename_list(root.path(), "ghost", "c").is_err());
+    assert_eq!(rename_list(root.path(), "ghost", "c").unwrap_err(), fmt("list_missing", &[("name", "ghost")]));
     assert_eq!(text(&root, "p.md"), "---\naccess: a\n---\nP");
     assert!(root.path().join(".moss/lists/a.csv").exists());
 }
@@ -100,5 +100,39 @@ fn a_list_pages_are_for_is_not_deleted_and_the_refusal_names_them() {
     assert!(root.path().join(".moss/lists/Friends.csv").exists());
     assert!(delete_list(root.path(), "SPARE").unwrap().deleted);
     assert!(!root.path().join(".moss/lists/spare.csv").exists());
-    assert!(delete_list(root.path(), "spare").is_err());
+    assert_eq!(delete_list(root.path(), "spare").unwrap_err(), fmt("list_missing", &[("name", "spare")]));
+}
+
+#[test]
+fn a_rename_leaves_a_plain_folder_page_as_it_is() {
+    let kept = "---\naccess: friends\n---\nKept plain";
+    let root = site(&[
+        (".moss/config.toml", "schema_version = 7\n[build]\nplain = [\"letters\"]\n"),
+        (".moss/lists/Friends.csv", "email\n"),
+        ("letters/note.md", kept),
+        ("a.md", "---\naccess: friends\n---\nA"),
+    ]);
+    rename_list(root.path(), "Friends", "Pals").unwrap();
+    assert_eq!(text(&root, "letters/note.md"), kept);
+    assert_eq!(text(&root, "a.md"), "---\naccess: Pals\n---\nA");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_page_that_cannot_be_written_puts_the_folder_back_as_it_was() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = site(&[
+        (".moss/lists/Friends.csv", "email\na@example.org\n"),
+        ("a.md", "---\naccess: friends\n---\nA"),
+        ("z/b.md", "---\naccess: friends\n---\nB"),
+    ]);
+    let locked = root.path().join("z");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let err = rename_list(root.path(), "Friends", "Pals");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(err.unwrap_err().contains("z/b.md"));
+    assert_eq!(text(&root, "a.md"), "---\naccess: friends\n---\nA");
+    assert_eq!(text(&root, "z/b.md"), "---\naccess: friends\n---\nB");
+    assert_eq!(text(&root, ".moss/lists/Friends.csv"), "email\na@example.org\n");
+    assert!(!root.path().join(".moss/lists/Pals.csv").exists());
 }
