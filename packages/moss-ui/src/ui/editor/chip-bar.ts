@@ -577,6 +577,11 @@ export class ChipBar {
     chip.classList.add('moss-revealed');
   }
 
+  /** Put the keyboard on a field's chip. */
+  focusField(fieldName: string): void {
+    this.container?.querySelector<HTMLElement>(`.chip[data-key="${CSS.escape(fieldName)}"]`)?.focus();
+  }
+
   /**
    * The double-click strength of {@link revealField}: a DOUBLE click in the
    * preview commits to the edit, so open the chip's editor exactly as clicking the chip

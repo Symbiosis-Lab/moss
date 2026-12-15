@@ -31,7 +31,7 @@ import { toNameList } from "../utils/name-list";
 import { FrontmatterStore } from './frontmatter-store';
 import { CmEditor } from './cm-editor';
 import { DocumentHistory, deepEqual, type HistorySnapshot } from './document-history';
-import { isClean, mergeExternal, outsideWins, type DocumentText } from './external-merge';
+import { baseFrom, isClean, mergeExternal, outsideWins, type DocumentBase } from './external-merge';
 import { createKeptOutsideEdit } from './session/kept-outside-edit';
 import { DocStateCluster } from './doc-state-cluster';
 import { installEditorFocusProbe } from "../lib/diag-editor";
@@ -41,7 +41,8 @@ import { CmFindController } from './cm-find';
 import { isMarkdownFile, detectFileCategory } from './file-types';
 import { csvOpenFailure } from '../csv/csv-view';
 import { attachListOf } from '../csv/lists/attach';
-import { listPath } from '../csv/lists/list-path';
+import type { AccessLists } from '../csv/lists/access-editor';
+import { openListPane, type ListPane } from '../csv/lists/list-pane';
 import { showFileViewer, destroyFileViewer, fileViewerIsOpen } from './file-viewer';
 import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
@@ -158,8 +159,8 @@ document.addEventListener('keydown', (e) => {
 
   // ── Find ──────────────────────────────────────────────────────────────
   if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
-    const view = cmEditor?.getView();
-    const editorCm = document.getElementById('moss-editor-cm');
+    const view = listPane?.view() ?? cmEditor?.getView();
+    const editorCm = listPane?.el ?? document.getElementById('moss-editor-cm');
     if (view && editorCm) {
       e.preventDefault();
       findController.open(view, editorCm);
@@ -325,6 +326,8 @@ const versionsMode = createVersionsMode({
 let frontmatterStore: FrontmatterStore | null = null;
 let chipBar: ChipBar | null = null;
 let cmEditor: CmEditor | null = null;
+/** The list open over the page, if one is. */
+let listPane: ListPane | null = null;
 /**
  * One undo stack for the whole document — body text and frontmatter chips in
  * the order the edits happened. It stores markers and delegates the body half
@@ -446,6 +449,7 @@ function runHistory(direction: 'undo' | 'redo'): boolean {
  * caller does with execCommand.
  */
 function routeHistory(direction: 'undo' | 'redo'): boolean {
+  if (listPane) return listPane.history(direction);
   // ⌘Z from the Edit menu reaches here without a keydown in the page, and the
   // caret it moves is the user's work all the same.
   leadFromEditor();
@@ -585,24 +589,7 @@ function unsavedAwareSaveState(): SaveState {
 // The document's base: the disk text the buffer was last reconciled with, and
 // its content hash. Every save names it and the backend refuses a file that no
 // longer has it; disk observations compare by hash, never mtime.
-/** The disk text the buffer was last reconciled with. `keep`: it holds another
- *  writer's lines the person's text won over, which the save writing over them
- *  keeps in history first; riding with the base, a parked document keeps it.
- *  `order`: every frontmatter key seen since the page was opened, in the file's
- *  order, so the engine can put a cleared field back where it was. */
-interface DocumentBase extends DocumentText { hash: string; keep?: true; order: string[] }
 let documentBase: DocumentBase | null = null;
-
-function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
-  const fm = parsed.frontmatter;
-  return {
-    hash: parsed.hash,
-    order: parsed.order ?? [],
-    // CM6 holds LF, so the base body is compared in that form.
-    body: parsed.body.replace(/\r\n?/g, '\n'),
-    frontmatter: fm && typeof fm === 'object' && !Array.isArray(fm) ? fm as Record<string, unknown> : {},
-  };
-}
 
 // ── Heading element + rename round-trip coordination ──────────────────
 
@@ -776,7 +763,7 @@ async function init(): Promise<void> {
   // in the panel (chip-bar fields) the field's own history does.
   initEditHistoryMenu((direction) => routeHistory(direction));
   // Edit ▸ Insert / Embed act only in the focused webview.
-  const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
+  const inFocus = (act: typeof toggleInsertMenu) => () => { const view = document.hasFocus() && !listPane ? cmEditor?.getView() : undefined; if (view) { view.focus(); act(view); } };
   void onMossSignal('menu:edit-insert', inFocus(toggleInsertMenu));
   void onMossSignal('menu:edit-embed', inFocus(toggleEmbedPopover));
 
@@ -1380,7 +1367,7 @@ async function init(): Promise<void> {
   // edit it.
   pendingListeners.push(
     uiHost.bus.on<{ field: string }>(EDITOR_REVEAL_FIELD, (payload) => {
-      if (!chipBar) return;
+      if (!chipBar || listPane) return;
       followPreview();
       chipBar.revealField(payload.field);
     }),
@@ -1389,8 +1376,8 @@ async function init(): Promise<void> {
   // A DOUBLE click on the same chrome commits to the edit: open the chip's
   // editor, exactly as clicking the chip itself would — keyboard included.
   pendingListeners.push(
-    uiHost.bus.on<{ field: string }>(EDITOR_OPEN_FIELD, (payload) => {
-      if (!chipBar) return;
+    uiHost.bus.on<{ field: string }>(EDITOR_OPEN_FIELD, async (payload) => {
+      if (!await leaveList() || !chipBar) return;
       followPreview();
       uiHost.focusView?.();
       chipBar.openField(payload.field);
@@ -1830,6 +1817,7 @@ function destroyOpenFile(): void {
   // exists to make unforgeable. ChipBar.destroy() suppresses that emit via its
   // own `tearingDown`; this ordering is the other half of the same belt.
   resetDocumentHistory();
+  dropList();
   if (cmEditor) { cmEditor.destroy(); cmEditor = null; }
   if (frontmatterStore) { frontmatterStore.destroy(); frontmatterStore = null; }
   if (chipBar) { chipBar.destroy(); chipBar = null; }
@@ -2277,7 +2265,12 @@ async function openSelectedEntry(filePath: string, isNewFile = false): Promise<v
  * user) behind an un-closable window. Only `false` means "this flush forced a
  * write and that write failed" (MF-2, the load-bearing correctness fix).
  */
-async function flushPendingSave(): Promise<boolean> {
+function flushPendingSave(): Promise<boolean> {
+  if (!listPane) return flushPage();
+  return Promise.all([listPane.save(), flushPage()]).then(([list, page]) => list && page);
+}
+
+async function flushPage(): Promise<boolean> {
   // Cancel both pending debounces and, if anything was dirty/queued, route a
   // single save through the one writer (it reads path + body + frontmatter
   // fresh at write time). The store's debounced frontmatter edits and the
@@ -2312,8 +2305,54 @@ async function flushPendingSave(): Promise<boolean> {
 
 /** The flush for leaving the open file: a pending insert's words join the text first, so this save writes them. A window blur is not leaving. */
 function flushLeavingFile(): Promise<boolean> {
+  if (listPane) return leaveList().then(async (left) => await flushLeavingPage() && left);
+  return flushLeavingPage();
+}
+
+function flushLeavingPage(): Promise<boolean> {
   const answered = cmEditor?.cancelPendingInsert();
   return answered ? answered.then(() => flushPendingSave()) : flushPendingSave();
+}
+
+const siteLists: AccessLists = {
+  read: async () => { const r = await engine.readLists(); if (r.status === 'ok') return r.data; throw r.error; },
+  create: async (name) => { const r = await engine.createList(name); return r.status === 'ok' ? null : r.error; },
+  open: (name) => { void openList(name); },
+};
+
+/** Open a list over the page, which stays as it is underneath. */
+async function openList(name: string): Promise<void> {
+  const host = document.getElementById('moss-editor-cm'), page = cmEditor;
+  if (!host || !page || !projectRoot || !await leaveList()) return;
+  findController.close(page.getView());
+  const opened = await openListPane({
+    host, name, projectRoot, engine,
+    pageTitle: headingController?.saved()?.text || baseName(currentFilePath() ?? '').replace(/\.md$/i, ''),
+    openPage: (path) => { if (path === currentFilePath()) void backToPage(); else void loadFile(path); },
+    onBack: () => void backToPage(),
+    stale: () => cmEditor !== page || listPane !== null,
+  });
+  if (opened) listPane = opened;
+}
+
+/** Save the open list and take it down; false, and it stays, while its text cannot be written. */
+async function leaveList(): Promise<boolean> {
+  const list = listPane;
+  if (!list) return true;
+  if (!await list.leave()) return false;
+  if (listPane === list) dropList();
+  return true;
+}
+
+function dropList(): void {
+  if (!listPane) return;
+  findController.close();
+  listPane.close();
+  listPane = null;
+}
+
+async function backToPage(): Promise<void> {
+  if (await leaveList()) chipBar?.focusField('access');
 }
 
 /**
@@ -2555,6 +2594,8 @@ async function loadFileBody(
   outsideFile.leaving();
   await flushLeavingFile();
   if (loadGeneration.isStale(thisLoad)) return 'superseded';
+  // Its text is nowhere else, so the list stays open until it can be written.
+  if (listPane) { reassertOpenDocument(); return 'failed'; }
   parkActiveDocument();
   otherWriters.leaving();
 
@@ -2761,11 +2802,7 @@ async function loadFileBody(
         noteDocumentEdited();
       },
       onSchema: (next) => { schema = next; },
-      lists: {
-        read: async () => { const r = await engine.readLists(); if (r.status === 'ok') return r.data; throw r.error; },
-        create: async (name) => { const r = await engine.createList(name); return r.status === 'ok' ? null : r.error; },
-        open: (name) => { void loadFile(listPath(name)); },
-      },
+      lists: siteLists,
     });
     // Re-show the bar a non-markdown file may have hidden; showing never clears it,
     // so the render fills a shown-but-empty bar.
@@ -2786,6 +2823,7 @@ async function loadFileBody(
   // it BEFORE EditorView.destroy() destroys that scroller, or the heading
   // goes with it. The rescue runs via the `onBeforeDestroy` callback,
   // installed when we construct the editor below.
+  dropList();
   if (cmEditor) cmEditor.destroy();
   const cmContainer = document.getElementById('moss-editor-cm')!;
   cmContainer.innerHTML = '';
@@ -3552,7 +3590,7 @@ export async function handleEditorFileDrop(paths: string[], point?: { x: number;
   // Only a host with files on disk delivers an OS drop, and copies it in.
   const copyIn = uiHost.copyIn;
   // A held folder takes no files, so none is copied in for an embed that would be refused.
-  if (!cmEditor || !path || !copyIn || heldFor()) return;
+  if (!cmEditor || listPane || !path || !copyIn || heldFor()) return;
 
   // Classify each path as directory, embeddable file, or import-only file.
   // A folder is embedded as ![[name/]] after it is copied in.

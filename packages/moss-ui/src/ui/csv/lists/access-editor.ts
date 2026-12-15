@@ -15,7 +15,7 @@ export interface AccessLists {
   read(): Promise<ListsRead>;
   /** Null once made, else the sentence that says why not. */
   create(name: string): Promise<string | null>;
-  open(name: string, made: boolean): void;
+  open(name: string): void;
 }
 
 export interface AccessEditorOptions {
@@ -85,7 +85,7 @@ export function buildAccessEditor(o: AccessEditorOptions): HTMLElement {
       edit.className = 'pop-who-edit';
       edit.setAttribute('aria-label', t('lists.edit', { name: r.value }));
       edit.innerHTML = PEN;
-      edit.addEventListener('click', () => { o.close(); o.lists.open(r.value, false); });
+      edit.addEventListener('click', () => { o.close(); o.lists.open(r.value); });
     }
     return el;
   }
@@ -127,7 +127,7 @@ export function buildAccessEditor(o: AccessEditorOptions): HTMLElement {
       if (refused === null) {
         o.commit(name);
         o.close();
-        o.lists.open(name, true);
+        o.lists.open(name);
         return;
       }
       error.textContent = refused;

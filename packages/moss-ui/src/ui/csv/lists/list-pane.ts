@@ -1,0 +1,169 @@
+// list-pane.ts — a list open over the page it was reached from. The page stays mounted
+// underneath; the list has its own document, history and save.
+
+import { redo, undo } from '@codemirror/commands';
+import type { EditorView } from '@codemirror/view';
+import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
+import type { SaveResult } from '../../../engine.generated';
+import { CmEditor } from '../../editor/cm-editor';
+import { baseFrom, isClean, mergeExternal, type DocumentBase } from '../../editor/external-merge';
+import { toAbsolute } from '../../editor/path-domain';
+import { t } from '../../i18n/index';
+import { showToast } from '../../shared/ui/toast/toast-manager';
+import { csvOpenFailure } from '../csv-view';
+import { attachListOf, type AttachListOptions, type Reply } from './attach';
+import { listPath } from './list-path';
+
+const SAVE_DELAY_MS = 800;
+/** A writer that keeps rewriting the file must not spin the save. */
+const MAX_RETRIES = 3;
+
+export interface ListPaneOptions {
+  /** Holds the open page; the pane covers it. */
+  host: HTMLElement;
+  name: string;
+  pageTitle: string;
+  projectRoot: string;
+  engine: AttachListOptions['engine'] & {
+    parseFrontmatter(path: string): Promise<Reply<ParsedFrontmatter>>;
+    saveEditorContent(path: string, frontmatter: Record<string, never>, body: string, hash: string, keep: boolean, order: string[]): Promise<Reply<SaveResult>>;
+    createList(name: string): Promise<Reply<null>>;
+  };
+  openPage(path: string): void;
+  onBack(): void;
+  /** The page the list was asked for from is no longer the one open. */
+  stale(): boolean;
+}
+
+export interface ListPane {
+  readonly el: HTMLElement;
+  view(): EditorView;
+  /** False when text is left that could not be written. */
+  save(): Promise<boolean>;
+  /** Save to go elsewhere: a cell still being typed in counts. */
+  leave(): Promise<boolean>;
+  /** One step of the list's own history; false when the focused field has its own. */
+  history(direction: 'undo' | 'redo'): boolean;
+  /** Take the pane down. What is unsaved is dropped, so `leave` first. */
+  close(): void;
+}
+
+/** Null when the list could not be read (a toast says why) or the page was left meanwhile. */
+export async function openListPane(o: ListPaneOptions): Promise<ListPane | null> {
+  const path = listPath(o.name);
+  const file = toAbsolute(path, o.projectRoot);
+  const read = await o.engine.parseFrontmatter(file);
+  if (o.stale()) return null;
+  if (read.status !== 'ok') {
+    const error = String(read.error);
+    showToast({ what: csvOpenFailure(path, error) ?? t('editor.open_failed', { file: o.name, error }), severity: 'Blocking' });
+    return null;
+  }
+  if (read.data.still_arriving) {
+    showToast({ what: t('dnd.import_still_downloading_one', { name: o.name }), severity: 'Blocking' });
+    return null;
+  }
+
+  const covered = [...o.host.children].filter((c): c is HTMLElement => c instanceof HTMLElement && !c.inert);
+  const el = document.createElement('section');
+  el.className = 'moss-list-pane';
+  el.setAttribute('aria-label', o.name);
+  const body = document.createElement('div');
+  body.className = 'moss-editor-cm';
+  el.append(header(o), body);
+  o.host.appendChild(el);
+  covered.forEach((c) => { c.inert = true; });
+
+  let base: DocumentBase = baseFrom(read.data);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let saving: Promise<boolean> | null = null;
+  const editor = new CmEditor({
+    content: read.data.body,
+    container: body,
+    getFromFile: () => path,
+    onChange: () => { clearTimeout(timer); timer = setTimeout(() => void save(), SAVE_DELAY_MS); },
+  });
+  attachListOf({ editor, filePath: path, projectRoot: o.projectRoot, engine: o.engine, openPage: o.openPage });
+  editor.csv?.focus();
+
+  function save(): Promise<boolean> {
+    clearTimeout(timer);
+    saving ??= write().catch(() => false).finally(() => { saving = null; });
+    return saving;
+  }
+
+  /** Runs until the file holds the text on screen, so a change made during a write is in the next. */
+  async function write(): Promise<boolean> {
+    for (let retries = 0; retries <= MAX_RETRIES;) {
+      const text = editor.getContent();
+      if (text === base.body) return true;
+      const reply = await o.engine.saveEditorContent(file, {}, text, base.hash, base.keep === true, base.order);
+      if (reply.status !== 'ok') return false;
+      const result = reply.data;
+      if (result.status === 'saved') {
+        base = { hash: result.hash, body: text, frontmatter: {}, order: base.order };
+      } else if (result.status === 'conflict') {
+        retries++;
+        merge(baseFrom(result.disk));
+      } else if (result.status === 'gone') {
+        retries++;
+        if ((await o.engine.createList(o.name)).status !== 'ok') return false;
+        const made = await o.engine.parseFrontmatter(file);
+        if (made.status !== 'ok') return false;
+        base = baseFrom(made.data);
+      } else {
+        showToast({ what: t('editor.changed_outside_unsaved', { name: o.name }), severity: 'NeedsAction' });
+        return false;
+      }
+    }
+    return false;
+  }
+
+  function merge(disk: DocumentBase): void {
+    const merged = mergeExternal(base, disk, { body: editor.getContent(), frontmatter: {} });
+    editor.applyExternal(merged.changes);
+    if (base.keep || !isClean(merged)) disk.keep = true;
+    base = disk;
+  }
+
+  return {
+    el,
+    view: () => editor.getView(),
+    save,
+    leave: () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && body.contains(active)) active.blur();
+      return save();
+    },
+    history: (direction) => {
+      const active = document.activeElement;
+      if (el.contains(active) && active?.matches('input, textarea')) return false;
+      (direction === 'undo' ? undo : redo)(editor.getView());
+      return true;
+    },
+    close: () => {
+      clearTimeout(timer);
+      editor.destroy();
+      el.remove();
+      covered.forEach((c) => { c.inert = false; });
+    },
+  };
+}
+
+function header(o: ListPaneOptions): HTMLElement {
+  const head = document.createElement('header');
+  head.className = 'moss-list-head';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'moss-list-back';
+  back.setAttribute('aria-label', t('ctx.back_to', { label: o.pageTitle }));
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '‹ ';
+  back.append(arrow, o.pageTitle);
+  back.addEventListener('click', o.onBack);
+  const title = document.createElement('h2');
+  title.textContent = o.name;
+  head.append(back, title);
+  return head;
+}

@@ -81,7 +81,7 @@ describe('the lists in Who can read', () => {
   it('opens a list without changing the page', async () => {
     const { store, pop } = await open('everyone');
     button(pop, 'Edit 评审').click();
-    expect(lists.open).toHaveBeenCalledWith('评审', false);
+    expect(lists.open).toHaveBeenCalledWith('评审');
     expect(store.getValues().access).toBe('everyone');
     expect(document.querySelector('.pop')).toBeNull();
   });
@@ -91,7 +91,7 @@ describe('the lists in Who can read', () => {
     await nameList(pop, ' 申请人 ');
     expect(lists.create).toHaveBeenCalledWith('申请人');
     expect(store.getValues().access).toBe('申请人');
-    expect(lists.open).toHaveBeenCalledWith('申请人', true);
+    expect(lists.open).toHaveBeenCalledWith('申请人');
   });
 
   it('leaves the Enter that ends an input method composition alone', async () => {
@@ -124,7 +124,7 @@ describe('the lists in Who can read', () => {
     expect(rows(pop)).toContain('boardNo column is named email.');
     expect(pop.querySelector<HTMLInputElement>('input[value="board"]')!.disabled).toBe(true);
     button(pop, 'Edit board').click();
-    expect(lists.open).toHaveBeenCalledWith('board', false);
+    expect(lists.open).toHaveBeenCalledWith('board');
   });
 
   it('still offers the choices that need no list when the lists cannot be read', async () => {

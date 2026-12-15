@@ -7,7 +7,7 @@ import { EditorView } from '@codemirror/view';
 import { attachListFile } from './list-file';
 import { listKeyOfPath } from './list-path';
 
-type Reply<T> = { status: 'ok'; data: T } | { status: 'error'; error: unknown };
+export type Reply<T> = { status: 'ok'; data: T } | { status: 'error'; error: unknown };
 
 export interface AttachListOptions {
   editor: { csv: CsvEditor | null; getView(): EditorView } | null;

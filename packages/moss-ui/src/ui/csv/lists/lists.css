@@ -10,3 +10,31 @@
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* A list open over its page, above the page's own undo buttons and bands. */
+.moss-list-pane {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--moss-color-bg);
+}
+.moss-list-head { flex: none; padding: 8px 16px 0; }
+.moss-list-head h2 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.moss-list-back {
+  font: inherit;
+  font-size: 13px;
+  color: var(--moss-color-text-secondary);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-block-size: 32px;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.moss-list-back:hover { color: var(--moss-color-text); }
+@media (max-width: 500px) { .moss-list-back { min-block-size: 44px; } }
