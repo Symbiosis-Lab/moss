@@ -62,8 +62,8 @@ impl ListName {
     /// The key of `name`, or `None` where the name cannot be a file name on
     /// every system, is a reserved word or a built-in label.
     pub fn parse(name: &str) -> Option<Self> {
-        use unicode_normalization::{is_nfc, UnicodeNormalization};
-        let key: String = name.nfc().collect::<String>().to_lowercase();
+        use unicode_normalization::is_nfc;
+        let key = Self::fold(name);
         // A key a host re-derives by the same two steps must come back unchanged.
         let stable = is_nfc(&key) && key.to_lowercase() == key;
         let illegal = |c: char| "/\\:*?\"<>|".contains(c) || c.is_control() || ('\u{202a}'..='\u{202e}').contains(&c) || ('\u{2066}'..='\u{2069}').contains(&c);
@@ -401,6 +401,14 @@ fn notice(access: Access) -> &'static str {
         Denied => "",
         Declared(Members::Subscribers) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"subscribers\"}\n:::\n\n</div>\n",
         Declared(Members::Paid) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"paid\"}\n:::\n\n</div>\n",
+    }
+}
+
+impl ListName {
+    /// The name in NFC, then lower case: what matching, uniqueness and a host use.
+    pub fn fold(name: &str) -> String {
+        use unicode_normalization::UnicodeNormalization;
+        name.nfc().collect::<String>().to_lowercase()
     }
 }
 
