@@ -94,13 +94,27 @@ fn a_list_pages_are_for_is_not_deleted_and_the_refusal_names_them() {
         ("apply/index.md", "---\ncascade: {access: friends}\n---\nApply"),
         ("apply/thanks.md", "Thanks"),
     ]);
-    let refusal = delete_list(root.path(), "friends").unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let trash = |_: &Path, path: &str| {
+        let path = Path::new(path);
+        std::fs::rename(path, bin.path().join(path.file_name().unwrap())).map_err(|e| e.to_string())
+    };
+    let refusal = delete_list_with(root.path(), "friends", trash).unwrap();
     assert!(!refusal.deleted);
     assert_eq!(refusal.pages, ["apply/thanks.md"]);
     assert!(root.path().join(".moss/lists/Friends.csv").exists());
-    assert!(delete_list(root.path(), "SPARE").unwrap().deleted);
+    assert!(delete_list_with(root.path(), "SPARE", trash).unwrap().deleted);
     assert!(!root.path().join(".moss/lists/spare.csv").exists());
-    assert_eq!(delete_list(root.path(), "spare").unwrap_err(), fmt("list_missing", &[("name", "spare")]));
+    assert_eq!(std::fs::read(bin.path().join("spare.csv")).unwrap(), b"email\n");
+    assert_eq!(delete_list_with(root.path(), "spare", trash).unwrap_err(), fmt("list_missing", &[("name", "spare")]));
+}
+
+#[test]
+fn a_list_the_trash_will_not_take_stays_where_it_is() {
+    let root = site(&[(".moss/lists/spare.csv", "email\n")]);
+    let err = delete_list_with(root.path(), "spare", |_, _| Err("no Trash here".into())).unwrap_err();
+    assert!(err.contains("spare.csv") && err.contains("no Trash here"), "{err}");
+    assert!(root.path().join(".moss/lists/spare.csv").exists());
 }
 
 #[test]

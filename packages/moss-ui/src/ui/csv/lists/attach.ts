@@ -9,6 +9,12 @@ import { listKeyOfPath } from './list-path';
 
 export type Reply<T> = { status: 'ok'; data: T } | { status: 'error'; error: unknown };
 
+/** Source paths of the pages the list is for; none when the lists could not be read. */
+export async function pagesOf(engine: Pick<AttachListOptions['engine'], 'readLists'>, key: string): Promise<string[]> {
+  const r = await engine.readLists();
+  return r.status === 'ok' ? r.data.lists.find((l) => l.key === key)?.pages ?? [] : [];
+}
+
 export interface AttachListOptions {
   editor: { csv: CsvEditor | null; getView(): EditorView } | null;
   /** Absolute, or relative to the site. */
@@ -32,10 +38,7 @@ export function attachListOf(o: AttachListOptions): void {
     insertAt: (at, text) => view.dispatch({ changes: { from: at, insert: text } }),
     api: {
       check: async (text) => { const r = await o.engine.checkList(text); return r.status === 'ok' ? r.data : null; },
-      pagesOf: async (k) => {
-        const r = await o.engine.readLists();
-        return r.status === 'ok' ? r.data.lists.find((l) => l.key === k)?.pages ?? [] : [];
-      },
+      pagesOf: (k) => pagesOf(o.engine, k),
       openPage: o.openPage,
     },
   });

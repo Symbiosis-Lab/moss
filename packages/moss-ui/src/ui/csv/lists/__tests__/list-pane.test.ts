@@ -14,6 +14,8 @@ let page: HTMLElement;
 let pane: ListPane | null;
 const openPage = vi.fn();
 const onBack = vi.fn();
+const onDeleted = vi.fn();
+const savePage = vi.fn(async () => true);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -26,18 +28,32 @@ beforeEach(() => {
     checkList: vi.fn(async () => ok({ header: 'row', emailColumn: 0, people: 1, rows: [], unusable: null })),
     readLists: vi.fn(async () => ok({ lists: [{ name: '申请人', key: '申请人', people: 1, pages: ['apply.md'] }], refused: [] })),
     createList: vi.fn(async () => ok(null)),
+    deleteList: vi.fn(async () => ok({ deleted: true, pages: [] })),
   };
   pane = null;
 });
-afterEach(() => pane?.close());
+afterEach(() => {
+  pane?.close();
+  document.querySelectorAll('.moss-modal, .moss-modal-backdrop, .ctx-menu').forEach((n) => n.remove());
+});
 
 async function open(): Promise<ListPane> {
   pane = await openListPane({
-    host, name: '申请人', pageTitle: 'Apply', projectRoot: '/site', engine, openPage, onBack, stale: () => false,
+    host, name: '申请人', pageTitle: 'Apply', projectRoot: '/site', engine, openPage, onBack, onDeleted, savePage, stale: () => false,
   } as unknown as ListPaneOptions);
   return pane!;
 }
 const type = (p: ListPane, text: string) => p.view().dispatch({ changes: { from: p.view().state.doc.length, insert: text } });
+const notUsed = () => engine.readLists.mockResolvedValue(ok({ lists: [{ name: '申请人', key: '申请人', people: 1, pages: [] }], refused: [] }));
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const dialog = () => document.querySelector<HTMLElement>('.moss-modal--delete-confirm');
+const press = (action: string) => dialog()!.querySelector<HTMLElement>(`[data-action="${action}"]`)!.click();
+/** Delete, from the list's "⋯" menu. */
+async function askDelete(): Promise<void> {
+  host.querySelector<HTMLElement>('.moss-list-more')!.click();
+  document.querySelector<HTMLElement>('.ctx-menu [data-action="delete-list"]')!.click();
+  await vi.waitFor(() => expect(dialog()).not.toBeNull());
+}
 const saves = () => engine.saveEditorContent.mock.calls;
 
 describe('a list over its page', () => {
@@ -132,5 +148,90 @@ describe('a list over its page', () => {
     const input = p.el.appendChild(document.createElement('input'));
     input.focus();
     expect(p.history('undo')).toBe(false);
+  });
+
+  it('refuses to delete a list a page is for, and names the page with a way to it', async () => {
+    await open();
+    await askDelete();
+    expect(dialog()!.textContent).toContain('“申请人” is in use');
+    expect(dialog()!.textContent).toContain('Change who can read this page first:');
+    expect(dialog()!.querySelector('[data-action="trash"]')).toBeNull();
+    const link = dialog()!.querySelector<HTMLAnchorElement>('a[data-page="apply.md"]')!;
+    expect(link.textContent).toBe('apply');
+    link.click();
+    expect(openPage).toHaveBeenCalledWith('apply.md');
+    expect(dialog()).toBeNull();
+    expect(engine.deleteList).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it('asks first, saves what is pending before it asks, and then deletes', async () => {
+    notUsed();
+    const p = await open();
+    type(p, 'bo@example.org\n');
+    await askDelete();
+    expect(savePage).toHaveBeenCalledOnce();
+    expect(saves()).toHaveLength(1);
+    expect(engine.deleteList).not.toHaveBeenCalled();
+    press('trash');
+    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(engine.deleteList).toHaveBeenCalledWith('申请人');
+  });
+
+  it('keeps the list when the question is cancelled', async () => {
+    notUsed();
+    await open();
+    await askDelete();
+    press('cancel');
+    await settle();
+    expect(engine.deleteList).not.toHaveBeenCalled();
+    expect(host.querySelector('.moss-list-pane')).not.toBeNull();
+  });
+
+  it('never writes a deleted list again, which would bring it back', async () => {
+    notUsed();
+    const p = await open();
+    let answer!: (r: unknown) => void;
+    engine.deleteList.mockReturnValue(new Promise((r) => { answer = r; }));
+    await askDelete();
+    press('trash');
+    type(p, 'late@example.org\n');
+    expect(await p.save()).toBe(true);
+    answer(ok({ deleted: true, pages: [] }));
+    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(await p.leave()).toBe(true);
+    expect(saves()).toHaveLength(0);
+  });
+
+  it('says why a delete failed, and saves again what was typed meanwhile', async () => {
+    notUsed();
+    const p = await open();
+    engine.deleteList.mockResolvedValue({ status: 'error', error: 'no Trash here' });
+    await askDelete();
+    press('trash');
+    type(p, 'late@example.org\n');
+    await vi.waitFor(() => expect(saves()).toHaveLength(1));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ what: 'no Trash here' }));
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it('shows the refusal when a page took the list while the question was open', async () => {
+    notUsed();
+    await open();
+    engine.deleteList.mockResolvedValue(ok({ deleted: false, pages: ['a.md', 'b.md'] }));
+    await askDelete();
+    press('trash');
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('Change who can read these pages first:'));
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it('does not ask while the open page cannot be saved, since its access is not known', async () => {
+    await open();
+    savePage.mockResolvedValueOnce(false);
+    host.querySelector<HTMLElement>('.moss-list-more')!.click();
+    document.querySelector<HTMLElement>('.ctx-menu [data-action="delete-list"]')!.click();
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledOnce());
+    expect(dialog()).toBeNull();
+    expect(engine.readLists).toHaveBeenCalledTimes(1);
   });
 });

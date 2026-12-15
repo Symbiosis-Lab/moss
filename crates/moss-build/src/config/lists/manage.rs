@@ -115,7 +115,13 @@ pub struct Deleted {
     pub pages: Vec<String>,
 }
 
+/// Move the list to the Trash, unless a page is for it.
 pub fn delete_list(root: &Path, name: &str) -> Result<Deleted, String> {
+    delete_list_with(root, name, crate::vault::fs::delete_entry_inner)
+}
+
+/// `trash` takes the site folder and the list's absolute path.
+fn delete_list_with(root: &Path, name: &str, trash: impl Fn(&Path, &str) -> Result<(), String>) -> Result<Deleted, String> {
     let key = key_of(name)?;
     let lists = Lists::load(root);
     let file = only(&lists, key, name)?.file.clone();
@@ -123,7 +129,7 @@ pub fn delete_list(root: &Path, name: &str) -> Result<Deleted, String> {
     if !pages.is_empty() {
         return Ok(Deleted { deleted: false, pages });
     }
-    std::fs::remove_file(root.join(DIR).join(&file)).map_err(|e| fmt("list_file_unchanged", &[("file", &file), ("error", &e.to_string())]))?;
+    trash(root, &root.join(DIR).join(&file).to_string_lossy()).map_err(|e| fmt("list_file_unchanged", &[("file", &file), ("error", &e)]))?;
     Ok(Deleted { deleted: true, pages })
 }
 

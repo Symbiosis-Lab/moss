@@ -4,15 +4,18 @@
 import { redo, undo } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import type { ParsedFrontmatter } from '@symbiosis-lab/moss-ui';
-import type { SaveResult } from '../../../engine.generated';
+import type { Deleted, SaveResult } from '../../../engine.generated';
 import { CmEditor } from '../../editor/cm-editor';
+import { DeleteConfirmModal } from '../../editor/delete-confirm-modal';
 import { baseFrom, isClean, mergeExternal, type DocumentBase } from '../../editor/external-merge';
 import { toAbsolute } from '../../editor/path-domain';
 import { t } from '../../i18n/index';
+import { openCtxMenu } from '../../shared/ui/ctx-menu';
 import { showToast } from '../../shared/ui/toast/toast-manager';
 import { csvOpenFailure } from '../csv-view';
-import { attachListOf, type AttachListOptions, type Reply } from './attach';
-import { listPath } from './list-path';
+import { attachListOf, pagesOf, type AttachListOptions, type Reply } from './attach';
+import { pageLinks } from './list-file';
+import { listKey, listPath } from './list-path';
 
 const SAVE_DELAY_MS = 800;
 /** A writer that keeps rewriting the file must not spin the save. */
@@ -28,9 +31,14 @@ export interface ListPaneOptions {
     parseFrontmatter(path: string): Promise<Reply<ParsedFrontmatter>>;
     saveEditorContent(path: string, frontmatter: Record<string, never>, body: string, hash: string, keep: boolean, order: string[]): Promise<Reply<SaveResult>>;
     createList(name: string): Promise<Reply<null>>;
+    deleteList(name: string): Promise<Reply<Deleted>>;
   };
+  /** Write the open page, whose access may have changed; false when it could not be. */
+  savePage(): Promise<boolean>;
   openPage(path: string): void;
   onBack(): void;
+  /** The list is in the Trash: close the pane without a save. */
+  onDeleted(): void;
   /** The page the list was asked for from is no longer the one open. */
   stale(): boolean;
 }
@@ -70,13 +78,15 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   el.setAttribute('aria-label', o.name);
   const body = document.createElement('div');
   body.className = 'moss-editor-cm';
-  el.append(header(o), body);
+  el.append(header(o, (more) => void askDelete(more)), body);
   o.host.appendChild(el);
   covered.forEach((c) => { c.inert = true; });
 
   let base: DocumentBase = baseFrom(read.data);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<boolean> | null = null;
+  /** A save would find the file gone and make the list again. */
+  let deleting = false;
   const editor = new CmEditor({
     content: read.data.body,
     container: body,
@@ -88,6 +98,7 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
 
   function save(): Promise<boolean> {
     clearTimeout(timer);
+    if (deleting) return Promise.resolve(true);
     saving ??= write().catch(() => false).finally(() => { saving = null; });
     return saving;
   }
@@ -126,15 +137,53 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
     base = disk;
   }
 
+  function leave(): Promise<boolean> {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && body.contains(active)) active.blur();
+    return save();
+  }
+
+  async function askDelete(more: HTMLElement): Promise<void> {
+    const saved = await Promise.all([leave(), o.savePage()]);
+    if (!el.isConnected) return;
+    if (saved.includes(false)) {
+      showToast({ what: t('lists.delete_unsaved', { name: o.name }), severity: 'Blocking' });
+      return;
+    }
+    const pages = await pagesOf(o.engine, listKey(o.name));
+    if (!el.isConnected) return;
+    more.focus();
+    if (pages.length > 0) return refuseDelete(pages);
+    await new DeleteConfirmModal({ question: { title: t('lists.delete_title', { name: o.name }) }, onTrash: remove }).run();
+  }
+
+  async function remove(): Promise<void> {
+    deleting = true;
+    await saving;
+    const reply = await o.engine.deleteList(o.name).catch((error: unknown) => ({ status: 'error' as const, error }));
+    if (reply.status === 'ok' && reply.data.deleted) {
+      if (el.isConnected) o.onDeleted();
+      return;
+    }
+    deleting = false;
+    if (el.isConnected) void save();
+    if (reply.status === 'ok') refuseDelete(reply.data.pages);
+    else showToast({ what: String(reply.error), severity: 'Blocking' });
+  }
+
+  function refuseDelete(pages: string[]): void {
+    const detail = document.createDocumentFragment();
+    const links = pageLinks(pages, (page) => { modal.close(); o.openPage(page); });
+    detail.append(t(pages.length === 1 ? 'lists.in_use_body_one' : 'lists.in_use_body'), ' ', links);
+    const modal = new DeleteConfirmModal({ question: { title: t('lists.in_use', { name: o.name }), detail } });
+    void modal.run();
+  }
+
   return {
     el,
     view: () => editor.getView(),
     save,
-    leave: () => {
-      const active = document.activeElement;
-      if (active instanceof HTMLElement && body.contains(active)) active.blur();
-      return save();
-    },
+    leave,
     history: (direction) => {
       const active = document.activeElement;
       if (el.contains(active) && active?.matches('input, textarea')) return false;
@@ -150,7 +199,7 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   };
 }
 
-function header(o: ListPaneOptions): HTMLElement {
+function header(o: ListPaneOptions, onDelete: (more: HTMLElement) => void): HTMLElement {
   const head = document.createElement('header');
   head.className = 'moss-list-head';
   const back = document.createElement('button');
@@ -164,6 +213,26 @@ function header(o: ListPaneOptions): HTMLElement {
   back.addEventListener('click', o.onBack);
   const title = document.createElement('h2');
   title.textContent = o.name;
-  head.append(back, title);
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'moss-list-more';
+  more.textContent = '⋯';
+  more.setAttribute('aria-label', t('lists.more'));
+  more.setAttribute('aria-haspopup', 'menu');
+  more.addEventListener('click', (e) => {
+    openCtxMenu({
+      entries: [{ id: 'delete-list', label: t('lists.delete_list'), danger: true, action: () => onDelete(more) }],
+      position: { kind: 'below', anchor: more, align: 'right' },
+      outsideAnchor: more,
+      ariaLabel: t('lists.more'),
+      focusFirst: e.detail === 0,
+      logSurface: 'list',
+      logTarget: `list:${o.name}`,
+    });
+  });
+  const row = document.createElement('div');
+  row.className = 'moss-list-title';
+  row.append(title, more);
+  head.append(back, row);
   return head;
 }

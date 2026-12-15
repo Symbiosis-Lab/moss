@@ -2330,6 +2330,8 @@ async function openList(name: string): Promise<void> {
     pageTitle: headingController?.saved()?.text || baseName(currentFilePath() ?? '').replace(/\.md$/i, ''),
     openPage: (path) => { if (path === currentFilePath()) void backToPage(); else void loadFile(path); },
     onBack: () => void backToPage(),
+    savePage: flushPage,
+    onDeleted: () => { dropList(); chipBar?.focusField('access'); },
     stale: () => cmEditor !== page || listPane !== null,
   });
   if (opened) listPane = opened;

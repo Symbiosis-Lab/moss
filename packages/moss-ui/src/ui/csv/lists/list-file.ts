@@ -52,6 +52,21 @@ function part(text: string, className?: string): HTMLElement {
   return el;
 }
 
+/** The pages a list is for, by name, each a link to the page. */
+export function pageLinks(pages: string[], open: (path: string) => void): HTMLElement {
+  const links = part('', 'moss-list-pages');
+  pages.forEach((path, i) => {
+    if (i > 0) links.append(', ');
+    const a = document.createElement('a');
+    a.href = '#';
+    a.dataset.page = path;
+    a.textContent = path.replace(/\.md$/i, '').replace(/\/index$/, '');
+    a.addEventListener('click', (e) => { e.preventDefault(); open(path); });
+    links.appendChild(a);
+  });
+  return links;
+}
+
 function summaryOf(report: Report, pages: string[], o: ListFileOptions): Node {
   const root = document.createElement('span');
   const bits: Node[] = [];
@@ -73,19 +88,7 @@ function summaryOf(report: Report, pages: string[], o: ListFileOptions): Node {
     wrap.appendChild(add);
     bits.push(wrap);
   }
-  if (pages.length > 0) {
-    const links = part('');
-    pages.forEach((path, i) => {
-      if (i > 0) links.append(', ');
-      const a = document.createElement('a');
-      a.href = '#';
-      a.dataset.page = path;
-      a.textContent = path.replace(/\.md$/i, '').replace(/\/index$/, '');
-      a.addEventListener('click', (e) => { e.preventDefault(); o.api.openPage(path); });
-      links.appendChild(a);
-    });
-    bits.push(links);
-  }
+  if (pages.length > 0) bits.push(pageLinks(pages, o.api.openPage));
   bits.forEach((b, i) => { if (i > 0) root.append(' · '); root.appendChild(b); });
   return root;
 }
