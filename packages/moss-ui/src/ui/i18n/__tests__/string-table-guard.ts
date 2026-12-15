@@ -46,6 +46,7 @@ const ALLOWLIST = new Set<string>(
 // German values legitimately identical to English. Format: `de:${key}`.
 const GERMAN_IDENTICAL = [
   // German uses these English words as they are
+  'csv.view_text', // Text
   'launcher.import.kind_site', // Website
   'launcher.import.kind_file', // Export
   'deployment.label.server', // Server
