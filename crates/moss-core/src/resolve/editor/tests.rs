@@ -133,6 +133,33 @@ fn folder_overrides_static_indexes_and_passthrough() {
     assert_eq!(resolve_references(&i)[1].kind, ReferenceKind::FolderListing);
 }
 
+/// A folder whose home sets `url:` is served at that address, and the build
+/// reads an embed of either spelling: the source path or the published one,
+/// with or without options.
+#[test]
+fn a_folder_with_a_url_override_embeds_by_source_path_or_address() {
+    let files = ["index.md", "awards-src/film-src/film-src.md", "awards-src/film-src/a.md", "年鑑/年鑑.md", "年鑑/b.md"];
+    let targets: Vec<(&str, bool)> = [
+        "/awards-src/film-src/", "/awards-src/film-src/|style:grid,covers:only,sort:date,limit:1,more:none",
+        "/film/", "/film/|style:grid,limit:1", "/年鑑/", "/年鑑/|style:grid", "/annals/", "/missing-src/", "/missing-src/|style:grid",
+    ].iter().map(|t| (*t, true)).collect();
+    let mut i = input(&files, "index.md", &targets);
+    i.url_index = Some(UrlMap {
+        pages: [("film/".into(), "awards-src/film-src/film-src.md".into()), ("annals/".into(), "年鑑/年鑑.md".into())].into(),
+        dir_overrides: [("awards-src/film-src".into(), "film".into()), ("年鑑".into(), "annals".into())].into(),
+        ..Default::default()
+    });
+    let out = resolve_references(&i);
+    let seen: Vec<_> = out.iter().map(|o| (o.target.as_str(), o.kind.clone(), o.resolved_path.as_deref())).collect();
+    let film = Some("awards-src/film-src/film-src.md");
+    let annals = Some("年鑑/年鑑.md");
+    for (n, home) in [(0, film), (1, film), (2, film), (3, film), (4, annals), (5, annals), (6, annals)] {
+        assert_eq!((&out[n].kind, out[n].resolved_path.as_deref()), (&ReferenceKind::FolderListing, home), "{seen:?}");
+    }
+    assert_eq!(out[7].kind, ReferenceKind::NotFound, "a folder that is not there keeps its mark");
+    assert_eq!(out[8].kind, ReferenceKind::NotFound);
+}
+
 #[test]
 fn loose_targets_do_not_expand_each_others_search_scope() {
     let mut i = input(&["beside.png", "img/shot.png", "img/deep/far.png", "notes/Page.md"], "note.md", &[("beside.png", true), ("img/shot.png", true), ("./img/deep/far.png", true), ("far.png", true), ("notes/Page", false), ("Page", false), ("/img/", true)]);

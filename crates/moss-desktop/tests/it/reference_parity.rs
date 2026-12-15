@@ -132,7 +132,7 @@ fn build_and_editor_folder_index_agree() {
     let build_idx = BuildFolderIndex {
         docs: &f.docs,
         html_files: &f.html_files,
-        dir_overrides: &Default::default(),
+        dir_overrides: &f.map.dir_overrides,
     };
     let editor_idx = EditorFolderIndex::new(f.tmp.path(), &f.map);
 
@@ -164,13 +164,11 @@ fn build_and_editor_folder_index_agree() {
             build_idx.dir_has_static_index(q),
             "dir_has_static_index({q:?}) diverged"
         );
-        if q != "選集" {
-            assert_eq!(
-                editor_idx.is_dir(q),
-                build_idx.is_dir(q),
-                "is_dir({q:?}) diverged"
-            );
-        }
+        assert_eq!(
+            editor_idx.is_dir(q),
+            build_idx.is_dir(q),
+            "is_dir({q:?}) diverged"
+        );
     }
 
     // ── The bare-folder reference ────────────────────────────────────────────
@@ -179,9 +177,10 @@ fn build_and_editor_folder_index_agree() {
         editor_idx.dir_has_markdown_index("collections"),
         "`![[/collections/]]` renders in the build; it must not be red in the editor"
     );
-    // …and the SOURCE directory must not ALSO go green, or the editor would
-    // promise a listing the build never emits.
-    assert!(!editor_idx.dir_has_markdown_index("選集"));
+    // …and the SOURCE directory goes green too: the build reads it through
+    // the same `url:` override.
+    assert!(build_idx.dir_has_markdown_index("選集"));
+    assert!(editor_idx.dir_has_markdown_index("選集"));
 
     // ── The larger half: an index-less folder with children ─────────────────
     assert!(build_idx.dir_has_markdown_index("writings"));
