@@ -2,7 +2,7 @@ import { describe, test, expect, vi } from 'vitest';
 import { attachListOf } from '../attach';
 
 const view = { state: { doc: { toString: () => 'email\n' } }, dispatch: vi.fn() };
-const csv = { setMarks: vi.fn(), setSummary: vi.fn() };
+const csv = { setMarks: vi.fn(), setSummary: vi.fn(), setPasteRows: vi.fn(), setPlaceholder: vi.fn() };
 const base = () => ({
   editor: { csv, getView: () => view } as never,
   projectRoot: '/site',

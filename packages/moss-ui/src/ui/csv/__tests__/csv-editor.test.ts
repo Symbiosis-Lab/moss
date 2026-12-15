@@ -300,7 +300,7 @@ describe('the seam for a layer on top', () => {
     mount('email\nada@example.org\nbroken\n', 'marks.csv');
     csv.setMarks([{ row: 3, level: 'warn', message: 'Not an address' }]);
     expect(container.querySelectorAll('tr')[2].classList.contains('csv-mark-warn')).toBe(true);
-    expect(container.querySelectorAll('tr')[2].title).toBe('Not an address');
+    expect(container.querySelectorAll('tr')[2].querySelector('.csv-why')?.textContent).toBe('Not an address');
     const lines = view.dom.querySelectorAll('.cm-line');
     expect(lines[2].classList.contains('cm-csv-mark-warn')).toBe(true);
     expect(lines[0].classList.contains('cm-csv-header')).toBe(true);

@@ -66,6 +66,16 @@ export function createRowWindow(root: HTMLElement, table: HTMLTableElement) {
   };
 }
 
+/** A table with only its header shows an empty row under it; the document gets that row when something is put in it. */
+export const isDraft = (csv: CsvTable | null): boolean => csv?.rows.length === 1;
+
+/** The rows on screen: the file's, and the empty one of a draft, whose offsets are the end of the text. */
+export function drawnTable(csv: CsvTable): CsvTable {
+  if (!isDraft(csv)) return csv;
+  const at = csv.text.length;
+  return { ...csv, rows: [...csv.rows, { from: at, to: at, end: at, cells: csv.rows[0].cells.map(() => ({ from: at, to: at, value: '', quoted: false })) }] };
+}
+
 /** Rebuild `table` with only the rows in `drawn` (ascending indexes); each gap is a spacer of `rowHeight` per skipped row, so the scrollbar keeps the whole table's size. Returns the number of columns. */
 function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[], idPrefix: string, drawn: number[], rowHeight: number): number {
   const cols = csv.rows.reduce((m, r) => Math.max(m, r.cells.length), 1);
@@ -80,7 +90,7 @@ function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[],
     tr.setAttribute('role', 'row');
     tr.setAttribute('aria-rowindex', String(r + 1));
     const mark = marks.get(r + 1);
-    if (mark) { tr.classList.add('csv-mark', `csv-mark-${mark.level}`); tr.title = mark.message; }
+    if (mark) { tr.classList.add('csv-mark', `csv-mark-${mark.level}`); }
     const num = el('th', 'csv-rownum', String(r + 1));
     num.setAttribute('role', 'rowheader');
     num.dataset.r = String(r);
@@ -89,6 +99,11 @@ function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[],
     tr.appendChild(num);
     for (let c = 0; c < cols; c++) tr.appendChild(cellNode(row.cells[c]?.value, r, c, r === 0 && c >= headCols, idPrefix));
     if (r === 0) tr.appendChild(el('td', 'csv-add-col')).appendChild(addButton('add-column', 'csv.add_column'));
+    if (mark) {
+      const why = el('td', 'csv-why', mark.message);
+      why.setAttribute('role', 'gridcell');
+      tr.appendChild(why);
+    }
     body.appendChild(tr);
     next = r + 1;
   }
@@ -176,6 +191,12 @@ export function openCsvMenu(anchor: HTMLElement, kind: 'row' | 'column', run: (a
       item(row ? 'csv.row_delete' : 'csv.col_delete', `${kind}-delete`, 'delete'),
     ],
   });
+}
+
+export function copyValue(e: ClipboardEvent, value: string | undefined): void {
+  if (value === undefined) return;
+  e.preventDefault();
+  e.clipboardData?.setData('text/plain', value);
 }
 
 export type Move = 'down' | 'right' | 'left' | 'stay';

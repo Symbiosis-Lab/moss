@@ -9,21 +9,27 @@
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n/index';
 import { csvMarksField, csvTableOf } from './cm-csv';
-import { cellAfter, createRowWindow, editorInput, el, openCsvMenu, type Move } from './csv-grid-draw';
-import { deleteColumn, deleteRow, insertColumn, insertRow, pasteBlock, setCell, type CsvChange, type CsvTable } from './csv-text';
+import { cellAfter, copyValue, createRowWindow, drawnTable, editorInput, el, isDraft, openCsvMenu, type Move } from './csv-grid-draw';
+import { deleteColumn, deleteRow, insertColumn, insertRow, pasteAt, setCell, type CsvChange, type CsvTable } from './csv-text';
 
 export interface CsvGrid {
   readonly el: HTMLElement;
   /** Redraw from the document as it is now. */
   render(): void;
   focus(): void;
+  /** Muted text in the empty first row of a table that has only its header. */
+  setPlaceholder(text: string): void;
   destroy(): void;
 }
 
 export interface CsvGridOptions {
   /** ⌘F in the table: the caller shows Text, where find works. */
   requestText(): void;
+  /** The rows pasted text stands for, when the file's meaning says so (addresses on one line): they are added, never written over a filled row. Null leaves the paste to the table. */
+  pasteRows(text: string): string[] | null;
 }
+
+const ARROWS: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 let gridCount = 0;
 
@@ -34,7 +40,9 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   table.setAttribute('role', 'grid');
   root.appendChild(table);
 
-  let sel = { row: 0, col: 0 };
+  // Below the header, so a first paste or keystroke never replaces it.
+  let sel = { row: 1, col: 0 };
+  let placeholder = '';
   let editing: { input: HTMLInputElement | HTMLTextAreaElement; row: number; col: number } | null = null;
   let cols = 1;
   const rows = createRowWindow(root, table);
@@ -42,7 +50,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   const idPrefix = `csv-${++gridCount}`;
 
   const current = (): CsvTable | null => csvTableOf(view.state);
-  const rowCount = () => current()?.rows.length ?? 0;
+  const rowCount = () => { const csv = current(); return isDraft(csv) ? 2 : csv?.rows.length ?? 0; };
 
   /** Dispatch the changes; the view observer redraws. False when there was nothing to change, so the caller redraws. */
   function commit(changes: CsvChange[], kind: string): boolean {
@@ -62,7 +70,8 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     const open = editing;
     const caret = open && [open.input.selectionStart, open.input.selectionEnd] as const;
     redrawing = true;
-    cols = csv ? rows.draw(csv, view.state.field(csvMarksField), idPrefix, [sel.row, ...(editing ? [editing.row] : [])]) : 1;
+    cols = csv ? rows.draw(drawnTable(csv), view.state.field(csvMarksField), idPrefix, [sel.row, ...(editing ? [editing.row] : [])]) : 1;
+    if (placeholder && isDraft(csv)) cellAt(1, 0)?.appendChild(el('span', 'csv-placeholder', placeholder));
     const td = open && cellAt(open.row, open.col);
     if (open && td) {
       td.classList.add('csv-editing');
@@ -142,8 +151,8 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     const { input, row, col } = editing;
     editing = null;
     const changes = setCell(csv, row, col, input.value);
-    if (move === 'down' && row === csv.rows.length - 1) changes.push(...insertRow(csv, csv.rows.length));
-    sel = cellAfter(move, row, col, csv.rows.length, cols);
+    if (move === 'down' && changes.length + csv.rows.length > 1 && row >= csv.rows.length - 1) changes.push(...insertRow(csv, csv.rows.length));
+    sel = cellAfter(move, row, col, rowCount(), cols);
     if (!commit(changes, 'cell')) render();
     table.focus();
   }
@@ -201,14 +210,12 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     if (e.target !== table || e.isComposing) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { options.requestText(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    const step = arrows[e.key];
+    const step = ARROWS[e.key];
     if (step) { e.preventDefault(); select(sel.row + step[0], sel.col + step[1]); return; }
     if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); beginEdit(); return; }
     if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clearSelected(); return; }
     if (e.key === 'Tab') {
-      const dir = e.shiftKey ? -1 : 1;
-      const col = sel.col + dir;
+      const col = sel.col + (e.shiftKey ? -1 : 1);
       if (col < 0 || col >= cols) return; // let focus leave the grid
       e.preventDefault();
       select(sel.row, col);
@@ -218,32 +225,31 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   }
 
   function onPaste(e: ClipboardEvent): void {
-    if (editing) return;
     const csv = current();
     const text = e.clipboardData?.getData('text/plain');
     if (!csv || !text) return;
+    const values = options.pasteRows(text);
+    if (editing) {
+      // An input would join the lines into one value, so a paste of several rows ends an edit that holds nothing yet.
+      if (editing.input.value !== '' || !(values ? values.length > 1 : /[\t\n]./.test(text))) return;
+      render();
+      table.focus();
+    }
     e.preventDefault();
-    commit(pasteBlock(csv, sel.row, sel.col, text), 'paste');
-  }
-
-  function onCopy(e: ClipboardEvent): void {
-    if (editing) return;
-    const value = current()?.rows[sel.row]?.cells[sel.col]?.value;
-    if (value === undefined) return;
-    e.preventDefault();
-    e.clipboardData?.setData('text/plain', value);
+    const { row, changes } = pasteAt(csv, sel.row, sel.col, text, values);
+    sel = { row, col: sel.col };
+    if (commit(changes, 'paste')) paintSelection();
   }
 
   function onContextMenu(e: MouseEvent): void {
     const target = e.target as HTMLElement;
-    const num = target.closest<HTMLElement>('th.csv-rownum[data-r]');
-    const cell = target.closest<HTMLElement>('td[data-c]');
-    if (!num && !cell) return;
+    const anchor = target.closest<HTMLElement>('th.csv-rownum[data-r], td[data-c]');
+    if (!anchor) return;
     e.preventDefault();
-    const anchor = (num ?? cell)!;
-    if (num) openMenu(anchor, 'row', Number(num.dataset.r));
-    else if (cell?.dataset.r === '0') openMenu(anchor, 'column', Number(cell.dataset.c));
-    else if (cell) { select(Number(cell.dataset.r), Number(cell.dataset.c)); openMenu(anchor, 'row', Number(cell.dataset.r)); }
+    const [row, col] = [Number(anchor.dataset.r), Number(anchor.dataset.c)];
+    if (row === 0 && anchor.matches('td')) { openMenu(anchor, 'column', col); return; }
+    if (anchor.matches('td')) select(row, col);
+    openMenu(anchor, 'row', row);
   }
 
   root.addEventListener('scroll', () => rows.onScroll(rowCount, draw), { passive: true });
@@ -251,13 +257,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   root.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('td[data-c]')) beginEdit(); });
   root.addEventListener('keydown', onKeyDown);
   root.addEventListener('paste', onPaste);
-  root.addEventListener('copy', onCopy);
+  root.addEventListener('copy', (e) => { if (!editing) copyValue(e, current()?.rows[sel.row]?.cells[sel.col]?.value); });
   root.addEventListener('contextmenu', onContextMenu);
 
   return {
     el: root,
     render,
     focus: () => table.focus(),
+    setPlaceholder: (text) => { placeholder = text; render(); },
     destroy: () => { rows.destroy(); root.remove(); },
   };
 }

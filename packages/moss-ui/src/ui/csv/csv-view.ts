@@ -4,7 +4,8 @@
 //
 // The seam for a layer that knows what a CSV means (a list of addresses, say):
 //   - `setMarks` puts a note on rows, drawn in both views;
-//   - `setSummary` replaces the band's default "{rows} rows · {cols} columns".
+//   - `setSummary` replaces the band's default "{rows} rows · {cols} columns";
+//   - `setPasteRows` says which pasted text is a run of rows, and `setPlaceholder` what an empty first row asks for.
 
 import { StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -18,6 +19,12 @@ export interface CsvEditor {
   setMarks(marks: CsvMark[]): void;
   /** Text shown at the band's left in place of the row and column count; null restores it. A quote that never closes still wins. */
   setSummary(summary: string | Node | null): void;
+  /** See `CsvGridOptions.pasteRows`. */
+  setPasteRows(read: (text: string) => string[] | null): void;
+  /** Muted text in the empty first row of a table that has only its header. */
+  setPlaceholder(text: string): void;
+  /** Put the keyboard in the view in force. */
+  focus(): void;
   setMode(mode: CsvViewMode): void;
   /** The view in force: Text whenever the table cannot draw the file. */
   mode(): CsvViewMode;
@@ -41,6 +48,7 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
   let userMode: CsvViewMode = chosen.get(key()) ?? 'table';
   let summary: string | Node | null = null;
   let dirty = true;
+  let pasteRows: (text: string) => string[] | null = () => null;
 
   const band = document.createElement('div');
   band.className = 'moss-csv-band';
@@ -62,7 +70,7 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
   });
   band.append(text, switcher);
 
-  const grid: CsvGrid = createCsvGrid(view, { requestText: () => setMode('text') });
+  const grid: CsvGrid = createCsvGrid(view, { requestText: () => setMode('text'), pasteRows: (text) => pasteRows(text) });
   container.insertBefore(band, view.dom);
   container.insertBefore(grid.el, view.dom.nextSibling);
   container.classList.add('moss-csv');
@@ -98,7 +106,12 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     userMode = next;
     chosen.set(key(), next);
     paint();
-    if (next === 'table') { grid.render(); grid.focus(); } else { view.requestMeasure(); view.focus(); }
+    if (next === 'table') grid.render(); else view.requestMeasure();
+    focus();
+  }
+
+  function focus(): void {
+    if (mode() === 'table') grid.focus(); else view.focus();
   }
 
   let destroyed = false;
@@ -114,6 +127,9 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
   return {
     setMarks: (marks) => view.dispatch({ effects: setCsvMarks.of(marks) }),
     setSummary: (next) => { summary = next; paint(); },
+    setPasteRows: (read) => { pasteRows = read; },
+    setPlaceholder: grid.setPlaceholder,
+    focus,
     setMode,
     mode,
     destroy: () => {

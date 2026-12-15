@@ -118,10 +118,10 @@ function appendLines(table: CsvTable, lines: string[]): CsvChange[] {
 
 const width = (table: CsvTable) => Math.max(1, table.rows[0]?.cells.length ?? 1);
 
-/** Set one cell. A cell past the end of a short row pads the row with delimiters; clearing one adds nothing. */
+/** Set one cell. A cell past the end of a short row pads the row with delimiters, a row past the last is added; clearing one adds nothing. */
 export function setCell(table: CsvTable, row: number, col: number, value: string): CsvChange[] {
   const r = table.rows[row];
-  if (!r) return [];
+  if (!r) return value === '' ? [] : appendLines(table, [table.delimiter.repeat(col) + encode(value, table.delimiter, false)]);
   const cell = r.cells[col];
   if (cell) {
     if (cell.value === value) return [];
@@ -195,6 +195,23 @@ export function pasteBlock(table: CsvTable, row: number, col: number, pasted: st
     if (tail) out.push({ from: r.to, insert: tail });
   });
   return [...out, ...appendLines(table, added)];
+}
+
+/**
+ * Add one row per value, each in column `col`, after the last row that holds anything:
+ * empty rows at the end are filled, and no value already there is replaced.
+ */
+function addRows(table: CsvTable, col: number, values: string[]): { row: number; changes: CsvChange[] } {
+  let row = table.rows.length;
+  while (row > 1 && table.rows[row - 1].cells.every((c) => c.value === '')) row--;
+  const pasted = values.map((v) => encode(v, '\t', false)).join('\n');
+  return { row, changes: pasteBlock(table, row, col, pasted) };
+}
+
+/** Paste `text` at a cell, or add `values` when it stands for several rows; `row` is the first one filled. */
+export function pasteAt(table: CsvTable, row: number, col: number, text: string, values: string[] | null): { row: number; changes: CsvChange[] } {
+  if (values && values.length > 1) return addRows(table, col, values);
+  return { row, changes: pasteBlock(table, row, col, values?.[0] ?? text) };
 }
 
 function replaceIfExists(table: CsvTable, r: CsvRow, col: number, value: string): CsvChange[] {

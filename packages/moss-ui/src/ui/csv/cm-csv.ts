@@ -74,7 +74,7 @@ function decorate(view: EditorView): DecorationSet {
       const mark = marks.get(i + 1);
       // One decoration per line: two line decorations at one position would only stack.
       const classes = [i === 0 && 'cm-csv-header', mark && `cm-csv-mark cm-csv-mark-${mark.level}`].filter(Boolean).join(' ');
-      if (classes) builder.add(lineFrom, lineFrom, Decoration.line({ class: classes, attributes: mark ? { title: mark.message } : undefined }));
+      if (classes) builder.add(lineFrom, lineFrom, Decoration.line({ class: classes, attributes: mark ? { 'data-why': mark.message } : undefined }));
       for (let c = 1; c < row.cells.length; c++) {
         const at = row.cells[c].from - 1;
         builder.add(at, at + 1, delimiterMark);

@@ -29,7 +29,8 @@
 .cm-csv-header { font-weight: 650; }
 .cm-csv-delimiter { color: var(--moss-color-muted); }
 .cm-csv-mark-warn { background: rgba(192, 114, 0, 0.12); box-shadow: inset 2px 0 0 var(--moss-warning-amber); }
-.cm-csv-mark-dim { opacity: 0.55; }
+.cm-csv-mark-dim { color: var(--moss-color-text-secondary); }
+.cm-csv-mark[data-why]::after { content: attr(data-why); margin-inline-start: 16px; font-family: var(--moss-font-ui, -apple-system, sans-serif); font-size: 12px; color: var(--moss-color-text-secondary); }
 
 /* Table view */
 .moss-csv-grid { flex: 1; min-height: 0; overflow: auto; background: var(--moss-color-bg); }
@@ -67,7 +68,9 @@
 }
 .moss-csv-grid textarea.csv-input { resize: both; white-space: pre; }
 .moss-csv-grid .csv-mark-warn td, .moss-csv-grid .csv-mark-warn .csv-rownum { background: rgba(192, 114, 0, 0.12); }
-.moss-csv-grid .csv-mark-dim td { opacity: 0.55; }
+.moss-csv-grid .csv-mark-dim td { color: var(--moss-color-text-secondary); }
+.moss-csv-grid .csv-why { max-width: none; font-size: 12px; color: var(--moss-color-text-secondary); }
+.moss-csv-grid .csv-placeholder { color: var(--moss-color-text-secondary); }
 .moss-csv-grid .csv-menu-btn {
   position: absolute; right: 2px; top: 2px; display: none; font: inherit; line-height: 1; padding: 0 4px;
   color: var(--moss-color-text-secondary); background: var(--moss-color-surface); border: 0; border-radius: var(--moss-border-radius); cursor: pointer;

@@ -6,6 +6,9 @@ import type { Report } from '../../../engine.generated';
 import type { CsvMark } from '../cm-csv';
 import type { CsvEditor } from '../csv-view';
 import { t } from '../../i18n/index';
+import { pastedAddresses } from './paste-addresses';
+
+const EXAMPLE = 'name@example.org';
 
 export interface ListFileApi {
   /** The engine's reading of `text`; null when it could not be read. */
@@ -101,6 +104,8 @@ export function attachListFile(o: ListFileOptions): ListFile {
     o.csv.setSummary(report ? summaryOf(report, pages, o) : null);
   }
 
+  o.csv.setPasteRows(pastedAddresses);
+  o.csv.setPlaceholder(EXAMPLE);
   void o.api.pagesOf(o.key).catch(() => [] as string[]).then((p) => { pages = p; void check(); });
 
   return {
