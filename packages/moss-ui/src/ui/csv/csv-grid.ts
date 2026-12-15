@@ -1,0 +1,252 @@
+// csv-grid.ts — the table view of a CSV: a second way to see and change the editor's one
+// document. It draws the tokenizer's output on every call to `render()` and keeps no model
+// of its own beyond the selected cell and the cell being edited. A committed edit is one
+// transaction on the document, so save, undo and merge are the editor's own.
+
+import { isolateHistory } from '@codemirror/commands';
+import type { EditorView } from '@codemirror/view';
+import { t } from '../i18n/index';
+import { csvMarksField, csvTableOf } from './cm-csv';
+import { drawTable, el, openCsvMenu } from './csv-grid-draw';
+import { deleteColumn, deleteRow, insertColumn, insertRow, pasteBlock, setCell, type CsvChange, type CsvTable } from './csv-text';
+
+export interface CsvGrid {
+  readonly el: HTMLElement;
+  /** Redraw from the document as it is now. */
+  render(): void;
+  focus(): void;
+  destroy(): void;
+}
+
+export interface CsvGridOptions {
+  /** ⌘F in the table: the caller shows Text, where find works. */
+  requestText(): void;
+}
+
+type Move = 'down' | 'right' | 'left' | 'stay';
+
+export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGrid {
+  const root = el('div', 'moss-csv-grid');
+  root.tabIndex = 0;
+  root.setAttribute('role', 'grid');
+  const table = el('table');
+  root.appendChild(table);
+
+  let sel = { row: 0, col: 0 };
+  let editing: { input: HTMLInputElement | HTMLTextAreaElement; row: number; col: number } | null = null;
+  let cols = 1;
+
+  const current = (): CsvTable | null => csvTableOf(view.state);
+  const rowCount = () => current()?.rows.length ?? 0;
+
+  function commit(changes: CsvChange[], kind: string): void {
+    if (changes.length === 0) return;
+    view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: `input.csv-${kind}` });
+  }
+
+  // ── Drawing ──────────────────────────────────────────────────────────────
+
+  function render(): void {
+    editing = null;
+    const csv = current();
+    const top = root.scrollTop;
+    cols = csv ? drawTable(table, csv, view.state.field(csvMarksField)) : 1;
+    clampSelection();
+    paintSelection(false);
+    root.scrollTop = top;
+  }
+
+  function cellAt(r: number, c: number): HTMLElement | null {
+    return table.querySelector<HTMLElement>(`td[data-r="${r}"][data-c="${c}"]`);
+  }
+
+  function clampSelection(): void {
+    sel = { row: Math.min(sel.row, Math.max(0, rowCount() - 1)), col: Math.min(sel.col, cols - 1) };
+  }
+
+  function paintSelection(scroll = true): void {
+    table.querySelector('.csv-selected')?.classList.remove('csv-selected');
+    const td = cellAt(sel.row, sel.col);
+    if (!td) return;
+    td.classList.add('csv-selected');
+    td.setAttribute('aria-selected', 'true');
+    if (scroll) (td as { scrollIntoView?: (o: object) => void }).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function select(row: number, col: number): void {
+    sel = { row, col };
+    clampSelection();
+    paintSelection();
+  }
+
+  // ── Editing ──────────────────────────────────────────────────────────────
+
+  function beginEdit(initial?: string): void {
+    const csv = current();
+    const td = cellAt(sel.row, sel.col);
+    if (!csv || !td || editing) return;
+    const value = initial ?? csv.rows[sel.row]?.cells[sel.col]?.value ?? '';
+    const input = value.includes('\n') ? el('textarea', 'csv-input') : el('input', 'csv-input');
+    if (input instanceof HTMLTextAreaElement) input.rows = Math.min(6, value.split('\n').length + 1);
+    input.value = value;
+    input.setAttribute('aria-label', t('csv.edit_cell'));
+    editing = { input, row: sel.row, col: sel.col };
+    td.classList.add('csv-editing');
+    td.replaceChildren(input);
+    input.focus();
+    if (initial === undefined) input.select();
+    input.addEventListener('keydown', (e: Event) => onInputKey(e as KeyboardEvent));
+    input.addEventListener('blur', () => { if (editing?.input === input) finishEdit('stay'); });
+  }
+
+  function onInputKey(e: KeyboardEvent): void {
+    if (e.isComposing) return;
+    const multi = editing?.input instanceof HTMLTextAreaElement;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelEdit(); }
+    else if (e.key === 'Enter' && !(multi && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); finishEdit('down'); }
+    else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); finishEdit(e.shiftKey ? 'left' : 'right'); }
+  }
+
+  function cancelEdit(): void {
+    if (!editing) return;
+    editing = null;
+    render();
+    root.focus();
+  }
+
+  /** Commit the open edit as one transaction, then move. Enter on the last row adds a row in the same transaction. */
+  function finishEdit(move: Move): void {
+    const csv = current();
+    if (!editing || !csv) return;
+    const { input, row, col } = editing;
+    editing = null;
+    const changes = setCell(csv, row, col, input.value);
+    let next = { row, col };
+    if (move === 'down') {
+      if (row === csv.rows.length - 1) changes.push(...insertRow(csv, csv.rows.length));
+      next = { row: row + 1, col };
+    } else if (move === 'right') {
+      next = col + 1 < cols ? { row, col: col + 1 } : { row: Math.min(row + 1, csv.rows.length - 1), col: 0 };
+    } else if (move === 'left') {
+      next = col > 0 ? { row, col: col - 1 } : { row, col };
+    }
+    sel = next;
+    commit(changes, 'cell');
+    render();
+    root.focus();
+  }
+
+  function clearSelected(): void {
+    const csv = current();
+    if (csv) commit(setCell(csv, sel.row, sel.col, ''), 'cell');
+  }
+
+  // ── Row and column actions ───────────────────────────────────────────────
+
+  function rowAction(kind: 'above' | 'below' | 'delete', r: number): void {
+    const csv = current();
+    if (!csv) return;
+    if (kind === 'delete') commit(deleteRow(csv, r), 'row');
+    else commit(insertRow(csv, kind === 'above' ? r : r + 1), 'row');
+    sel = { row: kind === 'below' ? r + 1 : r, col: sel.col };
+    render();
+  }
+
+  function columnAction(kind: 'left' | 'right' | 'delete', c: number): void {
+    const csv = current();
+    if (!csv) return;
+    if (kind === 'delete') commit(deleteColumn(csv, c), 'column');
+    else commit(insertColumn(csv, kind === 'left' ? c : c + 1), 'column');
+    sel = { row: sel.row, col: kind === 'right' ? c + 1 : c };
+    render();
+  }
+
+  function openMenu(anchor: HTMLElement, kind: 'row' | 'column', index: number): void {
+    openCsvMenu(anchor, kind, (action) => (kind === 'row'
+      ? rowAction(action as 'above' | 'below' | 'delete', index)
+      : columnAction(action === 'above' ? 'left' : action === 'below' ? 'right' : 'delete', index)));
+  }
+
+  // ── Events ───────────────────────────────────────────────────────────────
+
+  function onPointerDown(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    if (editing && editing.input.contains(target)) return;
+    const menu = target.closest<HTMLElement>('[data-menu]');
+    if (menu) {
+      e.preventDefault();
+      const owner = menu.closest<HTMLElement>('[data-r]')!;
+      const idx = menu.dataset.menu === 'row' ? Number(owner.dataset.r) : Number(owner.dataset.c);
+      openMenu(menu, menu.dataset.menu as 'row' | 'column', idx);
+      return;
+    }
+    const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
+    if (action === 'add-row') { e.preventDefault(); const csv = current(); if (csv) { commit(insertRow(csv, csv.rows.length), 'row'); select(csv.rows.length, sel.col); } return; }
+    if (action === 'add-column') { e.preventDefault(); const csv = current(); if (csv) commit(insertColumn(csv, cols), 'column'); return; }
+    const td = target.closest<HTMLElement>('td[data-c]');
+    if (td) { select(Number(td.dataset.r), Number(td.dataset.c)); root.focus(); }
+  }
+
+  function onKeyDown(e: KeyboardEvent): void {
+    if (e.target !== root || e.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { options.requestText(); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+    const step = arrows[e.key];
+    if (step) { e.preventDefault(); select(sel.row + step[0], sel.col + step[1]); return; }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); beginEdit(); return; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); clearSelected(); return; }
+    if (e.key === 'Tab') {
+      const dir = e.shiftKey ? -1 : 1;
+      const col = sel.col + dir;
+      if (col < 0 || col >= cols) return; // let focus leave the grid
+      e.preventDefault();
+      select(sel.row, col);
+      return;
+    }
+    if (e.key.length === 1) { e.preventDefault(); beginEdit(e.key); }
+  }
+
+  function onPaste(e: ClipboardEvent): void {
+    if (editing) return;
+    const csv = current();
+    const text = e.clipboardData?.getData('text/plain');
+    if (!csv || !text) return;
+    e.preventDefault();
+    commit(pasteBlock(csv, sel.row, sel.col, text), 'paste');
+  }
+
+  function onCopy(e: ClipboardEvent): void {
+    if (editing) return;
+    const value = current()?.rows[sel.row]?.cells[sel.col]?.value;
+    if (value === undefined) return;
+    e.preventDefault();
+    e.clipboardData?.setData('text/plain', value);
+  }
+
+  function onContextMenu(e: MouseEvent): void {
+    const target = e.target as HTMLElement;
+    const num = target.closest<HTMLElement>('th.csv-rownum[data-r]');
+    const cell = target.closest<HTMLElement>('td[data-c]');
+    if (!num && !cell) return;
+    e.preventDefault();
+    const anchor = (num ?? cell)!;
+    if (num) openMenu(anchor, 'row', Number(num.dataset.r));
+    else if (cell?.dataset.r === '0') openMenu(anchor, 'column', Number(cell.dataset.c));
+    else if (cell) { select(Number(cell.dataset.r), Number(cell.dataset.c)); openMenu(anchor, 'row', Number(cell.dataset.r)); }
+  }
+
+  root.addEventListener('mousedown', onPointerDown);
+  root.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('td[data-c]')) beginEdit(); });
+  root.addEventListener('keydown', onKeyDown);
+  root.addEventListener('paste', onPaste);
+  root.addEventListener('copy', onCopy);
+  root.addEventListener('contextmenu', onContextMenu);
+
+  return {
+    el: root,
+    render,
+    focus: () => root.focus(),
+    destroy: () => root.remove(),
+  };
+}

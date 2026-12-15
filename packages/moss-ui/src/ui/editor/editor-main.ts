@@ -39,6 +39,7 @@ import { routeHistoryKey, computeHistoryInputs } from './history-routing';
 import { matchesKeySpec, isMacPlatform, UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
 import { CmFindController } from './cm-find';
 import { isMarkdownFile, detectFileCategory } from './file-types';
+import { csvOpenFailure } from '../csv/csv-view';
 import { showFileViewer, destroyFileViewer, fileViewerIsOpen } from './file-viewer';
 import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
@@ -2625,7 +2626,12 @@ async function loadFileBody(
     // toasts (the read did fail) but owns no UI, so it touches no selection.
     parsedData = await runAction({ name: 'editor.open',
       run: () => engine.parseFrontmatter(toAbsolute(filePath, projectRoot ?? '')),
-      failMessage: (error) => { parseError = error; return t('editor.open_failed', { file: filePath.split('/').pop() || filePath, error }); },
+      failMessage: (error) => {
+        parseError = error;
+        const csvFailure = csvOpenFailure(filePath, error);
+        if (csvFailure) return csvFailure;
+        return t('editor.open_failed', { file: filePath.split('/').pop() || filePath, error });
+      },
     });
     if (!parsedData) {
       if (loadGeneration.isStale(thisLoad)) return 'superseded';

@@ -14,6 +14,8 @@ import { isolateHistory, historyField } from '@codemirror/commands';
 import type { EditorReferenceResolution } from '@symbiosis-lab/moss-ui';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
 import { getLocale, t } from "../i18n/index";
+import { csvEditingExtension } from "../csv/cm-csv";
+import { mountCsvEditor, type CsvEditor } from "../csv/csv-view";
 import { UNDO_KEY, REDO_KEY } from "../utils/kbd-label";
 import { installBackgroundClickCaret } from './cm-background-click';
 import { shortcodeDivergenceCheck } from './cm-shortcode-scanner';
@@ -116,6 +118,7 @@ function languageExtension(fileType: Exclude<EditorFileType, 'markdown'>, filePa
     }
     case 'json': return [json(), jsonEditingExtension()];
     case 'toml': return StreamLanguage.define(toml);
+    case 'csv': return csvEditingExtension();
     case 'plain': return [];
   }
 }
@@ -330,6 +333,8 @@ export class CmEditor {
   private onBeforeDestroy?: () => void;
   private readonly uninstallBackgroundClick: () => void;
   private readonly heldCompartment = new Compartment();
+  /** The table beside a CSV's text, with the band's switch and the seam for marks; null for every other file. */
+  readonly csv: CsvEditor | null;
 
   constructor(options: CmEditorOptions) {
     // Resolve the path once at construction for language/file-type detection.
@@ -682,6 +687,7 @@ export class CmEditor {
       : EditorState.create({ doc: options.content, extensions });
 
     this.view = new EditorView({ state, parent: options.container });
+    this.csv = fileType === 'csv' ? mountCsvEditor({ view: this.view, container: options.container, path: () => options.getFromFile?.() }) : null;
     this.onBeforeDestroy = options.onBeforeDestroy;
     // Background-click caret placement (cm-background-click.ts): clicks in the
     // pane that miss the contentDOM still place the cursor. A plain DOM
@@ -772,6 +778,7 @@ export class CmEditor {
   destroy(): void {
     this.uninstallBackgroundClick();
     this.onBeforeDestroy?.();
+    this.csv?.destroy();
     this.view.destroy();
   }
 }

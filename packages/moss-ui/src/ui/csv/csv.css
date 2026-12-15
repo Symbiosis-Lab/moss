@@ -1,0 +1,78 @@
+/* The CSV editor: a band under the title bar, a table beside the text. */
+
+.moss-editor-cm.moss-csv { display: flex; flex-direction: column; overflow: hidden; }
+.moss-csv > .cm-editor { flex: 1; min-height: 0; height: auto; }
+
+.moss-csv-band {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  font-size: 12px;
+  color: var(--moss-color-text-secondary);
+  border-bottom: 1px solid var(--moss-border-light);
+  background: var(--moss-color-bg);
+}
+.moss-csv-band-warn .moss-csv-summary { color: var(--moss-warning-amber); }
+.moss-csv-switch { display: inline-flex; border: 1px solid var(--moss-border-medium); border-radius: var(--moss-border-radius); overflow: hidden; }
+.moss-csv-switch button {
+  font: inherit; color: inherit; background: none; border: 0; padding: 2px 10px; cursor: pointer;
+}
+.moss-csv-switch button + button { border-left: 1px solid var(--moss-border-medium); }
+.moss-csv-switch button[aria-pressed="true"] { background: var(--moss-accent-light); color: var(--moss-color-text); }
+.moss-csv-switch-dim { opacity: 0.45; }
+.moss-csv-switch-dim button { cursor: default; }
+
+/* Text view */
+.cm-csv-header { font-weight: 650; }
+.cm-csv-delimiter { color: var(--moss-color-muted); }
+.cm-csv-mark-warn { background: rgba(192, 114, 0, 0.12); box-shadow: inset 2px 0 0 var(--moss-warning-amber); }
+.cm-csv-mark-dim { opacity: 0.55; }
+
+/* Table view */
+.moss-csv-grid { flex: 1; min-height: 0; overflow: auto; outline: none; background: var(--moss-color-bg); }
+.moss-csv-grid[hidden] { display: none; }
+.moss-csv-grid table { border-collapse: separate; border-spacing: 0; font-size: 13px; color: var(--moss-color-text); }
+.moss-csv-grid td, .moss-csv-grid th {
+  border-right: 1px solid var(--moss-border-light);
+  border-bottom: 1px solid var(--moss-border-light);
+  padding: 3px 10px;
+  height: 26px;
+  max-width: 28ch;
+  min-width: 10ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  position: relative;
+}
+.moss-csv-grid .csv-head td { position: sticky; top: 0; z-index: 2; font-weight: 650; background: var(--moss-color-surface); }
+.moss-csv-grid .csv-rownum {
+  position: sticky; left: 0; z-index: 1; min-width: 3ch; width: 3ch; text-align: right;
+  font-weight: 400; color: var(--moss-color-muted); background: var(--moss-color-surface);
+}
+.moss-csv-grid .csv-head .csv-rownum { z-index: 3; top: 0; }
+.moss-csv-grid .csv-ghost { background: var(--moss-hover-overlay); }
+.moss-csv-grid .csv-extra { color: var(--moss-color-muted); text-align: center; }
+.moss-csv-grid .csv-newline { color: var(--moss-color-muted); }
+.moss-csv-grid .csv-selected { outline: 2px solid var(--moss-color-accent); outline-offset: -2px; }
+.moss-csv-grid:not(:focus-within) .csv-selected { outline-color: var(--moss-border-medium); }
+.moss-csv-grid .csv-editing { padding: 0; overflow: visible; }
+.moss-csv-grid .csv-input {
+  box-sizing: border-box; width: 100%; min-width: 16ch; font: inherit; color: inherit;
+  background: var(--moss-color-bg); border: 2px solid var(--moss-color-accent); padding: 2px 8px; margin: 0;
+  position: relative; z-index: 4;
+}
+.moss-csv-grid textarea.csv-input { resize: both; white-space: pre; }
+.moss-csv-grid .csv-mark-warn td, .moss-csv-grid .csv-mark-warn .csv-rownum { background: rgba(192, 114, 0, 0.12); }
+.moss-csv-grid .csv-mark-dim td { opacity: 0.55; }
+.moss-csv-grid .csv-menu-btn {
+  position: absolute; right: 2px; top: 2px; display: none; font: inherit; line-height: 1; padding: 0 4px;
+  color: var(--moss-color-text-secondary); background: var(--moss-color-surface); border: 0; border-radius: var(--moss-border-radius); cursor: pointer;
+}
+.moss-csv-grid th:hover > .csv-menu-btn, .moss-csv-grid .csv-head td:hover > .csv-menu-btn, .moss-csv-grid .csv-menu-btn:focus-visible { display: block; }
+.moss-csv-grid .csv-add { font: inherit; color: var(--moss-color-text-secondary); background: none; border: 0; cursor: pointer; padding: 0 6px; }
+.moss-csv-grid .csv-add-col { border-right: 0; background: none; }
+.moss-csv-grid .csv-add-row .csv-rownum { border-bottom: 0; }
