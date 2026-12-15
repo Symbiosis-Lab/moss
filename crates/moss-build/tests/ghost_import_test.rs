@@ -406,6 +406,21 @@ fn an_imported_paid_post_builds_a_stub_that_asks_the_reader_to_sign_in() {
 }
 
 #[test]
+fn a_list_the_person_already_keeps_is_not_overwritten_by_a_reimport() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let out = temp.path().join("site");
+    fs::create_dir_all(out.join(".moss/lists")).unwrap();
+    fs::write(out.join(".moss/lists/paid members.csv"), "email\nkept-by-hand@example.test\n").unwrap();
+    let options = ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let result = runtime().block_on(import_source(bundle.to_str().unwrap(), &out, options, |_| {})).unwrap();
+    assert_eq!(fs::read_to_string(temp.path().join(LIST)).unwrap(), "email\nkept-by-hand@example.test\n");
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).expect("a line names the list");
+    assert!(line.contains("kept"), "{line}");
+}
+
+#[test]
 fn a_list_over_the_cap_is_written_empty_and_reported() {
     let (temp, result) = import_with(|_| {}, |file| {
         let members = file["members"].as_array_mut().unwrap();

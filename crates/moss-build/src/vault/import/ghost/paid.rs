@@ -81,6 +81,10 @@ impl Gates {
             emails.iter().for_each(|email| { body.push_str(email); body.push('\n'); });
             let file = format!("{name}.csv");
             let pages = gate.pages.join(", ");
+            if dir.join(&file).exists() {
+                report.push(format!(".moss/lists/{file} already exists and was kept as it is; {pages} names it."));
+                continue;
+            }
             if emails.len() > MAX_ROWS || body.len() as u64 > MAX_BYTES {
                 report.push(format!(".moss/lists/{file} is empty: {} paying members is over the {MAX_ROWS}-address, {} KB cap, so {pages} stays closed to everyone.", emails.len(), MAX_BYTES / 1024));
                 body = "email\n".into();
