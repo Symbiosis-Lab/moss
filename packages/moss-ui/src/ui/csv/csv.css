@@ -32,9 +32,9 @@
 .cm-csv-mark-dim { opacity: 0.55; }
 
 /* Table view */
-.moss-csv-grid { flex: 1; min-height: 0; overflow: auto; outline: none; background: var(--moss-color-bg); }
+.moss-csv-grid { flex: 1; min-height: 0; overflow: auto; background: var(--moss-color-bg); }
 .moss-csv-grid[hidden] { display: none; }
-.moss-csv-grid table { border-collapse: separate; border-spacing: 0; font-size: 13px; color: var(--moss-color-text); }
+.moss-csv-grid table { outline: none; border-collapse: separate; border-spacing: 0; font-size: 13px; color: var(--moss-color-text); }
 .moss-csv-grid td, .moss-csv-grid th {
   border-right: 1px solid var(--moss-border-light);
   border-bottom: 1px solid var(--moss-border-light);
