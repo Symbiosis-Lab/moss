@@ -28,10 +28,13 @@
  *      (44px box), probe the full 20px the spec asks for.
  *
  *      `.nav-lang-link` (present whenever the fixture ships a translation)
- *      sits between those two and is smaller still — its own reach stays
- *      inside `.nav-lang-toggle`'s box rather than splitting the `.nav-icons`
- *      gap, so it needs no ceiling math, only proof that it doesn't cross
- *      into either button's own territory. See its CSS comment for why.
+ *      sits between those two and is smaller still. Alone in its toggle it
+ *      takes the whole toggle; beside another link it reaches only into the
+ *      toggle's own gaps. See its CSS comment for why.
+ *
+ *      Every header control is also checked against every other: no two hit
+ *      areas overlap, at rest or in the returning row, with two languages or
+ *      three, at four widths.
  *
  *   2. Focus ring. `getComputedStyle` after `.focus()` resolves the
  *      `var(--moss-color-ui-accent)` the outline paints with, which
@@ -44,6 +47,7 @@
  *   npx playwright test -c playwright/header-hit-areas.config.ts
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { gatePort } from "../../../playwright/gate-ports";
 
 async function setTheme(page: Page, theme: "light" | "dark") {
   await page.evaluate((t) => localStorage.setItem("moss-theme", t), theme);
@@ -257,6 +261,123 @@ test("bilingual cluster: a click just outside each of the three controls' own vi
     "just outside .nav-lang-link's bottom edge",
   ).toBe("nav-lang-link");
 });
+
+/**
+ * Each header control's hit rectangles — its own boxes plus an absolutely
+ * positioned `::before`/`::after`, placed against its containing block, all
+ * cut to the ancestors that clip them — and every pair of controls whose
+ * rectangles overlap by more than half a pixel. Geometry rather than
+ * `elementFromPoint`, which reports only the control painted on top and so
+ * cannot see an overlap.
+ */
+async function hitAreaOverlaps(page: Page) {
+  return page.evaluate(() => {
+    const header = document.querySelector("body > header")!;
+    const shown = (el: Element) => {
+      if (el.closest("[inert], [hidden]")) return false;
+      for (let p: Element | null = el; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+      }
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).pointerEvents !== "none";
+    };
+    const controls = [...header.querySelectorAll("a[href], button, summary, input")].filter(shown);
+    const name = (el: Element) => `${el.className || el.tagName} "${el.textContent!.trim().slice(0, 12)}"`;
+    type Rect = { l: number; t: number; r: number; b: number; of: string };
+    // A box is hit only where every ancestor that clips its overflow shows it.
+    const clip = (rect: Rect, from: Element | null): Rect => {
+      for (let p = from; p; p = p.parentElement) {
+        const cs = getComputedStyle(p);
+        if (cs.overflowX === "visible" && cs.overflowY === "visible") continue;
+        const c = p.getBoundingClientRect();
+        if (cs.overflowX !== "visible") rect = { ...rect, l: Math.max(rect.l, c.left), r: Math.min(rect.r, c.right) };
+        if (cs.overflowY !== "visible") rect = { ...rect, t: Math.max(rect.t, c.top), b: Math.min(rect.b, c.bottom) };
+      }
+      return rect;
+    };
+    const rects = (el: Element) => {
+      const out = [...el.getClientRects()].map((r) => clip({ l: r.left, t: r.top, r: r.right, b: r.bottom, of: "" }, el.parentElement));
+      for (const ps of ["::before", "::after"]) {
+        const cs = getComputedStyle(el, ps);
+        if (cs.content === "none" || cs.display === "none" || cs.position !== "absolute" || cs.pointerEvents === "none") continue;
+        let cb: Element = el;
+        while (cb.parentElement && getComputedStyle(cb).position === "static") cb = cb.parentElement;
+        const box = cb.getBoundingClientRect();
+        const cbs = getComputedStyle(cb);
+        const left = box.left + parseFloat(cbs.borderLeftWidth);
+        const top = box.top + parseFloat(cbs.borderTopWidth);
+        const l = left + parseFloat(cs.left);
+        const t = top + parseFloat(cs.top);
+        // An absolute box escapes the clipping of everything between it and its containing block.
+        out.push(clip({ l, t, r: l + parseFloat(cs.width), b: t + parseFloat(cs.height), of: ps }, cb));
+      }
+      return out;
+    };
+    const all = controls.map((el) => ({ el, rs: rects(el) }));
+    const overlaps: string[] = [];
+    all.forEach((a, i) =>
+      all.slice(i + 1).forEach((b) => {
+        if (a.el.contains(b.el) || b.el.contains(a.el)) return;
+        for (const x of a.rs)
+          for (const y of b.rs) {
+            const w = Math.min(x.r, y.r) - Math.max(x.l, y.l);
+            const h = Math.min(x.b, y.b) - Math.max(x.t, y.t);
+            if (w > 0.5 && h > 0.5) overlaps.push(`${name(a.el)}${x.of} × ${name(b.el)}${y.of}: ${w.toFixed(1)}×${h.toFixed(1)}px`);
+          }
+      }),
+    );
+    return { count: controls.length, overlaps };
+  });
+}
+
+/** Each shown language link takes a click at its own centre. */
+async function langLinksAtCentre(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("body > header .nav-lang-link")]
+      .filter((a) => a.getBoundingClientRect().width > 0 && getComputedStyle(a).visibility !== "hidden")
+      .map((a) => {
+        const r = a.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return `${a.textContent} → ${hit === a ? "itself" : hit?.textContent?.trim() || hit?.className}`;
+      }),
+  );
+}
+
+const SITES = [
+  ["two languages", gatePort("header-hit-areas"), 1],
+  ["four languages", gatePort("header-hit-areas:multilingual"), 3],
+] as const;
+
+for (const touch of [false, true]) {
+  test.describe(touch ? "on a touch screen" : "with a mouse", () => {
+    test.use({ hasTouch: touch });
+    for (const [languages, port, links] of SITES) {
+      for (const width of [1440, 1100, 768, 375]) {
+        test(`with ${languages} at ${width}px, no two header controls' hit areas overlap, and each language link takes a click at its centre`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 900 });
+          await page.goto(`http://localhost:${port}/field-reports/long-form-dispatch/`, { waitUntil: "load" });
+
+          const atRest = await hitAreaOverlaps(page);
+          expect(atRest.count, "the header's controls were found").toBeGreaterThan(3);
+          expect(atRest.overlaps, "at rest").toEqual([]);
+          const centres = await langLinksAtCentre(page);
+          expect(centres).toHaveLength(links);
+          for (const c of centres) expect(c).toMatch(/→ itself$/);
+
+          await scrollAndSettle(page, 600);
+          await scrollAndSettle(page, 400);
+          await expect(page.locator("body > header")).toHaveAttribute("data-row", "shown");
+          await page.waitForFunction(
+            () => document.querySelector("body > header > .main-nav")!.getBoundingClientRect().top === 0,
+          );
+          expect((await hitAreaOverlaps(page)).overlaps, "in the row").toEqual([]);
+          for (const c of await langLinksAtCentre(page)) expect(c).toMatch(/→ itself$/);
+        });
+      }
+    }
+  });
+}
 
 test("the two toggles' hit areas paint nothing — no fill, no border, no outline of their own", async ({
   page,

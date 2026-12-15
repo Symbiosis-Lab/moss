@@ -650,6 +650,33 @@ floating_nav = true
   },
 };
 
+// The same site in four languages, so the toggle holds three links side by
+// side: each link's hit area has a neighbour that is also a link.
+export const HEADER_HIT_AREAS_MULTILINGUAL_GATE: ScratchSiteSpec = {
+  name: "header-hit-areas-multilingual-gate",
+  files: {
+    ...HEADER_HIT_AREAS_GATE.files,
+    "index.zh-hant.md": `---
+title: 頭部命中區域
+uid: "hha00107"
+---
+
+# 頭部命中區域
+
+用於頭部命中區域渲染門測試的測試站點。
+`,
+    "index.de.md": `---
+title: Klickflächen der Kopfzeile
+uid: "hha00108"
+---
+
+# Klickflächen der Kopfzeile
+
+Eine Testseite für die Klickflächen der Kopfzeile.
+`,
+  },
+};
+
 // ── Grid mobile collapse + grid-cell image parity ────────────────────────────
 // Three grids on one page, each answering a question only a laid-out engine
 // can answer:

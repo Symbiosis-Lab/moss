@@ -164,3 +164,4 @@ header-scroll:de
 header-scroll:zh-hans
 header-scroll:trail
 frame-area
+header-hit-areas:multilingual
