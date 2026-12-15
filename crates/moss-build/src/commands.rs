@@ -24,6 +24,7 @@ use rename_undo::RenameUndoStore;
 pub mod derivations;
 pub mod fields;
 pub mod files;
+pub mod lists;
 pub mod reads;
 pub mod rename_undo;
 pub mod templates;
@@ -418,6 +419,8 @@ tier! {
         site_languages => templates::site_languages,
         page_translations => templates::page_translations,
         derivation_state => derivations::derivation_state,
+        read_lists => lists::read_lists,
+        check_list => lists::check_list,
     }
 }
 
@@ -444,6 +447,9 @@ tier! {
         set_folder_derivation => derivations::set_folder_derivation,
         declare_field => fields::declare_field,
         publish_copy_as_page => fields::publish_copy_as_page,
+        create_list => lists::create_list,
+        rename_list => lists::rename_list,
+        delete_list => lists::delete_list,
         create_template => templates::create_template,
         rename_template => templates::rename_template,
         delete_template => templates::delete_template,

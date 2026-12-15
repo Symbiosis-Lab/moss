@@ -98,6 +98,11 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("save_version", json!({ "projectPath": "/ignored", "label": null })),
         ("publish_copy_as_page", json!({ "copy": "About 2.md", "original": "About.md" })),
+        ("read_lists", json!({})),
+        ("check_list", json!({ "text": "email\n" })),
+        ("create_list", json!({ "name": "Applicants" })),
+        ("rename_list", json!({ "old": "Applicants", "new": "Friends" })),
+        ("delete_list", json!({ "name": "Friends" })),
     ]
 }
 

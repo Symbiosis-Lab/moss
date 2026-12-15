@@ -431,6 +431,12 @@ pending: boolean }
 
 export type ChangedPage = { source_path: string; verb: PageVerb }
 
+export type CheckListArgs = { 
+/**
+ * The list as the editor holds it now, not as saved.
+ */
+text: string }
+
 /**
  * The top-level content schema.
  */
@@ -550,6 +556,11 @@ kind: string }
  * The declared field's key, and the schema with it, which the editor takes in place of the one it opened with.
  */
 export type DeclaredField = { key: string; schema: ContentSchema }
+
+/**
+ * Whether the list was deleted; if not, the pages that are for it.
+ */
+export type Deleted = { deleted: boolean; pages: string[] }
 
 /**
  * One way to reach the published site.
@@ -1243,6 +1254,27 @@ fields: { [key in string]: FieldDefinition };
 internal_fields?: string[] }
 
 /**
+ * How a list file starts.
+ */
+export type Header = 
+/**
+ * Row 1 has an `email` column.
+ */
+"row" | 
+/**
+ * No `email` column, but row 1 starts with an address: a one-column list, row 1 included.
+ */
+"absent" | 
+/**
+ * Nothing but blank rows: an empty list.
+ */
+"empty" | 
+/**
+ * No `email` column and no address in the first cell: not a list moss can use.
+ */
+"missing"
+
+/**
  * Where the resolved heading text came from. New variants are added when a
  * new origin is introduced; consumers handle them exhaustively.
  */
@@ -1324,6 +1356,25 @@ export type LinkSyntax =
  */
 export type ListDirectoryArgs = { path: VaultPath; showInternal: boolean }
 
+export type ListNameArgs = { name: string }
+
+/**
+ * A list a page can use.
+ */
+export type ListSummary = { 
+/**
+ * The file's own name, as the screen shows it.
+ */
+name: string; 
+/**
+ * What matching, uniqueness and the host use.
+ */
+key: string; people: number; 
+/**
+ * Source paths of the pages it is for.
+ */
+pages: string[] }
+
 /**
  * Walks the open folder; a caller's `path` is not read, for the reason
  * [`ListDirectoryArgs`] gives. A loose document's folder is listed only to a
@@ -1336,6 +1387,8 @@ export type ListVersionsArgs = { scope: VersionScope;
  * A site or folder version's id: its drill-down instead of the timeline.
  */
 version: string | null }
+
+export type ListsRead = { lists: ListSummary[]; refused: RefusedFile[] }
 
 /**
  * The reason the login browser-panel triggered the failure view.
@@ -2303,6 +2356,12 @@ export type PublishVerdictState = "checking" | "live" | "unreachable" |
 
 export type ReadVersionArgs = { id: string; path: string }
 
+export type Reason = "not-address" | 
+/**
+ * An address already on an earlier row; it changes nothing.
+ */
+"repeat"
+
 /**
  * One reference to resolve: the raw target text plus whether it appeared in an
  * embed context (`![[...]]` / `![](...)`) or a plain link (`[[...]]` / `[](...)`).
@@ -2365,6 +2424,19 @@ in_cloud: string[] }
 export type ReferenceSlot = { from: number; to: number }
 
 /**
+ * A file in the lists folder that no page can use.
+ */
+export type RefusedFile = { file: string; 
+/**
+ * `name`, `twin` or `file`.
+ */
+reason: string; 
+/**
+ * The sentence for a `file` reason; the other files of a `twin` group.
+ */
+detail: string[] }
+
+/**
  * Why a public address that was live is not in this build.
  */
 export type RemovalReason = 
@@ -2417,6 +2489,8 @@ source?: string | null }
 
 export type RenameArgs = { oldPath: VaultPath; newPath: VaultPath }
 
+export type RenameListArgs = { old: string; new: string }
+
 /**
  * What a rename or move did, project-wide.
  */
@@ -2445,6 +2519,19 @@ in_cloud_pages: string[];
 undo_id: string }
 
 export type RenameTemplateArgs = { id: string; newName: string }
+
+/**
+ * What reading a list's text found, row by row.
+ */
+export type Report = { header: Header; 
+/**
+ * The column the addresses are read from.
+ */
+emailColumn: number | null; 
+/**
+ * The distinct addresses.
+ */
+people: number; rows: RowNote[]; unusable: Unusable | null }
 
 export type ResolveAssetArgs = { target: string; fromFile: VaultPath }
 
@@ -2526,6 +2613,19 @@ export type RestoreVersionArgs = { id: string; scope: VersionScope; mode: Restor
  * re-derives it.
  */
 export type RootClass = { kind: "normal" } | { kind: "cloud_provider_root"; provider: string } | { kind: "home_dir" } | { kind: "system_special"; which: string } | { kind: "filesystem_root" }
+
+/**
+ * A row that is not counted as a person of its own.
+ */
+export type RowNote = { 
+/**
+ * As a spreadsheet numbers it: the first row is 1.
+ */
+row: number; reason: Reason; 
+/**
+ * The row a [`Reason::Repeat`] repeats.
+ */
+repeatOf: number | null }
 
 export type SaveEditorContentArgs = { filePath: VaultPath; frontmatter: JsonValue; body: string; expectedHash: string; keepDisplaced?: boolean }
 
@@ -3341,6 +3441,11 @@ export type UndoRenameArgs = { undoId: string }
 export type UndoResult = { restored_files: string[]; skipped: SkippedFile[] }
 
 /**
+ * Why a list file holds no list.
+ */
+export type Unusable = "no-email-column" | "too-many-rows" | "too-large"
+
+/**
  * A path a caller names. Its only way to a real path is [`resolve`], so no
  * command and no host can skip the confinement.
  */
@@ -3541,6 +3646,8 @@ export type EngineCommands = {
 	site_languages: { args: NoArgs; out: SiteLanguages };
 	page_translations: { args: PageTranslationsArgs; out: TranslationSlot[] };
 	derivation_state: { args: NoArgs; out: FolderDerivation[] };
+	read_lists: { args: NoArgs; out: ListsRead };
+	check_list: { args: CheckListArgs; out: Report };
 	create_files: { args: CreateFilesArgs; out: string[] };
 	create_folder: { args: CreateFolderArgs; out: string };
 	delete_entry: { args: PathArgs; out: null };
@@ -3560,6 +3667,9 @@ export type EngineCommands = {
 	set_folder_derivation: { args: SetFolderDerivationArgs; out: string[] };
 	declare_field: { args: DeclareFieldArgs; out: DeclaredField };
 	publish_copy_as_page: { args: PublishCopyArgs; out: null };
+	create_list: { args: ListNameArgs; out: null };
+	rename_list: { args: RenameListArgs; out: null };
+	delete_list: { args: ListNameArgs; out: Deleted };
 	create_template: { args: CreateTemplateArgs; out: string };
 	rename_template: { args: RenameTemplateArgs; out: null };
 	delete_template: { args: TemplateIdArgs; out: null };
@@ -3609,6 +3719,8 @@ export const ENGINE_TIER = {
 	site_languages: "session_read",
 	page_translations: "session_read",
 	derivation_state: "session_read",
+	read_lists: "session_read",
+	check_list: "session_read",
 	create_files: "write",
 	create_folder: "write",
 	delete_entry: "write",
@@ -3628,6 +3740,9 @@ export const ENGINE_TIER = {
 	set_folder_derivation: "write",
 	declare_field: "write",
 	publish_copy_as_page: "write",
+	create_list: "write",
+	rename_list: "write",
+	delete_list: "write",
 	create_template: "write",
 	rename_template: "write",
 	delete_template: "write",
@@ -3677,6 +3792,8 @@ export type EngineParams = {
 	site_languages: [];
 	page_translations: [path: VaultPath];
 	derivation_state: [];
+	read_lists: [];
+	check_list: [text: string];
 	create_files: [files: NewFile[]];
 	create_folder: [parentDir: string, name: string];
 	delete_entry: [path: VaultPath];
@@ -3696,6 +3813,9 @@ export type EngineParams = {
 	set_folder_derivation: [folder: string, choice: FolderDerivationChoice];
 	declare_field: [name: string, kind: string];
 	publish_copy_as_page: [copy: string, original: string];
+	create_list: [name: string];
+	rename_list: [old: string, new: string];
+	delete_list: [name: string];
 	create_template: [sourcePath: VaultPath, name: string, isHome: boolean, translations: ([string, VaultPath])[] | null];
 	rename_template: [id: string, newName: string];
 	delete_template: [id: string];
@@ -3743,6 +3863,8 @@ export const ENGINE_PARAMS = {
 	site_languages: [],
 	page_translations: ["path"],
 	derivation_state: [],
+	read_lists: [],
+	check_list: ["text"],
 	create_files: ["files"],
 	create_folder: ["parentDir", "name"],
 	delete_entry: ["path"],
@@ -3762,6 +3884,9 @@ export const ENGINE_PARAMS = {
 	set_folder_derivation: ["folder", "choice"],
 	declare_field: ["name", "kind"],
 	publish_copy_as_page: ["copy", "original"],
+	create_list: ["name"],
+	rename_list: ["old", "new"],
+	delete_list: ["name"],
 	create_template: ["sourcePath", "name", "isHome", "translations"],
 	rename_template: ["id", "newName"],
 	delete_template: ["id"],

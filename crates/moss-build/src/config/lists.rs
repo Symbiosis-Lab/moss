@@ -2,54 +2,162 @@
 //! `.moss-lists/<name>.json` each is sent to moss's service as. A list is
 //! never in the published output.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use moss_core::frontmatter::members::ListName;
 use crate::advisory::{Action, Advisory, Scope, Severity};
 use crate::build::manifest::ServiceFiles;
 
+pub mod manage;
+
 const MAX_ROWS: usize = 5_000;
 const MAX_BYTES: u64 = 512 * 1024;
 const DIR: &str = ".moss/lists";
 
-/// A list file as read: its folded addresses, and the rows left out because
-/// they are not addresses (numbered as a spreadsheet shows them).
+/// A list file as read: its folded addresses, and what was found in its rows.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct List {
     pub addresses: Vec<String>,
-    pub skipped: Vec<usize>,
+    pub report: Report,
+}
+
+impl List {
+    /// The rows left out because they are not addresses.
+    pub fn skipped(&self) -> impl Iterator<Item = usize> + '_ {
+        self.report.rows.iter().filter(|note| note.reason == Reason::NotAddress).map(|note| note.row)
+    }
+}
+
+/// How a list file starts.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum Header {
+    /// Row 1 has an `email` column.
+    #[default]
+    Row,
+    /// No `email` column, but row 1 starts with an address: a one-column list, row 1 included.
+    Absent,
+    /// Nothing but blank rows: an empty list.
+    Empty,
+    /// No `email` column and no address in the first cell: not a list moss can use.
+    Missing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum Reason {
+    NotAddress,
+    /// An address already on an earlier row; it changes nothing.
+    Repeat,
+}
+
+/// A row that is not counted as a person of its own.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RowNote {
+    /// As a spreadsheet numbers it: the first row is 1.
+    pub row: usize,
+    pub reason: Reason,
+    /// The row a [`Reason::Repeat`] repeats.
+    pub repeat_of: Option<usize>,
+}
+
+/// Why a list file holds no list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unusable {
+    NoEmailColumn,
+    TooManyRows,
+    TooLarge,
+}
+
+impl Unusable {
+    fn said(self) -> String {
+        let key = match self {
+            Self::NoEmailColumn => "list_why_no_email",
+            Self::TooManyRows => "list_why_too_many",
+            Self::TooLarge => "list_why_too_large",
+        };
+        crate::infra::app_advisory::fmt(key, &[])
+    }
+}
+
+/// What reading a list's text found, row by row.
+#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub header: Header,
+    /// The column the addresses are read from.
+    pub email_column: Option<usize>,
+    /// The distinct addresses.
+    pub people: usize,
+    pub rows: Vec<RowNote>,
+    pub unusable: Option<Unusable>,
 }
 
 /// Why a list file is not used.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
-    /// The file name is outside the list grammar, so no page can name it.
+    /// The file name is not a name a page can give.
     Name,
-    /// Over a cap, no `email` column, or unreadable: said to a page that names it.
+    /// Another file has the same key: every file of the group, none used.
+    Twin(Vec<String>),
+    /// Over a cap, no `email` column, or unreadable.
     File(String),
 }
 
-/// Each list file of a site by list name. A file no page names never stops
-/// the build; it only earns a notice.
+/// One file of `.moss/lists`: the name it is written with, its key and what it holds.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// The file's own name, which the screen shows.
+    pub file: String,
+    pub key: Option<ListName>,
+    pub read: Result<List, Refused>,
+}
+
+impl Entry {
+    pub fn name(&self) -> &str {
+        self.file.strip_suffix(".csv").unwrap_or(&self.file)
+    }
+}
+
+/// Each list file of a site. A file no page names never stops the build; it
+/// only earns a notice.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Lists(BTreeMap<String, Result<List, Refused>>);
+pub struct Lists(Vec<Entry>);
 
 impl Lists {
     pub fn load(root: &Path) -> Self {
         Self(read_each(root))
     }
 
+    pub fn entries(&self) -> &[Entry] {
+        &self.0
+    }
+
+    /// The names, as the files are written, of the lists a page can use.
+    pub fn usable(&self) -> Vec<String> {
+        self.0.iter().filter(|entry| entry.read.is_ok()).map(|entry| entry.name().to_string()).collect()
+    }
+
     /// A notice per file no page can use and per file with rows left out.
     pub fn advisories(&self) -> Vec<Advisory> {
-        self.0.iter().filter_map(|(name, read)| {
-            let file = format!("{DIR}/{name}.csv");
-            let what = match read {
-                Err(Refused::Name) => crate::infra::app_advisory::fmt("list_name_unusable", &[("file", &file)]),
-                Err(Refused::File(_)) => crate::infra::app_advisory::fmt("list_file_unusable", &[("file", &file)]),
-                Ok(List { skipped, .. }) => {
-                    let first = skipped.first()?.to_string();
-                    let count = skipped.len().to_string();
-                    crate::infra::app_advisory::fmt("list_rows_skipped", &[("file", &file), ("count", &count), ("first", &first)])
+        use crate::infra::app_advisory::fmt;
+        self.0.iter().filter_map(|entry| {
+            let file = format!("{DIR}/{}", entry.file);
+            let what = match &entry.read {
+                Err(Refused::Name) => fmt("list_name_unusable", &[("file", &file)]),
+                // One notice for the group, on its first file.
+                Err(Refused::Twin(files)) if files.first() == Some(&entry.file) => {
+                    let others: Vec<_> = files[1..].iter().map(|other| format!("{DIR}/{other}")).collect();
+                    fmt("list_name_twin", &[("file", &file), ("other", &others.join(", "))])
+                }
+                Err(Refused::Twin(_)) => return None,
+                Err(Refused::File(why)) => fmt("list_file_unusable", &[("file", &file), ("why", why)]),
+                Ok(list) => {
+                    let first = list.skipped().next()?.to_string();
+                    let count = list.skipped().count().to_string();
+                    fmt("list_rows_skipped", &[("file", &file), ("count", &count), ("first", &first)])
                 }
             };
             Some(Advisory::for_source(Scope::File, Severity::ShippedDegraded, &file, what, Action::None))
@@ -61,50 +169,72 @@ impl Lists {
     /// when a page names a list that has no file or one moss cannot use.
     pub fn require<'a>(mut self, uses: impl IntoIterator<Item = (&'a str, ListName)>) -> Result<Self, String> {
         let uses: Vec<_> = uses.into_iter().collect();
-        let problems: Vec<String> = uses.iter().filter_map(|(page, name)| match self.0.get(name.as_str()) {
-            Some(Ok(_)) => None,
-            Some(Err(Refused::File(why))) => Some(format!("  {page} names the list {}, but {why}", name.as_str())),
-            _ => Some(format!("  {page} names the list {0}, but {DIR}/{0}.csv does not exist", name.as_str())),
+        let problems: Vec<String> = uses.iter().filter_map(|(page, name)| {
+            let key = name.as_str();
+            match self.0.iter().find(|entry| entry.key == Some(*name)).map(|entry| &entry.read) {
+                Some(Ok(_)) => None,
+                Some(Err(Refused::File(why))) => Some(format!("  {page} names the list {key}, but {why}")),
+                Some(Err(Refused::Twin(files))) => Some(format!("  {page} names the list {key}, but {} are the same list name", files.join(" and "))),
+                _ => Some(format!("  {page} names the list {key}, but {DIR}/{key}.csv does not exist")),
+            }
         }).collect();
         if problems.is_empty() {
-            self.0.retain(|list, _| uses.iter().any(|(_, name)| name.as_str() == list));
+            self.0.retain(|entry| entry.key.is_some_and(|key| uses.iter().any(|(_, name)| *name == key)));
             return Ok(self);
         }
         Err(format!("Nothing built: a page is for a list moss cannot use:\n{}\nFix the list file, or change the page's `access:`.", problems.join("\n")))
     }
 
-    /// Each list as `.moss-lists/<name>.json` in the service record, a sorted array of addresses.
+    /// Each list as `.moss-lists/<key>.json` in the service record, a sorted array of addresses.
     pub fn add_to(&self, service: &mut ServiceFiles) {
-        for (name, list) in &self.0 {
-            if let Ok(list) = list {
-                service.insert(format!("{}{name}.json", crate::build::emit::members::LISTS_DIR), serde_json::json!(list.addresses));
+        for entry in &self.0 {
+            if let (Some(key), Ok(list)) = (entry.key, &entry.read) {
+                service.insert(format!("{}{}.json", crate::build::emit::members::LISTS_DIR, key.as_str()), serde_json::json!(list.addresses));
             }
         }
     }
 }
 
-/// Each `.moss/lists/*.csv` of the site folder `root` by file name: what it
-/// holds, or why it is not used.
-pub fn read_each(root: &Path) -> BTreeMap<String, Result<List, Refused>> {
-    let Ok(entries) = std::fs::read_dir(root.join(DIR)) else { return BTreeMap::new() };
-    entries.flatten().filter_map(|entry| {
-        let file = entry.file_name().to_string_lossy().into_owned();
-        let name = file.strip_suffix(".csv")?.to_string();
-        Some((name.clone(), read_one(&entry.path(), &name, &file)))
+/// Each `.moss/lists/*.csv` of the site folder `root`, by file name: what it
+/// holds, or why it is not used. A file is opened by its directory entry's own
+/// bytes, never by a folded spelling of its name.
+fn read_each(root: &Path) -> Vec<Entry> {
+    let Ok(entries) = std::fs::read_dir(root.join(DIR)) else { return Vec::new() };
+    read_files(entries.flatten().map(|entry| (entry.file_name(), entry.path())).collect())
+}
+
+/// The `.csv` files among `files` (a directory entry's name and its path),
+/// grouped by key so that a name twin refuses every file that shares it.
+fn read_files(files: Vec<(std::ffi::OsString, std::path::PathBuf)>) -> Vec<Entry> {
+    let mut files: Vec<(String, Option<ListName>, std::path::PathBuf)> = files.into_iter().filter_map(|(name, path)| {
+        let file = name.to_string_lossy().into_owned();
+        let stem = file.strip_suffix(".csv")?;
+        let key = name.to_str().and_then(|_| ListName::parse(stem));
+        Some((file, key, path))
+    }).collect();
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut by_key: BTreeMap<ListName, Vec<String>> = BTreeMap::new();
+    for (file, key, _) in &files {
+        if let Some(key) = key { by_key.entry(*key).or_default().push(file.clone()); }
+    }
+    files.into_iter().map(|(file, key, path)| {
+        let read = match key.map(|key| &by_key[&key]) {
+            None => Err(Refused::Name),
+            Some(group) if group.len() > 1 => Err(Refused::Twin(group.clone())),
+            Some(_) => read_one(&path),
+        };
+        Entry { file, key, read }
     }).collect()
 }
 
-fn read_one(path: &Path, name: &str, file: &str) -> Result<List, Refused> {
-    if ListName::parse(name).is_none() {
-        return Err(Refused::Name);
-    }
+fn read_one(path: &Path) -> Result<List, Refused> {
     let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
     if size > MAX_BYTES {
-        return Err(Refused::File(format!("{DIR}/{file} is larger than {} KB, the most a list may hold.", MAX_BYTES / 1024)));
+        return Err(Refused::File(Unusable::TooLarge.said()));
     }
     // allow:raw_read a site source file read by the build, like its config
-    let text = std::fs::read_to_string(path).map_err(|e| Refused::File(format!("cannot read {DIR}/{file}: {e}")))?;
-    parse(file, &text).map_err(Refused::File)
+    let text = std::fs::read_to_string(path).map_err(|e| Refused::File(crate::infra::app_advisory::fmt("list_why_unreadable", &[("error", &e.to_string())])))?;
+    parse(&text).map_err(|why| Refused::File(why.said()))
 }
 
 fn delimiter_of(text: &str) -> char {
@@ -131,31 +261,69 @@ pub fn named_by<'a>(
     pages.chain(data).collect()
 }
 
-/// The `email` column of a list file, folded, without duplicates, sorted. A
-/// row that is not an address is left out and noted.
-fn parse(file: &str, text: &str) -> Result<List, String> {
-    let mut rows = moss_core::csv_table::read_table(text, delimiter_of(text)).rows.into_iter();
-    let header = rows.next().unwrap_or_default();
-    let Some(column) = header.iter().position(|cell| cell.trim().eq_ignore_ascii_case("email")) else {
-        return Err(format!("{DIR}/{file} needs a first row with an `email` column."));
+/// What the editor's current text of a list holds, with no file behind it.
+pub fn check_list(text: &str) -> Report {
+    if text.len() as u64 > MAX_BYTES {
+        return Report { unusable: Some(Unusable::TooLarge), ..Report::default() };
+    }
+    scan(text).0
+}
+
+/// The `email` column of a list's text, folded, without duplicates, sorted. A
+/// row that is not an address is left out and noted. Without an `email`
+/// column, a file whose first cell is an address is one column of addresses,
+/// and a blank file is an empty list.
+fn parse(text: &str) -> Result<List, Unusable> {
+    let (report, addresses) = scan(text);
+    match report.unusable {
+        Some(why) => Err(why),
+        None => Ok(List { addresses, report }),
+    }
+}
+
+fn scan(text: &str) -> (Report, Vec<String>) {
+    let rows = moss_core::csv_table::read_table(text, delimiter_of(text)).rows;
+    let blank = |row: &Vec<String>| row.iter().all(|cell| cell.trim().is_empty());
+    let mut report = Report::default();
+    if rows.iter().all(blank) {
+        report.header = Header::Empty;
+        return (report, Vec::new());
+    }
+    let first_cell = rows[0].first().map_or("", |cell| cell.trim());
+    let (start, column) = match rows[0].iter().position(|cell| cell.trim().eq_ignore_ascii_case("email")) {
+        Some(column) => (1, column),
+        None if is_address(first_cell) => (0, 0),
+        None => {
+            report.header = Header::Missing;
+            report.unusable = Some(Unusable::NoEmailColumn);
+            return (report, Vec::new());
+        }
     };
-    let mut addresses = BTreeSet::new();
-    let mut skipped = Vec::new();
+    report.header = if start == 1 { Header::Row } else { Header::Absent };
+    report.email_column = Some(column);
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     let mut count = 0;
-    for row in rows {
-        let cell = row.get(column).map_or("", |cell| cell.trim());
-        if row.iter().all(|cell| cell.trim().is_empty()) { continue; }
+    for (index, row) in rows.iter().enumerate().skip(start) {
+        if blank(row) { continue; }
         count += 1;
         if count > MAX_ROWS {
-            return Err(format!("{DIR}/{file} has more than {MAX_ROWS} rows, the most a list may hold."));
+            report.unusable = Some(Unusable::TooManyRows);
+            break;
         }
-        if is_address(cell) {
-            addresses.insert(cell.to_lowercase());
+        let number = index + 1;
+        let cell = row.get(column).map_or("", |cell| cell.trim());
+        let note = if !is_address(cell) {
+            Some((Reason::NotAddress, None))
+        } else if let Some(&earlier) = seen.get(&cell.to_lowercase()) {
+            Some((Reason::Repeat, Some(earlier)))
         } else {
-            skipped.push(count + 1);
-        }
+            seen.insert(cell.to_lowercase(), number);
+            None
+        };
+        report.rows.extend(note.map(|(reason, repeat_of)| RowNote { row: number, reason, repeat_of }));
     }
-    Ok(List { addresses: addresses.into_iter().collect(), skipped })
+    report.people = seen.len();
+    (report, seen.into_keys().collect())
 }
 
 fn is_address(text: &str) -> bool {
@@ -175,53 +343,118 @@ mod tests {
         tempfile::tempdir().unwrap()
     }
 
+    fn put(root: &tempfile::TempDir, file: &str, text: &str) {
+        let dir = root.path().join(DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+
+    fn entry<'a>(lists: &'a Lists, file: &str) -> &'a Result<List, Refused> {
+        &lists.entries().iter().find(|entry| entry.file == file).unwrap().read
+    }
+
+    fn note(row: usize, reason: Reason, repeat_of: Option<usize>) -> RowNote {
+        RowNote { row, reason, repeat_of }
+    }
+
     #[test]
     fn each_list_is_read_on_its_own_and_one_no_page_can_use_earns_a_notice() {
         let root = site();
-        let dir = root.path().join(DIR);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("good.csv"), "email\na@example.org\n").unwrap();
-        std::fs::write(dir.join("typo.csv"), "email\nnope\nb@example.org\n").unwrap();
-        std::fs::write(dir.join("old.csv"), "name\nAda\n").unwrap();
-        std::fs::write(dir.join("good 2.csv"), "email\n").unwrap();
-        let each = read_each(root.path());
-        assert_eq!(each["good"], Ok(List { addresses: vec!["a@example.org".into()], skipped: vec![] }));
-        assert_eq!(each["typo"], Ok(List { addresses: vec!["b@example.org".into()], skipped: vec![2] }));
-        assert!(matches!(each["old"], Err(Refused::File(_))));
-        assert_eq!(each["good 2"], Err(Refused::Name));
-        let notices = Lists::load(root.path()).advisories();
-        assert_eq!(notices.len(), 3, "{notices:?}");
+        put(&root, "good.csv", "email\na@example.org\n");
+        put(&root, "typo.csv", "email\nnope\nb@example.org\n");
+        put(&root, "old.csv", "name\nAda\n");
+        put(&root, "con.csv", "email\n");
+        let lists = Lists::load(root.path());
+        assert_eq!(entry(&lists, "good.csv").as_ref().unwrap().addresses, ["a@example.org"]);
+        assert_eq!(entry(&lists, "typo.csv").as_ref().unwrap().skipped().collect::<Vec<_>>(), [2]);
+        assert!(matches!(entry(&lists, "old.csv"), Err(Refused::File(_))));
+        assert_eq!(entry(&lists, "con.csv"), &Err(Refused::Name));
+        assert_eq!(lists.advisories().len(), 3, "{:?}", lists.advisories());
+        assert_eq!(lists.usable(), ["good", "typo"]);
+    }
+
+    #[test]
+    fn a_name_in_any_language_is_a_list_and_its_key_is_what_a_host_is_told() {
+        let root = site();
+        put(&root, "申请人.csv", "email\nAda@Example.org\n");
+        put(&root, "Applicants 2.csv", "email\nb@example.org\n");
+        let lists = Lists::load(root.path());
+        assert_eq!(lists.usable(), ["Applicants 2", "申请人"]);
+        let mut service = ServiceFiles::new();
+        lists.add_to(&mut service);
+        assert_eq!(service[".moss-lists/申请人.json"], serde_json::json!(["ada@example.org"]));
+        assert_eq!(service[".moss-lists/applicants 2.json"], serde_json::json!(["b@example.org"]));
+    }
+
+    #[test]
+    fn two_files_with_one_key_are_both_refused_and_one_notice_names_both() {
+        // A case-insensitive disk cannot hold both, so the entries are given as a Linux sync would list them.
+        let root = site();
+        put(&root, "one.csv", "email\na@example.org\n");
+        put(&root, "two.csv", "email\nb@example.org\n");
+        put(&root, "other.csv", "email\n");
+        let at = |name: &str| root.path().join(DIR).join(name);
+        let lists = Lists(read_files(vec![
+            ("Applicants.csv".into(), at("one.csv")),
+            ("applicants.csv".into(), at("two.csv")),
+            ("other.csv".into(), at("other.csv")),
+        ]));
+        for file in ["Applicants.csv", "applicants.csv"] {
+            assert_eq!(entry(&lists, file), &Err(Refused::Twin(vec!["Applicants.csv".into(), "applicants.csv".into()])));
+        }
+        assert!(lists.usable() == ["other"]);
+        let notices = lists.advisories();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        let said = format!("{notices:?}");
+        assert!(said.contains("Applicants.csv") && said.contains("applicants.csv"), "{said}");
+        let name = ListName::parse("applicants").unwrap();
+        assert!(lists.require([("p.md", name)]).unwrap_err().contains("same list name"));
     }
 
     #[test]
     fn a_list_is_folded_deduplicated_and_sorted() {
         let text = "\u{feff}Name;Email\nAda;Ada@Example.org \nBo;bo@example.org\nAda again; ada@example.org\n;\n";
-        assert_eq!(parse("a.csv", text).unwrap().addresses, ["ada@example.org", "bo@example.org"]);
+        assert_eq!(parse(text).unwrap().addresses, ["ada@example.org", "bo@example.org"]);
     }
 
     #[test]
-    fn a_row_that_is_no_address_is_left_out_by_its_row_number() {
-        let list = parse("a.csv", "email,note\nok@example.org,\nnot an address,x\nbare@host,\n").unwrap();
-        assert_eq!(list, List { addresses: vec!["ok@example.org".into()], skipped: vec![3, 4] });
+    fn the_report_numbers_rows_as_a_spreadsheet_and_says_what_each_repeats() {
+        let report = parse("email,note\nok@example.org,\nnot an address,x\nbare@host,\nOK@example.org,\n").unwrap().report;
+        assert_eq!(report.header, Header::Row);
+        assert_eq!((report.email_column, report.people), (Some(0), 1));
+        assert_eq!(report.rows, [note(3, Reason::NotAddress, None), note(4, Reason::NotAddress, None), note(5, Reason::Repeat, Some(2))]);
     }
 
     #[test]
-    fn a_list_needs_an_email_column_and_stays_within_its_caps() {
-        assert!(parse("a.csv", "name\nAda\n").is_err());
-        assert_eq!(parse("a.csv", "email\n").unwrap(), List::default());
+    fn a_file_without_a_header_is_a_one_column_list_and_a_blank_file_is_empty() {
+        let list = parse("a@example.org\nbad\nb@example.org\na@example.org\n").unwrap();
+        assert_eq!(list.addresses, ["a@example.org", "b@example.org"]);
+        assert_eq!((list.report.header, list.report.email_column), (Header::Absent, Some(0)));
+        assert_eq!(list.report.rows, [note(2, Reason::NotAddress, None), note(4, Reason::Repeat, Some(1))]);
+        for blank in ["", "\n\n", " ,\n"] {
+            let list = parse(blank).unwrap();
+            assert_eq!((list.report.header, list.addresses.len()), (Header::Empty, 0), "{blank:?}");
+        }
+        assert_eq!(parse("name,mail\nAda,ada@example.org\n"), Err(Unusable::NoEmailColumn));
+        assert_eq!(check_list("name\nAda\n").header, Header::Missing);
+    }
+
+    #[test]
+    fn check_list_reports_the_text_it_is_given_including_over_the_caps() {
+        assert_eq!(check_list("email\na@example.org\n").people, 1);
         let big = format!("email\n{}", (0..=MAX_ROWS).map(|i| format!("u{i}@example.org\n")).collect::<String>());
-        assert!(parse("a.csv", &big).is_err());
+        assert_eq!(check_list(&big).unusable, Some(Unusable::TooManyRows));
+        assert_eq!(parse(&big), Err(Unusable::TooManyRows));
+        assert_eq!(check_list(&"x".repeat(MAX_BYTES as usize + 1)).unusable, Some(Unusable::TooLarge));
     }
 
     #[test]
     fn only_named_lists_leave_and_a_page_for_a_missing_or_unusable_list_stops_the_build() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join(DIR);
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("applicants.csv"), "email\nA@Example.org\n").unwrap();
-        std::fs::write(folder.join("unused.csv"), "email\nb@example.org\n").unwrap();
-        std::fs::write(folder.join("Staff.csv"), "email\n").unwrap();
-        std::fs::write(folder.join("old.csv"), "name\nAda\n").unwrap();
+        let dir = site();
+        put(&dir, "applicants.csv", "email\nA@Example.org\n");
+        put(&dir, "unused.csv", "email\nb@example.org\n");
+        put(&dir, "Staff.csv", "email\n");
+        put(&dir, "old.csv", "name\nAda\n");
         let name = |n| ListName::parse(n).unwrap();
         let lists = Lists::load(dir.path()).require([("p.md", name("applicants"))]).unwrap();
         let mut service = ServiceFiles::new();

@@ -23,8 +23,7 @@ pub struct SiteDeclarations {
 impl SiteDeclarations {
     pub fn read(root: &std::path::Path) -> Self {
         let declared = crate::build::site_config::read_project_config(&root.to_string_lossy()).map_or_else(|_| Self::default(), |cfg| Self::from_config(&cfg));
-        let lists = crate::config::lists::read_each(root).into_iter().filter(|(_, read)| read.is_ok()).map(|(name, _)| name).collect();
-        Self { lists, ..declared }
+        Self { lists: crate::config::lists::Lists::load(root).usable(), ..declared }
     }
 
     pub fn from_config(cfg: &crate::config::ConfigFile) -> Self {
@@ -227,7 +226,7 @@ mod url_collision_tests {
         let lists = root.path().join(".moss/lists");
         std::fs::create_dir_all(&lists).unwrap();
         std::fs::write(lists.join("friends.csv"), "email\nada@example.org\n").unwrap();
-        std::fs::write(lists.join("Bad Name.csv"), "email\n").unwrap();
+        std::fs::write(lists.join("Everyone.csv"), "email\n").unwrap();
         let schema = super::schema_on_disk(root.path());
         let access = &schema.frontmatter.fields["access"];
         assert_eq!(access.enum_values.as_deref(), Some(&["everyone".to_string(), "subscribers".to_string(), "friends".to_string()][..]));
