@@ -160,9 +160,9 @@ A site's keys are in `.moss/keys` and `.moss/identity` inside the folder. git ig
 
 A plugin can be the provider of a service in two ways.
 
-An account at a company. `contributes.account` declares the sign-in once (`key`, with the page that makes keys, its `prefix` and `length`), and `contributes.provider` lists the parts of the site that one sign-in serves, each with the permission it `needs` and what its actions cost. The parts:
+An account at a company. `contributes.account` declares the sign-in once (`kind: "key"`, with `url`, the page that makes keys, its `prefix` and `length`, and optionally `env`), and `contributes.provider` lists the parts of the site that one sign-in serves, each with the permission it `needs` and what its actions cost. The parts:
 
-| Part | Declared as | A site turns it on with | Code |
+| Part | Declared as | A site turns it on with | Plugin exports |
 |---|---|---|---|
 | Host | `deploy_target` | `[hooks] deploy` | the `deploy` hook |
 | Channels | `channel` | `[channels.<id>]` | the copy hooks |
@@ -174,7 +174,7 @@ moss reads an analytics plugin's counts into `.moss/data/visits.jsonl` after eac
 
 A page element with settings of its own. `contributes.blocks` places the element, `contributes.site_settings` draws the settings and writes them to `[services.<plugin>]`, and `contributes.public_data` names the paths of that table the element may read in a visitor's browser, published as `/_moss/extensions/<plugin>.json`. Booking is this shape: its hosted service is called from the visitor's browser at `endpoint`. A plugin keeps its own server's address as a setting; moss fills in an address only for the one hosted service it runs (`fill`), and signs `site_settings` actions and secrets only for its own plugins.
 
-Comments, forms and your own server take an address, not a plugin ([[Configuration]]). moss reads records back into `.moss/data/` only from the services it runs and from an analytics plugin's `analytics_read`; the other shapes have no way to write records into the folder.
+Comments, forms and your own server take an address, not a plugin ([[Configuration]]). moss reads records back into `.moss/data/` only from the services it runs and from an analytics plugin's `analytics_read`; a plugin with code can also write its own file at `.moss/data/social/<plugin>.json`, which a build reads, but no other shape puts records in the folder.
 
 ### Derivations
 

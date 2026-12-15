@@ -68,7 +68,7 @@ Your list is kept in your folder. The service only sends the mail, so you can ch
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Newsletter).
+Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 Press the gear, then **Subscribers**, and pick one under **Newsletter service**. Services in preview are listed when **Preview features** is on in **App Settings**.
 

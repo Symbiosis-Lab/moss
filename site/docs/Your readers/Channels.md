@@ -49,7 +49,7 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Posts).
+Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 A channel in preview is listed once **Preview features** is on: press the gear, then **App Settings**.
 

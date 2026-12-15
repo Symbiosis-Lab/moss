@@ -12,7 +12,7 @@ goes_on_to:
   - "[[Your records]]"
 ---
 
-Readers choose a service and a time on your site, pay, and get an email with a link to move or cancel. Your site describes what you offer; a booking service keeps the times, takes the payment and sends the emails. It is one of your site's [[Services|services]]: your offer and your bookings stay in your folder, whichever provider runs it.
+Readers choose a service and a time on your site, pay, and get an email with a link to move or cancel. Your site describes what you offer; a booking service keeps the times, takes the payment and sends the emails. It is one of your site's [[Services|services]]: your offer stays in your folder, whichever provider runs it, and your bookings come into it from Symbiosis Lab's booking service.
 
 ## Choose a booking service
 
@@ -55,7 +55,7 @@ What you offer lives in your folder, in `[services.booking]` in `.moss/config.to
 
 ## Your bookings
 
-Each time you publish, moss brings your bookings into your folder, in `.moss/data/booking/bookings.jsonl` ([[Your records]]). They stay there if you change the booking service.
+Each time you publish, moss brings your bookings into your folder, in `.moss/data/booking/bookings.jsonl` ([[Your records]]). Bookings come in from Symbiosis Lab's booking service, and the ones already in the folder stay.
 
 ## What a booking service supplies
 
@@ -63,6 +63,6 @@ Each time you publish, moss brings your bookings into your folder, in `.moss/dat
 - Holding a time while a reader pays, and taking the payment.
 - The emails: a confirmation to the reader, and the booking with a calendar invitation to the desk.
 - Moving, cancelling and declining from the emailed links, with refunds by your terms.
-- Your bookings, sent back to your folder.
+- Your bookings, sent to your folder each time you publish.
 
 Details: [[Configuration]], [[Data files]]
