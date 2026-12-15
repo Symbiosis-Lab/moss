@@ -16,7 +16,7 @@ it("a settled overlay is not written again, and a stopped one no longer follows"
   let width = 100;
   Object.defineProperty(el, "offsetWidth", { get: () => width });
   const onPlaced = vi.fn();
-  const placed = placeOverlay(el, () => new DOMRect(500, 100, 20, 20), "left", onPlaced);
+  const placed = placeOverlay(el, () => new DOMRect(500, 100, 20, 20), "left", { onPlaced });
   expect(el.style.left).toBe("392px");
 
   resized();

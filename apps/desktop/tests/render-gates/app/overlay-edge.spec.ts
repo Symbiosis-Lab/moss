@@ -23,6 +23,7 @@ const sheets = [
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tokens.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/primitives.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tooltip.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/ctx-menu.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/style.css',
 ].map((p) => stripImports(readFileSync(resolve(ROOT, p), 'utf8')));
 
@@ -41,6 +42,7 @@ const bundle = (entry: string): string => buildSync({
   write: false,
 }).outputFiles[0].text;
 const railBundle = bundle('overlay-edge-harness.ts');
+const menusBundle = bundle('overlay-edge-menus-harness.ts');
 
 /** The default window and the narrow one. */
 const SIZES = [
@@ -53,6 +55,14 @@ async function mount(page: Page, size: { width: number; height: number }, script
   await page.setContent('<!doctype html><html data-theme="light" data-chrome-theme="light"><head><meta charset="utf-8"></head><body></body></html>');
   for (const content of sheets) await page.addStyleTag({ content });
   await page.addScriptTag({ content: script });
+}
+
+/** Opens one of the menus harness's boxes by the bottom-right corner of the visible page. */
+async function openAtCorner(page: Page, opener: 'openInput'): Promise<void> {
+  await page.evaluate((name) => {
+    const open = (globalThis as unknown as Record<string, (x: number, y: number) => void>)[name]!;
+    open(document.body.clientWidth - 20, window.innerHeight - 20);
+  }, opener);
 }
 
 /** Fails unless the box `selector` names lies wholly inside the visible page: `body` is narrower than the webview while the editor is open beside it. */
@@ -84,5 +94,15 @@ for (const size of SIZES) {
     await linkedin.click();
     await expect(tip).toHaveText('Linkedin · not included in the next publish · Click to include');
     await expectInside(page, '.moss-tooltip');
+  });
+
+  test(`an input popover stays inside the window when its error line shows (${size.name})`, async ({ page }) => {
+    await mount(page, size, menusBundle);
+    await openAtCorner(page, 'openInput');
+    await expectInside(page, '.input-popover');
+    await page.locator('.pop-input').fill('x');
+    await page.locator('.pop-input').press('Enter');
+    await expect(page.getByText('does not look right')).toBeVisible();
+    await expectInside(page, '.input-popover');
   });
 }

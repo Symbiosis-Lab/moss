@@ -25,7 +25,6 @@ const PENDING = [
   'packages/moss-ui/src/ui/editor/overlay.ts',
   'packages/moss-ui/src/ui/shared/ui/base-modal.ts',
   'packages/moss-ui/src/ui/shared/ui/ctx-menu.ts',
-  'packages/moss-ui/src/ui/shared/ui/input-popover.ts',
 ];
 
 /** Things on `body` that are not overlays, and why. */

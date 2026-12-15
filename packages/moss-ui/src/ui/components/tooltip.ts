@@ -195,10 +195,12 @@ function show(trigger: Element) {
     el,
     () => trigger.getBoundingClientRect(),
     OVERLAY_SIDES.find((side) => side === trigger.getAttribute("data-tooltip-position")) ?? "left",
-    (position) => {
-      el.style.setProperty("--moss-tooltip-arrow", `${position.arrowOffset}px`);
-      el.classList.remove(...OVERLAY_SIDES.map((side) => `arrow-${side}`));
-      if (position.arrowSide) el.classList.add(`arrow-${position.arrowSide}`);
+    {
+      onPlaced: (position) => {
+        el.style.setProperty("--moss-tooltip-arrow", `${position.arrowOffset}px`);
+        el.classList.remove(...OVERLAY_SIDES.map((side) => `arrow-${side}`));
+        if (position.arrowSide) el.classList.add(`arrow-${position.arrowSide}`);
+      },
     }
   );
 
