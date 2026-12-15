@@ -410,18 +410,26 @@ pub fn compose_schema(
         }
     }
     if let Some(field) = fields.get_mut("access") {
-        let label = |en: &str, de: &str, hans: &str, hant: &str| -> BTreeMap<String, String> {
-            [("en", en), ("de", de), ("zh-hans", hans), ("zh-hant", hant)].into_iter().map(|(l, t)| (l.to_string(), t.to_string())).collect()
-        };
-        field.enum_labels = Some(BTreeMap::from([
-            ("everyone".to_string(), label("Everyone", "Alle", "所有人", "所有人")),
-            ("subscribers".to_string(), label("Subscribers", "Abonnenten", "订阅者", "訂閱者")),
-        ]));
+        field.enum_labels = Some(ACCESS_LABELS.iter().map(|(value, labels)| {
+            (value.to_string(), ["en", "de", "zh-hans", "zh-hant"].into_iter().zip(labels).map(|(lang, text)| (lang.to_string(), text.to_string())).collect())
+        }).collect());
     }
     if let Some(field) = fields.get_mut("children_style") {
         field.enum_values.get_or_insert_with(Vec::new).extend(listing_styles.iter().cloned());
     }
     (schema, ignored)
+}
+
+/// What the editor calls the built-in `access` values, as en, de, zh-hans, zh-hant.
+const ACCESS_LABELS: [(&str, [&str; 4]); 2] = [
+    ("everyone", ["Everyone", "Alle", "所有人", "所有人"]),
+    ("subscribers", ["Subscribers", "Abonnenten", "订阅者", "訂閱者"]),
+];
+
+/// Whether `key` (a list name in NFC and lower case) reads as the label of a
+/// built-in `access` value in any language, which a list may not take.
+pub fn is_access_label(key: &str) -> bool {
+    ACCESS_LABELS.iter().flat_map(|(_, labels)| labels).any(|label| label.to_lowercase() == key)
 }
 
 /// The values an editor offers as a menu, and each one's labels by language.

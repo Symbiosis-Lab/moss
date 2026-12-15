@@ -58,8 +58,6 @@ impl ListName {
     /// Names a later built-in audience may take, so a list can never be mistaken for one.
     /// The last three are what a simplified header reads from an empty or boolean value.
     const RESERVED: [&'static str; 13] = ["everyone", "public", "subscribers", "paid", "members", "staff", "team", "admin", "owner", "all", "null", "true", "false"];
-    /// What the chip calls the built-in audiences, in each language.
-    const LABELS: [&'static str; 7] = ["所有人", "订阅者", "訂閱者", "everyone", "subscribers", "abonnenten", "abonnierende"];
 
     /// The key of `name`, or `None` where the name cannot be a file name on
     /// every system, is a reserved word or a built-in label.
@@ -78,7 +76,7 @@ impl ListName {
             && !key.contains(illegal)
             && !device
             && !Self::RESERVED.contains(&key.as_str())
-            && !Self::LABELS.contains(&key.as_str());
+            && !crate::schema::is_access_label(&key);
         if !valid { return None; }
         let mut bytes = [0; Self::BYTES];
         bytes[..key.len()].copy_from_slice(key.as_bytes());
@@ -476,7 +474,7 @@ mod tests {
         let refused = [
             "", " a", "a ", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\u{0}b", "a\u{7f}b", "a\u{85}b",
             "a\u{202e}b", "a\u{2067}b", ".hidden", "dot.", "con", "CON.backup", "Aux", "nul", "com1", "LPT9", "com\u{b9}", "lpt\u{b2}", "conin$", "CONOUT$",
-            &"a".repeat(41), "all", "owner", "paid", "everyone", "null", "true", "false", "Everyone", "所有人", "订阅者", "訂閱者", "Subscribers", "Abonnenten", "Abonnierende",
+            &"a".repeat(41), "all", "owner", "paid", "everyone", "null", "true", "false", "Everyone", "所有人", "订阅者", "訂閱者", "Subscribers", "Abonnenten", "Alle", "ALLE", "CON ", "con.backup",
         ];
         for bad in refused {
             assert!(ListName::parse(bad).is_none(), "{bad:?}");
@@ -490,6 +488,9 @@ mod tests {
         assert_eq!(ListName::parse("Applicants"), ListName::parse("applicants"));
         assert_eq!(ListName::parse("Cafe\u{301}").unwrap().as_str(), "caf\u{e9}");
         assert_eq!(ListName::parse("CAF\u{c9}"), ListName::parse("Cafe\u{301}"));
+        // Lower-casing follows the language's own rules, and a host re-deriving the key agrees.
+        assert_eq!(ListName::parse("ΣΑΣ").unwrap().as_str(), "σας");
+        assert_eq!(ListName::parse("\u{130}").unwrap().as_str(), "i\u{307}");
         let access = list("a-1");
         let copy = access;
         assert_eq!(serde_json::to_string(&copy).unwrap(), r#"{"List":"a-1"}"#);
