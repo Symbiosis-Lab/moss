@@ -9,7 +9,7 @@ import type { EditorView } from '@codemirror/view';
 import { SHORTCODES, WIDTH_TOKENS, fenceCount, fenceLineWith, fenceLineWithCount, scanAttrBlock } from '@symbiosis-lab/moss-syntax';
 import { t, type UiStringMap } from '../../i18n';
 import { armOutsideDismiss } from '../../shared/ui/dismiss-outside';
-import { clampIntoViewport } from '../../shared/ui/ctx-menu';
+import { elementAnchor, mountOverlay, placeOverlay } from '../../shared/overlay-layer';
 import { setRevealFlash, clearRevealFlashLater } from '../cm-reveal-flash';
 
 interface Choice {
@@ -181,22 +181,18 @@ export function openBlockOptions(view: EditorView, grip: HTMLElement, pos: numbe
     focusChoice(r, c);
   });
 
+  render();
+  mountOverlay(panel);
+  const placement = placeOverlay(panel, elementAnchor(grip), 'bottom', { align: 'start', gap: 4 });
   const disarm = armOutsideDismiss({ inside: [panel, grip], covers: [panel], onDismiss: () => close() });
   function close() {
     if (closeActive !== close) return;
     closeActive = null;
     disarm();
+    placement.stop();
     panel.remove();
   }
   closeActive = close;
-
-  render();
-  document.body.append(panel);
-  const r = grip.getBoundingClientRect();
-  panel.style.position = 'fixed';
-  panel.style.left = `${r.left}px`;
-  panel.style.top = `${r.bottom + 4}px`;
-  clampIntoViewport(panel);
   const pressed = panel.querySelector<HTMLButtonElement>('button[tabindex="0"]');
   pressed?.focus();
   return true;

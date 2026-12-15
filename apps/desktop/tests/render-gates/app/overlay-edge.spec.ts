@@ -25,6 +25,7 @@ const sheets = [
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/tooltip.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/ctx-menu.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/style.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css',
 ].map((p) => stripImports(readFileSync(resolve(ROOT, p), 'utf8')));
 
 const bundle = (entry: string): string => buildSync({
@@ -58,7 +59,7 @@ async function mount(page: Page, size: { width: number; height: number }, script
 }
 
 /** Opens one of the menus harness's boxes by the bottom-right corner of the visible page. */
-async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing'): Promise<void> {
+async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing' | 'openBlock'): Promise<void> {
   await page.evaluate((name) => {
     const open = (globalThis as unknown as Record<string, (x: number, y: number) => void>)[name]!;
     open(document.body.clientWidth - 20, window.innerHeight - 20);
@@ -112,5 +113,13 @@ for (const size of SIZES) {
     await expectInside(page, '.growing');
     await page.locator('.growing').evaluate((el) => { el.innerHTML = '<p>One longer line of content</p>'.repeat(5); });
     await expectInside(page, '.growing');
+  });
+
+  test(`a block's options stay inside the window when the panel grows (${size.name})`, async ({ page }) => {
+    await mount(page, size, menusBundle);
+    await openAtCorner(page, 'openBlock');
+    await expectInside(page, '.cm-block-options');
+    await page.locator('.cm-block-options').evaluate((el) => { el.append(el.firstElementChild!.cloneNode(true), el.firstElementChild!.cloneNode(true)); });
+    await expectInside(page, '.cm-block-options');
   });
 }

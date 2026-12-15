@@ -19,7 +19,6 @@ const PENDING = [
   'packages/moss-ui/src/browser/device-panel.ts',
   'packages/moss-ui/src/ui/editor/cm-comment.ts',
   'packages/moss-ui/src/ui/editor/cm-slash-menu.ts',
-  'packages/moss-ui/src/ui/editor/cm/block-options.ts',
   'packages/moss-ui/src/ui/editor/cm/embed/popover/popover-shell.ts',
   'packages/moss-ui/src/ui/editor/editor-main.ts',
   'packages/moss-ui/src/ui/shared/ui/base-modal.ts',
