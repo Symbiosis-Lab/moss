@@ -3,7 +3,7 @@ title: Hosting
 url: hosting
 uid: 36d59578
 order: 11
-description: "Publish to moss hosting, your own server or another host."
+description: "Press Publish to put your site online, or publish to your own server or another host."
 translationKey: docs-deploy
 builds_on:
   - "[[How moss works]]"
@@ -13,17 +13,7 @@ goes_on_to:
 cover: false
 ---
 
-moss builds your site on your computer. Choose where to publish it. The default host is moss hosting. You can use your own server without a moss hosting account.
-
-## Your own server
-
-On your first **Publish**, choose **Publish to your own server instead**. Enter the SSH login and the full path to the folder your web server serves, for example `deploy@example.org:/var/www/studio`. Check the site address. If asked, confirm the server fingerprint with your host before trusting it. **Connect** adds this computer’s publishing key to the server.
-
-### Hand the site to a client
-
-Include `.moss/config.toml` with the site files and theme. It keeps the destination. Review private drafts, history and reader data before sharing. On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
-
-## Publish with moss hosting
+## Put your site online
 
 Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-publish.dark.png" alt="" width="26" height="26">, at the bottom right of the window.
 
@@ -34,9 +24,21 @@ Press **Publish** <img class="app-ico on-light" src="/assets/app/ico-publish.lig
 
 The first time, moss emails you a link to sign in. Open it, then pick your site's address. When you change something, press **Publish** again.
 
-## Change the host
+## moss hosting
 
-Your pages stay in the folder. Before switching, check which services the new host supports.
+This is moss hosting, the default: your site goes there unless you choose another host. To use your own domain on it, see [[Address]].
+
+## Your own server
+
+You don't need a moss hosting account for this. On your first **Publish**, choose **Publish to your own server instead**. Enter the SSH login and the full path to the folder your web server serves, for example `deploy@example.org:/var/www/studio`. Check the site address. If asked, confirm the server fingerprint with your host before trusting it. **Connect** adds this computer’s publishing key to the server.
+
+### Hand the site to a client
+
+Include `.moss/config.toml` with the site files and theme. It keeps the destination. Review private drafts, history and reader data before sharing. On the client’s computer, open the folder in moss and check **Host**. Give that computer permission to publish to the same server. Each computer keeps its own private key.
+
+## Other hosts
+
+Your pages stay in the folder. Before switching, check what the new host supports.
 
 <!-- providers:hosting -->
 <ul class="providers">
@@ -55,7 +57,7 @@ Your pages stay in the folder. Before switching, check which services the new ho
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Hosting).
+Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on **Preview features** in **App Settings**.
 

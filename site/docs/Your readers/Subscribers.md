@@ -53,7 +53,7 @@ Replies come to the email you sign in with. To change that, set **Reply-to**: pr
 
 ## Change the newsletter service
 
-Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list ([[Services]]).
+Your list is kept in your folder. The service only sends the mail, so you can change it and keep the list.
 
 <!-- providers:newsletter -->
 <ul class="providers">

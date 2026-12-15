@@ -25,7 +25,7 @@ The form has one question per line, for you to reword. A question can ask for te
 
 **moss hosting** has a built-in form receiver. It emails you each answer as it arrives. Each publish brings the answers into your folder: every new one becomes a page in an `Inbox` folder that is never published, and moving the page into your site publishes it ([[Your records|your data]]).[^tab] Entries held as spam go to `On hold` inside it, and a page you move to `Rejected` stays unpublished. Name the fields that identify an entry with `[forms.<name>] key` in `.moss/config.toml`, and a second entry with the same values gets no page; write the field that holds the source with a `*`, so it is always filled.
 
-**Without moss hosting**, choose a service that accepts the form’s answers ([[Services]]). You can [[Configuration#Forms|set the address of a compatible receiver]] yourself. Without one, the form appears in preview but not on the published site. There’s no built-in connection to another form service yet.
+**Without moss hosting**, choose a service that accepts the form’s answers. You can [[Configuration#Forms|set the address of a compatible receiver]] yourself. Without one, the form appears in preview but not on the published site. There’s no built-in connection to another form service yet.
 
 Details: [[Writing syntax]], [[Configuration]], [[Data files]]
 
