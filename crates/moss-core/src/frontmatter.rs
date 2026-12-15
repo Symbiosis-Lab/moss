@@ -1003,22 +1003,40 @@ fn scalar_text(value: &serde_yaml::Value) -> Result<String, String> {
             if !s.is_empty() && s.trim() == s && !s.contains(['\n', '\r', '#']) && reads_back(s) {
                 return Ok(s.clone());
             }
-            let mut quoted = String::from("\"");
-            for c in s.chars() {
-                match c {
-                    '"' => quoted.push_str("\\\""),
-                    '\\' => quoted.push_str("\\\\"),
-                    '\n' => quoted.push_str("\\n"),
-                    '\t' => quoted.push_str("\\t"),
-                    '\r' => quoted.push_str("\\r"),
-                    c if c.is_control() => quoted.push_str(&format!("\\u{:04X}", c as u32)),
-                    c => quoted.push(c),
-                }
-            }
-            quoted.push('"');
-            Ok(quoted)
+            Ok(double_quoted(s))
         }
         _ => Err("only text, a number, true/false or a list of those can be written".to_string()),
+    }
+}
+
+fn double_quoted(s: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\t' => quoted.push_str("\\t"),
+            '\r' => quoted.push_str("\\r"),
+            c if c.is_control() => quoted.push_str(&format!("\\u{:04X}", c as u32)),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+/// [`scalar_text`] in the quotes of `old`, the text it replaces. Text that
+/// single quotes cannot hold on one line is double-quoted. An empty value
+/// needs its quotes, so they are no style to keep.
+fn scalar_text_like(old: &str, value: &serde_yaml::Value) -> Result<String, String> {
+    match strip_control_chars(value) {
+        _ if matches!(old, "''" | "\"\"") => scalar_text(value),
+        serde_yaml::Value::String(s) if old.starts_with('\'') && !s.chars().any(char::is_control) => {
+            Ok(format!("'{}'", s.replace('\'', "''")))
+        }
+        serde_yaml::Value::String(s) if old.starts_with(['\'', '"']) => Ok(double_quoted(&s)),
+        _ => scalar_text(value),
     }
 }
 
@@ -1136,7 +1154,7 @@ fn edit_fields_in_order(content: &str, edits: &[FieldEdit], order: &[String]) ->
             }
             (FieldEdit::Set { key, value }, Some(entry)) => {
                 match (&entry.value, value) {
-                    (Some(range), v) if !v.is_sequence() => splices.push((range.clone(), scalar_text(v)?)),
+                    (Some(range), v) if !v.is_sequence() => splices.push((range.clone(), scalar_text_like(content.get(range.clone()).unwrap_or_default(), v)?)),
                     _ => splices.push((entry.lines.clone(), entry_text(key, value, newline)?)),
                 }
                 expected.insert(key.clone(), value.clone());

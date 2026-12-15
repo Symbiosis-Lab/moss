@@ -54,6 +54,7 @@ All notable changes to moss will be documented here.
 - A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
 - New page and From template create the page in the folder of the page you have open, so it gets that folder's fields. They used to offer the top folder.
 - A field you clear in the editor and then set again goes back to its own line in the file, instead of to the end.
+- Changing a field in the editor keeps the quotes its value was written in.
 
 ## [0.15.34] - 2026-12-13
 
