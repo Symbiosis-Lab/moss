@@ -121,14 +121,27 @@ pub struct LinkedinSend {
 impl LinkedinSend {
     /// Start the send and wait until the draft is filled.
     pub async fn start() -> Self {
+        Self::begin("{ result: 'filled', url: '{draft}' }", "await new Promise(() => {});").await
+    }
+
+    /// Start the send and wait until the fill is refused, as moss refuses one
+    /// into a draft that holds other text, and the plugin answers the refusal.
+    pub async fn refused() -> Self {
+        Self::begin("{ result: 'refused', why: 'not-cleared', placed: 0, missing: [], url: '{draft}' }",
+            "return { success: false, message: 'the draft could not be filled again' };").await
+    }
+
+    /// `answer`: the fill's, `{draft}` standing for the editor's address; `then`: the plugin's last step.
+    async fn begin(answer: &str, then: &str) -> Self {
         let fixture: serde_json::Value = serde_json::from_str(LINKEDIN).unwrap();
         let draft = "https://www.linkedin.com/article/edit/7000000000000000001/";
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
+        let answer = answer.replace("{draft}", draft);
         let fills = format!("async function () {{ const invoke = globalThis.__TAURI__.core.invoke; \
             await invoke('set_action_panel_html', {{ html: '<p>social</p>' }}); \
-            await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {{ result: 'filled', url: '{draft}' }} }} }}); \
-            await new Promise(() => {{}}); }}");
+            await invoke('fill_browser_panel', {{ fill: {{ title: 'A', parts: [], answer: {answer} }} }}); \
+            {then} }}");
         super::super::test_channel(&root, "social", &format!("{{ publish_copy: {fills}, update_copy: {fills} }}"));
         let plugin = root.join(".moss/plugins/social");
         let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(plugin.join("manifest.json")).unwrap()).unwrap();

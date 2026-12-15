@@ -706,7 +706,8 @@ async fn send_one(
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
     // Before the copy begins, so a skip of the page it waits on does not reach it.
-    if job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form)) { manager.panel_free().await }
+    let editor = job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form));
+    if editor { manager.panel_free().await }
     (opts.emit)(&sent(&record, Outcome::Sending));
     // The record keeps the post the network was last given, not one that never reached it.
     let kept = || Some(Box::new(published.clone()));
@@ -746,6 +747,9 @@ async fn send_one(
             }
         }
     };
+    // A refused fill leaves the editor with the person, who may still publish what
+    // is there: the copy waits on its page, so a press is read and the next one waits.
+    if editor && matches!(&call, CopyCall::Answered(r) if !r.success) { copying.page_gone().await }
     let facts = copying.facts();
     copying.missing_into(&mut record);
     // The editor was asked for the recorded draft and the network did not name it:
@@ -761,7 +765,7 @@ async fn send_one(
     let left = |record: &CopyRecord, s: Sent| Sent { left: facts.holds_article().then(|| super::found::Left::of(record)).flatten(), ..s };
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
-    if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
+    if !answered && facts.untouched(editor) {
         return Step::Done(Some(settle(records, before, Outcome::not_opened(copying.stopped()))));
     }
     // Whatever the author left in the editor is a draft, named or not.

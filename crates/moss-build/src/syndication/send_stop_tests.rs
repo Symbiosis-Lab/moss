@@ -560,11 +560,11 @@ async fn waits_for_the_skip(later: Later) {
     let records = a_refused_refill(root, "", later);
     let manager = manager_at(root, &desk);
     let (send, settled) = settling(root, &manager);
-    let wait = async { while settled.lock().unwrap().is_empty() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } };
-    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("LinkedIn's copy settles");
+    let wait = async { while !desk.log.lock().unwrap().iter().any(|l| l == "fill linkedin") { tokio::time::sleep(std::time::Duration::from_millis(20)).await } };
+    tokio::time::timeout(std::time::Duration::from_secs(10), wait).await.expect("LinkedIn's draft is filled");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    let expected: &[&str] = if later == Later::Settles { &["linkedin", "linkedin"] } else { &["linkedin"] };
-    assert_eq!(*settled.lock().unwrap(), expected, "nothing else is sent while LinkedIn's editor is in the author's hands");
+    // The refused copy keeps its turn: it settles only once its page leaves the panel.
+    assert!(settled.lock().unwrap().is_empty(), "nothing settles or is sent while LinkedIn's editor is in the author's hands: {:?}", settled.lock().unwrap());
     assert_eq!(*desk.log.lock().unwrap(), ["page linkedin", "fill linkedin"]);
     manager.skip_copy("linkedin", true);
     let sent = ended(send).await;

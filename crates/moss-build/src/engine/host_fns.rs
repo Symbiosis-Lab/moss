@@ -328,7 +328,8 @@ async fn fill_panel(host: &EngineHost<'_>, args: &serde_json::Value) -> std::res
     if let (Some(me), Some(before), true) = (&me, before, nothing_in) {
         copies.undo_fill(me, before);
     }
-    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled")) {
+    // A refused fill leaves its editor with the person too, who may publish what is there.
+    if let (Some(me), Some(filled)) = (&me, answer.as_ref().ok().filter(|a| a["result"] == "filled" || a["result"] == "refused")) {
         let missing = filled["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(String::from)).collect();
         copies.filled_at(me, filled["url"].as_str(), missing);
     }

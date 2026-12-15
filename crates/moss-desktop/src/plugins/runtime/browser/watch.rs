@@ -45,17 +45,18 @@ fn watched(token: Token) -> Option<(String, Option<f64>)> {
     PANEL.lock().unwrap_or_else(|e| e.into_inner()).watched(token)
 }
 
-/// `answer` ended a fill that put something in, with no fill to follow.
+/// `answer` ended the last fill, leaving the editor with the person: its document is read for a press.
 pub(super) fn filled(fill: &EditorFill, answer: &Value) {
-    if put_in(fill, answer) {
+    if handed_over(fill, answer) {
         PANEL.lock().unwrap_or_else(|e| e.into_inner()).filled = answer["page"].as_f64();
     }
 }
 
-fn put_in(fill: &EditorFill, answer: &Value) -> bool {
+/// The fill put something in, or refused: the person may publish what is there either way.
+fn handed_over(fill: &EditorFill, answer: &Value) -> bool {
     let missing = |what: &str| answer["missing"].as_array().is_some_and(|m| m.iter().any(|v| v == what));
     let placed = answer["placed"].as_u64().is_some_and(|n| n > 0) || (fill.title.is_some() && !missing("title"));
-    !fill.more && answer["result"] == "filled" && placed
+    !fill.more && (answer["result"] == "filled" && placed || answer["result"] == "refused")
 }
 
 /// `plugin` opened a page in the panel: watch it, if it is a channel.
