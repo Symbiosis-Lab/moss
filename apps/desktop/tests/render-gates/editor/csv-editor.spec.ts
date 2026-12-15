@@ -50,6 +50,7 @@ test('Escape cancels, Backspace clears, Enter on the last row adds a row', async
 test('the switch shows the text in monospace with a heavier header line, and back', async ({ page }) => {
   await mountCsv(page);
   await expect(page.locator('.moss-csv-grid')).toBeVisible();
+  await expect(page.locator('.cm-editor')).toBeHidden();
   await page.locator('.moss-csv-switch [data-mode="text"]').click();
   await expect(page.locator('.moss-csv-grid')).toBeHidden();
   const header = page.locator('.cm-line.cm-csv-header');
@@ -58,6 +59,7 @@ test('the switch shows the text in monospace with a heavier header line, and bac
   await expect(page.locator('.cm-csv-delimiter').first()).toBeVisible();
   await page.locator('.moss-csv-switch [data-mode="table"]').click();
   await expect(page.locator('.moss-csv-grid')).toBeVisible();
+  await expect(page.locator('.cm-editor')).toBeHidden();
 });
 
 test('a quote that never closes opens as text and says where', async ({ page }) => {

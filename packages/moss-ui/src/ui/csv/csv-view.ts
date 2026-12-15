@@ -74,7 +74,9 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     const fb = fallback();
     const shown = mode();
     grid.el.hidden = shown !== 'table';
-    view.dom.style.display = shown === 'table' ? 'none' : '';
+    // CodeMirror's own `display` is `!important`.
+    if (shown === 'table') view.dom.style.setProperty('display', 'none', 'important');
+    else view.dom.style.removeProperty('display');
     for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.mode === shown));
     // Too large: the switch is dimmed. A quote that never closes: Text is the only honest view too.
     for (const b of buttons) b.disabled = fb !== null;
