@@ -611,7 +611,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], signedOut: data.signedOut ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -704,6 +704,8 @@ export class DeployHandler {
   private async handleDeployClick(asked?: PublishScope): Promise<void> {
     const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
+    // Nothing to check or send: the press is for the question alone.
+    if (!pressed.platforms.length && pressed.signedOut?.length) return window.mossPublicationManager?.askSignIn(pressed.signedOut);
 
     if (this.verificationPhase) {
       // Supersede: a click during checking nulls the pending walk,
@@ -2214,9 +2216,9 @@ export class DeployHandler {
     this.syncSite();
     const inFlight = this.isDeploying || (this.shipRingMounted && !this.verificationPhase);
     if (applyPublishWait(this.button, inFlight)) return;
-    const hasChannels = this.page.platforms.length > 0;
+    const { platforms, signedOut = [] } = this.page;
 
-    if (!hasChannels) {
+    if (!platforms.length && !signedOut.length) {
       this.button.disabled = true;
       this.button.setAttribute('data-tooltip', t('deploy_toast.no_channel_selected'));
       return;
@@ -2254,7 +2256,9 @@ export class DeployHandler {
     this.button.disabled = false;
     // The enabled button's tooltip is the change set, which has an honest
     // sentence in every shape; with none yet the attribute is removed.
-    if (this.changeSet) {
+    if (!platforms.length) {
+      this.button.setAttribute('data-tooltip', t('copies.held.signed_out', { name: andList(signedOut.map(placeName)) }));
+    } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never
       // published" from "published, but not from THIS machine" — it derives
       // from `last_deployment_url` in config.toml, which travels with the site

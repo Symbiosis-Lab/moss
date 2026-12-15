@@ -661,7 +661,7 @@ export class PublicationManager {
     await this.ask(platform, { about: 'signed-out', failed: false }, press);
   }
 
-  /** A publish whose copy check found the pressed networks signed out asks the first of them to sign in. */
+  /** A publish with nothing to send but to signed-out networks asks the first of them to sign in. */
   askSignIn(platforms: readonly string[]): void {
     const platform = platforms.find((p) => this.markOf(p).ask?.about === 'signed-out');
     if (platform) void this.ask(platform, this.markOf(platform).ask!, this.choices.begin(platform));
@@ -1002,6 +1002,7 @@ export class PublicationManager {
     const going = this.goesOut();
     const copies = this.isOnArticle ? Object.keys(this.state).filter((p) => this.isCopyChannel(p)).map((p) => [p, this.decisionOf(p)] as const) : [];
     const due = this.isOnArticle ? going.filter((p) => p !== 'website') : [];
+    const signedOut = copies.filter(([, d]) => d.mark.ask?.about === 'signed-out').map(([p]) => p);
     const resume = copies.map(([p, d]) => (going.includes(p) ? d.target : undefined)).find((target) => target?.kind === 'resume');
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
@@ -1012,9 +1013,10 @@ export class PublicationManager {
       visit: this.choices.visit,
       copiesDue: due,
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
+      signedOut,
       ...(resume?.kind === 'resume' ? { resumeDraft: resume.draft } : {}),
       // A channel the post is set for that this publish won't send waits for the author, so the send names its channels.
-      byName: copies.some(([p, d]) => d.target?.kind === 'resume' || d.mark.ask?.about === 'signed-out'
+      byName: signedOut.length > 0 || copies.some(([p, d]) => d.target?.kind === 'resume'
         || this.choices.intentOf(p).kind !== 'idle' || !!this.choices.of(p)?.resume_draft || (!!this.choices.of(p)?.on && !d.pressed)),
     });
   }

@@ -49,6 +49,7 @@ All notable changes to moss will be documented here.
 - A picture only drafts show is no longer published: it stays in the preview and is left off the site with every resized copy of it. Marking a published page `draft: true` takes the pictures only it showed off the site at the next publish.
 - An imported page whose headings carried the source site's empty permalink mark (a `#` link named "Permalink to this section") no longer gets those words in every heading.
 - With `block_width` set, the date row keeps the reading column and its Aa button sits beside the date, instead of both being centred across the wide band; an open callout keeps the column too, as a folded one already did. The date row now also carries the class `moss-date-line`, and every callout `moss-callout`; `date-line` and `callout` stay.
+- On a site already up to date, Publish asks you to sign in when the only network you turned on is signed out. It was grayed out and said no channel was selected.
 
 ## [0.15.34] - 2026-12-13
 

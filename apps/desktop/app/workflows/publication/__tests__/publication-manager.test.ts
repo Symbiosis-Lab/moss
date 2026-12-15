@@ -9,6 +9,7 @@
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { PublicationManager } from "../publication-manager";
+import { DeployHandler } from "../../deploy/deploy-handler";
 import { askAtOpen, initFolderTrust, resetFolderTrust, setTrust } from "../../folder-trust/folder-trust";
 import type { CarriedPlugin } from "../../../bindings";
 import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
@@ -19,6 +20,7 @@ const trustCommands = vi.hoisted(() => ({ setFolderTrust: vi.fn(), getFolderTrus
 vi.mock("../../../platform/plugin-trust", () => trustCommands);
 const mossEventHandlers = vi.hoisted(() => new Map<string, Set<(msg: { kind: string; payload: unknown }) => void>>());
 vi.mock("@symbiosis-lab/moss-ui/ui/utils/moss-events", () => ({
+  subscribePublishVerdict: () => () => {},
   onMossEvent: (kind: string, handler: (msg: { kind: string; payload: unknown }) => void) => {
     const set = mossEventHandlers.get(kind) ?? new Set();
     set.add(handler);
@@ -1130,6 +1132,47 @@ describe("PublicationManager", () => {
         manager.askSignIn(['matters']);
         await new Promise((r) => setTimeout(r, 0));
         expect(document.querySelector('.moss-modal--confirm')).toBeNull();
+      });
+
+      describe("Publish on a site already up to date", () => {
+        let handler: DeployHandler;
+        const publish = () => document.querySelector<HTMLButtonElement>('.moss-deploy-button')!;
+
+        const open = async (on: boolean) => {
+          account = { state: 'signed-out', name: null };
+          state = { on, rest: { at: 'goes', second: false }, edit_goes: true };
+          const base = invokeMock.getMockImplementation()!;
+          invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+            if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'substack', login_capable: true }]);
+            if (cmd === 'read_post_channels') return Promise.resolve([{ channel: 'substack', origin: 'post', ...state }]);
+            if (cmd === 'get_deployment_status') return Promise.resolve({ has_deployment: true, url: 'https://x.example', deployed_at: null, dns_target: null, metadata: null });
+            if (cmd === 'get_publish_change_set') return Promise.resolve({ classified: true, added: 0, edited: 0, deleted: 0, restyled: 0, assets: 0, flat_upload: 0, flat_remove: 0, removed_assets: 0, pages: [], removed: [] });
+            return base(cmd, args);
+          });
+          await manager.reloadPlugins();
+          window.mossPublicationManager = manager;
+          document.body.insertAdjacentHTML('beforeend', '<button class="moss-deploy-button"></button>');
+          handler = new DeployHandler('.moss-deploy-button', '/site');
+          onPost();
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ isOnArticle: true, enabledPlatforms: [] }));
+        };
+        afterEach(() => { handler.destroy(); Reflect.deleteProperty(window, 'mossPublicationManager'); });
+
+        test("with only a signed-out network on, a press asks to sign in", async () => {
+          await open(true);
+          await vi.waitFor(() => expect(publish().getAttribute('data-tooltip')).toBe('Signed out of Substack'));
+          expect(publish().disabled).toBe(false);
+          publish().click();
+          await pick('Sign in');
+          await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['substack']));
+          expect(callsOf('connect_account')).toHaveLength(1);
+        });
+
+        test("with no network on, it is disabled", async () => {
+          await open(false);
+          expect(publish().disabled).toBe(true);
+          expect(publish().getAttribute('data-tooltip')).toBe('No publish channel selected');
+        });
       });
 
       test.each(['matters', 'substack', 'xcom', 'bluesky', 'threads', 'mastodon'])("%s, signed out: turning it off never asks, turning it on asks to sign in", async (channel) => {
