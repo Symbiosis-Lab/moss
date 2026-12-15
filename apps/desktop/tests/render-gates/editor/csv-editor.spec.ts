@@ -79,3 +79,20 @@ test('a long table draws the rows in view as it scrolls, and the scrollbar keeps
   await page.keyboard.press('ArrowUp');
   await expect(cell(page, 2999, 0)).toHaveClass(/csv-selected/);
 });
+
+test('one commit on a 5,000 by 10 table is drawn in under 100 ms', async ({ page, browserName }) => {
+  test.skip(browserName !== 'webkit', 'the budget is measured in webkit, the app on macOS');
+  const line = (r: number) => Array.from({ length: 10 }, (_, c) => `r${r}c${c}`).join(',');
+  const rows = Array.from({ length: 4999 }, (_, i) => line(i + 1));
+  await mountCsv(page, `${line(0)}\n${rows.join('\n')}\n`);
+  await cell(page, 1, 0).click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('x');
+  const ms = await page.evaluate(() => new Promise<number>((done) => {
+    const start = performance.now();
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    requestAnimationFrame(() => done(performance.now() - start));
+  }));
+  expect((await text(page)).split('\n')[1]).toBe(`x,${line(1).split(',').slice(1).join(',')}`);
+  expect(ms).toBeLessThan(100);
+});
