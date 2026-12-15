@@ -46,3 +46,24 @@ fn missing_disk_with_an_existing_revision_is_gone() {
     assert_eq!(decide_save(None, Some(&content_hash(b"old")), &json!({}), "new").unwrap(), SaveDecision::Gone);
     assert_eq!(decide_save(None, None, &json!({}), "new").unwrap(), SaveDecision::Write { bytes: b"new".to_vec() });
 }
+
+fn written(decision: SaveDecision) -> String {
+    let SaveDecision::Write { bytes } = decision else { panic!("expected write") };
+    String::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn a_text_file_with_crlf_throughout_keeps_crlf_when_saved() {
+    let disk = "email\r\na@example.org\r\n";
+    let decision = decide_save(Some(disk.as_bytes()), Some(&content_hash(disk.as_bytes())), &json!({}), "email\na@example.org\nb@example.org\n").unwrap();
+    assert_eq!(written(decision), "email\r\na@example.org\r\nb@example.org\r\n");
+    assert_eq!(decide_save(Some(disk.as_bytes()), None, &json!({}), "email\na@example.org\n").unwrap(), SaveDecision::AlreadySaved);
+}
+
+#[test]
+fn mixed_endings_and_files_with_frontmatter_are_written_as_given() {
+    let mixed = "a\r\nb\n";
+    assert_eq!(written(decide_save(Some(mixed.as_bytes()), None, &json!({}), "a\nb\nc\n").unwrap()), "a\nb\nc\n");
+    let lf = "a\nb\n";
+    assert_eq!(written(decide_save(Some(lf.as_bytes()), None, &json!({}), "a\nb\nc\n").unwrap()), "a\nb\nc\n");
+}

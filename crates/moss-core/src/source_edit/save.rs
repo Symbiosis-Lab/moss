@@ -33,6 +33,7 @@ pub fn decide_save(
     coerce_union_fields(&mut fields);
     let content = match disk.and_then(|text| edit_in_place(text, &fields, body)) {
         Some(text) => text,
+        None if disk.is_some_and(is_crlf_text) => crate::frontmatter::serialize(&fields, body)?.replace('\n', "\r\n"),
         None => crate::frontmatter::serialize(&fields, body)?,
     };
     if on_disk == Some(content.as_bytes()) {
@@ -44,6 +45,12 @@ pub fn decide_save(
         }
     }
     Ok(SaveDecision::Write { bytes: content.into_bytes() })
+}
+
+/// A file with no frontmatter whose every line break is CRLF: the editor's
+/// body is LF, so it is written back with the file's own endings.
+fn is_crlf_text(text: &str) -> bool {
+    text.contains("\r\n") && !text.replace("\r\n", "").contains('\n') && crate::frontmatter::frontmatter_span(text).is_none()
 }
 
 /// The saved file as the one on disk with only the changed fields' lines
