@@ -611,8 +611,8 @@ describe("DeployHandler", () => {
       });
     };
     const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
-    const rail = (checkCopies: () => Promise<boolean>) =>
-      vi.stubGlobal("mossPublicationManager", { checkCopies, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+    const rail = (checkCopies: () => Promise<boolean>, askSignIn = vi.fn()) =>
+      vi.stubGlobal("mossPublicationManager", { checkCopies, askSignIn, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
 
     afterEach(() => vi.unstubAllGlobals());
 
@@ -659,13 +659,10 @@ describe("DeployHandler", () => {
       deployed();
       const onlySubstack = { ...withCopy, enabledPlatforms: ["substack"], copiesDue: ["substack"] };
       const askSignIn = vi.fn();
-      vi.stubGlobal("mossPublicationManager", {
-        checkCopies: async () => {
-          eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
-          return true;
-        },
-        askSignIn, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id,
-      });
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
+        return true;
+      }, askSignIn);
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton(onlySubstack);
       mockButton.click();
