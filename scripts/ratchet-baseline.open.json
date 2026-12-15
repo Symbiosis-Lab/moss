@@ -62,7 +62,8 @@
       },
       "data_tables": {
         "crates/moss-core/src/contract/components.rs": "One ComponentEntry per emitted moss-* class, the federated contract's Source 2: its length measures the class vocabulary.",
-        "crates/moss-core/src/schema_fields.rs": "One row per frontmatter field the schema accepts: its length measures the field vocabulary.",
+        "crates/moss-core/src/contract/custom_props.rs": "One CustomProp per custom property moss's stylesheets read: its length measures the theme hooks.",
+    "crates/moss-core/src/schema_fields.rs": "One row per frontmatter field the schema accepts: its length measures the field vocabulary.",
         "packages/moss-ui/src/ui/i18n/ui-strings.ts": "The UI's string table, every key in every locale: its length measures the strings, and it has no branches.",
         "apps/desktop/app/workflows/domain/iso-countries.ts": "One row per ISO 3166-1 country code with its English name: its length measures the country list."
       }

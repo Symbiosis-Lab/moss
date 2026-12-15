@@ -113,6 +113,48 @@ pub const CUSTOM_PROPS: &[CustomProp] = &[
         description: "How far the playing clip of a sequence hero has played, 0 to 1. Set by the script on each indicator segment from the video's time; the segment's bar fills by that fraction. Read-only for a theme: restyle the bar, do not set this.",
     },
     CustomProp {
+        name: "--moss-at",
+        owner: "img, video",
+        default: "50% 50%",
+        description: "The centre of a picture's marked area, as an `object-position`, for any frame that has no `--moss-at-*` of its own. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme. A theme that gives a frame its own shape sets `object-position: var(--moss-at)` on that picture.",
+    },
+    CustomProp {
+        name: "--moss-at-hero",
+        owner: "moss-hero",
+        default: "var(--moss-at)",
+        description: "Where a hero picture sits in the hero's wide frame, so the marked area stays in view at that shape. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-hero-phone",
+        owner: "moss-hero",
+        default: "var(--moss-at)",
+        description: "Where a hero picture sits in the hero's frame on a phone. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a listing card's cover sits in the card's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card-narrow",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a listing card's cover sits in a grid listing's narrower frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-card-lead",
+        owner: "moss-card-cover",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where the lead card's cover sits in its wider frame, in a listing with a lead. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
+        name: "--moss-at-cell",
+        owner: "moss-grid-card",
+        default: "var(--moss-at, 50% 50%)",
+        description: "Where a picture sits in a grid cell's frame. Written inline by the build on a picture whose author marked an area (`focus:x%,y%,w%,h%`); read-only for a theme.",
+    },
+    CustomProp {
         name: "--moss-hero-object-position",
         owner: "moss-hero",
         default: "top",
