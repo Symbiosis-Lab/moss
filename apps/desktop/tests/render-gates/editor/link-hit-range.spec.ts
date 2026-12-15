@@ -379,10 +379,13 @@ test('an embed with nothing to preview opens no card: a folder and a page are al
   await mountCaretMotion(page, doc, undefined, undefined, PAGE_CARD);
   await page.locator('.cm-content').click({ position: { x: 4, y: 4 } });
   const card = page.locator('.cm-reference-card');
-  // The positive control waits out the resolver: a linked page has its description to show.
-  const link = await pointAt(page, doc.indexOf('other.md') + 2);
-  await page.mouse.move(link.x, link.y);
-  await expect(card).toBeVisible();
+  // The positive control waits out the resolver: a hover before it answers opens nothing and is not retried, so hover again.
+  await expect(async () => {
+    await page.mouse.move(2, 2);
+    const link = await pointAt(page, doc.indexOf('other.md') + 2);
+    await page.mouse.move(link.x, link.y);
+    await expect(card).toBeVisible({ timeout: 1000 });
+  }).toPass();
   // A folder embed is its line alone: nothing is drawn under it.
   await expect(page.locator('.cm-lp-image-row')).toHaveCount(0);
   for (const needle of ['Termine/', 'Some Page']) {
