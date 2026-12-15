@@ -10,8 +10,8 @@ use crate::build::manifest::ServiceFiles;
 
 pub mod manage;
 
-const MAX_ROWS: usize = 5_000;
-const MAX_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_ROWS: usize = 5_000;
+pub(crate) const MAX_BYTES: u64 = 512 * 1024;
 const DIR: &str = ".moss/lists";
 
 /// A list file as read: its folded addresses, and what was found in its rows.

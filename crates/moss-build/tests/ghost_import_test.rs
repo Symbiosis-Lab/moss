@@ -53,7 +53,7 @@ fn directory_and_zip_import_keep_content_and_retain_readers_privately() {
         assert_eq!(result.scrape.total_pages, 7);
         assert!(fs::read_to_string(out.join("members.md")).unwrap().contains("<!--members-only-->"));
         assert!(fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
-        assert_eq!(moss_core::frontmatter::frontmatter_map(&fs::read_to_string(out.join("paid.md")).unwrap())["members"].as_str(), Some("paid"));
+        assert_eq!(moss_core::frontmatter::frontmatter_map(&fs::read_to_string(out.join("paid.md")).unwrap())["access"].as_str(), Some("paid members"));
         assert!(fs::read_to_string(out.join("draft.md")).unwrap().contains("draft: true"));
         assert!(out.join("tag/field-notes.md").exists());
         assert!(fs::read_dir(out.join("assets/imported")).unwrap().next().is_some());
@@ -334,12 +334,19 @@ fn an_export_says_which_feature_images_are_in_cover_only() {
 
 /// Imports the fixture after `edit` changes its export tables.
 fn import_edited(edit: impl FnOnce(&mut serde_json::Value)) -> (tempfile::TempDir, moss_build::vault::import::ImportResult) {
+    import_with(edit, |_| {})
+}
+/// Imports the fixture after `edit` changes its export tables and `members` its members file.
+fn import_with(edit: impl FnOnce(&mut serde_json::Value), members: impl FnOnce(&mut serde_json::Value)) -> (tempfile::TempDir, moss_build::vault::import::ImportResult) {
     let temp = tempfile::tempdir().unwrap();
     let bundle = temp.path().join("bundle");
     copy_fixture(&bundle);
     let mut export: serde_json::Value = serde_json::from_str(&fs::read_to_string(bundle.join("export.json")).unwrap()).unwrap();
     edit(&mut export["db"][0]["data"]);
     fs::write(bundle.join("export.json"), export.to_string()).unwrap();
+    let mut file: serde_json::Value = serde_json::from_str(&fs::read_to_string(bundle.join("members.json")).unwrap()).unwrap();
+    members(&mut file);
+    fs::write(bundle.join("members.json"), file.to_string()).unwrap();
     let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
     let options = ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() };
     let result = runtime().block_on(import_source(bundle.to_str().unwrap(), &out, options, |_| {})).unwrap();
@@ -356,14 +363,83 @@ fn a_tag_no_post_uses_gets_no_tag_page() {
 }
 
 #[test]
-fn the_report_counts_one_restricted_or_paid_post_in_the_singular() {
+fn the_report_counts_one_restricted_post_in_the_singular() {
     let (_, one) = import_edited(|data| {
         for post in data["posts"].as_array_mut().unwrap() {
             if post["visibility"] == "members" { post["visibility"] = "public".into(); }
         }
     });
     assert!(one.report.iter().any(|l| l == "1 restricted post retains its full source; builds publish only its public preview."), "{:?}", one.report);
-    assert!(one.report.iter().any(|l| l == "1 paid post remains restricted; paid access is not available yet."), "{:?}", one.report);
     let (_, two) = import_edited(|_| {});
     assert!(two.report.iter().any(|l| l == "2 restricted posts retain their full source; builds publish only their public previews."), "{:?}", two.report);
+}
+
+const LIST: &str = "site/.moss/lists/paid members.csv";
+fn access_of(temp: &tempfile::TempDir, page: &str) -> Option<String> {
+    let text = fs::read_to_string(temp.path().join("site").join(page)).unwrap();
+    moss_core::frontmatter::frontmatter_map(&text).get("access").and_then(|v| v.as_str()).map(str::to_string)
+}
+
+#[test]
+fn a_paid_post_is_gated_by_a_list_of_the_paid_and_comped_addresses() {
+    let (temp, result) = import_edited(|_| {});
+    let list = fs::read_to_string(temp.path().join(LIST)).unwrap();
+    assert_eq!(list, "email\ncomped-reader@example.test\npaid-reader@example.test\n");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(access_of(&temp, "members.md").is_none());
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).expect("a line names the list");
+    assert!(line.contains("2 addresses") && line.contains("paid"), "{line}");
+    assert!(!result.report.iter().any(|l| l.contains("not available yet")), "{:?}", result.report);
+}
+
+#[test]
+fn an_imported_paid_post_builds_a_stub_that_asks_the_reader_to_sign_in() {
+    let (temp, _) = import_edited(|_| {});
+    let out = temp.path().join("site");
+    let config = fs::read_to_string(out.join(".moss/config.toml")).unwrap_or_default();
+    fs::write(out.join(".moss/config.toml"), format!("{config}\n[site]\nlang = 'en'\nurl = 'https://journal.example/'\n")).unwrap();
+    fs::write(out.join(".moss/state.toml"), "[deployment]\nsite_id = \"harbor-notes\"\ndeploy_method = \"moss\"\n").unwrap();
+    site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let stub = fs::read_to_string(MossPaths::new(&out).staging_dir().join("paid/index.html")).unwrap();
+    assert!(stub.contains(r#"data-door="list""#), "{stub}");
+    assert!(!stub.contains(PRIVATE));
+}
+
+#[test]
+fn a_list_over_the_cap_is_written_empty_and_reported() {
+    let (temp, result) = import_with(|_| {}, |file| {
+        let members = file["members"].as_array_mut().unwrap();
+        for i in 0..5_000 { members.push(serde_json::json!({ "email": format!("reader{i}@example.test"), "status": "paid", "newsletters": [] })); }
+    });
+    assert_eq!(fs::read_to_string(temp.path().join(LIST)).unwrap(), "email\n");
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    let line = result.report.iter().find(|l| l.contains("paid members.csv")).unwrap();
+    assert!(line.contains("5002") && line.contains("5000") && line.contains("512 KB") && line.contains("paid"), "{line}");
+}
+
+#[test]
+fn a_tier_post_gets_a_list_of_the_members_holding_its_tiers() {
+    let (temp, result) = import_with(|data| {
+        data["products"] = serde_json::json!([{ "id": "gold-id", "name": "Gold" }, { "id": "tin-id", "name": "Tin" }]);
+        data["posts_products"] = serde_json::json!([{ "post_id": "3", "product_id": "gold-id" }]);
+        for post in data["posts"].as_array_mut().unwrap() { if post["slug"] == "paid" { post["visibility"] = "tiers".into(); } }
+    }, |file| {
+        for member in file["members"].as_array_mut().unwrap() {
+            let tier = if member["status"] == "paid" { "gold-id" } else { "tin-id" };
+            member["tiers"] = serde_json::json!([{ "id": tier }]);
+        }
+    });
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid gold"));
+    assert_eq!(fs::read_to_string(temp.path().join("site/.moss/lists/paid gold.csv")).unwrap(), "email\npaid-reader@example.test\n");
+    assert!(!temp.path().join(LIST).exists());
+    assert!(!result.report.iter().any(|l| l.contains("limited to some tiers")), "{:?}", result.report);
+}
+
+#[test]
+fn a_tier_post_without_member_tiers_is_reported_as_widened() {
+    let (temp, result) = import_edited(|data| {
+        for post in data["posts"].as_array_mut().unwrap() { if post["slug"] == "paid" { post["visibility"] = "tiers".into(); } }
+    });
+    assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
+    assert!(result.report.iter().any(|l| l.starts_with("paid: limited to some tiers")), "{:?}", result.report);
 }

@@ -1,4 +1,5 @@
-//! Retain only reader inputs, outside both the source bundle and the project.
+//! Reader files stay outside the project. The project gets only the addresses a page's gate needs, in `.moss/lists/`.
+//! A site folder is often published or synced, and names, notes and other columns would travel with it.
 use std::{fs, io::Write, path::Path};
 use super::bundle::Bundle;
 use crate::vault::import::source::SubscriberHandoff;

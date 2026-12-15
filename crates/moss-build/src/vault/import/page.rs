@@ -38,7 +38,12 @@ impl ImportedPage {
     }
 
     pub fn render(&self, style: PageStyle) -> String {
-        let mut out = render_frontmatter(&self.frontmatter, style);
+        self.render_with(&[], style)
+    }
+
+    /// [`Self::render`] with `record` fields that are no typed page field.
+    pub fn render_with(&self, record: &[(&str, &str)], style: PageStyle) -> String {
+        let mut out = render_frontmatter_with(&self.frontmatter, record, style);
         match style {
             PageStyle::Html => out.push_str(&self.body),
             PageStyle::Backup => {
