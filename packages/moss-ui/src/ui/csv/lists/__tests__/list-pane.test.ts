@@ -127,6 +127,55 @@ describe('a list over its page', () => {
     expect(await p.save()).toBe(true);
   });
 
+  const bothAppend = (theirs: string) => {
+    engine.saveEditorContent
+      .mockResolvedValueOnce(ok({ status: 'conflict', disk: { frontmatter: {}, body: `email\nann@example.org\n${theirs}`, hash: 'h9' } }))
+      .mockResolvedValueOnce(ok({ status: 'saved', hash: 'h10', displaced: 'v1' }));
+  };
+
+  it('names the rows of another program that gave way to hers, until she has read it', async () => {
+    const p = await open();
+    bothAppend('zed@example.org\n');
+    type(p, 'bo@example.org\n');
+    expect(await p.save()).toBe(true);
+    expect(saves().at(-1)![2]).not.toContain('zed@example.org');
+    expect(showToast).toHaveBeenCalledOnce();
+    const [toast, options] = showToast.mock.calls[0];
+    expect(toast.what).toContain('申请人');
+    expect(toast.what).toContain('zed@example.org');
+    expect(toast.what).not.toContain('ann@example.org');
+    expect(options).toMatchObject({ persistent: true });
+  });
+
+  it.each<[string, () => void]>([
+    ['the save fails', () => engine.saveEditorContent.mockResolvedValue({ status: 'error', error: '/site/.moss/lists: denied' })],
+    ['the save throws', () => engine.saveEditorContent.mockRejectedValue(new Error('gone away'))],
+    ['the file is gone and cannot be made again', () => {
+      engine.saveEditorContent.mockResolvedValue(ok({ status: 'gone' }));
+      engine.createList.mockResolvedValue({ status: 'error', error: 'no' });
+    }],
+    ['another program never stops writing', () => engine.saveEditorContent.mockResolvedValue(ok({
+      status: 'conflict', disk: { frontmatter: {}, body: 'email\nzed@example.org\nann@example.org\n', hash: 'h9' },
+    }))],
+  ])('says once that the list is not saved when %s', async (_, fail) => {
+    const p = await open();
+    fail();
+    type(p, 'bo@example.org\n');
+    expect(await p.leave()).toBe(false);
+    expect(showToast).toHaveBeenCalledOnce();
+    const { what } = showToast.mock.calls[0][0];
+    expect(what).toContain('“申请人” could not be saved');
+    expect(what).not.toContain('.moss');
+  });
+
+  it('adds no second notice when the engine would not write over another edit', async () => {
+    const p = await open();
+    engine.saveEditorContent.mockResolvedValue(ok({ status: 'not-kept' }));
+    type(p, 'bo@example.org\n');
+    expect(await p.leave()).toBe(false);
+    expect(showToast).toHaveBeenCalledOnce();
+  });
+
   it('saves the cell still being typed in when the list is left', async () => {
     const p = await open();
     const cell = [...host.querySelectorAll<HTMLElement>('.moss-list-pane td')].find((c) => c.textContent === 'ann@example.org')!;
@@ -223,6 +272,18 @@ describe('a list over its page', () => {
     press('trash');
     await vi.waitFor(() => expect(dialog()?.textContent).toContain('Change who can read these pages first:'));
     expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it('says once that the list is not saved when that stops a delete', async () => {
+    const p = await open();
+    engine.saveEditorContent.mockResolvedValue({ status: 'error', error: 'disk full' });
+    type(p, 'bo@example.org\n');
+    host.querySelector<HTMLElement>('.moss-list-more')!.click();
+    document.querySelector<HTMLElement>('.ctx-menu [data-action="delete-list"]')!.click();
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalled());
+    await settle();
+    expect(showToast).toHaveBeenCalledOnce();
+    expect(dialog()).toBeNull();
   });
 
   it('does not ask while the open page cannot be saved, since its access is not known', async () => {

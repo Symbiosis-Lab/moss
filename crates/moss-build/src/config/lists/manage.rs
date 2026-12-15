@@ -124,12 +124,13 @@ pub fn delete_list(root: &Path, name: &str) -> Result<Deleted, String> {
 fn delete_list_with(root: &Path, name: &str, trash: impl Fn(&Path, &str) -> Result<(), String>) -> Result<Deleted, String> {
     let key = key_of(name)?;
     let lists = Lists::load(root);
-    let file = only(&lists, key, name)?.file.clone();
+    let list = only(&lists, key, name)?;
     let pages = used_by(root).remove(key.as_str()).unwrap_or_default();
     if !pages.is_empty() {
         return Ok(Deleted { deleted: false, pages });
     }
-    trash(root, &root.join(DIR).join(&file).to_string_lossy()).map_err(|e| fmt("list_file_unchanged", &[("file", &file), ("error", &e)]))?;
+    // The Trash's own sentence names the hidden folder and points to Finder; it logs the cause.
+    trash(root, &root.join(DIR).join(&list.file).to_string_lossy()).map_err(|_| fmt("list_not_trashed", &[("name", list.name())]))?;
     Ok(Deleted { deleted: true, pages })
 }
 

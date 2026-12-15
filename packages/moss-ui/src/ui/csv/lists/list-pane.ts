@@ -20,6 +20,8 @@ import { listKey, listPath } from './list-path';
 const SAVE_DELAY_MS = 800;
 /** A writer that keeps rewriting the file must not spin the save. */
 const MAX_RETRIES = 3;
+/** Rows named in a notice before the rest is a count. */
+const MAX_ROWS_NAMED = 5;
 
 export interface ListPaneOptions {
   /** Holds the open page; the pane covers it. */
@@ -87,6 +89,8 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   let saving: Promise<boolean> | null = null;
   /** A save would find the file gone and make the list again. */
   let deleting = false;
+  /** Rows another program added that a merge left out. */
+  let setAside: string[] = [];
   const editor = new CmEditor({
     content: read.data.body,
     container: body,
@@ -99,40 +103,62 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   function save(): Promise<boolean> {
     clearTimeout(timer);
     if (deleting) return Promise.resolve(true);
-    saving ??= write().catch(() => false).finally(() => { saving = null; });
+    saving ??= write().catch(notSaved).finally(() => { saving = null; });
     return saving;
   }
 
-  /** Runs until the file holds the text on screen, so a change made during a write is in the next. */
+  function notSaved(cause: unknown): false {
+    console.warn('[list-pane] not saved:', cause);
+    showToast({ what: t('lists.not_saved', { name: o.name }), severity: 'Blocking' }, { id: 'list-not-saved' });
+    return false;
+  }
+
+  /** Versions cannot be opened for a list, so the notice carries the rows. */
+  function announceSetAside(): void {
+    const rows = setAside.splice(0);
+    if (rows.length === 0) return;
+    const named = rows.slice(0, MAX_ROWS_NAMED).join('; ');
+    const more = rows.length > MAX_ROWS_NAMED ? ` ${t('tree.delete_ref_more', { n: rows.length - MAX_ROWS_NAMED })}` : '';
+    showToast({ what: t('lists.rows_set_aside', { name: o.name, rows: named + more }), severity: 'NeedsAction' }, { persistent: true });
+  }
+
+  /**
+   * Runs until the file holds the text on screen, so a change made during a write is in the next.
+   * Throws when it cannot be written; false when a notice has already said so.
+   */
   async function write(): Promise<boolean> {
     for (let retries = 0; retries <= MAX_RETRIES;) {
       const text = editor.getContent();
       if (text === base.body) return true;
       const reply = await o.engine.saveEditorContent(file, {}, text, base.hash, base.keep === true, base.order);
-      if (reply.status !== 'ok') return false;
+      if (reply.status !== 'ok') throw reply.error;
       const result = reply.data;
       if (result.status === 'saved') {
         base = { hash: result.hash, body: text, frontmatter: {}, order: base.order };
+        if (result.displaced) announceSetAside();
       } else if (result.status === 'conflict') {
         retries++;
         merge(baseFrom(result.disk));
       } else if (result.status === 'gone') {
         retries++;
-        if ((await o.engine.createList(o.name)).status !== 'ok') return false;
+        const again = await o.engine.createList(o.name);
+        if (again.status !== 'ok') throw again.error;
         const made = await o.engine.parseFrontmatter(file);
-        if (made.status !== 'ok') return false;
+        if (made.status !== 'ok') throw made.error;
         base = baseFrom(made.data);
       } else {
         showToast({ what: t('editor.changed_outside_unsaved', { name: o.name }), severity: 'NeedsAction' });
         return false;
       }
     }
-    return false;
+    throw new Error('the file kept changing');
   }
 
   function merge(disk: DocumentBase): void {
     const merged = mergeExternal(base, disk, { body: editor.getContent(), frontmatter: {} });
     editor.applyExternal(merged.changes);
+    const held = new Set(`${base.body}\n${editor.getContent()}`.split(/\r?\n/));
+    setAside.push(...disk.body.split(/\r?\n/).filter((row) => row.trim() !== '' && !held.has(row)));
     if (base.keep || !isClean(merged)) disk.keep = true;
     base = disk;
   }
@@ -144,9 +170,9 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   }
 
   async function askDelete(more: HTMLElement): Promise<void> {
-    const saved = await Promise.all([leave(), o.savePage()]);
-    if (!el.isConnected) return;
-    if (saved.includes(false)) {
+    const [listSaved, pageSaved] = await Promise.all([leave(), o.savePage()]);
+    if (!el.isConnected || !listSaved) return;
+    if (!pageSaved) {
       showToast({ what: t('lists.delete_unsaved', { name: o.name }), severity: 'Blocking' });
       return;
     }

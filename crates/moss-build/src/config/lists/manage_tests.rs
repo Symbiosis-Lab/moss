@@ -111,10 +111,11 @@ fn a_list_pages_are_for_is_not_deleted_and_the_refusal_names_them() {
 
 #[test]
 fn a_list_the_trash_will_not_take_stays_where_it_is() {
-    let root = site(&[(".moss/lists/spare.csv", "email\n")]);
-    let err = delete_list_with(root.path(), "spare", |_, _| Err("no Trash here".into())).unwrap_err();
-    assert!(err.contains("spare.csv") && err.contains("no Trash here"), "{err}");
-    assert!(root.path().join(".moss/lists/spare.csv").exists());
+    let root = site(&[(".moss/lists/Spare.csv", "email\n")]);
+    let err = delete_list_with(root.path(), "spare", |_, path| Err(format!("Couldn't move '{path}' to the Trash"))).unwrap_err();
+    assert_eq!(err, fmt("list_not_trashed", &[("name", "Spare")]));
+    assert!(!err.contains(".moss") && !err.contains(".csv"), "{err}");
+    assert!(root.path().join(".moss/lists/Spare.csv").exists());
 }
 
 #[test]
