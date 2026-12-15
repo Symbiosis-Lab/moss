@@ -35,6 +35,16 @@ export function pointAnchor(x: number, y: number): () => DOMRect {
 }
 
 /**
+ * The anchor of an overlay that hangs from an element. A surface that repaints
+ * under an open overlay replaces that element, whose rect then reads as zeros,
+ * so the last place it was seen is kept.
+ */
+export function elementAnchor(el: Element): () => DOMRect {
+  let rect = el.getBoundingClientRect();
+  return () => (rect = el.isConnected ? el.getBoundingClientRect() : rect);
+}
+
+/**
  * Places `el` beside `anchor` and holds it inside the window until `stop()`.
  * `onPlaced` gets each new position, for a part that depends on it (an arrow).
  */
@@ -44,6 +54,7 @@ export function placeOverlay(
   side: OverlaySide,
   { onPlaced, ...options }: OverlayOptions & { onPlaced?: (position: OverlayPosition) => void } = {}
 ): PlacedOverlay {
+  el.style.position = "fixed";
   let placed = "";
   const update = () => {
     const position = overlayPosition(

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { placeOverlay } from "../overlay-layer";
+import { elementAnchor, placeOverlay } from "../overlay-layer";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -32,4 +32,15 @@ it("a settled overlay is not written again, and a stopped one no longer follows"
   width = 300;
   window.dispatchEvent(new Event("resize"));
   expect(el.style.left).toBe("292px");
+});
+
+it("an overlay stays by the last place of an anchor its surface repainted away", () => {
+  const anchor = document.body.appendChild(document.createElement("button"));
+  anchor.getBoundingClientRect = () => anchor.isConnected ? new DOMRect(300, 100, 20, 20) : new DOMRect();
+  const el = document.createElement("div");
+  const placed = placeOverlay(el, elementAnchor(anchor), "bottom", { align: "start", gap: 4 });
+  anchor.remove();
+  placed.update();
+  expect([el.style.left, el.style.top]).toEqual(["300px", "124px"]);
+  placed.stop();
 });

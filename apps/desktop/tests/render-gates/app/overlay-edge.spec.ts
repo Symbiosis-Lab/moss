@@ -58,7 +58,7 @@ async function mount(page: Page, size: { width: number; height: number }, script
 }
 
 /** Opens one of the menus harness's boxes by the bottom-right corner of the visible page. */
-async function openAtCorner(page: Page, opener: 'openInput'): Promise<void> {
+async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing'): Promise<void> {
   await page.evaluate((name) => {
     const open = (globalThis as unknown as Record<string, (x: number, y: number) => void>)[name]!;
     open(document.body.clientWidth - 20, window.innerHeight - 20);
@@ -104,5 +104,13 @@ for (const size of SIZES) {
     await page.locator('.pop-input').press('Enter');
     await expect(page.getByText('does not look right')).toBeVisible();
     await expectInside(page, '.input-popover');
+  });
+
+  test(`an editor overlay stays inside the window when its content grows (${size.name})`, async ({ page }) => {
+    await mount(page, size, menusBundle);
+    await openAtCorner(page, 'openGrowing');
+    await expectInside(page, '.growing');
+    await page.locator('.growing').evaluate((el) => { el.innerHTML = '<p>One longer line of content</p>'.repeat(5); });
+    await expectInside(page, '.growing');
   });
 }
