@@ -174,7 +174,7 @@ moss reads an analytics plugin's counts into `.moss/data/visits.jsonl` after eac
 
 A page element with settings of its own. `contributes.blocks` places the element, `contributes.site_settings` draws the settings and writes them to `[services.<plugin>]`, and `contributes.public_data` names the paths of that table the element may read in a visitor's browser, published as `/_moss/extensions/<plugin>.json`. Booking is this shape: its hosted service is called from the visitor's browser at `endpoint`. A plugin keeps its own server's address as a setting; moss fills in an address only for the one hosted service it runs (`fill`), and signs `site_settings` actions and secrets only for its own plugins.
 
-Comments, forms and your own server take an address, not a plugin ([[Configuration]]). moss reads records back into `.moss/data/` only from the services it runs and from an analytics plugin's `analytics_read`; a plugin with code can also call `write_project_file`. It may write ordinary project files outside `.moss/`, and the one exception inside `.moss/data/` is `.moss/data/social/<plugin_id>.json` for the plugin's own id, which a build reads. Every other path under `.moss/` is refused.
+Comments, forms and your own server take an address, not a plugin ([[Configuration]]). moss reads records back into `.moss/data/` only from the services it runs and from an analytics plugin's `analytics_read`; a plugin with code can also call `write_project_file`. It may write ordinary project files outside `.moss/`, and inside `.moss/data/` the only path it may write is `social/<plugin_id>.json` for its own id, which a build reads.
 
 ### Derivations
 
