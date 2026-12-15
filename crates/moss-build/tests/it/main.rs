@@ -99,6 +99,7 @@ mod folder_redirect_test;
 mod folder_rows_test;
 mod folder_url_embed_test;
 mod folder_when_test;
+mod folder_link_by_source_path_parity_test;
 mod folder_wikilink_parity_test;
 mod form_inbox_test;
 mod footer_closing_picture_test;
