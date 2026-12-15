@@ -21,6 +21,7 @@ import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { mountAppSettings, type AppSettingsController } from '../../app/launcher/app-settings';
 import { askAtOpen, initFolderTrust } from '../../app/workflows/folder-trust/folder-trust';
 import { getFolderTrust } from '../../app/platform/plugin-trust';
+import { openProject } from '../../../../packages/moss-ui/src/demo/fixtures';
 
 declare const __SHELL_HTML__: string;
 
@@ -37,7 +38,14 @@ document.body.classList.add('own-titlebar');
 document.body.insertAdjacentHTML('afterbegin', __SHELL_HTML__);
 applyStaticStrings();
 initTooltips();
-document.getElementById('moss-preview-iframe')?.removeAttribute('src');
+// The preview pane shows the sample site's home page, as the app does for an open folder. The page
+// around this window loads the renderer into the pane (moss-settings-demo.js) and hands it the folder.
+const previewFrame = document.getElementById('moss-preview-iframe') as HTMLIFrameElement;
+previewFrame.removeAttribute('src');
+const { vault } = openProject(lang);
+Object.assign(window, {
+  __docsWindow: { previewFrame, folder: { root: vault.root, rootName: vault.rootName, texts: vault.texts(), path: `${vault.rootName}.md` } },
+});
 
 initFolderTrust(() => '/Users/someone/Sites/Field notes');
 void getFolderTrust().then((r) => r.status === 'ok' && askAtOpen(r.data));

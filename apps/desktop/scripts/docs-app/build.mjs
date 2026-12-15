@@ -40,7 +40,7 @@ const bundle = (entry, define = {}) => buildSync({
   target: 'safari15',
   minify: true,
   legalComments: 'none',
-  loader: { '.css': 'empty' },
+  loader: { '.css': 'empty', '.md': 'text' },
   define: { 'import.meta.env.DEV': 'false', ...define },
   alias: {
     '@tauri-apps/api/core': stub('core.ts'),

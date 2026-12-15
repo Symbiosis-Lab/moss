@@ -2,7 +2,8 @@
 // answers here with canned data; anything that would send, publish, sign in or open a dialog is
 // refused here with its kind, so the note can say what the press needs. A command in neither
 // list still refuses, as `in-app`.
-import fixture from '../../tests/render-gates/app/harness/fixtures/booking-site-settings.json';
+// The released Booking's own settings page (its manifest's site_settings and translations).
+import fixture from './booking-0.6.0.json';
 import type { PluginConfigInfo } from '../../app/bindings';
 import { answer, refuse, refuseNow, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
 
@@ -56,7 +57,7 @@ answer('get_identity', () => ({ email: 'ada@example.com' }));
 answer('get_publish_verdict', () => null);
 
 /** Booking as the app lists it once installed: the manifest's own settings page, in the registry's
- *  words and its Chinese translations (the fixture the settings render gate also uses). */
+ *  words and its Chinese translations, as the release people install has them. */
 function bookingConfig(): PluginConfigInfo {
   return {
     plugin_id: 'booking', plugin_name: fixture.plugin_name, settings: [], config_values: {}, declared_credentials: [],

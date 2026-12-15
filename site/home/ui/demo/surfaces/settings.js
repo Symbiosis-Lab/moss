@@ -18,7 +18,12 @@ const TARGETS = {
   'catalog.plugin': (doc) => doc.querySelector('.moss-plugin-catalog-item[data-plugin-id="mastodon"]'),
   'catalog.tools': (doc) => doc.querySelector('.moss-plugin-catalog-view[data-view="tools"]'),
   'catalog.booking': (doc) => doc.querySelector('.moss-plugin-catalog-item[data-plugin-id="booking"]'),
-  'booking.addService': (doc) => doc.querySelector('.moss-settings-content .moss-link'),
+  // The Services list: a short name for the service, Add service, then its row's fields.
+  'booking.serviceId': (doc) => doc.querySelector('.moss-site-settings-map[data-map="services"] .moss-site-settings-add input'),
+  'booking.addService': (doc) => doc.querySelector('.moss-site-settings-map[data-map="services"] [data-action="add"]'),
+  'booking.serviceName': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="name"] input'),
+  'booking.serviceRate': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="per_hour"] input'),
+  'booking.serviceHoursTo': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="max"] input'),
   'booking.tab': (doc) => doc.querySelector('.moss-settings-tabs [role="tab"][data-section-id="booking"]'),
   'catalog.trust': (doc) => doc.querySelector('.moss-folder-trust-row button'),
 };
