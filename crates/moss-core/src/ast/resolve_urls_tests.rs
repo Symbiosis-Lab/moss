@@ -475,15 +475,16 @@ fn link_wrapping_image_target_path() {
 // -----------------------------------------------------------------
 
 #[test]
-fn pipe_bearing_image_url_unchanged() {
+fn pipe_bearing_image_url_is_missing() {
+    // In `![](...)` the `|` is part of the file name, unlike `![[photo.jpg|contain]]`.
     let mut doc = parse("![alt](photo.jpg|contain)");
     let mut b = ContentGraphBuilder::new();
     b.add_file("assets/photo.jpg", "p");
     let graph = b.build();
-    let outgoing = resolve_urls(&mut doc, &graph, "articles/post.md").outgoing;
+    let found = resolve_urls(&mut doc, &graph, "articles/post.md");
 
-    // Pipe-bearing URLs pass through verbatim, no OutgoingLink emitted.
-    assert!(outgoing.is_empty());
+    assert!(found.outgoing.is_empty());
+    assert!(found.diagnostics.iter().any(|d| d.kind == DiagnosticKind::MissingAsset));
 }
 
 #[test]
