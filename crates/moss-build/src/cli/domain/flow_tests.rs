@@ -80,6 +80,7 @@ fn folder() -> tempfile::TempDir {
     std::fs::create_dir_all(d.path().join(".moss")).unwrap();
     let published = DomainDeploymentConfig { site_id: Some("s1".into()), ..Default::default() };
     crate::vault::deployment_state::save_domain_config(d.path().to_str().unwrap(), &published).unwrap();
+    crate::vault::deployment_state::record_site_id(d.path().to_str().unwrap(), "s1").unwrap();
     d
 }
 

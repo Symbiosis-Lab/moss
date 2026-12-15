@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+  areaOfPosition,
   coverRect, embedPosition, embedWithPosition, imageAttrOf, imageAttrPosition, imageAttrWithPosition,
   pointOfPosition, positionOfSegments, positionWord, segmentsWithPosition,
 } from '../image-position';
 
-type Expected = string | { focus: [number, number] } | null;
+type Expected = string | { focus: [number, number] } | { area: [number, number, number, number] } | null;
 interface Vectors {
   position_words: { input: string; position: Expected; note: string }[];
   frame_segments: { input: string; fit: string | null; position: Expected; align: string | null; note: string }[];
@@ -28,6 +29,10 @@ function pointOfName(name: string): { x: number; y: number } {
 
 function expectPoint(actual: ReturnType<typeof pointOfPosition>, expected: Expected) {
   if (expected === null) return expect(actual).toBeNull();
+  if (typeof expected === 'object' && 'area' in expected) {
+    const [x, y, w, h] = expected.area;
+    return expect(actual).toEqual({ x: x + Math.ceil(w / 2), y: y + Math.ceil(h / 2) });
+  }
   const want = typeof expected === 'string' ? pointOfName(expected) : { x: expected.focus[0], y: expected.focus[1] };
   expect(actual).toEqual(want);
 }
@@ -48,6 +53,16 @@ describe('the grammar agrees with moss position vectors', () => {
     // rather than becoming a segment of its own (an unknown word is a caption, left alone).
     const isFrame = v.fit !== null || v.position !== null || v.align !== null || v.input.startsWith('color=');
     expect(segmentsWithPosition([v.input], 'center')).toHaveLength(isFrame ? 1 : 2);
+  });
+});
+
+describe('an area word', () => {
+  test('an area word reads as its rectangle, and a malformed one as none', () => {
+    for (const r of vectors.position_words) {
+      const want = typeof r.position === 'object' && r.position !== null && 'area' in r.position ? r.position.area : null;
+      const got = areaOfPosition(r.input);
+      expect(got === null ? null : [got.x, got.y, got.w, got.h], r.input).toEqual(want);
+    }
   });
 });
 

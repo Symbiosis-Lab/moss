@@ -30,7 +30,7 @@
 
 import { formatNumber, t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import { joinCtxGroups, type CtxMenuEntry } from '@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu';
-import type { ComboSearchState, SearchResultDomain } from './combo-search-controller';
+import { domainLabels, type ComboSearchState, type SearchResultDomain } from './combo-search-controller';
 
 /** A domain the signed-in identity owns at seta, as the menu needs it. */
 export interface OwnedDomainRow {
@@ -108,13 +108,17 @@ function connectEntry(host: string, m: DomainMenuModel): CtxMenuEntry {
   };
 }
 
-/** The typed name, when it is a whole registered domain and the check has spoken for it, or ended without. */
+/**
+ * The typed name, when it is a whole name and the check has spoken for it, or
+ * ended without. A subdomain reaches here only when the controller let it
+ * through, which it does for another host alone.
+ */
 function typedDomain(s: ComboSearchState): string | null {
   if (s.kind === 'idle' || s.kind === 'hint') return null;
   const name = s.query.toLowerCase();
   const over = s.kind === 'done' || s.kind === 'error';
   if (!over && s.exactMatch?.domain !== name && !s.results.some((r) => r.domain === name)) return null;
-  return /^[a-z0-9-]+\.[a-z0-9-]{2,}$/.test(name) ? name : null;
+  return domainLabels(name) ? name : null;
 }
 
 function searchEntry(r: SearchResultDomain, m: DomainMenuModel): CtxMenuEntry {

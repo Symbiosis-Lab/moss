@@ -367,7 +367,7 @@ export interface DeployAddress {
 export interface DnsRecord {
   /** Record type: "A", "AAAA", "CNAME", "TXT", etc. */
   record_type: string;
-  /** Record name: "@" for apex, "www", etc. */
+  /** Record name, relative to the connected domain: "@" for the domain itself, "www", etc. */
   name: string;
   /** Record value: IP address or hostname */
   value: string;
@@ -379,7 +379,9 @@ export interface DnsRecord {
  * DNS configuration provided by deploy plugins
  *
  * Plugins are responsible for generating the appropriate DNS records
- * for their platform. moss just passes these through to DNS configuration.
+ * for their platform, written for a whole domain such as `example.com`. For a
+ * name inside one, such as `blog.example.com`, moss uses the target of the
+ * `www` CNAME as the name's own and leaves the "@" rows out.
  *
  * @category Hook contexts
  */

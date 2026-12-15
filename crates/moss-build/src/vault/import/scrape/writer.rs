@@ -389,19 +389,30 @@ fn content_hash(content: &str) -> u64 {
 }
 
 impl FirstWrites {
-    /// Write the last of `pages`, unless the folder already holds it. Its
-    /// links name pages by their path on the site, which still holds when a
-    /// page moves at the end or the import stops.
-    pub fn write(&mut self, folder: &Path, scope: &UrlScope, pages: &[PendingPage], held: &ImportedPages) -> Result<(), String> {
-        let Some(page) = pages.last() else { return Ok(()) };
+    /// Write `page`, unless the folder already holds it; `others` are the
+    /// pages before it. A page written again lands on its own path, unless
+    /// the person changed it since. Its links name pages by their path on the
+    /// site, which still holds when a page moves at the end or the import stops.
+    pub fn write(&mut self, folder: &Path, scope: &UrlScope, page: &PendingPage, others: &[PendingPage], held: &ImportedPages) -> Result<(), String> {
         let Some(key) = page.identity() else { return Ok(()) };
         if held.get(&key).is_some() || held.stub_path(&key).is_some() {
             return Ok(());
         }
-        let is_home = scope.path_on_site(&page.source).as_deref() == Some("/");
-        let all: Vec<String> = pages.iter().map(|p| url_to_file_path(&p.source, scope)).collect();
-        let desired = desired_path(&url_to_file_path(&page.source, scope), &all);
-        let relative = new_page_path(scope, is_home, &desired, |candidate| folder.join(candidate).exists());
+        let earlier = self.files.iter().find(|(_, (source, _, _))| *source == page.source);
+        let relative = match earlier {
+            Some((path, (_, _, hash))) => {
+                // allow:raw_read a page this import wrote moments ago
+                let now = std::fs::read_to_string(folder.join(path)).ok();
+                if now.is_some_and(|now| content_hash(&now) != *hash) { return Ok(()) }
+                path.clone()
+            }
+            None => {
+                let is_home = scope.path_on_site(&page.source).as_deref() == Some("/");
+                let all: Vec<String> = others.iter().chain([page]).map(|p| url_to_file_path(&p.source, scope)).collect();
+                let desired = desired_path(&url_to_file_path(&page.source, scope), &all);
+                new_page_path(scope, is_home, &desired, |candidate| folder.join(candidate).exists())
+            }
+        };
         // allow:raw_read a temporary spool written by this import, never a cloud-backed input
         let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
         let content = render_note(&source, &page.source, &relative, &HashMap::new(), &HashMap::new(), Some(scope));

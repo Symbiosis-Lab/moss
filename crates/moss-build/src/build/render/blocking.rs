@@ -1785,7 +1785,7 @@ pub fn generate_blocking_content_for_build(
     // Without what that render planned, a page it left on the stage is rendered
     // again: its card is in no manifest.
     let staged_render = crate::build::emit::slots::staged_render(&paths).filter(|render| {
-        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(source_path).describes(render)
+        !site_config.share_cover.draws_cards() || crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref())).describes(render)
     });
     let verdict = crate::build::render::incremental::verdict::compute(
         &documents,

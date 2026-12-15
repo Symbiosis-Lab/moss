@@ -23,7 +23,7 @@ fn files_in(root: &Path) -> BTreeSet<String> {
 
 async fn build(root: &Path) -> SealedManifest {
     let vault = crate::vault::paths::VaultRoot::resolve(root);
-    let host = crate::cli::host::cli_host_ports(vault.as_str());
+    let host = crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(vault.as_str())));
     crate::deploy::one_shot::build_and_seal(&vault, host, crate::build::PluginMode::Skip, false).await.unwrap().expect("a seal")
 }
 

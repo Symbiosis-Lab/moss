@@ -25,6 +25,7 @@ import { reportPublishProgress, resetPublishProgress } from "../../shared/publis
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, SETA_PAGE, showPublishedAddresses } from "./deploy-addresses";
 import { OnionPressPublishModal, ONIONPRESS_DEPLOY_TOAST_ID } from "./onionpress-publish-modal";
@@ -610,7 +611,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -688,10 +689,16 @@ export class DeployHandler {
     this.clickHandler();
   }
 
-  /** Send the post on screen to these networks and nothing else, a refused or uncertain copy too. */
-  public sendOnly(...channels: string[]): void {
+  /** Send the post on screen to these networks and nothing else; a `retry` target sends a refused or uncertain copy too. */
+  public sendOnly(...targets: Array<{ channel: string } & Target>): void {
     if (this.publishBusy()) return this.clickHandler();
-    void this.handleDeployClick({ ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true, resumeDraft: undefined, retry: channels });
+    const channels = targets.map((target) => target.channel);
+    const resume = targets.find((target) => target.kind === 'resume');
+    void this.handleDeployClick({
+      ...this.page, platforms: channels, copiesDue: channels, editors: this.page.editors?.filter((c) => channels.includes(c)), byName: true,
+      resumeDraft: resume?.kind === 'resume' ? resume.draft : undefined,
+      retry: targets.some((target) => target.kind === 'retry') ? targets.filter((target) => target.kind === 'retry').map((target) => target.channel) : undefined,
+    });
   }
 
   private async handleDeployClick(asked?: PublishScope): Promise<void> {
@@ -727,7 +734,10 @@ export class DeployHandler {
     await checkCopiesBriefly();
     if (this.isSuperseded(deploySeq)) return;
     const scope = checkedScope(pressed, this.page);
-    if (!scope.platforms.length) return this.setNormalState();
+    if (!scope.platforms.length) {
+      this.setNormalState();
+      return window.mossPublicationManager?.askSignIn(pressed.platforms);
+    }
     if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
     // Before the site's gates: they read the folder's sealed build, and an open
@@ -1803,8 +1813,8 @@ export class DeployHandler {
    *   - icon untouched  -> isBuiltinChannelInstalled('email').
    *
    * An armed intent then pulls the server's subscriber list (bounded, best
-   * effort) before the zero-subscriber gate; a zero count disarms WITH a
-   * PUSH_NOTICE ("deploy:email-no-subscribers") — never silently.
+   * effort) before counting. A post whose list has nobody on it still opens
+   * the composer, which shows the zero and lets the author pick another list.
    */
   private async resolveEmailSendIntent(
     deployMethod: string | null,
@@ -1882,19 +1892,6 @@ export class DeployHandler {
         return { armed: false };
       }
       const { count: subscriberCount, scope: articleScope } = audience;
-      if (subscriberCount === 0) {
-        // Opted in with nobody to send to: say why, or the email silently never goes.
-        void info('[email-intent] not armed: 0 subscribers after server pull');
-        eventBus.emit<PushNoticeEvent>(Events.PUSH_NOTICE, {
-          task: "deploy:email-no-subscribers",
-          item: null,
-          reason: t('deploy_toast.no_subscribers_yet'),
-          severity: "NeedsAction",
-          scope: "Remote",
-        });
-        return { armed: false };
-      }
-
       this.pendingArticleSend = {
         articleId,
         articleScope,

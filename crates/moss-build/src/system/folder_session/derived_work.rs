@@ -19,8 +19,9 @@
 //!
 //! The gate also owns the core budget of picture and video encodes and of
 //! plugin derivers. Once a cadence is attached the folder is open beside
-//! whatever else the person is doing, so they share a quarter of the cores;
-//! a publish, which waits on them, gets all of them. See [`DerivedWorkGate::cores`].
+//! whatever else the person is doing, so they share a quarter of the cores,
+//! hidden or not; a publish, which waits on them, gets all of them. See
+//! [`DerivedWorkGate::cores`].
 
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -90,30 +91,6 @@ impl DerivedWorkGate {
     pub async fn opened(&self) {
         let Some(mut rx) = self.cadence() else { return };
         let _ = rx.wait_for(|c| *c == Cadence::Live).await;
-    }
-
-    /// Run the calling thread at background QoS while nobody is looking, and
-    /// at its own class otherwise. For long CPU work already under way (an
-    /// image batch), which a hidden window slows rather than stops: call it
-    /// before each item. While someone may be looking the core budget alone
-    /// keeps encodes polite: a lower class moves them to the efficiency cores,
-    /// where an encode costs about half again the CPU time and the page waits
-    /// several times longer for its pictures.
-    ///
-    /// A publish in flight is the exception: it waits on this work (and a
-    /// deploy's own rebuild runs under it), and a user action is never slowed.
-    ///
-    /// macOS only, where a thread may lower and raise its own QoS class
-    /// freely. Elsewhere this does nothing: an unprivileged thread that lowers
-    /// its nice value cannot raise it again.
-    pub fn pace_this_thread(&self) {
-        #[cfg(target_os = "macos")]
-        crate::infra::qos::set_class(self.encode_class());
-    }
-
-    #[cfg(target_os = "macos")]
-    fn encode_class(&self) -> Option<libc::qos_class_t> {
-        (self.is_closed() && !publish_in_flight()).then_some(libc::qos_class_t::QOS_CLASS_BACKGROUND)
     }
 
     /// How many cores derived encodes may use at once, across the process: a

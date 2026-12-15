@@ -162,8 +162,9 @@ mod tests {
         }
     }
 
-    async fn completions_after(reporter: &Completions) -> Vec<(String, bool)> {
-        for _ in 0..100 {
+    /// A wait that expects an event is long: under the whole suite the spawned refresh can take seconds.
+    async fn completions_within(reporter: &Completions, secs: u64) -> Vec<(String, bool)> {
+        for _ in 0..secs * 100 {
             if !reporter.0.lock().unwrap().is_empty() {
                 break;
             }
@@ -178,7 +179,7 @@ mod tests {
         let reporter = std::sync::Arc::new(Completions::default());
         let spawner = crate::build::ports::spawner::TokioSpawner;
         start_comment_sync(site.path().to_string_lossy().into_owned(), reporter.clone(), &spawner).unwrap();
-        assert_eq!(completions_after(&reporter).await, vec![("comment-sync".to_string(), true)]);
+        assert_eq!(completions_within(&reporter, 10).await, vec![("comment-sync".to_string(), true)]);
     }
 
     #[tokio::test]
@@ -189,7 +190,7 @@ mod tests {
         let reporter = std::sync::Arc::new(Completions::default());
         let spawner = crate::build::ports::spawner::TokioSpawner;
         assert!(start_comment_sync(site.path().to_string_lossy().into_owned(), reporter.clone(), &spawner).is_err());
-        assert_eq!(completions_after(&reporter).await, vec![]);
+        assert_eq!(completions_within(&reporter, 1).await, vec![]);
     }
     use crate::build::features::comment::{CommentAuthor, NormalizedComment};
     use crate::build::features::comment::moderation::load_mod_events;

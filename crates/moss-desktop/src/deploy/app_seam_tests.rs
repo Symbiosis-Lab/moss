@@ -11,7 +11,8 @@ use crate::build::manifest::change_set::PublishedSnapshot;
 use crate::build::manifest::{published_record, PendingManifest, SealedManifest};
 
 use crate::build::served_path::ServedPath;
-use crate::infra::state::AppState;
+use crate::infra::folder_state::DesktopFolderState;
+use crate::system::folder_session::FolderSession;
 use moss_build::moss_paths::MossPaths;
 use crate::build::types::SourceMetadata;
 use crate::types::content::SiteHashes;
@@ -34,11 +35,10 @@ fn sealed(pages: &[(&str, &str, &str, &[u8])]) -> SealedManifest {
 
 /// A state with `folder` open and `live` advertised as the current manifest —
 /// the two things `recompute_after_landing` reads besides the on-disk record.
-async fn state_with(folder: &std::path::Path, live: Option<SealedManifest>) -> AppState {
-    let state = AppState::new();
-    state.set_project(folder.to_path_buf());
-    *state.current_sealed_manifest.lock().await = live;
-    state
+async fn state_with(folder: &std::path::Path, live: Option<SealedManifest>) -> std::sync::Arc<FolderSession> {
+    let session = FolderSession::new(folder.to_path_buf());
+    *session.extension::<DesktopFolderState>().current_sealed_manifest.lock().await = live;
+    session
 }
 
 /// Write the record a landed publish of `manifest` would have left behind.
@@ -59,13 +59,13 @@ async fn a_landed_publish_recomputes_to_empty_rather_than_clearing() {
     record_publish_of(dir.path(), &manifest);
 
     let state = state_with(dir.path(), Some(manifest)).await;
-    let emitted = recompute_after_landing(dir.path(), TARGET, &state).await;
+    let emitted = recompute_after_landing(&state, dir.path(), TARGET).await;
 
     let cs = emitted.expect("a landed publish must emit a recomputed set, not nothing");
     assert!(cs.classified, "the record was just written, so the answer is classified");
     assert!(cs.is_empty(), "everything shipped, so nothing is left to publish: {cs:?}");
     assert_eq!(
-        state.change_set_for_active_folder().await,
+        state.extension::<DesktopFolderState>().change_set().await,
         cs,
         "the stash must hold the same answer the event carried — a webview booting \
          right after a publish pulls it and would otherwise get nothing",
@@ -87,7 +87,7 @@ async fn an_edit_made_during_the_publish_survives_as_the_remainder() {
         ("b.md", "b/index.html", "h-b", b"B"),
     ]);
     let state = state_with(dir.path(), Some(live)).await;
-    let cs = recompute_after_landing(dir.path(), TARGET, &state)
+    let cs = recompute_after_landing(&state, dir.path(), TARGET)
         .await
         .expect("a remainder is still an answer");
 
@@ -104,9 +104,9 @@ async fn no_advertised_manifest_says_nothing_rather_than_guessing() {
     let dir = tempfile::tempdir().unwrap();
     let state = state_with(dir.path(), None).await;
 
-    assert!(recompute_after_landing(dir.path(), TARGET, &state).await.is_none());
+    assert!(recompute_after_landing(&state, dir.path(), TARGET).await.is_none());
     // The blank answer, which is what an empty stash reads as.
-    assert_eq!(state.change_set_for_active_folder().await, Default::default());
+    assert_eq!(state.extension::<DesktopFolderState>().change_set().await, Default::default());
 }
 
 #[tokio::test]
@@ -128,7 +128,7 @@ async fn a_record_from_another_host_is_not_a_record_of_this_one() {
     .unwrap();
 
     let state = state_with(dir.path(), Some(manifest)).await;
-    let cs = recompute_after_landing(dir.path(), TARGET, &state)
+    let cs = recompute_after_landing(&state, dir.path(), TARGET)
         .await
         .expect("a degraded answer is still an answer, and still must be pushed");
 
@@ -781,17 +781,17 @@ async fn an_edit_after_a_publish_marks_the_empty_set_stale_without_new_counts() 
     let edited = sealed(&[("a.md", "a.html", "h2", b"two")]);
     let state = state_with(folder.path(), Some(live)).await;
     let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
-    state.apply_change_set(folder.path(), Some(empty)).await;
-    assert!(state.change_set_for_active_folder().await.is_empty(), "premise: nothing to publish");
+    state.extension::<DesktopFolderState>().apply_change_set(Some(empty)).await;
+    assert!(state.extension::<DesktopFolderState>().change_set().await.is_empty(), "premise: nothing to publish");
 
-    let pushed = state.mark_change_set_pending(folder.path(), edited.generation_id()).await.expect("a differing seal is pushed");
+    let pushed = state.extension::<DesktopFolderState>().mark_change_set_pending(edited.generation_id()).await.expect("a differing seal is pushed");
 
     assert!(pushed.pending);
-    assert!(!state.change_set_for_active_folder().await.is_empty());
-    assert_eq!(state.change_set_for_active_folder().await.edited, 0, "no counts are written at seal");
+    assert!(!state.extension::<DesktopFolderState>().change_set().await.is_empty());
+    assert_eq!(state.extension::<DesktopFolderState>().change_set().await.edited, 0, "no counts are written at seal");
     let landed = crate::build::manifest::change_set::ChangeSet { classified: true, edited: 1, ..Default::default() };
-    state.apply_change_set(folder.path(), Some(landed)).await;
-    assert!(!state.change_set_for_active_folder().await.pending, "the tail's set replaces the mark");
+    state.extension::<DesktopFolderState>().apply_change_set(Some(landed)).await;
+    assert!(!state.extension::<DesktopFolderState>().change_set().await.pending, "the tail's set replaces the mark");
 }
 
 #[tokio::test]
@@ -801,8 +801,8 @@ async fn a_seal_of_the_adopted_generation_leaves_the_empty_set_standing() {
     let same = live.generation_id().to_string();
     let state = state_with(folder.path(), Some(live)).await;
     let empty = crate::build::manifest::change_set::ChangeSet { classified: true, ..Default::default() };
-    state.apply_change_set(folder.path(), Some(empty)).await;
+    state.extension::<DesktopFolderState>().apply_change_set(Some(empty)).await;
 
-    assert!(state.mark_change_set_pending(folder.path(), &same).await.is_none());
-    assert!(state.change_set_for_active_folder().await.is_empty());
+    assert!(state.extension::<DesktopFolderState>().mark_change_set_pending(&same).await.is_none());
+    assert!(state.extension::<DesktopFolderState>().change_set().await.is_empty());
 }

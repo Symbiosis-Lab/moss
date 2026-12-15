@@ -451,7 +451,7 @@ impl crate::build::ports::reporter::BuildReporter for CarrierReporter {
 }
 
 #[cfg(test)]
-pub(crate) fn collect_removal_warnings() -> (impl Fn(&str) -> crate::build::HostPorts, impl FnMut() -> Vec<String>) {
+pub(crate) fn collect_removal_warnings() -> (impl Fn(&Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts, impl FnMut() -> Vec<String>) {
     #[derive(Default)]
     struct Warnings(std::sync::Mutex<Vec<String>>);
 
@@ -468,8 +468,8 @@ pub(crate) fn collect_removal_warnings() -> (impl Fn(&str) -> crate::build::Host
 
     let warnings = Arc::new(Warnings::default());
     let reporter = warnings.clone();
-    let host = move |folder: &str| {
-        let mut host = crate::cli::host::cli_host_ports(folder);
+    let host = move |session: &Arc<crate::system::folder_session::FolderSession>| {
+        let mut host = crate::cli::host::cli_host_ports(session);
         host.announcer = Arc::new(CarrierAnnouncer { reporter: reporter.clone() });
         host
     };
@@ -506,8 +506,8 @@ mod removal_announcement_tests {
         let second = tempfile::tempdir().unwrap();
         let (first_host, mut first_warnings) = super::collect_removal_warnings();
         let (second_host, mut second_warnings) = super::collect_removal_warnings();
-        let first_host = first_host(&first.path().to_string_lossy());
-        let second_host = second_host(&second.path().to_string_lossy());
+        let first_host = first_host(&crate::system::folder_session::FolderSession::new(first.path().to_path_buf()));
+        let second_host = second_host(&crate::system::folder_session::FolderSession::new(second.path().to_path_buf()));
         let changes = crate::build::manifest::change_set::ChangeSet { removed: lost(), ..Default::default() };
 
         first_host.announcer.publish_change_set(first.path(), Some(changes.clone())).await;

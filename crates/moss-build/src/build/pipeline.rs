@@ -882,7 +882,7 @@ pub struct PipelineRunOutput {
     /// tail separately checks complete-generation evidence before changing
     /// the durable manifest or `current` generation.
     pub publishable: bool,
-    /// This build gave way to a newer queued change
+    /// This build gave way to a fresh walk it queued
     /// (`ops::watch::worker::gives_way`); its seal is withheld.
     pub gave_way: bool,
     /// Whether the preview reloads for this build (`watch::RefreshPlan::announce`);
@@ -1247,7 +1247,7 @@ fn build_inner(
         .and_then(|s| s.session.as_ref())
         .map(|s| crate::phase!("lock_wait", { s.blocking_lock_stage_write() }));
     // After both locks: a one-shot build keeps the folder's until its cards are drawn.
-    let card_queue = crate::build::page::og_card::queue::CardQueue::of(folder_path);
+    let card_queue = crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref()));
     let painting = card_queue.hold();
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.

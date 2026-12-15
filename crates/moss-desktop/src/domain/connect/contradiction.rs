@@ -255,8 +255,7 @@ pub(crate) async fn run_quiet_verification<Probe, ProbeFut, Sleep, SleepFut>(
     }
 }
 
-/// Start the quiet background verification a publish owes a good verdict
-/// (`orchestrator::FastPathOutcome::ReadyOnGoodVerdict`): the same probe
+/// Start the quiet background verification of a publish: the same probe
 /// (records + HTTPS) and the same evidence gate `connect::commands::probe_domain`
 /// runs for the settings panel, just not gated on the panel being open, and
 /// never visible — no Job row, no `link_custom_domain` call. See
@@ -274,11 +273,9 @@ pub(crate) async fn run_quiet_verification<Probe, ProbeFut, Sleep, SleepFut>(
 /// should never happen in production; only reachable from a test harness
 /// that does not call `register_shared_states`.
 ///
-/// The orchestrator is the one caller (`domain::orchestrator::run_orchestrator`,
-/// inside the `FastPathOutcome::ReadyOnGoodVerdict` arm) — this lives beside
-/// `run_quiet_verification` rather than in `orchestrator.rs` because nothing
-/// here needs anything orchestrator-specific; it only needs what this module
-/// already has plus the ordinary `domain::config` writers and `connect::probe`.
+/// The orchestrator calls it in two places: for a good verdict its quick probe
+/// couldn't confirm, and when a page on another host first answers, where this
+/// is the only thing that writes the good verdict.
 pub(crate) fn spawn_quiet_verification(
     app: &tauri::AppHandle,
     folder_path: &str,
@@ -507,6 +504,50 @@ mod quiet_verification_tests {
 
         assert_eq!(verified.load(Ordering::SeqCst), 0);
         assert_eq!(contradicted.load(Ordering::SeqCst), 1, "the second, confirming probe must overturn");
+    }
+
+    /// What a publish to another host used to get wrong: the old host still
+    /// answers, so the page is there, and the DNS doesn't point at the new one.
+    #[tokio::test]
+    async fn a_page_that_answers_while_the_dns_points_elsewhere_is_never_recorded_as_good() {
+        use crate::domain::connect::probe::{DomainProbe, HttpsVerdict};
+        use crate::domain::dns::RecordVerdict;
+        use crate::plugins::types::DnsRecord;
+
+        let reading = || DomainProbe {
+            host: "blog.example.com".to_string(),
+            zone: Some("example.com".to_string()),
+            records: vec![RecordVerdict::Mismatched {
+                expected: DnsRecord {
+                    record_type: "CNAME".to_string(),
+                    name: "blog".to_string(),
+                    value: "someone.github.io".to_string(),
+                    ttl: None,
+                },
+                actual: vec!["old-host.example.net".to_string()],
+            }],
+            https: HttpsVerdict::Answered { status: 200 },
+            checked_at: 0,
+        };
+        let (clock, now) = advancing_clock();
+        let verified = Arc::new(AtomicUsize::new(0));
+        let verified2 = verified.clone();
+
+        run_quiet_verification(
+            &ContradictionTracker::new(),
+            "blog.example.com",
+            || std::future::ready(reading().verdict()),
+            no_op_sleep(clock),
+            now,
+            || true,
+            move || {
+                verified2.fetch_add(1, Ordering::SeqCst);
+            },
+            || {},
+        )
+        .await;
+
+        assert_eq!(verified.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

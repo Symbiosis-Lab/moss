@@ -1,78 +1,8 @@
-//! DNS Record Generation and Configuration
-//!
-//! Converts plugin-provided DNS records to domain configuration format.
-//!
-//! Plugins provide DNS records directly - moss is DNS-agnostic.
+//! Compares the records a site needs with what DNS answered.
 
-use crate::domain::seta::dns::DnsZoneResponse;
-use crate::plugins::{DnsTarget, types::DnsRecord};
+use crate::plugins::types::DnsRecord;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-
-/// Default TTL for DNS records (1 hour)
-const DEFAULT_TTL: u32 = 3600;
-
-/// Convert plugin-provided DNS records to domain configuration format
-///
-/// Plugins provide the DNS records directly. This function just converts
-/// the plugin's DnsRecord format to the domain's DnsRecord format,
-/// applying default TTL where not specified.
-///
-/// # Arguments
-/// * `_domain` - The domain being configured (unused, kept for API compatibility)
-/// * `target` - DNS target from deploy plugin (contains pre-generated records)
-/// * `_deploy_method` - Deploy method name (unused, kept for API compatibility)
-///
-/// # Returns
-/// Vector of DNS records for domain configuration
-pub fn generate_dns_records(_domain: &str, target: &DnsTarget, _deploy_method: &str) -> Vec<DnsRecord> {
-    target.records.iter().map(|r| DnsRecord {
-        record_type: r.record_type.clone(),
-        name: r.name.clone(),
-        value: r.value.clone(),
-        ttl: Some(r.ttl.unwrap_or(DEFAULT_TTL)),
-    }).collect()
-}
-
-/// Check whether all expected DNS records exist in the live zone.
-///
-/// Compares each expected record (from `generate_dns_records`) against the
-/// zone records returned by `get_dns_zone`. Only checks record type,
-/// subdomain/name, and value. TTL, ordering, and extra records in the zone
-/// are ignored.
-///
-/// Comparison is case-insensitive for record types (A vs a) and values
-/// (CNAME targets are case-insensitive per RFC 4343).
-///
-/// Trailing dots are trimmed from both zone and expected record values before
-/// comparison, as DNS zone files often include trailing dots for FQDN values
-/// (e.g., `user.github.io.` vs `user.github.io`).
-///
-/// # Returns
-/// `true` if every expected record has a matching zone record.
-pub fn dns_records_match(zone: &DnsZoneResponse, expected: &[DnsRecord]) -> bool {
-    let observed: Vec<DnsRecord> = zone
-        .records
-        .iter()
-        .map(|z| DnsRecord {
-            record_type: z.record_type.clone(),
-            name: z.subdomain.clone(),
-            value: z.value.clone(),
-            ttl: None,
-        })
-        .collect();
-
-    let verdicts = records_satisfied_by(expected, &observed);
-    for v in verdicts.iter().filter(|v| !v.is_found()) {
-        let exp = v.expected();
-        log::debug!(
-            target: "dns",
-            "DNS mismatch: expected {} {} {:?} not found in zone ({} zone records)",
-            exp.record_type, exp.name, exp.value, zone.records.len()
-        );
-    }
-    verdicts.iter().all(RecordVerdict::is_found)
-}
 
 /// One expected record, and what the world says about it.
 ///
@@ -139,12 +69,6 @@ fn same_slot(a: &DnsRecord, b: &DnsRecord) -> bool {
 }
 
 /// Compare what moss asked for against what the world actually answers.
-///
-/// This is the one comparator, and it now has two observers: the seta zone
-/// (`dns_records_match`, above, which is a thin caller over it) and the DoH
-/// resolver used by the local probe. Both hand it the same `DnsRecord` shape,
-/// so "are the records in place" is answered by the same code whether moss
-/// wrote them or the user did.
 ///
 /// Extra records in `observed` are ignored — a user's MX, SPF and everything
 /// else in their zone is none of moss's business. The check is containment,

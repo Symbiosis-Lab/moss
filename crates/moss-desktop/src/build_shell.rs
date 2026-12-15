@@ -203,31 +203,16 @@ pub async fn wait_for_in_flight_work(
     Ok(())
 }
 
-/// Whether `folder_path`'s build should arm (or keep) its file watcher,
-/// given the live [`crate::system::folder_session::FolderSessionRegistry`]:
-/// true only when `folder_path` still owns an uncancelled session.
+/// Whether `session`'s build should arm (or keep) its file watcher: true only
+/// while it is still the open folder and has not been cancelled.
 ///
 /// Extracted out of `build_folder` so the gate is a pure, `AppHandle`-free
-/// decision a test can drive against a real (not fabricated) registry —
-/// `FolderSessionRegistry` is plain data, so no Tauri runtime is needed. See
-/// the tests in `build_shell_tests.rs`.
-///
-/// Guards against arming a watcher for a folder the user has already left: a
-/// build whose folder was superseded mid-flight can still land here, either
-/// as `Ok(cancelled: true)` (moss pipeline.rs's own "folder closed during the
-/// build — not switching the preview" return) or, if `watch::request_rebuild`
-/// skips that outer `Ok`/`Err` framing, simply as a build that finishes after
-/// the user moved on. Reuses `FolderSessionRegistry`'s existing
-/// one-session-at-a-time invariant (`register_session_in_registry` drains
-/// every prior entry before inserting the new one) rather than adding a new
-/// flag: a folder that lost the registry's entry, or whose entry's token was
-/// separately cancelled (the registry's own "belt-and-suspenders" case), both
-/// read as "don't arm."
-pub(crate) fn should_arm_watcher(
-    registry: &crate::system::folder_session::FolderSessionRegistry,
-    folder_path: &str,
-) -> bool {
-    registry.get(folder_path).is_some_and(|s| !s.cancel.is_cancelled())
+/// decision a test can drive. It guards against arming a watcher for a folder
+/// the user has already left: a build whose folder was superseded mid-flight can
+/// still land here, either as `Ok(cancelled: true)` or simply as a build that
+/// finishes after the user moved on.
+pub(crate) fn should_arm_watcher(session: &crate::system::folder_session::FolderSession) -> bool {
+    session.is_current() && !session.cancel.is_cancelled()
 }
 
 /// Mint `mint()`'s epoch, then invoke `run` with it — never the reverse.
@@ -292,15 +277,14 @@ pub async fn build_folder(
             return Ok(format!("{:?}", view.mode));
         }
     };
-    let session = crate::system::folder_session::registry().get(&folder_path)
-        .unwrap_or_else(|| crate::system::folder_session::register_session(&folder_path));
+    let session = crate::infra::folder_state::session_or_open(std::path::Path::new(&folder_path)).await;
     // The open build's picture batch takes encode cores before the watcher
     // arms; with no cadence attached it would take every core, not the
     // window's quarter.
     session.follow_cadence(crate::system::cadence::receiver_for(Some(&app)));
-    _owner.bind_session(session);
+    _owner.bind_session(session.clone());
     if moss_build::ops::watch::worker::get(&folder_path).is_none() {
-        crate::build_shell::watch::ensure_rebuild_worker(Some(app.clone()), folder_path.clone());
+        crate::build_shell::watch::ensure_rebuild_worker(Some(app.clone()), &session);
     }
     let auto_serve = auto_serve.unwrap_or(false);
 
@@ -356,7 +340,7 @@ pub async fn build_folder(
                 plugins: PluginMode::NonBlocking,
                 watch: watch.unwrap_or(false),
                 start_server: auto_serve,
-                host: crate::events::host_ports(Some(&app), &folder_path),
+                host: crate::events::host_ports(Some(&app), &session),
                 // A session's first build: prove from the last seal what
                 // changed since, as `moss preview` does.
                 trigger: BuildTrigger::Unobserved, reason: Some(crate::build::BuildReason::Open),
@@ -385,7 +369,7 @@ pub async fn build_folder(
     // was superseded by a later open/switch can still land here, and arming
     // for it would leak a session-less watcher — see that function's doc.
     if watch.unwrap_or(false)
-        && should_arm_watcher(crate::system::folder_session::registry(), &folder_path)
+        && should_arm_watcher(&session)
     {
         log::info!("🔄 Starting file watching for: {}", redact_home_dir(&folder_path));
         // Retrieve port from ServerState (recorded by start_preview_server during initial build)
@@ -395,7 +379,7 @@ pub async fn build_folder(
         } else {
             None
         };
-        crate::build_shell::watch::start_file_watching(app.clone(), folder_path.clone(), port).await;
+        crate::build_shell::watch::start_file_watching(app.clone(), session.clone(), port).await;
     }
 
     let result = pipeline_result?;

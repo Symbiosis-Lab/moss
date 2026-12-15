@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- The site and document previews take content only from the extension. A previewed page could post a message to the preview and have it load an address or HTML of its choosing.
 - A site preview's server stops when VS Code quits or the extension host restarts (macOS and Linux). It used to keep running and hold the folder, so the moss app could not open it.
 
 ## 0.1.0 — 2026-10-13

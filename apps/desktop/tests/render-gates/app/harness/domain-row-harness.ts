@@ -27,6 +27,9 @@
  *             command's answer and watches the button.
  *   finish  — connected, acceleration not started, at rest: the link that
  *             starts it. The spec presses it and answers the start.
+ *   blog, co-uk — a name inside a zone and a zone of three labels, in a folder
+ *             GitHub publishes: first no resolver can name the zone, then
+ *             `answerZones` gives the reading.
  *
  * Bundled to an IIFE by `domain-row.spec.ts` (esbuild, no dev server) and
  * mounted against the real tokens, primitives and app stylesheet.
@@ -213,6 +216,8 @@ export interface HarnessWindow {
   answerSetupLink(next: SetupLinkAnswer): Promise<void>;
   /** Whether the pressed start began. */
   answerStart(started: boolean): void;
+  /** From here on the probe can name the zones; resolves once it has. */
+  answerZones(): Promise<void>;
 }
 
 /**
@@ -237,7 +242,6 @@ export interface HarnessWindow {
       const panel = session.panel({
         subdomain: SUBDOMAIN,
         deployMethod: 'moss',
-        records: RECORDS,
       });
       controller.render({ panel, pillValue: panel.host });
     },
@@ -264,12 +268,52 @@ export interface HarnessWindow {
     cdn: async (): Promise<HostedReading> => ({ cdnStatus: 'disabled', managed: false, rows: RECORDS.rows }),
     now: () => NOW_MS,
     onUpdate: () => {
-      const panel = session.panel({ subdomain: SUBDOMAIN, deployMethod: 'moss', records: RECORDS });
+      const panel = session.panel({ subdomain: SUBDOMAIN, deployMethod: 'moss' });
       controller.render({ panel, pillValue: panel.host });
     },
   });
   session.start();
   (window as unknown as HarnessWindow).answerStart = (started) => answerStart(started);
+}
+
+{
+  const pages = 'owner.github.io';
+  const sessions = [
+    { name: 'blog', host: 'blog.example.com', zone: DOMAIN, expected: [expect_('CNAME', 'blog', pages)] },
+    {
+      name: 'co-uk',
+      host: 'example.co.uk',
+      zone: 'example.co.uk',
+      expected: [expect_('A', '@', '185.199.108.153'), expect_('CNAME', 'www', pages)],
+    },
+  ].map(({ name, host, zone, expected }) => {
+    const controller = mountPanel(name);
+    let known = false;
+    const session = new DomainProbeSession({
+      host,
+      probe: async () => ({
+        host,
+        zone: known ? zone : null,
+        records: known ? expected.map((e) => ({ status: 'missing' as const, expected: e })) : [],
+        https: { kind: 'skipped' },
+        checked_at: NOW_SEC,
+      }),
+      now: () => NOW_MS,
+      onUpdate: () => {
+        const panel = session.panel({ subdomain: null, deployMethod: 'github' });
+        controller.render({ panel, pillValue: panel.host });
+      },
+    });
+    session.start();
+    return { session, know: () => (known = true) };
+  });
+  (window as unknown as HarnessWindow).answerZones = async () => {
+    for (const { session, know } of sessions) {
+      know();
+      session.recheck();
+    }
+    await new Promise((resolve) => setTimeout(resolve));
+  };
 }
 
 /**

@@ -173,7 +173,7 @@ pub use moss_build::vault::config::{save_site_bool, save_site_str, set_domain_in
 // app records. Nothing about writing that file is app-shaped: it is machine-owned, and the app never hand-edits it.
 // Re-exported so the existing `domain::config::` paths stay valid.
 pub use moss_build::vault::deployment_state::{
-    clear_site_id, record_cdn_status, record_publish, save_domain_config,
+    record_cdn_status, record_publish, save_domain_config,
     set_onion_name, set_site_url, update_domain_observation, PublishOutcome,
 };
 

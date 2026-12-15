@@ -192,7 +192,7 @@ fn the_date_and_byline_follow_the_title_and_subtitle_not_the_eyebrow() {
         at("<p class=\"moss-eyebrow\">"),
         at("<h1 class=\"moss-article-title\">"),
         at("<p class=\"moss-subtitle\""),
-        at("<div class=\"date-line\">"),
+        at("<div class=\"moss-date-line date-line\">"),
         at("<div class=\"moss-byline\">"),
         at("<p class=\"moss-key-figure\""),
         at("<dl class=\"moss-facts\""),

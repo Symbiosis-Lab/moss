@@ -513,6 +513,9 @@ export class FirstPublishModal extends BaseModal {
 
     this.form?.armResend();
     await this.setPhase("awaiting");
+    if (res.newAccountsLimited) {
+      this.setNotice({ tone: "calm", text: t('deployment.email.new_accounts_limited') });
+    }
     this.startVerifyPolling();
   }
 

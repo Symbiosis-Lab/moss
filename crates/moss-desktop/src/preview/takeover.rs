@@ -110,7 +110,7 @@ pub(crate) async fn start_local_session(
     };
     // Boxed: the startup build is large, and every command that needs the engine awaits it.
     Box::pin(bound.startup.start(&session, async {
-        crate::build_shell::watch::ensure_rebuild_worker(Some(app.clone()), folder_path.clone());
+        crate::build_shell::watch::ensure_rebuild_worker(Some(app.clone()), &session);
         crate::build_shell::watch::start_sweep(app.clone(), session.clone()).await;
     }, ready, || {
         crate::system::stack_serving::watch(app.clone(), session.clone());
@@ -261,9 +261,7 @@ pub async fn require_runtime(app: &tauri::AppHandle, folder: &Path, action: Runt
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     loop {
         if let Some(guard) = resolve(app, folder).await?.local() {
-            let folder_path = folder.to_string_lossy();
-            let session = crate::system::folder_session::registry().get(&folder_path)
-                .unwrap_or_else(|| crate::system::folder_session::register_session(&folder_path));
+            let session = crate::infra::folder_state::session_or_open(folder).await;
             start_local_session(app, &guard, session, StartupStage::Takeover).await?;
             crate::events::emit_signal_to(app, "preview", "folder-engine-ready");
             return Ok(guard);

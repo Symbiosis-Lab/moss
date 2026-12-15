@@ -12,12 +12,11 @@
 //! The project path is set once in `build_folder()` when the user
 //! initiates a publish operation.
 
-use super::config::{get_domain_config, save_domain_config};
+use super::config::get_domain_config;
 use super::seta::client::{MossSetaClient, SetaError, get_seta_url};
 use super::types::*;
-use crate::identity::Identity;
 use serde::{Deserialize, Serialize};
-use crate::plugins::{DnsTarget, types::DnsRecord};
+use crate::plugins::DnsTarget;
 use crate::state::AppState;
 use tauri::State;
 
@@ -330,39 +329,6 @@ pub async fn complete_domain_purchase(
         expires_at,
         verification_email_sent: true,
     })
-}
-
-/// Configure DNS for a domain
-///
-/// Sets up DNS records to point domain to the deployment target.
-/// DNS configuration will be handled by the backend in production.
-#[tauri::command]
-#[specta::specta]
-pub async fn configure_domain_dns(
-    state: State<'_, AppState>,
-    domain: String,
-    records: Vec<DnsRecord>,
-) -> Result<(), String> {
-    // Configure DNS via the backend
-    let identity = state.resolve_identity()?;
-    let env = state.active_environment();
-    let client = MossSetaClient::for_environment(&identity, &env);
-
-    client.configure_dns(&domain, &records).await.map_err(|e| {
-        log::error!(target: "dns", "❌ DNS configuration failed: {}", e);
-        format!("DNS configuration failed: {}", e)
-    })?;
-
-    // Record the authored domain and the fresh DNS verdict. Order matters:
-    // `set_domain_in_config` clears the observation on a domain change, so
-    // the verdict below always describes the domain just configured.
-    if let Some(project_path) = state.project_path() {
-        let project_path_str = project_path.to_string_lossy();
-        super::config::set_domain_in_config(&project_path_str, &domain)?;
-        super::config::record_dns_verified(&project_path_str)?;
-    }
-
-    Ok(())
 }
 
 /// Get stored payment method

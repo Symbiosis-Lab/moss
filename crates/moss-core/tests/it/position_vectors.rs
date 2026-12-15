@@ -25,6 +25,7 @@ fn position_json(p: Option<Position>) -> Value {
     match p {
         None => Value::Null,
         Some(Position::Focus(x, y)) => serde_json::json!({ "focus": [x, y] }),
+        Some(Position::Area(a)) => serde_json::json!({ "area": [a.x, a.y, a.w, a.h] }),
         Some(Position::Center) => "center".into(),
         Some(Position::Left) => "left".into(),
         Some(Position::Right) => "right".into(),

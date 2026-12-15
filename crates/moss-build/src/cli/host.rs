@@ -13,8 +13,8 @@ use crate::build::{HostPorts, HostStore};
 /// Resolve every host capability the pipeline needs, once, at the entry point.
 /// The shared headless answers live on the struct; what is the open binary's
 /// own is [`CliStore`].
-pub fn cli_host_ports(folder_path: &str) -> HostPorts {
-    HostPorts::headless(folder_path, Arc::new(CliStore))
+pub fn cli_host_ports(session: &Arc<crate::system::folder_session::FolderSession>) -> HostPorts {
+    HostPorts::headless(session, Arc::new(CliStore))
 }
 
 /// The open binary's [`HostStore`]: no pins, and — deliberately — no writes to

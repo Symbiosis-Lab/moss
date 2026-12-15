@@ -743,8 +743,8 @@ pub fn finish_cli_build(message: &str, folder: &str, strict: bool, unwritten: bo
 /// says when they are done. A process about to exit or publish awaits it; a
 /// serving process runs it beside the watcher, which must see an edit while
 /// the batch still runs.
-pub async fn wait_for_background_tasks(folder: &str) {
-    if let Some(session) = crate::system::folder_session::registry().get(folder) {
+pub async fn wait_for_background_tasks(session: Option<&std::sync::Arc<crate::system::folder_session::FolderSession>>) {
+    if let Some(session) = session {
         if session.has_ui_bound() {
             cli_eprintln!("Waiting for background tasks...");
             while session.has_ui_bound() {

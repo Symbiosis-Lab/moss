@@ -6,11 +6,11 @@
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
-    "commit": "cdb7bbc4e91edf64bac202f7e7912a02022f1f9e",
+    "commit": "382d0329222ad74e58b1d0ce92118460fcad892d",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "app_composer_source": {
-    "commit": "cdb7bbc4e91edf64bac202f7e7912a02022f1f9e",
+    "commit": "d3d8d7d03d99553eca727f039cc9dc11c4e17337",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {

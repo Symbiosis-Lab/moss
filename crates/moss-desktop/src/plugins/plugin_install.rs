@@ -182,7 +182,7 @@ pub async fn install_plugin(
     carried::trust_on_first_install(&project_path, &plugin_id);
     super::plugin_config::heal_plugin_contributions(&project_path).await?;
 
-    let host = crate::build_shell::watch::RebuildHost::resolve(Some(app), project_path.clone());
+    let host = crate::build_shell::watch::RebuildHost::resolve_open(Some(app), &project_path);
     activate(&host, &project_path, &plugin_id).await;
     Ok(())
 }
@@ -209,7 +209,7 @@ pub(crate) async fn restart_plugins(app: Option<tauri::AppHandle>, project_path:
     if let Some(app) = &app {
         rediscover_plugins_for_project(app, &project_path);
     }
-    let host = crate::build_shell::watch::RebuildHost::resolve(app, project_path);
+    let host = crate::build_shell::watch::RebuildHost::resolve_open(app, &project_path);
     crate::build_shell::watch::trigger_rebuild_with_lock(&host, None, &[], crate::build::BuildTrigger::Full, crate::build::BuildReason::Plugins).await;
 }
 
@@ -379,7 +379,7 @@ pub async fn refresh_slot_content_impl(
         plugins: crate::build::PluginMode::SlotsOnly,
         watch: false,
         start_server: false,
-        host: crate::events::host_ports(Some(app), project_path),
+        host: crate::events::host_ports(Some(app), &crate::infra::folder_state::session_or_standalone(std::path::Path::new(project_path))),
         trigger: crate::build::BuildTrigger::Full, reason: Some(crate::build::BuildReason::Plugins),
         // GUI plugin-install rebuild — runtime stays alive, async sync handles prewarm.
         exits_after_build: false,

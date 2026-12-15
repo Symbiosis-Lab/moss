@@ -1019,6 +1019,7 @@ async fn a_publish_elsewhere_hands_moss_the_settings_and_brings_the_records_home
     let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
     config.site_id = Some("my-site".to_string());
     crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
+    crate::vault::deployment_state::record_site_id(&folder_str, "my-site").unwrap();
 
     let mut pending = PendingManifest::new(SiteHashes::default());
     let files = [

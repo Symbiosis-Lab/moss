@@ -339,6 +339,22 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
     }));
   }
 
+  // A target the frame has scrolled out of its view (a list longer than the pane) comes into it
+  // first, by its nearest scroller inside the frame only: the docs page around the frame stays put.
+  function bringIntoView(target) {
+    const win = frame.contentWindow;
+    const doc = frame.contentDocument;
+    const box = target.getBoundingClientRect();
+    let scroller = elementOf(target).parentElement;
+    while (scroller && !(/auto|scroll/.test(win.getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+    scroller ??= doc.scrollingElement;
+    const rect = scroller === doc.scrollingElement ? { top: 0, bottom: win.innerHeight } : scroller.getBoundingClientRect();
+    const top = Math.max(rect.top, 0);
+    const bottom = Math.min(rect.bottom, win.innerHeight);
+    const off = box.bottom > bottom ? box.bottom - bottom : Math.min(box.top - top, 0);
+    if (Math.abs(off) >= 1) scroller.scrollTop += off;
+  }
+
   // The margin + and the rows of its menu act on `mousedown`, buttons on `click`.
   function dispatchPress(target, detail = 1) {
     dispatchMouse(target, 'mousedown', { detail, buttons: 1 });
@@ -402,6 +418,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
       dispatch?.(el);
       return true;
     }
+    bringIntoView(el);
     // The target exists (waitForTarget/awaitTarget above), but a previous step's own effect may
     // still be moving it into its final position (waitForRectStable's own comment) — settle
     // before glideTo takes its one-time reading of where to send the pointer.

@@ -64,7 +64,7 @@ mod save_hand_off_tests;
 /// SSE carrier when a browser is attached — see `events::emit_moss_event`).
 pub async fn start_file_watching(
     app: tauri::AppHandle,
-    folder_path: String,
+    session: Arc<crate::system::folder_session::FolderSession>,
     server_port: Option<u16>,
 ) {
     let emit: EventRelay = {
@@ -74,7 +74,7 @@ pub async fn start_file_watching(
     let state = app.try_state::<crate::types::runtime::FileWatcherState>();
     arm_watch(
         Some(app.clone()),
-        folder_path,
+        session,
         server_port,
         state.as_deref(),
         emit,
@@ -117,17 +117,18 @@ fn claim_watcher_slot(
 /// drive the real arm sequence without an `AppHandle`.
 async fn arm_watch(
     app: Option<tauri::AppHandle>,
-    folder_path: String,
+    session: Arc<crate::system::folder_session::FolderSession>,
     server_port: Option<u16>,
     state: Option<&crate::types::runtime::FileWatcherState>,
     emit: EventRelay,
     spawner: Arc<dyn crate::build::ports::spawner::Spawner>,
 ) {
+    let folder_path = session.folder.to_string_lossy().into_owned();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
     claim_watcher_slot(state, &folder_path, shutdown_tx);
 
     // Resolved once for the life of this watch, not per rebuild.
-    let host = Arc::new(RebuildHost::resolve(app.clone(), folder_path.clone()));
+    let host = Arc::new(RebuildHost::resolve(app.clone(), &session));
     let dispatch: RebuildDispatch = {
         let host = host.clone();
         Arc::new(move |req| {
@@ -151,6 +152,7 @@ async fn arm_watch(
 
     moss_build::ops::watch::start(WatchConfig {
         folder_path: folder_path.clone(),
+        session,
         spawner,
         shutdown_rx,
         emit,
@@ -170,13 +172,14 @@ async fn arm_watch(
 /// runtime, config writers); `headless::start` runs the sweep beside the watcher.
 #[must_use = "dropping the shutdown sender stops the watcher immediately"]
 pub async fn start_file_watching_headless(
-    folder_path: String,
+    session: Arc<crate::system::folder_session::FolderSession>,
     plugins: PluginMode,
 ) -> tokio::sync::oneshot::Sender<()> {
     let shutdown_tx = moss_build::ops::watch::headless::start(
         moss_build::ops::watch::headless::HeadlessWatchConfig {
-            folder_path: folder_path.clone(),
-            host_ports: Arc::new(|folder| crate::events::host_ports(None, folder)),
+            folder_path: session.folder.to_string_lossy().into_owned(),
+            session,
+            host_ports: Arc::new(|session| crate::events::host_ports(None, session)),
             plugins,
         },
     )
@@ -196,7 +199,7 @@ pub async fn start_file_watching_headless(
 /// typed Tauri bus (and the SSE carrier), cloud-sync progress through the
 /// app's reporter.
 pub(crate) async fn start_sweep(app: tauri::AppHandle, session: Arc<crate::system::folder_session::FolderSession>) {
-    let host = Arc::new(RebuildHost::resolve(Some(app.clone()), session.folder.to_string_lossy().to_string()));
+    let host = Arc::new(RebuildHost::resolve(Some(app.clone()), &session));
     let dispatch: RebuildDispatch = Arc::new(move |req| {
         let host = host.clone();
         Box::pin(async move {
@@ -244,9 +247,10 @@ pub(crate) async fn start_sweep(app: tauri::AppHandle, session: Arc<crate::syste
 /// yet at this point in the open sequence, and every admitted rebuild
 /// resolves the LIVE port itself via [`RebuildHost::preview_port`], falling
 /// back to whatever this closure captured only if that lookup fails.
-pub(crate) fn ensure_rebuild_worker(app: Option<tauri::AppHandle>, folder_path: String) {
+pub(crate) fn ensure_rebuild_worker(app: Option<tauri::AppHandle>, session: &Arc<crate::system::folder_session::FolderSession>) {
+    let folder_path = session.folder.to_string_lossy().into_owned();
     if app.as_ref().is_some_and(|app| crate::preview::takeover::local_guard(app, std::path::Path::new(&folder_path)).is_none()) { return; }
-    let host = Arc::new(RebuildHost::resolve(app, folder_path.clone()));
+    let host = Arc::new(RebuildHost::resolve(app, session));
     let attempt: RebuildAttempt = {
         let host = host.clone();
         Arc::new(move |req, handle| {
@@ -293,7 +297,8 @@ pub(crate) struct RebuildHost {
 
 impl RebuildHost {
     /// The one place that asks which host this is.
-    pub(crate) fn resolve(app: Option<tauri::AppHandle>, folder: String) -> Self {
+    pub(crate) fn resolve(app: Option<tauri::AppHandle>, session: &Arc<crate::system::folder_session::FolderSession>) -> Self {
+        let folder = session.folder.to_string_lossy().into_owned();
         let live_port = crate::build_shell::live_port_resolver(app.as_ref(), &folder);
         let progress: Arc<dyn Fn() -> crate::build::ProgressSink + Send + Sync> = match app.clone() {
             // GUI: the loading-screen channel when one is registered, else
@@ -316,12 +321,20 @@ impl RebuildHost {
         };
         let ports = {
             let app = app.clone();
-            let folder = folder.clone();
-            Arc::new(move || crate::events::host_ports(app.as_ref(), &folder))
+            let session = session.clone();
+            Arc::new(move || crate::events::host_ports(app.as_ref(), &session))
                 as Arc<dyn Fn() -> crate::build::HostPorts + Send + Sync>
         };
         let cadence = crate::system::cadence::receiver_for(app.as_ref());
         Self { folder, app, live_port, progress, ports, cadence }
+    }
+
+    /// [`resolve`](Self::resolve) for the folder at `folder`: its open session,
+    /// or a standalone one when it is not the open folder (as a headless build
+    /// has).
+    pub(crate) fn resolve_open(app: Option<tauri::AppHandle>, folder: &str) -> Self {
+        let folder = std::path::Path::new(folder);
+        Self::resolve(app, &crate::infra::folder_state::session_or_standalone(folder))
     }
 
     pub(crate) fn app(&self) -> Option<&tauri::AppHandle> {

@@ -17,7 +17,7 @@ pub(crate) fn card_subtitle(doc: &ParsedDocument) -> Option<String> {
 
 /// The text every card of the page shows ([`moss_core::page::card::card_text`]).
 pub(crate) fn card_text(doc: &ParsedDocument) -> Option<String> {
-    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.clone())
+    moss_core::page::card::card_text(doc.description.as_deref(), doc.byline.first().map(String::as_str), || doc.opening.as_ref().map(|o| o.text.clone()))
 }
 
 /// The text the page's author wrote for it: `description:`, else the first

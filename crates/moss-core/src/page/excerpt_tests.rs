@@ -1825,23 +1825,31 @@ fn a_backslash_escape_reads_as_its_character_outside_code() {
 
 #[test]
 fn a_card_opening_drops_a_block_id_in_either_form() {
-    assert_eq!(opening("Boil water first. ^cook-tip\n\nThen salt.", true).as_deref(), Some("Boil water first."));
-    assert_eq!(opening("^cook-tip\n\nThen salt.", true).as_deref(), Some("Then salt."));
+    assert_eq!(opening("Boil water first. ^cook-tip\n\nThen salt.", true).map(|o| o.text).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("^cook-tip\n\nThen salt.", true).map(|o| o.text).as_deref(), Some("Then salt."));
 }
 
 #[test]
 fn a_card_opening_keeps_a_marker_the_page_shows() {
     // Mid-paragraph, the parser takes no id, so the page shows the text.
-    assert_eq!(opening("Boil water ^first\nthen salt.", true).as_deref(), Some("Boil water ^first then salt."));
+    assert_eq!(opening("Boil water ^first\nthen salt.", true).map(|o| o.text).as_deref(), Some("Boil water ^first then salt."));
     let fenced = crate::resolve::block_ids::without_block_end_markers("```\ncode ^x\n\n```\n");
     assert!(fenced.contains("code ^x"), "{fenced}");
 }
 
 #[test]
+fn a_card_opening_says_when_it_was_cut() {
+    // A gift's one long sentence, past what a card shows.
+    let long = "This book tells the story of a small town in the east where neighbours rebuilt the old cinema together, one weekend at a time, and it ends with the first screening in thirty years.";
+    assert!(opening(long, true).unwrap().cut);
+    assert!(!opening("Tickets for the live show.", true).unwrap().cut);
+}
+
+#[test]
 fn a_page_opening_with_a_heading_or_a_list_gives_text_or_nothing() {
-    assert_eq!(opening("# Pasta\n\nBoil water first.", true).as_deref(), Some("Boil water first."));
+    assert_eq!(opening("# Pasta\n\nBoil water first.", true).map(|o| o.text).as_deref(), Some("Boil water first."));
     assert_eq!(opening("## Steps\n", true), None);
-    assert_eq!(opening("- flour\n- eggs\n", true).as_deref(), Some("flour · eggs"));
+    assert_eq!(opening("- flour\n- eggs\n", true).map(|o| o.text).as_deref(), Some("flour · eggs"));
     assert_eq!(opening("-\n", true), None);
 }
 

@@ -1497,6 +1497,11 @@ impl SealedManifest {
         &self.removed
     }
 
+    /// The pictures only preview pages show; see `SiteHashes::preview_media`.
+    pub(crate) fn set_preview_media(&mut self, media: std::collections::BTreeSet<String>) {
+        self.inner.preview_media = media;
+    }
+
     /// See [`BuildInputs::media_settled`](crate::build::inputs::BuildInputs::media_settled).
     pub(crate) fn set_media_settled(&mut self, settled: bool) {
         if let Some(inputs) = self.inner.build_inputs.as_mut() {

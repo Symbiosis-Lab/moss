@@ -114,6 +114,7 @@ fn folder_on(deploy_method: &str, domain: Option<&str>) -> tempfile::TempDir {
         ..Default::default()
     };
     moss_build::vault::deployment_state::save_domain_config(path, &published).unwrap();
+    moss_build::vault::deployment_state::record_site_id(path, "s1").unwrap();
     if deploy_method != "moss" {
         std::fs::write(dir.path().join(".moss/config.toml"), format!("[hooks]\ndeploy = \"{deploy_method}\"\n")).unwrap();
     }
@@ -178,6 +179,17 @@ async fn a_folder_another_host_publishes_asks_moss_server_for_nothing() {
     connect_folder(&signed_in(&server)().unwrap(), dir.path(), "www.Example.com").await.unwrap();
     link.assert_async().await;
     assert_eq!(address(&dir).as_deref(), Some(HOST));
+}
+
+/// Another host serves any name it is told; only moss's server needs a registered domain.
+#[tokio::test]
+async fn a_folder_github_publishes_takes_a_subdomain() {
+    let mut server = seta_with("external", PENDING).await;
+    let link = server.mock("POST", mockito::Matcher::Any).expect(0).create_async().await;
+    let dir = folder_on("github", None);
+    connect_folder(&signed_in(&server)().unwrap(), dir.path(), "Blog.Example.com.").await.unwrap();
+    link.assert_async().await;
+    assert_eq!(address(&dir).as_deref(), Some("blog.example.com"));
 }
 
 #[cfg(unix)]

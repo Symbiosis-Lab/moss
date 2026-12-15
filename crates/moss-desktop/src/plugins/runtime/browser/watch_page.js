@@ -292,7 +292,12 @@
           line.i[3] = hasId(text, call.id);
           shape(line, value, location.href.match(/\d{5,}/g) || []);
         });
-        if (call.press && channel) {
+        if (call.press && channel && call.press.answer.request) {
+          // The reply has nothing to read: the request that names this draft, and a status, are the answer.
+          if (call.id && (line.i[0] || line.i[1] || line.i[2])) {
+            ask("-seen", JSON.stringify({ method: call.press.method, path: call.press.path, status: status, draft: call.id, state: call.press.answer.state, url: location.href }));
+          }
+        } else if (call.press && channel) {
           var holds = function (v) { return hasId(String(v), call.id); };
           seenOf(call.press.answer, call.press, status, line.j ? value : null, holds).slice(0, MAX_LINES).forEach(function (seen) { ask("-seen", JSON.stringify(seen)); });
         }

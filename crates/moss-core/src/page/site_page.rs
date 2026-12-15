@@ -818,7 +818,7 @@ fn one_page(
     let pageless = fm.partial == Some(true) && fm.listed == Some(true);
     let card = super::card::CardFacts {
         posted_date: fm.date.clone(),
-        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true))),
+        text: super::card::card_text(fm.description.as_deref(), fm.byline.as_ref().and_then(|b| b.first()).map(String::as_str), || super::excerpt::opening(&crate::resolve::prepare_markdown_source(body, 0).0, bundle.math.unwrap_or(true)).map(|o| o.text)),
         cover: fm.cover.as_deref().and_then(|c| super::card::frontmatter_cover(c, path)),
         cover_type: fm.cover_type.clone(),
         outlet: super::card::outlet_href(fm.external_url.as_deref(), pageless),

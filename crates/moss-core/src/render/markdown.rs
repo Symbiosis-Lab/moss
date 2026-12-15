@@ -140,7 +140,7 @@ impl Printer<'_> {
             Block::DefinitionDefinition(children) => prefixed(&self.blocks(children), ": ", "  "),
             Block::Shortcode(shortcode) => self.shortcode(shortcode),
             Block::ThematicBreak => "---".to_string(),
-            Block::Figure { image, caption, width: _, align: _, class_names: _, img_style: _, italic_caption: _, link } => {
+            Block::Figure { image, caption, width: _, align: _, class_names: _, display: _, italic_caption: _, link } => {
                 let picture = match link.as_ref().and_then(|url| self.host.link(url)) {
                     Some(href) => format!("[{}]({})", self.inline(image, Run::default(), true), destination(&href)),
                     None => self.inline(image, Run::default(), true),

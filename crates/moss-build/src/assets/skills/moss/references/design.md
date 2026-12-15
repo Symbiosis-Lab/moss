@@ -2,10 +2,10 @@
 
 Read `moss guide` first: it holds the rules every task shares. This is the one loop for "redesign this site with moss", "make this site look better" and a new site's look. A site that is not a moss folder yet is imported and measured first (`moss guide import-and-redesign`, steps 1 and 2), then comes here; after the pick it goes back to that guide's step 4, and sections 5 and 6 here are its build and review checks. Work in this order:
 
-1. **Mood board and local references** (section 1). Look in the folder, then ask the person what else they have. Stop for their answer unless no one can be asked.
+1. **Mood board and local references** (section 1). Look in the folder, then ask the person what else they have. Stop for their answer unless no one can be asked: when a person gave you the task in a conversation, end your turn with the question, and choose for yourself only in a run no one is watching.
 2. **Prior art** (section 2). Dispatch the research to subagents, one per angle, and write down the patterns worth taking.
 3. **Two or three visionary versions** (section 3), each shown as pictures of the site's key pages with one line on what it is for.
-4. **The person picks** one, or a mix. Stop here: nothing is built in moss before the answer.
+4. **The person picks** one, or a mix. Stop here: nothing is built in moss before the answer. A redesign that went straight to the theme, with no research and no versions, has skipped the steps that keep it from looking like any other site.
 5. **Build** the chosen version in moss (section 5) and **review** it in a real browser (section 6).
 
 This page decides what the site should look like and checks the result; `moss guide authoring` says how to build that look in moss. A site designed without a source of its own comes out as the generic template, so say which source you used at each step. The fallback taste (section 4) is for when nothing else gives a direction; what has held up in practice is in section 8.
@@ -178,6 +178,8 @@ Use this when neither the person's references nor the research gives a direction
 ## 5. Build it in moss
 
 Take the look into moss through the styling rungs, cheapest first: tokens, then selectors on moss's markup, then a declared field or a shortcode option, then a structural override (`moss guide authoring`, "The four styling rungs"). A redesign changes the theme, not how the pages are written: the writer keeps standard Markdown, with wikilinks for pages and pictures, and a shortcode only where those cannot say the choice, so the folder still reads in any Markdown editor (`moss guide`, "Pages stay plain"). Keep the stylesheet readable (`moss guide authoring`, "Keep the theme stylesheet readable"). A choice the design needs that moss cannot express is a gap in moss: report it with a reproduction, never ship less. Before deleting styling, the site's own or moss's default, screenshot the page with it and without it side by side, and keep the better one.
+
+Style each block by what it is (its shortcode, its own class and attributes, its content), never by where it sits (`:first-child`, `:nth-child`, the block after another): the person will move sections, and the look must move with them (`moss guide authoring`, "Style by what the content is"). And give every kind of page the person will add again (posts, events, notices, productions) a template in `.moss/templates/` whose `_template_folder` names its folder (`moss guide authoring Templates`), so a new one starts right from the app's new-page menu and lands where its listing reads it; `moss new --list` shows what that menu will offer. A redesign that leaves a kind of page without its template is not finished.
 
 ## 6. Review the result
 

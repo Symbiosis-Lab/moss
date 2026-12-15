@@ -44,7 +44,7 @@ fn sealed_with_one_page(stage: &std::path::Path, page_html: &[u8]) -> crate::bui
 
 /// The links the seal's shipped-reference scan takes from `sealed`'s pages.
 fn links_of(stage: &std::path::Path, sealed: &crate::build::manifest::SealedManifest) -> crate::build::media::orphan_prune::PageLinks {
-    let mut scan = crate::build::media::orphan_prune::Rescan::shipped(stage, None);
+    let mut scan = crate::build::media::orphan_prune::Rescan::shipped(stage, None, Default::default());
     for key in sealed.files().keys().filter(|k| k.ends_with(".html")) {
         scan.read_file(&stage.join(key), Some(key)).unwrap();
     }

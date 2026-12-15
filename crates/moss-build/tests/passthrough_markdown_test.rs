@@ -41,7 +41,7 @@ fn build_sync(folder: &Path) -> Result<String, String> {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder.to_string_lossy()),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(folder.to_path_buf())),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: None,

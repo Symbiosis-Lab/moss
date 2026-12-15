@@ -301,7 +301,7 @@ fn check_folder_keeps_the_host_exit_code_contract() {
 pub fn publish(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     flags: &DeployFlags,
 ) -> Result<DeployReport, String> {
     // After the argument and folder checks, and both unconditional.
@@ -373,7 +373,7 @@ pub fn publish(
 async fn dispatch(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -423,7 +423,7 @@ async fn dispatch(
 async fn send(
     folder: &std::path::Path,
     route: &DeployRoute,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,
@@ -495,7 +495,7 @@ async fn send(
 /// build and publish.
 async fn server_route(
     folder: &std::path::Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     flags: &DeployFlags,
     sink: &Arc<dyn DeploySink>,

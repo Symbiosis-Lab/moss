@@ -448,9 +448,9 @@ async fn a_seal_a_later_build_replaced_is_refused_before_upload() {
     let Some(sshd) = Sshd::start("ed25519") else { return };
     let folder = site_on(&sshd);
     let folder_str = folder.path().to_string_lossy().to_string();
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_str));
     let root = crate::vault::paths::VaultRoot::resolve(folder.path());
-    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&folder_str), crate::build::PluginMode::Skip, false);
+    let build = || crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&session), crate::build::PluginMode::Skip, false);
     let first = build().await.unwrap().expect("a seal");
     std::fs::write(folder.path().join("about.md"), "---\ntitle: About\n---\n\nAbout, changed.\n").unwrap();
     build().await.unwrap().expect("a second seal");

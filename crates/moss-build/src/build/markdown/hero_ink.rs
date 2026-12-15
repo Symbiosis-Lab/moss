@@ -235,8 +235,7 @@ impl Crop {
 /// pixels but not the bars a contained picture leaves.
 #[derive(Clone, Copy, Debug)]
 pub struct Frame {
-    /// `object-position` as fractions.
-    position: (f32, f32),
+    position: moss_core::media::Position,
     max_height: Option<moss_core::media::MaxHeight>,
     /// `fade=top`: the page shows through the top, and a phone's box is
     /// [`PHONE_FADE_FLOOR_PX`] tall unless capped.
@@ -276,11 +275,8 @@ impl Frame {
     /// keeps its foot, every other hero its top. Only a closing picture is
     /// capped or faded.
     pub fn new(position: Option<moss_core::media::Position>, max_height: Option<moss_core::media::MaxHeight>, align: Option<&str>, faded: bool, closing: bool, words: Words) -> Self {
-        let position = match position.map(|p| p.percentages()) {
-            Some((x, y)) => (f32::from(x) / 100.0, f32::from(y) / 100.0),
-            None if closing && align == Some("top") => (0.5, 1.0),
-            None => (0.5, 0.0),
-        };
+        use moss_core::media::Position;
+        let position = position.unwrap_or(if closing && align == Some("top") { Position::Bottom } else { Position::Top });
         Frame { position, max_height: max_height.filter(|_| closing), faded: faded && closing, closing, phone: closing, top_clear: 0.0, words, theme: TypeTheme::default(), strip: 0.0 }
     }
 
@@ -341,7 +337,8 @@ impl Frame {
             .map(|i| from + (to - from) * i as f32 / 4.0)
             .map(|width| {
                 let height = self.box_height(aspect, layout, width);
-                Crop::cover(aspect, (width, height), self.position).area(rows(width, height), cols(width, height), face(width))
+                let at = self.position.in_frame(1.0 / f64::from(aspect.max(0.01)), f64::from(width / height.max(1.0)));
+                Crop::cover(aspect, (width, height), (at.x as f32 / 100.0, at.y as f32 / 100.0)).area(rows(width, height), cols(width, height), face(width))
             })
             .collect();
         Spot(areas)
@@ -358,7 +355,7 @@ const WORDS_PX: f32 = 352.0;
 /// How tall an ordinary hero's box is on a desktop, as a share of the
 /// viewport width. The picture is cropped from the foot up, so a picture
 /// taller than that shows only the top of it.
-const DESKTOP_BOX_RATIO: f32 = 0.42;
+const DESKTOP_BOX_RATIO: f32 = moss_core::media::frame::HERO_BOX_HEIGHT_RATIO as f32;
 /// The rows of a box a block `share` of its height tall covers, for `align`.
 fn words_span(align: Option<&str>, share: f32) -> Span {
     match align {
@@ -1587,7 +1584,18 @@ mod tests {
         assert_eq!(foot(Frame::new(None, cap, Some("top"), false, true, Words::default())), Some(Ink::Dark));
         assert_eq!(foot(Frame::new(Some(moss_core::media::Position::Top), cap, Some("top"), false, true, Words::default())), None);
         // An ordinary hero keeps its top unless it names a position.
-        assert_eq!(Frame::new(None, None, Some("top"), false, false, Words::default()).position, (0.5, 0.0));
+        assert_eq!(Frame::new(None, None, Some("top"), false, false, Words::default()).position, moss_core::media::Position::Top);
+    }
+
+    #[test]
+    fn a_marked_area_is_measured_where_the_box_shows_it() {
+        use moss_core::media::Position;
+        let cap = moss_core::media::MaxHeight::parse("clamp(420px, 50vw, 680px)");
+        let shown = |position| foot_spot(&Frame::new(Some(position), cap, Some("top"), false, true, Words::default()), 77.0 / 100.0, false).0.iter().map(|a| a.shown).collect::<Vec<_>>();
+        // The area ends at the picture's foot, so every crop does; a point at its centre leaves rows below.
+        let area = shown(Position::from_keyword("focus:0%,80%,100%,20%").unwrap());
+        assert_eq!(area, shown(Position::Bottom));
+        assert_ne!(area, shown(Position::Focus(50, 90)));
     }
 
     #[test]

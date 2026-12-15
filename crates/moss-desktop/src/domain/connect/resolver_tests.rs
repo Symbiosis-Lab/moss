@@ -94,3 +94,61 @@ fn the_wire_codes_are_the_ones_that_filter_a_doh_answer() {
     assert_eq!(RecordType::Cname.code(), 5);
     assert_eq!(RecordType::Txt.code(), 16);
 }
+
+fn at(name: &str, rtype: RecordType) -> DohAnswer {
+    DohAnswer { name: name.to_string(), record_type: rtype.code(), data: String::new() }
+}
+
+/// `zone_of` against canned answers: `(asked, status, answer, authority)`. A
+/// name not in the list gets no answer.
+async fn zone(host: &str, canned: &[(&str, u16, &[(&str, RecordType)], &[(&str, RecordType)])]) -> Option<String> {
+    let rows = |of: &[(&str, RecordType)]| of.iter().map(|(n, t)| at(n, *t)).collect();
+    zone_by(host, |name| {
+        let body = canned.iter().find(|c| c.0 == name).map(|(_, status, answer, authority)| DohResponse {
+            status: *status,
+            answer: rows(answer),
+            authority: rows(authority),
+        });
+        async move { body }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn two_labels_are_their_own_zone_without_a_lookup() {
+    assert_eq!(zone("example.com", &[]).await.as_deref(), Some("example.com"));
+    assert_eq!(zone("WWW.Example.com.", &[]).await.as_deref(), Some("example.com"));
+    assert_eq!(zone("www.com", &[]).await.as_deref(), Some("www.com"));
+}
+
+#[tokio::test]
+async fn the_zone_of_a_longer_name_is_what_dns_says() {
+    use RecordType::{Cname, Soa};
+    let cases: &[(&str, &[(&str, u16, &[(&str, RecordType)], &[(&str, RecordType)])], Option<&str>)] = &[
+        // A root of three labels, and a subdomain that is a zone of its own.
+        ("example.co.uk", &[("example.co.uk", 0, &[("example.co.uk.", Soa)], &[])], Some("example.co.uk")),
+        ("blog.example.com", &[("blog.example.com", 0, &[("blog.example.com", Soa)], &[])], Some("blog.example.com")),
+        // Inside a zone, whether the name exists yet or not.
+        ("blog.example.com", &[("blog.example.com", 0, &[], &[("example.com", Soa)])], Some("example.com")),
+        ("blog.example.com", &[("blog.example.com", 3, &[], &[("Example.com.", Soa)])], Some("example.com")),
+        // Past a CNAME, though the SOA beside it is a parent of the name.
+        (
+            "a.b.example.com",
+            &[
+                ("a.b.example.com", 0, &[("a.b.example.com.", Cname)], &[("example.com.", Soa)]),
+                ("b.example.com", 0, &[("b.example.com.", Soa)], &[]),
+            ],
+            Some("b.example.com"),
+        ),
+        ("blog.example.com", &[("blog.example.com", 3, &[("blog.example.com", Cname)], &[("github.io", Soa)])], Some("example.com")),
+        // Nobody has registered it, under a real ending and a made-up one.
+        ("a.blog.example.com", &[("a.blog.example.com", 3, &[], &[("com", Soa)])], Some("example.com")),
+        ("blog.example.nope", &[("blog.example.nope", 3, &[], &[(".", Soa)])], Some("example.nope")),
+        // An SOA that isn't the name's, and no answer.
+        ("blog.example.com", &[("blog.example.com", 0, &[], &[("ample.com", Soa)])], None),
+        ("blog.example.com", &[], None),
+    ];
+    for (host, canned, expected) in cases {
+        assert_eq!(zone(host, canned).await.as_deref(), *expected, "{host} {canned:?}");
+    }
+}

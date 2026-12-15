@@ -1129,6 +1129,7 @@ mod helper_tests {
         moss_build::build::manifest::hold_back_for_tests(tmp.path(), "g1", &["en/held/index.html"]).unwrap();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         moss_build::vault::deployment_state::save_domain_config(&args.project_path, &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&args.project_path, "example").unwrap();
 
         let mail = render("en");
         assert_eq!(mail.from_name, "English", "the home page as published, not as renamed since");
@@ -1150,6 +1151,7 @@ mod helper_tests {
         moss_build::build::manifest::keep_articles_for_tests(tmp.path(), "g1", &map).unwrap();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         moss_build::vault::deployment_state::save_domain_config(&args.project_path, &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&args.project_path, "example").unwrap();
         let mail = assemble_email_render(&args.project_path, &args.article_id, "Body", "https://example.com", "Example", "", "", "https://example.com/u");
         assert!(mail.body_html.contains(r#"<a href="https://example.com/writing/hello/" style="color:#888;font-size:.9em;">Read on the web</a>"#), "got: {}", mail.body_html);
         assert!(mail.body_text.starts_with("Read on the web: https://example.com/writing/hello/\n"), "got: {}", mail.body_text);
@@ -1166,6 +1168,7 @@ mod helper_tests {
         args.body_markdown = "![](photo.jpg)".into();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         moss_build::vault::deployment_state::save_domain_config(&args.project_path, &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&args.project_path, "example").unwrap();
         std::fs::write(tmp.path().join("posts/photo.jpg"), b"jpg").unwrap();
         let err = prepare_send(&args).err().unwrap();
         assert!(err.starts_with("This email shows images the published site does not have yet"), "got: {err}");
@@ -1185,6 +1188,7 @@ mod helper_tests {
         moss_build::build::manifest::keep_articles_for_tests(tmp.path(), "g1", &map).unwrap();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         moss_build::vault::deployment_state::save_domain_config(&args.project_path, &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&args.project_path, "example").unwrap();
         if let Err(e) = prepare_send(&args) { panic!("a published post is mailed: {e}") }
 
         // Held back, and the file no longer says why.
@@ -1655,6 +1659,7 @@ mod draft_frontmatter_tests {
         let p = tmp.path().to_str().unwrap().to_string();
         let live = moss_build::config::deployment::DomainDeploymentConfig { site_id: Some("example".into()), last_deployed_generation_id: Some("g1".into()), ..Default::default() };
         moss_build::vault::deployment_state::save_domain_config(&p, &live).unwrap();
+        moss_build::vault::deployment_state::record_site_id(&p, "example").unwrap();
 
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let draft = rt.block_on(email_draft_get_or_seed(p.clone(), "posts/a.md".into())).unwrap();

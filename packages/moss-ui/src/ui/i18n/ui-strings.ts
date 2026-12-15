@@ -1371,6 +1371,7 @@ const EN = {
   'deployment.email.verify': "Sign in",
   'deployment.email.invalid': "Please enter a valid email address.",
   'deployment.email.check': "Check {email}",
+  'deployment.email.new_accounts_limited': "New accounts are limited today.",
   'deployment.email.resend': "Resend",
   'deployment.email.send_failed': "Couldn't send the sign-in link.",
   'deployment.email.expired': "The sign-in link expired. Send a new one.",
@@ -1592,7 +1593,6 @@ const EN = {
   // into the collapsible detail. The previous wording's only " — " fell
   // mid-guidance ("collects them — publish…"), so the rail showed a
   // 103-char head and the detail was a sentence fragment.
-  'deploy_toast.no_subscribers_yet': "Newsletter skipped: no subscribers yet — the subscribe form on your site collects them; publish this article by email once someone signs up.",
   'deploy_toast.draft_not_emailed': "Newsletter skipped: this post is a draft.",
   'deploy_toast.deploy_website_first': 'Publish your site first.',
   // [pubmgr]
@@ -2087,6 +2087,7 @@ const EN = {
   'deployment.domain.hint_leading_hyphen': "Leading hyphen not allowed",
   'deployment.domain.hint_trailing_hyphen': "Trailing hyphen not allowed",
   'deployment.domain.hint_too_long': "Too long — domains have a 63-character limit per label",
+  'deployment.domain.hint_whole_domain': "Type a whole domain, such as example.com",
   'deployment.domain.hint_invalid_chars': "Only letters, digits, and hyphens allowed",
   // [site-id]
   'publish.check_failed': "Check failed",
@@ -3384,6 +3385,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.email.verify': "Anmelden",
     'deployment.email.invalid': 'Gib bitte eine gültige E-Mail-Adresse ein.',
     'deployment.email.check': '{email} prüfen',
+    'deployment.email.new_accounts_limited': 'Neue Konten sind heute begrenzt.',
     'deployment.email.resend': 'Erneut senden',
     'deployment.email.send_failed': "Der Anmeldelink konnte nicht gesendet werden.",
     'deployment.email.expired': "Der Anmeldelink ist abgelaufen. Sende einen neuen.",
@@ -3592,7 +3594,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.stale_source_row': 'Dieser Build hat diese Quelle noch nicht gelesen',
     'deploy_toast.readiness_unknown': 'Nichts veröffentlicht — moss konnte die Eingaben dieses Builds nicht prüfen. Versuche es erneut, wenn der Build abgeschlossen ist.',
     'deploy_toast.no_channel_selected': 'Kein Veröffentlichungskanal ausgewählt',
-    'deploy_toast.no_subscribers_yet': 'Newsletter übersprungen: noch keine Abonnierenden. Das Abo-Formular auf deiner Website sammelt sie. Veröffentliche diesen Beitrag per E-Mail, sobald sich jemand eingetragen hat.',
     'deploy_toast.draft_not_emailed': "Newsletter übersprungen: Dieser Beitrag ist ein Entwurf.",
     'deploy_toast.deploy_website_first': 'Veröffentliche zuerst deine Website.',
     'pubmgr.ask.already_on': 'Schon auf {name}',
@@ -4051,6 +4052,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': 'Bindestrich am Anfang ist nicht erlaubt',
     'deployment.domain.hint_trailing_hyphen': 'Bindestrich am Ende ist nicht erlaubt',
     'deployment.domain.hint_too_long': 'Zu lang — Domain-Abschnitte dürfen höchstens 63 Zeichen haben',
+    'deployment.domain.hint_whole_domain': 'Gib eine ganze Domain ein, etwa example.com',
     'deployment.domain.hint_invalid_chars': 'Nur Buchstaben, Ziffern und Bindestriche sind erlaubt',
     'publish.check_failed': 'Prüfung fehlgeschlagen',
     'problem.image_ambiguous': 'Mehrere Dateien heißen {name}. moss verwendet {winner}.',
@@ -5332,6 +5334,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.email.verify': "登录",
     'deployment.email.invalid': "请输入有效的电子邮件地址。",
     'deployment.email.check': "请查收 {email}",
+    'deployment.email.new_accounts_limited': "今日新账户名额有限。",
     'deployment.email.resend': "重新发送",
     'deployment.email.send_failed': "无法发送登录链接。",
     'deployment.email.expired': "登录链接已过期。请发送新链接。",
@@ -5544,7 +5547,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.stale_source_row': "这次构建尚未读取此来源",
     'deploy_toast.readiness_unknown': "未发布——青苔无法检查这次构建的输入。构建完成后请重试。",
     'deploy_toast.no_channel_selected': "未选择发布渠道",
-    'deploy_toast.no_subscribers_yet': "本次未发送邮件通讯：还没有订阅者。你的网站已带有订阅表单，等有人订阅后即可通过邮件发布这篇文章。",
     'deploy_toast.draft_not_emailed': "本次未发送邮件通讯：这篇文章是草稿。",
     'deploy_toast.deploy_website_first': '请先发布网站。',
     // [pubmgr]
@@ -6026,6 +6028,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': "不允许以连字符开头",
     'deployment.domain.hint_trailing_hyphen': "不允许以连字符结尾",
     'deployment.domain.hint_too_long': "太长 — 域名每段标签最多 63 个字符",
+    'deployment.domain.hint_whole_domain': "请输入完整域名，例如 example.com",
     'deployment.domain.hint_invalid_chars': "只允许字母、数字和连字符",
     // [site-id]
     'publish.check_failed': "检查失败",
@@ -7318,6 +7321,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.email.verify': "登入",
     'deployment.email.invalid': "請輸入有效的電子郵件地址。",
     'deployment.email.check': "請查收 {email}",
+    'deployment.email.new_accounts_limited': "今日新帳戶名額有限。",
     'deployment.email.resend': "重新傳送",
     'deployment.email.send_failed': "無法傳送登入連結。",
     'deployment.email.expired': "登入連結已過期。請傳送新連結。",
@@ -7530,7 +7534,6 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deploy_toast.stale_source_row': "這次建置尚未讀取此來源",
     'deploy_toast.readiness_unknown': "未發佈——青苔無法檢查這次建置的輸入。建置完成後請重試。",
     'deploy_toast.no_channel_selected': "未選擇發佈管道",
-    'deploy_toast.no_subscribers_yet': "本次未發送郵件通訊：還沒有訂閱者。你的網站已帶有訂閱表單，等有人訂閱後即可透過郵件發佈這篇文章。",
     'deploy_toast.draft_not_emailed': "本次未發送郵件通訊：這篇文章是草稿。",
     'deploy_toast.deploy_website_first': '請先發佈網站。',
     // [pubmgr]
@@ -8012,6 +8015,7 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'deployment.domain.hint_leading_hyphen': "不允許以連字號開頭",
     'deployment.domain.hint_trailing_hyphen': "不允許以連字號結尾",
     'deployment.domain.hint_too_long': "太長 — 網域每段標籤最多 63 個字元",
+    'deployment.domain.hint_whole_domain': "請輸入完整網域，例如 example.com",
     'deployment.domain.hint_invalid_chars': "只允許字母、數字與連字號",
     // [site-id]
     'publish.check_failed': "檢查失敗",

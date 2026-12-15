@@ -276,7 +276,7 @@ impl<'a> SendOptions<'a> {
 pub async fn after_publish(
     folder: &Path,
     site_url: &str,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     retry: &[String],
     only_source: Option<&str>,
     emit: &(dyn Fn(&Sent) + Sync),
@@ -284,7 +284,8 @@ pub async fn after_publish(
     let sign_ins = SignIns::app_default();
     let opts = SendOptions { site_url, retry, resume_draft: None, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref() };
     let folder_str = folder.to_string_lossy();
-    after_live(folder, &opts, || host_ports(&folder_str).plugins.get_or_create(&folder_str)).await
+    // Only the host's plugin manager is wanted, so a standalone session will do.
+    after_live(folder, &opts, || host_ports(&crate::system::folder_session::FolderSession::new(folder.to_path_buf())).plugins.get_or_create(&folder_str)).await
 }
 
 /// Send the folder's due copies, for a host whose publish is live: the
@@ -607,24 +608,22 @@ impl Run<'_> {
             let icon = self.icon.as_deref();
             log::info!(target: "copy", "{} page from {}", listed_name(&record.channel), page.from);
             let published = &page.published;
+            let (uid, mark) = (record.uid.clone(), manager.copy_mark());
             let mut step = send_one(folder, manager, &records, record, channel, published, &shape, op, still_draft, opts, icon).await;
             // Again comes only from an Update, and a HandedOff Update only under the
             // per-post retry: one copy the author pressed for, on a page that already
             // answered, so the new-copy cap and the page check do not apply.
             if let Step::Again(fresh) = step {
+                manager.page_done(&channel_id, mark);
                 step = send_one(folder, manager, &records, fresh, channel, published, &shape, Op::Publish, None, opts, icon).await;
             }
-            if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = &step {
+            // A draft left in the editor keeps it: the next editor opens once the person is done there.
+            if records.get(&uid, &channel_id).is_none_or(|r| r.state != State::HandedOff) { manager.page_done(&channel_id, mark) }
+            can_update &= !matches!(step, Step::NoUpdate(_));
+            if let Step::Done(Some(s)) | Step::NoUpdate(Some(s)) = step {
                 log::info!(target: "copy", "{} outcome {}", listed_name(&s.channel), outcome_summary(&s.outcome));
+                push(s);
             }
-            match step {
-                Step::Done(s) => s.map(&push),
-                Step::NoUpdate(s) => {
-                    can_update = false;
-                    s.map(&push)
-                }
-                Step::Again(_) => None,
-            };
         }
     }
 }
@@ -706,6 +705,9 @@ async fn send_one(
         record.form = Some(copy.form);
         record.part_count = (record.remote.is_none() && copy.form == super::channel::Form::Thread).then_some(copy.parts.len());
     }
+    // Before the copy begins, so a skip of the page it waits on does not reach it.
+    let editor = job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form));
+    if editor { manager.panel_free().await }
     (opts.emit)(&sent(&record, Outcome::Sending));
     // The record keeps the post the network was last given, not one that never reached it.
     let kept = || Some(Box::new(published.clone()));
@@ -745,6 +747,9 @@ async fn send_one(
             }
         }
     };
+    // A refused fill leaves the editor with the person, who may still publish what
+    // is there: the copy waits on its page, so a press is read and the next one waits.
+    if editor && matches!(&call, CopyCall::Answered(r) if !r.success) { copying.page_gone().await }
     let facts = copying.facts();
     copying.missing_into(&mut record);
     // The editor was asked for the recorded draft and the network did not name it:
@@ -760,7 +765,7 @@ async fn send_one(
     let left = |record: &CopyRecord, s: Sent| Sent { left: facts.holds_article().then(|| super::found::Left::of(record)).flatten(), ..s };
     // A plugin refused its page may still name the editor as where its draft waits.
     let answered = matches!(&call, CopyCall::Answered(r) if r.success && r.copy.as_ref().is_some_and(|c| c.handoff.is_none() || !facts.never_opened()));
-    if !answered && facts.untouched(job.copy.as_ref().is_some_and(|c| channel.spec.editor.contains(&c.form))) {
+    if !answered && facts.untouched(editor) {
         return Step::Done(Some(settle(records, before, Outcome::not_opened(copying.stopped()))));
     }
     // Whatever the author left in the editor is a draft, named or not.

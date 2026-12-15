@@ -13,7 +13,7 @@ const ANSWER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FolderSite {
-    /// The folder never had one, or its `state.toml` was lost.
+    /// The folder never had a site.
     None,
     /// The service has no site of this name in the folder's environment.
     Gone(String),

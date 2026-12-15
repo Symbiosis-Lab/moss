@@ -1800,7 +1800,7 @@ export class MossApp {
 
       this.publicationManager.setPublishNow({
         publish: () => this.deployHandler?.publish(),
-        sendOnly: (...channels) => this.deployHandler?.sendOnly(...channels),
+        sendOnly: (...targets) => this.deployHandler?.sendOnly(...targets),
       });
 
       await this.publicationManager.initialize();

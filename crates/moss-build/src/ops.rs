@@ -28,7 +28,7 @@ use crate::vault::paths::VaultRoot;
 /// binary supplies captures nothing that a second call would double-consume.
 pub type WatchStarter = Box<
     dyn Fn(
-            String,
+            Arc<crate::system::folder_session::FolderSession>,
             PluginMode,
         ) -> std::pin::Pin<
             Box<dyn std::future::Future<Output = tokio::sync::oneshot::Sender<()>> + Send>,
@@ -52,10 +52,10 @@ impl HostPorts {
     ///
     /// `store` is the one answer the two binaries give differently: the app
     /// binary rewrites a legacy `.moss/` on disk, moss-cli migrates in memory.
-    pub fn headless(folder_path: &str, store: Arc<dyn HostStore>) -> HostPorts {
+    pub fn headless(session: &Arc<crate::system::folder_session::FolderSession>, store: Arc<dyn HostStore>) -> HostPorts {
         let carrier: Arc<dyn crate::build::ports::reporter::BuildReporter> =
             Arc::new(serve::events::CarrierReporter);
-        let mut services = crate::types::services::BuildServices::headless_for(folder_path);
+        let mut services = crate::types::services::BuildServices::headless_for(Some(session.clone()));
         services.reporter = carrier.clone();
         HostPorts {
             shell: None,
@@ -316,18 +316,6 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
     }
     preflight_cli_build(&run.folder_path);
 
-    // Register the session before any build work: the pipeline, the seal tail
-    // and the watcher's admission probe all reach for it to take the
-    // per-folder stage-write lock. `--serve --watch` — the one CLI shape with
-    // concurrent builds — is exactly the shape that needs it (2026-08-24).
-    // Dropping the binding does not remove it from the registry.
-    let session = crate::system::folder_session::register_session(&run.folder_path);
-    // A watched folder's encodes share the folder-open core budget from the
-    // first build on, though the watch itself starts only after that build.
-    if run.flags.serve && run.flags.watch {
-        session.follow_cadence(tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Live).1);
-    }
-
     // The admission verdict, before anything can load a plugin. Set-once for
     // the process, so it is installed here rather than by each host.
     if !run.flags.no_plugins {
@@ -360,7 +348,18 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
         // on the one object any current or future server's yield route wakes.
         let yield_requested: Arc<tokio::sync::Notify> = Arc::new(tokio::sync::Notify::new());
 
-        let mut host = (run.host_ports)(&run.folder_path);
+        // Open the session before any build work: the pipeline, the seal tail
+        // and the watcher's admission probe all reach for it to take the
+        // per-folder stage-write lock. `--serve --watch` — the one CLI shape
+        // with concurrent builds — is exactly the shape that needs it.
+        let session = crate::system::folder_session::registry().open(std::path::Path::new(&run.folder_path)).await;
+        // A watched folder's encodes share the folder-open core budget from the
+        // first build on, though the watch itself starts only after that build.
+        if run.flags.serve && run.flags.watch {
+            session.follow_cadence(tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Live).1);
+        }
+
+        let mut host = (run.host_ports)(&session);
         // Kept alongside `host.launch_server` (not just inside it) so a
         // yielded `--watch` process can call it again to resume serving —
         // `HostPorts::launch_server` is an `Arc<dyn Fn>`, not `FnOnce`, for
@@ -417,7 +416,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
         // Before the first build: the server it starts serves the editor
         // while it is still sealing.
         if run.flags.serve && run.flags.watch {
-            watch::headless::register_worker(&run.folder_path, &run.host_ports, watch_plugins);
+            watch::headless::register_worker(&run.folder_path, &session, &run.host_ports, watch_plugins);
         }
 
         let result = run_pipeline(PipelineConfig {
@@ -454,11 +453,11 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                     cli_eprintln!("moss: pack-missing {file}");
                 }
                 if exits_after_build {
-                    wait_for_background_tasks(&run.folder_path).await;
+                    wait_for_background_tasks(Some(&session)).await;
                 } else {
                     // Still says when the pictures are done, without holding the watcher back.
-                    let folder = run.folder_path.clone();
-                    tokio::spawn(async move { wait_for_background_tasks(&folder).await });
+                    let session = session.clone();
+                    tokio::spawn(async move { wait_for_background_tasks(Some(&session)).await });
                 }
 
                 // Held until a replacement is started (yield) or dropped for
@@ -467,7 +466,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                 // (`ops/serve/events.rs`).
                 let mut watch_shutdown = if run.flags.serve && run.flags.watch {
                     cli_eprintln!("Watching for file changes (Ctrl+C to stop)");
-                    Some((run.start_watch)(run.folder_path.clone(), watch_plugins).await)
+                    Some((run.start_watch)(session.clone(), watch_plugins).await)
                 } else {
                     None
                 };
@@ -525,7 +524,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                                 }
                                 let Some(launch) = &launch_server_fn else { break };
                                 // The stop dropped the worker; the server records its port on the new one.
-                                watch::headless::register_worker(&run.folder_path, &run.host_ports, watch_plugins);
+                                watch::headless::register_worker(&run.folder_path, &session, &run.host_ports, watch_plugins);
                                 let moss_dir = crate::moss_paths::MossPaths::new(folder).root().to_string_lossy().into_owned();
                                 match launch(moss_dir, None).await {
                                     // The port can differ from the first one, and a host reads this line to find the page.
@@ -536,7 +535,7 @@ pub fn run_headless_build(mut run: HeadlessBuildRun) -> ! {
                                     }
                                 }
                                 cli_eprintln!("Watching for file changes (Ctrl+C to stop)");
-                                watch_shutdown = Some((run.start_watch)(run.folder_path.clone(), watch_plugins).await);
+                                watch_shutdown = Some((run.start_watch)(session.clone(), watch_plugins).await);
                             }
                         }
                     }

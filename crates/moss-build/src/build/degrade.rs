@@ -85,6 +85,15 @@ pub(crate) fn repair_staged_html(
     if let Err(e) = object_store.save_verified() {
         log::debug!("[CAS] verified-blob index not saved: {e}");
     }
+    // A scan that could not read a file may have missed a picture a draft
+    // shows, which would then publish: a site with drafts does not ship blind.
+    if !sealed.site_hashes_view().preview_pages().is_empty() {
+        for path in scan.unreadable.iter().take(3) {
+            sealed.mark_unverified(path.display().to_string(), "unreadable, so the pictures only drafts show are unknown".into());
+        }
+    }
+    let preview_media = scan.preview_only.iter().filter(|key| sealed.all_files().contains_key(*key)).cloned().collect();
+    sealed.set_preview_media(preview_media);
     let verdict = crate::build::ship::ShipVerdict::after_presence_pass(sealed, entries, lost.len());
     unshippable.extend(lost);
     unshippable.extend(crate::build::ship::unregistered_referenced_variants(
@@ -118,7 +127,8 @@ pub(crate) fn shipped_references(
 ) -> crate::build::media::orphan_prune::ReferenceScan {
     use crate::build::media::orphan_prune::{is_scanned, Rescan};
     use crate::build::ship::{resolve_ship_source, ShipRead};
-    let mut rescan = Rescan::shipped(stage_dir, memo_dir);
+    let previews = sealed.site_hashes_view().preview_pages().into_iter().map(str::to_owned).collect();
+    let mut rescan = Rescan::shipped(stage_dir, memo_dir, previews);
     for (key, entry) in sealed.all_files() {
         let stage_path = stage_dir.join(key);
         let scanned = is_scanned(&stage_path);

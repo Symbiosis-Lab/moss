@@ -3137,6 +3137,54 @@ async fn serve_ghost(server: &mut mockito::ServerGuard, path: &str, body: &str) 
         .with_body(ghost_page(body)).create_async().await
 }
 
+/// A page is in the folder, its pictures at their live addresses, before they
+/// download; a home page with a hundred pictures otherwise shows nothing for
+/// many minutes. The write after the downloads is the import's own, so the
+/// page keeps its path and is not reported as edited.
+#[tokio::test]
+async fn a_page_is_in_the_folder_before_its_pictures_download() {
+    let mut server = test_server().await;
+    let base = server.url();
+    let _home = serve_ghost(&mut server, "/", "<p>Home body, long enough to be extracted as content.</p>\
+         <img src=\"/content/images/one.png\" alt=\"One\"><a href=\"/a/\">A</a>").await;
+    let _a = serve_ghost(&mut server, "/a/", "<p>Page a body, long enough to be extracted as content.</p>").await;
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("index.md");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (look, record) = (home.clone(), seen.clone());
+    let _picture = server.mock("GET", "/content/images/one.png").with_status(200)
+        .with_header("content-type", "image/png")
+        .with_body_from_request(move |_| {
+            *record.lock().unwrap() = Some(std::fs::read_to_string(&look).ok());
+            b"\x89PNG\r\n\x1a\npicture".to_vec()
+        })
+        .create_async().await;
+
+    let pages = |folder: &Path| -> Vec<String> {
+        std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md")).collect()
+    };
+    let midway = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let (folder, during) = (tmp.path().to_path_buf(), midway.clone());
+    let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
+    config.recursive = true;
+    scrape_to_folder(config, move |progress| {
+        if progress.current_url.as_deref().is_some_and(|url| url.ends_with("/a/")) {
+            *during.lock().unwrap() = Some(pages(&folder));
+        }
+    }).await.expect("the crawl itself succeeds");
+
+    let midway = midway.lock().unwrap().clone().expect("page a was reached");
+    assert_eq!(midway, ["index.md"], "the second write keeps the first's path: {midway:?}");
+    let early = seen.lock().unwrap().clone().expect("the picture was fetched");
+    let early = early.expect("the home page is in the folder while its picture downloads");
+    assert!(early.contains("/content/images/one.png"), "the early page shows the live picture: {early}");
+    let last = std::fs::read_to_string(&home).unwrap();
+    assert!(last.contains("assets/") && !last.contains("/content/images/one.png"), "the picture is local at the end: {last}");
+    let report = std::fs::read_to_string(tmp.path().join(".moss/data/import/report.md")).unwrap();
+    assert!(!report.contains("## Edited during the import"), "the import's own rewrite is not an edit: {report}");
+}
+
 /// A page the person edits while the import runs is theirs: the end pass
 /// keeps the edit, and the tail the other pages share is not cut from it.
 #[tokio::test]

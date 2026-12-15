@@ -33,6 +33,7 @@ mod empty_folder_test;
 mod env_invariant_test;
 mod first_party_data_owner_test;
 mod folder_session_replace_wiring_invariant_test;
+mod require_project_path_ratchet_test;
 mod forwarder_wired_invariant_test;
 mod hardlink_invariant_test;
 mod hashes_json_migration;

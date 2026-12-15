@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use crate::build::{run_pipeline, BuildTrigger, HostPorts, PipelineConfig, PluginMode};
 use crate::ops::serve::events::CarrierReporter;
+use crate::system::folder_session::FolderSession;
 use crate::ops::watch::{worker, EventRelay, RebuildAttempt, RebuildDispatch, WatchConfig};
 
 pub(crate) fn absolute_watch_root(folder_path: &str) -> String {
@@ -51,16 +52,32 @@ mod tests {
     }
 }
 
-/// Resolve the [`HostPorts`] a build of `folder` runs with. A factory rather
+/// Resolve the [`HostPorts`] a build of the session's folder runs with. A factory rather
 /// than a value because every watch rebuild constructs a fresh set (ports are
 /// not `Clone`), exactly as the app's `host_ports(app, folder)` is called per
 /// rebuild.
-pub type HostPortsFactory = Arc<dyn Fn(&str) -> HostPorts + Send + Sync>;
+pub type HostPortsFactory = Arc<dyn Fn(&Arc<FolderSession>) -> HostPorts + Send + Sync>;
+
+/// A [`HostPortsFactory`] with the session it makes ports for.
+#[derive(Clone)]
+struct SessionPorts {
+    factory: HostPortsFactory,
+    session: Arc<FolderSession>,
+}
+
+impl SessionPorts {
+    fn build(&self) -> HostPorts {
+        (self.factory)(&self.session)
+    }
+}
 
 /// Everything [`start`] needs from its host.
 pub struct HeadlessWatchConfig {
     /// The watched project root.
     pub folder_path: String,
+    /// The folder's open session: the watch's cancel scope and the session
+    /// every rebuild's host ports are made for.
+    pub session: Arc<FolderSession>,
     /// See [`HostPortsFactory`].
     pub host_ports: HostPortsFactory,
     /// Plugin participation for watch rebuilds, decided by
@@ -89,11 +106,7 @@ pub async fn start(config: HeadlessWatchConfig) -> tokio::sync::oneshot::Sender<
     // await too.
     let (shutdown_tx, outer_rx) = tokio::sync::oneshot::channel::<()>();
     let (inner_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    let session = crate::system::folder_session::registry()
-        .get(&folder_path)
-        // Nothing registered a session: a standalone one, cancelled only by
-        // the relay below.
-        .unwrap_or_else(|| crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder_path)));
+    let session = config.session.clone();
     {
         let session = session.clone();
         tokio::spawn(async move {
@@ -106,7 +119,7 @@ pub async fn start(config: HeadlessWatchConfig) -> tokio::sync::oneshot::Sender<
     let emit: EventRelay = Arc::new(|event| crate::ops::serve::events::publish(&event));
     let dispatch: RebuildDispatch = {
         let folder = folder_path.clone();
-        let host_ports = config.host_ports.clone();
+        let host_ports = SessionPorts { factory: config.host_ports.clone(), session: session.clone() };
         let plugins = config.plugins.clone();
         Arc::new(move |req| {
             let folder = folder.clone();
@@ -117,7 +130,7 @@ pub async fn start(config: HeadlessWatchConfig) -> tokio::sync::oneshot::Sender<
             })
         })
     };
-    let attempt = rebuild_attempt(&folder_path, &config.host_ports, config.plugins);
+    let attempt = rebuild_attempt(&folder_path, &SessionPorts { factory: config.host_ports.clone(), session: session.clone() }, config.plugins);
 
     // Headless has no visibility signal (no window, no webview) — the
     // cadence-aware timers this receiver drives must never throttle, so it
@@ -133,6 +146,7 @@ pub async fn start(config: HeadlessWatchConfig) -> tokio::sync::oneshot::Sender<
         tokio::sync::watch::channel(crate::ops::watch::cadence::Cadence::Live);
     super::start(WatchConfig {
         folder_path: folder_path.clone(),
+        session: session.clone(),
         spawner: Arc::new(crate::build::ports::spawner::TokioSpawner),
         shutdown_rx,
         emit: emit.clone(),
@@ -159,7 +173,7 @@ pub async fn start(config: HeadlessWatchConfig) -> tokio::sync::oneshot::Sender<
 }
 
 /// The folder's worker's admission attempt, see [`attempt_admitted_rebuild`].
-fn rebuild_attempt(folder_path: &str, host_ports: &HostPortsFactory, plugins: PluginMode) -> RebuildAttempt {
+fn rebuild_attempt(folder_path: &str, host_ports: &SessionPorts, plugins: PluginMode) -> RebuildAttempt {
     let (folder, host_ports) = (folder_path.to_string(), host_ports.clone());
     Arc::new(move |req, handle| {
         let (folder, host_ports) = (folder.clone(), host_ports.clone());
@@ -176,10 +190,16 @@ fn rebuild_attempt(folder_path: &str, host_ports: &HostPortsFactory, plugins: Pl
 /// and its result re-rendered by the worker, not awaited. A video's encode
 /// still holds the seal, since a headless build has no spawner to detach it
 /// on. On a tokio runtime.
-pub fn register_worker(folder_path: &str, host_ports: &HostPortsFactory, plugins: PluginMode) {
+pub fn register_worker(
+    folder_path: &str,
+    session: &Arc<FolderSession>,
+    host_ports: &HostPortsFactory,
+    plugins: PluginMode,
+) {
+    let host_ports = SessionPorts { factory: host_ports.clone(), session: session.clone() };
     let folder_path = absolute_watch_root(folder_path);
     let spawner: Arc<dyn crate::build::ports::spawner::Spawner> = Arc::new(crate::build::ports::spawner::TokioSpawner);
-    super::register_worker(&folder_path, &spawner, rebuild_attempt(&folder_path, host_ports, plugins));
+    super::register_worker(&folder_path, &spawner, rebuild_attempt(&folder_path, &host_ports, plugins));
 }
 
 /// Enqueue a rebuild with the folder's worker — the headless
@@ -188,7 +208,7 @@ pub fn register_worker(folder_path: &str, host_ports: &HostPortsFactory, plugins
 /// cannot publish.
 async fn request_rebuild(
     folder_path: &str,
-    host_ports: &HostPortsFactory,
+    host_ports: &SessionPorts,
     plugins: PluginMode,
     req: worker::RebuildRequest,
 ) {
@@ -208,7 +228,7 @@ async fn request_rebuild(
 /// content-hash gate inline (as the pre-worker pump did), then build.
 async fn inline_with_pump_gate(
     folder_path: &str,
-    host_ports: &HostPortsFactory,
+    host_ports: &SessionPorts,
     plugins: PluginMode,
     req: worker::RebuildRequest,
 ) {
@@ -226,7 +246,7 @@ async fn inline_with_pump_gate(
 /// quiet), so the restores here are plain `restore`, never `restore_visibly`.
 async fn attempt_admitted_rebuild(
     folder_path: &str,
-    host_ports: &HostPortsFactory,
+    host_ports: &SessionPorts,
     plugins: PluginMode,
     req: worker::RebuildRequest,
     handle: &Arc<worker::WorkerHandle>,
@@ -239,11 +259,9 @@ async fn attempt_admitted_rebuild(
     // STAGE-LOCK TRY-ADMISSION (phase 1b): probe — acquire-and-release — and
     // re-park when held, so a wedged holder cannot stack blocked admissions.
     // The probe is advisory; see the app arm's comment for the full rationale.
-    if let Some(session) = crate::system::folder_session::registry().get(folder_path) {
-        if session.try_lock_stage_write().is_none() {
-            handle.restore(req);
-            return worker::AttemptOutcome::LockBusy;
-        }
+    if host_ports.session.try_lock_stage_write().is_none() {
+        handle.restore(req);
+        return worker::AttemptOutcome::LockBusy;
     }
 
     // ADMISSION-TIME CONTENT-HASH GATE (phase 1b): the stat+SHA-256 pass runs
@@ -289,7 +307,7 @@ async fn attempt_admitted_rebuild(
 /// shares the session's serve state.
 async fn do_rebuild(
     folder_path: &str,
-    host_ports: &HostPortsFactory,
+    host_ports: &SessionPorts,
     plugins: PluginMode,
     rename_pairs: &[(String, String)],
     trigger: BuildTrigger,
@@ -308,7 +326,7 @@ async fn do_rebuild(
         start_server: false,  // server already running
         server_port,
         live_port: None,
-        host: (host_ports)(folder_path),
+        host: host_ports.build(),
         trigger, reason,
         // Watch rebuilds run inside the long-lived serve process.
         exits_after_build: false,

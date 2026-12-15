@@ -254,7 +254,7 @@ fn build_staged(root: &std::path::Path) -> std::path::PathBuf {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&root.to_string_lossy()),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(root.to_path_buf())),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: None,

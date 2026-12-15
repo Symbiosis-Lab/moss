@@ -22,7 +22,7 @@ fn build(root: &Path, trigger: BuildTrigger) -> Result<(), String> {
         plugins: crate::build::PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: crate::cli::host::cli_host_ports(&folder),
+        host: crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger,
         reason: None,
         exits_after_build: true,

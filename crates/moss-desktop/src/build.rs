@@ -108,7 +108,7 @@ pub async fn build_with_options(
         plugins,
         watch: false,
         start_server: auto_serve,
-        host: crate::events::host_ports(app, folder_path),
+        host: crate::events::host_ports(app, &crate::infra::folder_state::session_or_standalone(std::path::Path::new(folder_path))),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build,
         // No `live_port`: the desktop shell enters via `build_folder` instead.
@@ -144,7 +144,7 @@ pub fn build_sync_with_trigger(
         plugins: PluginMode::Skip,
         watch: false,
         start_server: auto_serve,
-        host: crate::events::host_ports(None, folder_path),
+        host: crate::events::host_ports(None, &crate::infra::folder_state::session_or_standalone(std::path::Path::new(folder_path))),
         trigger, reason: None,
         // build_sync drives the snapshot-test harness and one-shot tests.
         // The runtime is dropped immediately after, so any background sync

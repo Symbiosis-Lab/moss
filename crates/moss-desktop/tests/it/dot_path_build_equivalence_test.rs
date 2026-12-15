@@ -99,7 +99,7 @@ fn build_once(root: &VaultRoot) {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: moss::events::host_ports(None, root.as_str()),
+        host: moss::events::host_ports(None, &moss::system::folder_session::FolderSession::new(root.as_str().into())),
         trigger: moss::build::BuildTrigger::Full, reason: None,
         exits_after_build: false,
         site_url_override: None,

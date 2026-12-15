@@ -9,6 +9,9 @@ All notable changes to moss will be documented here.
 - Each listed page is also published as plain markdown, `index.md` beside its `index.html` and named in the page's head, so a markdown browser can show your text. On by default when the site allows search engines and AI answers; `markdown = false` under `[site]` turns it off. Drafts, unlisted pages and pages out of search have no copy, and a members-only page's copy holds its public part alone.
 - A name-list field can list its allowed values with `of` under `[fields.<name>]`, as a choice does. The editor offers them in a menu by their labels, the kind's root page lists them in that order, each value's page is named by its label, and a misspelt value warns, naming the file and the allowed values.
 - A page for a list that is waiting for its sign-in link reloads by itself when the link is opened in another tab of the same browser, and shows the whole page.
+- A picture can mark the area every frame keeps in view: `![[eagles.jpg|focus:30%,10%,40%,50%]]` gives its left edge, top edge, width and height. A hero, a listing card and a grid cell each place it for their own shape, on a desktop and on a phone. `|whole` says the same as `|contain`.
+- `moss guide <topic> --list` prints that topic's headings with their word counts, for a short topic as for a long one, instead of failing.
+- When the server is holding new accounts for the day, the screen waiting for your sign-in link says that new accounts are limited today, and so does `moss` on the command line.
 
 ### Changed
 
@@ -18,6 +21,7 @@ All notable changes to moss will be documented here.
 - A page directly in a term kind's folder is the page for the name in its title, with no `<field>_page:` line: with `[terms.people]`, `people/ada.md` titled Ada Example lists every page that credits Ada Example, and every mention links to it. A page in the folder that nobody credits stays a plain page. A claim on a page elsewhere still wins, and the build names both pages.
 - On a site that already has such a page, the name's generated page (`/people/ada-example/`) now forwards to it.
 - Post again, from the channel button or a receipt row, turns the page's channel back on as it readies the copy. Keep, on a copy waiting to be deleted, keeps the copy and leaves the channel off. A Remove copy whose page could not be saved no longer queues the deletion.
+- The link-preview card moss draws for a page with no picture takes the site's own background, text and muted colours (`--moss-color-bg`, `--moss-color-text`, `--moss-color-muted` in the theme's `:root`) when the theme sets no `--moss-share-card-*` colour, so a themed site's previews no longer come out on moss's paper.
 
 ### Removed
 
@@ -36,6 +40,14 @@ All notable changes to moss will be documented here.
 - Support log streaming keeps its buffered warnings while the folder's config is unreadable for a moment, instead of switching off and dropping them.
 - The publish receipt keeps the network’s answer and warns if moss couldn’t save it locally. Check that network before sending the same copy again.
 - Sending an article into a network's editor no longer reports a draft as filled when the editor kept only part of it; the send stops and says the draft differs. An article whose opening paragraph comes back later in it is no longer refused as pasted twice.
+- The subscribe form says "Try again later." when the site takes no sign-ups for now. It said "Something went wrong. Try again?", and trying again at once got the same answer.
+- On a Mac, a publish pressed while moss is still making pictures it began with its window hidden no longer waits for them at the lowest priority the system has. On a busy Mac that could take many minutes. Pictures are now made at the same pace whether the window is hidden or shown, on a quarter of the cores until you publish.
+- A site published to GitHub Pages or IPFS at a name inside a domain, such as `blog.example.com`, lists the records for that name. The app listed GitHub's records for the whole domain, and adding those would have pointed `example.com` itself at GitHub; it also never counted the name as connected.
+- Publishing to another host tells that host about a domain you own. moss asked its own server to write the domain's records first; the server knows only domains bought through moss, so the domain step failed there and the host's plugin was never called. The domain counts as connected once its DNS has been read.
+- The Domain box takes a name inside a domain, such as `blog.example.com`, for a site another host publishes, and offers to connect it. On moss hosting it says to type a whole domain, instead of a failed search.
+- A picture only drafts show is no longer published: it stays in the preview and is left off the site with every resized copy of it. Marking a published page `draft: true` takes the pictures only it showed off the site at the next publish.
+- An imported page whose headings carried the source site's empty permalink mark (a `#` link named "Permalink to this section") no longer gets those words in every heading.
+- With `block_width` set, the date row keeps the reading column and its Aa button sits beside the date, instead of both being centred across the wide band; an open callout keeps the column too, as a folded one already did. The date row now also carries the class `moss-date-line`, and every callout `moss-callout`; `date-line` and `callout` stay.
 
 ## [0.15.34] - 2026-12-13
 
@@ -118,10 +130,11 @@ All notable changes to moss will be documented here.
 - `floating_nav = true` brings the header back as one row on any scroll up, in place of the separate floating bar: the same element, so the page never moves and search, the menu, the path and the contents button keep working across the change. It now works on every page with a header, a site with a plain menu included, and pages whose sections are worth listing get the contents ruler or the contents button. `header_scroll = "hide"` is read as `floating_nav = true`, and `moss migrate` rewrites it; such a site now also gets the contents ruler, the contents button and the menus in its path, and without JavaScript its header scrolls away with the page instead of staying. For theme authors: the row's frame is in a cascade layer after `themes`, so a theme's normal header rules give way in the row and `!important` keeps them.
 - For theme authors: the floating nav island is gone, and with it `.moss-nav-island`, `-bar`, `-trail`, `-current`, `-more` and `-actions`, its `data-shown`, `data-header`, `data-ruler` and `levels` menu values, and the `--moss-nav-island-*` properties (`--moss-nav-island-controls` and `-controls-guess` are now `--moss-nav-controls` and `--moss-nav-controls-guess`). Style `header` and `.main-nav`, which become the returning row; `header[data-row]` marks it. The contents button, its panel and the reading line keep their `moss-nav-island-` names. The build warns about a theme rule that names a removed one.
 - `moss import` of a website takes a post's body from the author's own markdown when the site's RSS feed carries it in `source:markdown` (as micro.blog and scripting.com feeds do), instead of converting the page's HTML. Pictures, links and embedded videos in it are handled as in an imported page, and a script or an event handler in its HTML is dropped. A feed usually lists only recent posts; every other page still comes from its HTML.
+- Settings shows your host's public page in a Provider row under Host: seta's own, or the page a hosting plugin names.
 
 ### Changed
 
-- In the app, an ended trial says that moss hosting is free during the beta, in Settings and after a refused publish, and no longer links to a pricing page.
+- When your seta trial ends, Settings says "Your seta trial has ended." and a refused publish offers Open seta, which opens seta's page.
 - A page with `comments: true` on a site with no `[services.comments]` section is now a counted build problem naming the page and the missing section, where the build said nothing and the page showed no comments.
 - `moss doctor --surface` reports a valued `[data-section="work"]` selector as keyed to an address, since it stops matching when the folder is renamed; a bare `[data-section]` stays clean.
 - Pressing the number beside a cited footnote returns to its first reference in the text, both in the endnote list at the foot of the page and in the lifted sheet on narrow screens (where the sheet stays open). The `↩` return link stays beside every cited note; uncited notes keep a non-link number, and a note starting with a block other than a paragraph (such as a list or code block) now also gets its number.
@@ -307,7 +320,7 @@ All notable changes to moss will be documented here.
 - `moss doctor --surface` no longer lists a theme's open-menu rule as matching nothing: a class moss's own site script adds (`.nav-links.mobile-open`) and an ARIA state a script flips (`[aria-expanded="true"]`, also `aria-pressed`, `aria-checked`, `aria-selected`) are read as states, like `:hover`. The rest of the selector must still match a built page.
 - In the app's preview, a listing's cards show a declared field a folder gives its pages through `cascade:`, as the published cards do; before, only a field a page wrote itself showed.
 - Pressing a link to a section of the same page (`#hours`) in the phone menu closes the menu. It used to stay open over the section.
-- In a site with a nav bar, the nav entry of the folder a page is in is marked on every page inside it (`class="active"`, `aria-current="true"`), also when the header shows the site's name. A theme that styles `.nav-links .active` sees it on more pages.
+- In a site with a nav bar, the nav entry of the folder a page is in is marked on every page inside it (`class="active"`, `aria-current="true"`), also when the header shows the site's name. A home listed in the nav is never marked this way, since every page is inside it. A theme that styles `.nav-links .active` sees it on more pages.
 - The search, language and theme buttons stay on one line with the nav links when one of the links is the current page; they stood about two pixels low. A theme that replaces the current link's underline also sets `margin-block-end: 0`.
 - A nav link that a theme gives `position: static` no longer catches the presses meant for its neighbours on a touch screen.
 - The footer's subscribe form answers to `#subscribe`, so a button or a nav entry can link to it.

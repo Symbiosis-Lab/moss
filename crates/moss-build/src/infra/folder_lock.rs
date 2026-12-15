@@ -272,7 +272,7 @@ pub fn spawn_litter_sweep() {
     }
     let spawned = std::thread::Builder::new().name("moss-lock-sweep".into()).spawn(move || {
         #[cfg(target_os = "macos")]
-        crate::infra::qos::set_background(true);
+        crate::infra::qos::set_background();
         let removed = sweep_litter(&dir, SWEEP_BATCH, SWEEP_PAUSE);
         if removed > 0 {
             log::info!("removed {removed} stale lock files from {}", dir.display());

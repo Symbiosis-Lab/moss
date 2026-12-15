@@ -86,6 +86,10 @@ fn answer(args: &[&str], topics: &[(&str, &str)]) -> Answer {
         [name, "--full"] | ["--full", name] if value(name) => topic(name)
             .map(|(_, text)| (format!("{text}\n"), None))
             .ok_or_else(|| format!("unknown guide topic: {name}")),
+        // Agents reach for `<topic> --list` to see a topic's headings, whatever its length.
+        [name, "--list" | "-l"] if value(name) => topic(name)
+            .map(|(_, text)| (heading_list(guide_sections(text).1.iter().map(|s| ("", s))), None))
+            .ok_or_else(|| format!("unknown guide topic: {name}")),
         [query] if value(query) => match topic(query) {
             Some((name, text)) => Ok(topic_output(name, text)),
             None => heading_output(topics, None, query).map(|text| (text, None)),

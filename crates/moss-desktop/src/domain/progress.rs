@@ -8,13 +8,11 @@ use crate::advisory::{Action, AppOp};
 use crate::tasks::TaskState;
 
 /// The orchestrator's private progress dialect. Covers the lifecycle phases the
-/// Domain Job moves through (checking → configuring DNS → configuring platform →
-/// verifying), plus the email-verify 403 and the terminal outcomes. (These
-/// mirror the six phases the retired `domain-dns-progress` JSON once carried.)
+/// Domain Job moves through (checking → configuring platform → verifying), plus
+/// the email-verify 403 and the terminal success.
 #[derive(Debug, Clone)]
 pub enum DomainPhase {
     Checking { domain: String },
-    ConfiguringDns { domain: String },
     ConfiguringPlatform { domain: String },
     Verifying {
         domain: String,
@@ -26,8 +24,6 @@ pub enum DomainPhase {
     NeedsEmailVerification { domain: String },
     /// Terminal success: the custom domain is live.
     Live { domain: String, elapsed_secs: u64 },
-    /// Early dismissal without success (needs deployment / config failed).
-    Dismissed { domain: String },
 }
 
 /// Map a domain phase to a Job state, routed by nature. `Verifying`
@@ -41,10 +37,6 @@ pub fn to_job_state(phase: &DomainPhase) -> TaskState {
                 "dns_checking",
                 &[("domain", domain)],
             )),
-        },
-        DomainPhase::ConfiguringDns { .. } => TaskState::Running {
-            fraction: None,
-            message: Some(crate::infra::app_advisory::t("dns_configuring")),
         },
         DomainPhase::ConfiguringPlatform { .. } => TaskState::Running {
             fraction: None,
@@ -91,7 +83,6 @@ pub fn to_job_state(phase: &DomainPhase) -> TaskState {
                 vec![],
             )
         }
-        DomainPhase::Dismissed { .. } => TaskState::Cancelled,
     }
 }
 
@@ -105,22 +96,6 @@ mod tests {
             domain: "mira-vale.example".into(),
         });
         assert!(matches!(job, TaskState::Running { .. }));
-    }
-
-    #[test]
-    fn configuring_dns_phase_maps_to_running_with_message() {
-        // The orchestrator drives this state in place of the
-        // retired `domain-dns-progress` "configuring_dns" emit. The Job must
-        // carry the same "Configuring DNS records…" message the legacy stream did.
-        let job = to_job_state(&DomainPhase::ConfiguringDns {
-            domain: "mira-vale.example".into(),
-        });
-        match job {
-            TaskState::Running { message, .. } => {
-                assert_eq!(message.as_deref(), Some("Configuring DNS records…"));
-            }
-            other => panic!("got {other:?}"),
-        }
     }
 
     #[test]
@@ -198,13 +173,5 @@ mod tests {
             elapsed_secs: 240,
         });
         assert!(matches!(job, TaskState::Succeeded { .. }));
-    }
-
-    #[test]
-    fn dismissed_phase_is_cancelled() {
-        let job = to_job_state(&DomainPhase::Dismissed {
-            domain: "mira-vale.example".into(),
-        });
-        assert!(matches!(job, TaskState::Cancelled));
     }
 }

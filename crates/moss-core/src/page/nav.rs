@@ -258,27 +258,27 @@ pub fn nav_items<'a, P: SitePage>(pages: &[&'a P], current_url: Option<&str>, la
 /// Whether the current page is inside the folder entry `page`, at any depth,
 /// but not the entry itself, which is `aria-current="page"` instead.
 fn is_current_section<P: SitePage + ?Sized>(page: &P, current_url: Option<&str>) -> bool {
-    let Some(current) = current_url.filter(|c| page.is_folder_index() && *c != page.url_path()) else {
-        return false;
-    };
-    page.url_path().strip_suffix("index.html").is_some_and(|folder| current.starts_with(folder))
+    current_url.is_some_and(|c| c != page.url_path() && section_dir(page).is_some_and(|dir| c.starts_with(dir)))
+}
+
+/// The directory a folder entry stands for. A home holds every page of its
+/// edition, so it is never a section.
+fn section_dir<P: SitePage + ?Sized>(p: &P) -> Option<&str> {
+    if !p.is_folder_index() || crate::home::is_language_root(p.url_path()) {
+        return None;
+    }
+    p.url_path().strip_suffix("index.html")
 }
 
 /// For each header page, the index of the header folder it is listed under:
 /// the outermost one (same edition, not a language root) whose directory holds
 /// it, so a third level joins the same list.
 fn parent_indices<P: SitePage>(pages: &[&P]) -> Vec<Option<usize>> {
-    fn folder_dir<P: SitePage + ?Sized>(p: &P) -> Option<&str> {
-        if !p.is_folder_index() || crate::home::is_language_root(p.url_path()) {
-            return None;
-        }
-        p.url_path().strip_suffix("index.html").filter(|dir| !dir.is_empty())
-    }
     pages.iter()
         .map(|page| {
             (0..pages.len())
                 .filter(|&j| pages[j].edition() == page.edition() && pages[j].url_path() != page.url_path())
-                .filter_map(|j| folder_dir(pages[j]).map(|dir| (j, dir)))
+                .filter_map(|j| section_dir(pages[j]).map(|dir| (j, dir)))
                 .filter(|(_, dir)| page.url_path().starts_with(dir))
                 .min_by_key(|(_, dir)| dir.len())
                 .map(|(j, _)| j)

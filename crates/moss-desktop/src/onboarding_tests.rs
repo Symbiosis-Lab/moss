@@ -151,3 +151,30 @@ fn start_writing_refuses_when_a_moss_site_is_nested_below() {
     );
     std::fs::remove_dir_all(&base).ok();
 }
+
+/// A starter is someone's published site: the folder it goes into takes its
+/// pages and settings, never its site.
+#[test]
+fn a_starter_brings_no_site_of_its_own() {
+    use std::io::Write;
+    let folder = fresh_folder("starter-site");
+    let zip = folder.with_extension("zip");
+    let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    for (name, data) in [
+        ("site/index.md", "# Home\n"),
+        ("site/.moss/config.toml", "[site]\ntitle = \"Tide\"\n\n[deploy.moss]\nsite = \"tide-weekly\"\n"),
+        ("site/.moss/state.toml", "[deployment]\nsite_id = \"tide-weekly\"\n"),
+    ] {
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(data.as_bytes()).unwrap();
+    }
+    w.finish().unwrap();
+
+    place_site(&zip, &folder, 100, 1 << 20).unwrap();
+    let config = std::fs::read_to_string(folder.join(".moss/config.toml")).unwrap();
+    assert!(config.contains("Tide") && !config.contains("tide-weekly"), "{config}");
+    let state = std::fs::read_to_string(folder.join(".moss/state.toml")).unwrap();
+    assert!(!state.contains("tide-weekly"), "{state}");
+    let view = moss_build::build::site_config::get_domain_config(&folder.to_string_lossy()).unwrap();
+    assert_eq!(view.site_id, None);
+}

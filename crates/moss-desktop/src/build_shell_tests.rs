@@ -14,7 +14,7 @@
 //! `complete` carries it (the helper is `build::ports::port_of_this_build`).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
@@ -154,55 +154,39 @@ fn admission_epoch_is_minted_before_run_starts() {
 
 // ── should_arm_watcher ──────────────────────────────────────────────────
 //
-// `FolderSessionRegistry` is plain data (a `Mutex<HashMap<..>>` behind a few
-// `pub` methods), so these drive `should_arm_watcher` against a real one.
+// Each test opens sessions in its own `FolderSessionRegistry`, so they run in
+// parallel without touching the process registry.
 
-/// The ordinary case: this folder's session is exactly what's registered.
+/// The ordinary case: the folder's session is the open one.
 /// Ablate by deleting the `should_arm_watcher` call from `build_folder`'s
 /// guard (or hardcoding it to `false`) — this test itself stays green (it
 /// calls the function directly), but the companion call-site test below
 /// goes red, since it requires the arm to route through `should_arm_watcher(`.
-#[test]
-fn should_arm_watcher_true_for_the_live_current_folder() {
+#[tokio::test]
+async fn should_arm_watcher_true_for_the_live_current_folder() {
     let reg = FolderSessionRegistry::new();
-    reg.insert(
-        "/tmp/should-arm-live".to_string(),
-        FolderSession::new(PathBuf::from("/tmp/should-arm-live")),
-    );
-    assert!(should_arm_watcher(&reg, "/tmp/should-arm-live"));
+    let session = reg.open(Path::new("/tmp/should-arm-live")).await;
+    assert!(should_arm_watcher(&session));
 }
 
-/// A folder switch drains the prior folder's registry entry
-/// (`register_session_in_registry`'s `reg.drain()`, reproduced here without
-/// its `AppHandle`-bound wrapper) before the new folder's session is
-/// inserted — so a build that finishes for the OLD folder after the user
-/// switched away must not arm a watcher for it.
-#[test]
-fn should_arm_watcher_false_for_a_folder_switched_away_from() {
+/// A build that finishes for the OLD folder after the user switched away must
+/// not arm a watcher for it.
+#[tokio::test]
+async fn should_arm_watcher_false_for_a_folder_switched_away_from() {
     let reg = FolderSessionRegistry::new();
-    reg.insert(
-        "/tmp/should-arm-a".to_string(),
-        FolderSession::new(PathBuf::from("/tmp/should-arm-a")),
-    );
-    let _ = reg.drain(); // what a folder switch does to the prior entry
-    reg.insert(
-        "/tmp/should-arm-b".to_string(),
-        FolderSession::new(PathBuf::from("/tmp/should-arm-b")),
-    );
-    assert!(!should_arm_watcher(&reg, "/tmp/should-arm-a"));
+    let a = reg.open(Path::new("/tmp/should-arm-a")).await;
+    let _b = reg.open(Path::new("/tmp/should-arm-b")).await;
+    assert!(!should_arm_watcher(&a));
 }
 
-/// The narrower "belt-and-suspenders" race the registry's own doc names: a
-/// session whose token was cancelled but is still (somehow) the registered
-/// entry. `.get().is_some()` alone would wrongly arm here — the cancel check
-/// is load-bearing on top of presence.
-#[test]
-fn should_arm_watcher_false_for_a_cancelled_session() {
+/// A session whose token was cancelled but is still the open one: being
+/// current alone would wrongly arm here, so the cancel check is load-bearing.
+#[tokio::test]
+async fn should_arm_watcher_false_for_a_cancelled_session() {
     let reg = FolderSessionRegistry::new();
-    let session = FolderSession::new(PathBuf::from("/tmp/should-arm-cancelled"));
+    let session = reg.open(Path::new("/tmp/should-arm-cancelled")).await;
     session.cancel.cancel();
-    reg.insert("/tmp/should-arm-cancelled".to_string(), session);
-    assert!(!should_arm_watcher(&reg, "/tmp/should-arm-cancelled"));
+    assert!(!should_arm_watcher(&session));
 }
 
 /// The open build's picture batch draws encode cores from the session's gate,

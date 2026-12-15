@@ -612,7 +612,7 @@ fn test_blocking_mode_no_app_graceful() {
         plugins: PluginMode::Blocking,
         watch: false,
         start_server: false,
-        host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+        host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
         trigger: crate::build::BuildTrigger::Full, reason: None,
         exits_after_build: false, // hermetic test, no link-meta network
         site_url_override: None,
@@ -642,7 +642,7 @@ fn test_nonblocking_mode_no_app_graceful() {
         plugins: PluginMode::NonBlocking,
         watch: false,
         start_server: false,
-        host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+        host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
         trigger: crate::build::BuildTrigger::Full, reason: None,
         exits_after_build: false, // hermetic test, no link-meta network
         site_url_override: None,
@@ -692,7 +692,7 @@ fn test_all_plugin_modes_produce_identical_output_without_app() {
             plugins: mode,
             watch: false,
             start_server: false,
-            host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+            host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
             trigger: crate::build::BuildTrigger::Full, reason: None,
             // Awaits the background media phase, so the OG card is written
             // before the snapshot (a long-lived runtime joins it at the seal,
@@ -831,7 +831,7 @@ fn test_progress_sink_does_not_affect_output() {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: crate::events::host_ports(None, &dir2.to_string_lossy()),
+        host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(dir2.to_path_buf())),
         trigger: crate::build::BuildTrigger::Full, reason: None,
         // exits_after_build: true so this build awaits the background
         // asset-copy phase synchronously before returning (the line ~1172
@@ -930,7 +930,7 @@ fn test_run_pipeline_does_not_block_async_runtime() {
             plugins: PluginMode::Skip,
             watch: false,
             start_server: false,
-            host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+            host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
             trigger: crate::build::BuildTrigger::Full, reason: None,
             exits_after_build: false, // hermetic test
             site_url_override: None,
@@ -1586,7 +1586,7 @@ fn every_completion_reports_the_port_that_came_up_during_the_build() {
         // The shape that carried the bug: this build starts no server, so
         // everything it can say about one it has to ask for.
         start_server: false,
-        host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+        host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
         trigger: BuildTrigger::Full, reason: None,
         exits_after_build: true,
         site_url_override: None,
@@ -1635,7 +1635,7 @@ fn image_placeholders_are_deferred_for_a_live_preview_only() {
         plugins: PluginMode::SlotsOnly,
         watch: false,
         start_server,
-        host: crate::events::host_ports(None, &test_dir.to_string_lossy()),
+        host: crate::events::host_ports(None, &crate::system::folder_session::FolderSession::new(test_dir.to_path_buf())),
         trigger: crate::build::BuildTrigger::Full, reason: None,
         exits_after_build: false,
         site_url_override: None,

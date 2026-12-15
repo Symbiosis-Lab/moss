@@ -772,6 +772,22 @@ describe("FirstPublishModal", () => {
     expect(loaderSlot()).toContain("fp-status");
   });
 
+  it("send link while new accounts are limited: the awaiting step says so, and not otherwise", async () => {
+    (commands.requestEmailVerification as Mock).mockResolvedValue({ status: "ok", data: { new_accounts_limited: true } });
+    await openSettled("/path/to/test-site");
+    await sendLink();
+    expect(phase()).toBe("awaiting");
+    expect(notice().textContent).toBe("New accounts are limited today.");
+  });
+
+  it("send link with new accounts open: the awaiting step has no limit line", async () => {
+    (commands.requestEmailVerification as Mock).mockResolvedValue({ status: "ok", data: { new_accounts_limited: false } });
+    await openSettled("/path/to/test-site");
+    await sendLink();
+    expect(phase()).toBe("awaiting");
+    expect(notice().textContent).not.toContain("limited");
+  });
+
   it("an invalid address never reaches the network", async () => {
     await openSettled("/path/to/test-site");
     emailInput().value = "not-an-email";

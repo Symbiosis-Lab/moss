@@ -145,7 +145,7 @@ fn build(folder: &Path) {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: crate::cli::host::cli_host_ports(&path),
+        host: crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(&path))),
         trigger: BuildTrigger::Full,
         reason: None,
         exits_after_build: true,

@@ -1,5 +1,5 @@
 // The site the section-bands render gate builds: the same body built with and
-// without `sections`, a `block_width: wide` page, and a sectioned page with a
+// without `sections`, a dated `block_width: wide` page, and a sectioned page with a
 // local iframe embed; and the plain and sectioned pages again with
 // `header = "none"`, the one setting under which the header controls stand on
 // the title line. Served by playwright/section-bands.config.ts.
@@ -65,6 +65,7 @@ sections: true
 ${body}`,
     "wide.md": `---
 title: Wide grids
+date: 2026-03-04
 block_width: wide
 ---
 

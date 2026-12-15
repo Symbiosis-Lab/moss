@@ -585,7 +585,6 @@ fn external_card_markup(
     let html = render_external_card(
         link.href,
         &title,
-        &moss_core::ast::link_card::extract_domain(link.href),
         favicon.as_deref(),
         &cover_html,
     );

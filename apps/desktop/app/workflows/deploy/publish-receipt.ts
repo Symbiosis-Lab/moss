@@ -730,6 +730,8 @@ export interface PublishScope {
   readonly onArticle: boolean;
   /** The post's source file, resolved at the navigation; null off a post. */
   readonly sourcePath: string | null;
+  /** Which opening of that page the scope was read from. */
+  readonly visit?: number;
   /** The post's chosen channels whose copy a publish would send; the rest stand up to date. */
   readonly copiesDue: readonly string[];
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */

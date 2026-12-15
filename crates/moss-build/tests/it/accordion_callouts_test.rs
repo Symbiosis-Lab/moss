@@ -11,7 +11,7 @@ const PAGE: &str = "---\ntitle: Questions\n---\n\n\
 ::: {accordion}\n\n> [!faq]- Three\n> d\n\n:::\n";
 
 fn names(html: &str) -> Vec<String> {
-    html.match_indices("<details class=\"callout\"")
+    html.match_indices("<details class=\"moss-callout callout\"")
         .map(|(i, _)| {
             let tag = &html[i..i + html[i..].find('>').unwrap()];
             tag.split(" name=\"").nth(1).map(|s| s.split('"').next().unwrap().to_string()).unwrap_or_default()

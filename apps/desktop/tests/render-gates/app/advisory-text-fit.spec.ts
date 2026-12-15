@@ -113,7 +113,6 @@ function noticeCases(locale: AppLocale): NoticeCase[] {
     { id: 'verify-terminal', reason: terminalReason('000:rc=7'), maxLines: 3 },
     // ── deploy-handler / pre-publish-gates PUSH_NOTICE producers ──
     { id: 'site-live-gate', reason: t('deploy_toast.publish_site_first'), maxLines: 4 },
-    { id: 'no-subscribers', reason: t('deploy_toast.no_subscribers_yet'), maxLines: 4 },
     { id: 'draft-not-emailed', reason: t('deploy_toast.draft_not_emailed'), maxLines: 4 },
     // ── Panel-internal advisories (progress-panel.ts advisories.set) ──
     {

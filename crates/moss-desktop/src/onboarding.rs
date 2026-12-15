@@ -143,6 +143,7 @@ fn place_site(zip: &std::path::Path, folder: &std::path::Path, max_entries: usiz
             let placed = moves
                 .promote(&site, folder, false)
                 .and_then(|n| if n == 0 { Err("the starter's site/ folder is empty".to_string()) } else { Ok(()) })
+                .and_then(|()| moss_build::vault::deployment_state::forget_site(&folder.to_string_lossy()))
                 .and_then(|()| home_file(folder).ok_or_else(|| "the starter has no home page".to_string()));
             if placed.is_err() {
                 moves.undo();

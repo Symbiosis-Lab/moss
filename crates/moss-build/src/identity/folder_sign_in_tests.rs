@@ -106,6 +106,29 @@ async fn a_clone_without_its_key_signs_in_to_its_site() {
     assert_eq!(seta.count_exact("POST /api/sites"), 0);
 }
 
+/// A published folder synced to another computer, without the publishing
+/// computer's state.toml or key, signs in to its own site and registers none.
+#[tokio::test]
+async fn a_synced_copy_without_its_publish_record_keeps_its_site() {
+    let seta = Seta::start(1, "verified").await;
+    let folder = Folder::new(&seta);
+    with_site(&folder);
+    let outcome = crate::vault::deployment_state::PublishOutcome {
+        url: "https://my-site.example".into(),
+        deployed_at: "2026-12-14T00:00:00Z".into(),
+        generation_id: Some("g1".into()),
+        ..Default::default()
+    };
+    crate::vault::deployment_state::record_publish(&folder.dir.path().to_string_lossy(), "moss:my-site", outcome).unwrap();
+    std::fs::remove_file(folder.dir.path().join(".moss/state.toml")).unwrap();
+    std::fs::remove_file(folder.dir.path().join(".moss/identity/secret-key")).unwrap();
+
+    assert_eq!(folder_sign_in(folder.dir.path()).await.unwrap().site, FolderSite::NotOurs("my-site".into()));
+    seta.reply_to_generation(LIVE.0, LIVE.1);
+    assert_eq!(run_in(&folder, Some("me@example.com"), None).await.as_deref(), Ok("my-site"));
+    assert_eq!(seta.count_exact("POST /api/sites"), 0);
+}
+
 /// The service has no such site: the same name is registered again.
 #[tokio::test]
 async fn a_site_the_service_lost_is_registered_again() {

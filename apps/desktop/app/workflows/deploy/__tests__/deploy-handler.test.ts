@@ -611,8 +611,8 @@ describe("DeployHandler", () => {
       });
     };
     const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
-    const rail = (checkCopies: () => Promise<boolean>) =>
-      vi.stubGlobal("mossPublicationManager", { checkCopies, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+    const rail = (checkCopies: () => Promise<boolean>, askSignIn = vi.fn()) =>
+      vi.stubGlobal("mossPublicationManager", { checkCopies, askSignIn, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
 
     afterEach(() => vi.unstubAllGlobals());
 
@@ -651,6 +651,24 @@ describe("DeployHandler", () => {
       mockButton.click();
       await vi.waitFor(() => expect(mockButton.classList.contains("success")).toBe(true));
       expect((commands as any).sendCopies).not.toHaveBeenCalled();
+    });
+
+    // A site already up to date and Substack turned on while signed out: the
+    // check reads the account and withdraws the only channel the press had.
+    test("a press the check left nothing to send asks the signed-out network to sign in", async () => {
+      deployed();
+      const onlySubstack = { ...withCopy, enabledPlatforms: ["substack"], copiesDue: ["substack"] };
+      const askSignIn = vi.fn();
+      rail(async () => {
+        eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
+        return true;
+      }, askSignIn);
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton(onlySubstack);
+      mockButton.click();
+      await vi.waitFor(() => expect(askSignIn).toHaveBeenCalledWith(["substack"]));
+      expect(commands.sendCopies).not.toHaveBeenCalled();
+      expect(mockButton.classList.contains("loading")).toBe(false);
     });
 
     test("an added channel cannot widen a publish that already had one copy", async () => {
@@ -4238,17 +4256,6 @@ describe("DeployHandler", () => {
       expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
     });
 
-    test("moss + 0 subscribers → modal NOT opened, deploy still proceeds", async () => {
-      mockGetSubscriberCount.mockResolvedValue(0);
-      mockHasEmailIconState.mockReturnValue(true);
-      mockGetEmailIconState.mockReturnValue(true);
-      await setupDeployEnv("moss");
-      mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await tick();
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-    });
-
     test("non-moss deploy method → modal NOT opened, deploy still proceeds", async () => {
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
@@ -4280,23 +4287,24 @@ describe("DeployHandler", () => {
       expect(syncOrder).toBeLessThan(countOrder);
     });
 
-    test("0 subscribers after the pull → PUSH_NOTICE says why, composer NOT opened", async () => {
+    // The owner's case: an English post on a site whose subscribers all chose
+    // Chinese. The composer opens on the post's own list, shows its zero, and
+    // the author picks another list there.
+    test("a post whose list has no subscribers still opens the composer, on that list", async () => {
+      (commands.getArticleEmailDefaults as any).mockResolvedValue({
+        status: "ok",
+        data: { title: "Default subject", preview: "Default preview", article_path: "en/notes/hello.md" },
+      });
+      mockReadSiteLangs.mockResolvedValue([{ scope: "", lang: "zh" }, { scope: "en", lang: "en" }]);
       mockGetSubscriberCount.mockResolvedValue(0);
       mockHasEmailIconState.mockReturnValue(true);
       mockGetEmailIconState.mockReturnValue(true);
       await setupDeployEnv("moss");
-      const emitSpy = vi.spyOn(eventBus, "emit");
       mockButton.click();
-      await vi.waitFor(() => { expect(sendCmd("moss")).toHaveBeenCalled(); });
-      await vi.waitFor(() => {
-        const notice = emitSpy.mock.calls.find(
-          (c) => c[0] === Events.PUSH_NOTICE && (c[1] as any)?.task === "deploy:email-no-subscribers",
-        );
-        expect(notice).toBeTruthy();
-        expect((notice![1] as any).severity).toBe("NeedsAction");
-      });
-      expect(mockOpenEmailComposerPanel).not.toHaveBeenCalled();
-      emitSpy.mockRestore();
+      await vi.waitFor(() => { expect(mockButton.classList.contains("success")).toBe(true); });
+      expect((deployHandler as any).pendingArticleSend).toMatchObject({ articleScope: "en", subscriberCount: 0 });
+      await (deployHandler as any).sendReceiptEmail();
+      await vi.waitFor(() => { expect(mockOpenEmailComposerPanel).toHaveBeenCalled(); });
     });
 
     test("subscriber pull failure falls back to the local cache (composer still opens)", async () => {
@@ -5329,13 +5337,17 @@ describe("DeployHandler", () => {
       ["email-room-skipped (cancel)", () => fireTauriEvent("email-room-skipped")],
     ];
 
-    test.each(EMAIL_TERMINALS)(
-      "(a) email+matters: sendCopies is NOT called until the email terminal [%s]",
-      async (_label, fireTerminal) => {
+    // The long-form article channels wait for the composer the same way.
+    const NETWORKS = [["matters"], ["linkedin", "substack", "xcom"]];
+    const TERMINAL_NETWORKS = EMAIL_TERMINALS.flatMap(([label, fire]) =>
+      NETWORKS.map((n) => [`${label}, ${n.join("+")}`, fire, n] as const));
+    test.each(TERMINAL_NETWORKS)(
+      "(a) email+networks: sendCopies is NOT called until the email terminal [%s]",
+      async (_label, fireTerminal, networks) => {
         armEmailMattersMoss();
         deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
         eventBus.emit(Events.SYNDICATION_STATE_CHANGED, {
-          enabledPlatforms: ["website", "email", "matters"],
+          enabledPlatforms: ["website", "email", ...networks],
           isOnArticle: true,
           articleSourcePath: "posts/test.md",
         });
@@ -5759,7 +5771,7 @@ describe("DeployHandler", () => {
 
       test("sendOnly sends the post to that network, a refused copy too, and pushes no site", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => { expect(asked()).toEqual([{ only_source: "posts/test.md", only_channel: "bluesky", retry: ["bluesky"] }]); });
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.pushSite).not.toHaveBeenCalled();
@@ -5771,7 +5783,7 @@ describe("DeployHandler", () => {
         let ready!: (v: unknown) => void;
         (commands.readyToPublishFolder as any).mockReturnValueOnce(new Promise((r) => { ready = r; }));
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         expect((commands.openActionPanel as any).mock.calls[0][0]).toBeNull();
         let answer!: (v: unknown) => void;
@@ -5786,7 +5798,7 @@ describe("DeployHandler", () => {
 
       test("a press's editor panel closes when the send ends with no page in it", async () => {
         await show({ enabledPlatforms: ["website", "xcom"], copiesDue: ["xcom"], editors: ["xcom"] });
-        deployHandler.sendOnly("xcom");
+        deployHandler.sendOnly({ channel: "xcom", kind: "retry" });
         expect(commands.openActionPanel).toHaveBeenCalledTimes(1);
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => expect(commands.closeActionPanel).toHaveBeenCalledTimes(1));
@@ -5794,7 +5806,7 @@ describe("DeployHandler", () => {
 
       test("a send whose network posts by itself opens no panel", async () => {
         await show({ enabledPlatforms: ["website", "matters", "bluesky"], editors: [] });
-        deployHandler.sendOnly("bluesky");
+        deployHandler.sendOnly({ channel: "bluesky", kind: "retry" });
         await vi.waitFor(() => expect(asked()).toHaveLength(1));
         await vi.waitFor(() => { expect((deployHandler as any).shipInProgress).toBe(false); });
         expect(commands.openActionPanel).not.toHaveBeenCalled();

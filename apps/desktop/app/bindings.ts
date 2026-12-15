@@ -1586,20 +1586,6 @@ async completeDomainPurchase(paymentId: string, domain: string, registrant: Regi
 }
 },
 /**
- * Configure DNS for a domain
- * 
- * Sets up DNS records to point domain to the deployment target.
- * DNS configuration will be handled by the backend in production.
- */
-async configureDomainDns(domain: string, records: DnsRecord[]) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("configure_domain_dns", { domain, records }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Get stored payment method
  * 
  * Returns the user's saved payment method if any.
@@ -1690,7 +1676,7 @@ async getMossSetaUrl() : Promise<string> {
 /**
  * Send a sign-in link for the open folder; the frontend polls `session_id`.
  */
-async requestEmailVerification(email: string, sessionId: string) : Promise<Result<null, string>> {
+async requestEmailVerification(email: string, sessionId: string) : Promise<Result<SignInSent, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("request_email_verification", { email, sessionId }) };
 } catch (e) {
@@ -5138,7 +5124,7 @@ export type DnsRecord = {
  */
 record_type: string; 
 /**
- * Record name: "@" for apex, "www", etc.
+ * Record name, relative to the connected domain: "@" for the domain itself, "www", etc.
  */
 name: string; 
 /**
@@ -5153,7 +5139,7 @@ ttl?: number | null }
  * DNS configuration provided by deploy plugins
  * 
  * Plugins are responsible for generating the appropriate DNS records
- * for their platform. moss just passes these through to DNS configuration.
+ * for their platform, for a whole domain. [`records_for`] writes them for a name inside one.
  */
 export type DnsTarget = { 
 /**
@@ -5315,8 +5301,13 @@ export type DomainProbe = {
  */
 host: string; 
 /**
- * Per-record verdicts, in the order the deployer listed them — which is
- * also the order the records table renders, so the UI can zip the two.
+ * The zone the records are added in. `None` when it could not be found
+ * out: then nothing was checked, and `records` is empty for that reason.
+ */
+zone: string | null; 
+/**
+ * Per-record verdicts, in the order the deployer listed them. Their
+ * `expected` side, written for this host, is what the records table lists.
  */
 records: RecordVerdict[]; https: HttpsVerdict; 
 /**
@@ -9092,6 +9083,12 @@ export type SignIn =
  * plugin's own sentence, or nothing to say beyond the channel's name.
  */
 export type SignInFailure = { kind: "said"; message: string } | { kind: "unsaid" }
+/**
+ * What the server says beside a sign-in link it sent. While new accounts are
+ * limited, an address with no account gets no link until the next day; the
+ * server says it to every address alike.
+ */
+export type SignInSent = { new_accounts_limited: boolean }
 /**
  * One step in a synthesized PanelTask script. The frontend constructs
  * these inline (`{ kind: "progress", fraction: 0.42 }`) so a Playwright

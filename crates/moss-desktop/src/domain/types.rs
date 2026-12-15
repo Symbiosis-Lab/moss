@@ -199,8 +199,6 @@ pub enum DomainReadyResult {
     DnsConfigured { domain: String },
     /// DNS records already match the expected configuration.
     Ready { domain: String },
-    /// DNS configuration was attempted but failed.
-    DnsConfigFailed { domain: String, error: String },
     /// DNS is configured and platform is set up, but site has not responded to HTTP polling yet.
     /// The domain should become available within a few minutes.
     DnsPropagating { domain: String },

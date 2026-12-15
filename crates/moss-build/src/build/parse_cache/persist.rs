@@ -25,7 +25,7 @@ use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 12);
+const FILE: crate::build::cache::MemoFile = crate::build::cache::MemoFile::new("parse-cache", 13);
 
 /// Which bytes of which data file hold each page's entry.
 #[derive(Serialize, Deserialize)]
@@ -68,7 +68,7 @@ struct SavedDoc {
 struct Rest {
     logo: Option<String>,
     card_cover: Option<String>,
-    opening: Option<String>,
+    opening: Option<moss_core::page::excerpt::Opening>,
     cover_opted_out: bool,
     byline: Vec<String>,
     colophon: Vec<String>,
@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn a_cache_from_before_article_counts_is_not_read() {
         let dir = tempfile::tempdir().unwrap();
-        let doc = ParsedDocument { article_text_count: 1234, opening: Some("The opening.".into()), ..Default::default() };
+        let doc = ParsedDocument { article_text_count: 1234, opening: Some(moss_core::page::excerpt::Opening { text: "The opening.".into(), cut: false }), ..Default::default() };
         let kept = ParseCache { inputs_fingerprint: String::new(), entries: [("a.md".to_owned(), entry("h", doc))].into() };
         write_locked(dir.path(), "g", &kept).unwrap();
         let index = std::fs::read(dir.path().join("parse-cache.json")).unwrap();
@@ -776,7 +776,7 @@ mod tests {
         write_locked(dir.path(), "g", &kept).unwrap();
         let kept = read(dir.path(), "g").expect("the current format is read");
         assert_eq!(kept.entries["a.md"].doc.article_text_count, 1234);
-        assert_eq!(kept.entries["a.md"].doc.opening.as_deref(), Some("The opening."));
+        assert_eq!(kept.entries["a.md"].doc.opening.as_ref().map(|o| o.text.as_str()), Some("The opening."));
     }
 
     /// The app never reloads its cache, so a second save in one process must

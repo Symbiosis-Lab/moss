@@ -162,11 +162,49 @@ pub fn record_live_build(project_path: &str, slot: &str, generation_id: &str) ->
     })
 }
 
-/// Record the site id moss's service gave this folder. Only the id: it says
-/// nothing about where the site is published, and a publish may be writing its
-/// own record meanwhile.
+/// Record the site id moss's service gave this folder, the one writer of it.
+/// Only the id: it says nothing about where the site is published, and a
+/// publish may be writing its own record meanwhile.
+///
+/// It goes in `config.toml` (`[deploy.moss] site`), which travels with the
+/// folder, so a copy without this computer's `state.toml` still names its site.
 pub fn record_site_id(project_path: &str, site_id: &str) -> Result<(), String> {
+    crate::vault::config::edit_config(Path::new(project_path), |root| {
+        use crate::vault::config::subtable;
+        let table = subtable(subtable(root, "deploy")?, "moss")?;
+        table.insert("site".into(), toml::Value::String(site_id.to_string()));
+        Ok(())
+    })?;
+    // Also in `state.toml`, for an older moss that reads it only there; goes
+    // with the `state.toml` fallback in `site_config::deployment_state_for`.
     update_deployment_state(project_path, |state| state.site_id = Some(site_id.to_string()))
+}
+
+/// Forget the site a folder came with, as a starter copied into a new folder
+/// does: `[deploy.moss] site` and `state.toml`'s `[deployment]`, so the new
+/// folder's first publish registers a site of its own.
+pub fn forget_site(project_path: &str) -> Result<(), String> {
+    crate::vault::config::edit_config(Path::new(project_path), |root| {
+        if let Some(deploy) = root.get_mut("deploy").and_then(toml::Value::as_table_mut) {
+            if let Some(moss) = deploy.get_mut("moss").and_then(toml::Value::as_table_mut) {
+                moss.remove("site");
+                if moss.is_empty() {
+                    deploy.remove("moss");
+                }
+            }
+            if deploy.is_empty() {
+                root.remove("deploy");
+            }
+        }
+        Ok(())
+    })?;
+    if !Path::new(project_path).join(".moss").join("state.toml").exists() {
+        return Ok(());
+    }
+    update_state(project_path, |root| {
+        root.remove("deployment");
+        Ok(())
+    })
 }
 
 /// Record what one publish did, preserving every field it does not report.
@@ -198,7 +236,9 @@ pub fn record_publish(
         generation_id,
     } = outcome;
 
+    let mut only_in_state = None;
     update_deployment_state(project_path, |state| {
+        only_in_state = state.site_id.clone();
         // The records describe the domain, which is the project's, not the target's.
         if let Some(target) = dns_target {
             let observed = state.observed.get_or_insert_with(Default::default);
@@ -215,7 +255,13 @@ pub fn record_publish(
         if generation_id.is_some() {
             record.last_deployed_generation_id = generation_id;
         }
-    })
+    })?;
+    // A folder published before its id moved to `config.toml` moves it there.
+    let config = crate::build::site_config::read_project_config(project_path)?;
+    match only_in_state {
+        Some(id) if crate::build::site_config::moss_site(&config).is_none() => record_site_id(project_path, &id),
+        _ => Ok(()),
+    }
 }
 
 /// Record that the DNS-verification flow just found the records serving —
@@ -240,11 +286,6 @@ pub fn record_cdn_status(project_path: &str, status: &str) -> Result<(), String>
     })
 }
 
-/// Forget the site id, when the server reports the site no longer exists.
-/// What each host was sent stays on disk under its own slot.
-pub fn clear_site_id(project_path: &str) -> Result<(), String> {
-    update_deployment_state(project_path, |state| state.site_id = None)
-}
 
 /// Persist a plugin-supplied canonical `site_url` into `[deployment]`.
 ///
@@ -334,6 +375,7 @@ mod schema_version_tests {
         // config, then strip the stamp to simulate a state.toml a binary
         // before this guard wrote.
         save_domain_config(path, &config).unwrap();
+        crate::vault::deployment_state::record_site_id(path, "blog").unwrap();
         let state_path = dir.path().join(".moss/state.toml");
         let stamped = fs::read_to_string(&state_path).unwrap();
         let pre_existing = stamped
@@ -450,15 +492,38 @@ mod schema_version_tests {
         assert_eq!(state.targets["moss:blog"].last_deployment_url.as_deref(), Some("https://blog.mosspub.page"));
     }
 
-    /// The service forgot the site of a folder another host publishes.
+    const MOSS_BLOG: &str = "schema_version = 1\n\n[deployment]\nsite_id = \"blog\"\n";
+
+    /// A folder published before the id moved: read from `state.toml`, and
+    /// moved into `config.toml` by its next publish, the author's lines kept.
     #[test]
-    fn forgetting_the_site_id_keeps_what_another_host_was_sent() {
-        let dir = vault_with_state(GITHUB);
+    fn an_older_folder_keeps_its_site_and_its_next_publish_carries_it_into_config() {
+        let dir = vault_with_state(MOSS_BLOG);
         let path = dir.path().to_str().unwrap();
-        fs::write(dir.path().join(".moss/config.toml"), "[hooks]\ndeploy = \"github\"\n").unwrap();
-        clear_site_id(path).unwrap();
-        let state = crate::build::site_config::read_deployment_state(path).unwrap();
-        assert_eq!(state.site_id, None);
-        assert_eq!(state.targets["github"].last_deployment_url.as_deref(), Some("https://her.example.org"));
+        let config = dir.path().join(".moss/config.toml");
+        fs::write(&config, "# my settings\n[site]\ntitle = \"Blog\"\n").unwrap();
+        assert_eq!(crate::build::site_config::get_domain_config(path).unwrap().site_id.as_deref(), Some("blog"));
+
+        set_site_url(path, Some("https://blog.example".into())).unwrap();
+        assert!(!fs::read_to_string(&config).unwrap().contains("[deploy"), "only a publish or a new site writes the id");
+
+        record_publish(path, "moss:blog", landed("https://blog.mosspub.page")).unwrap();
+        let written = fs::read_to_string(&config).unwrap();
+        assert!(written.starts_with("# my settings\n[site]\ntitle = \"Blog\"\n"), "{written}");
+        assert!(written.contains("[deploy.moss]\nsite = \"blog\""), "{written}");
+        fs::remove_file(dir.path().join(".moss/state.toml")).unwrap();
+        assert_eq!(crate::build::site_config::get_domain_config(path).unwrap().site_id.as_deref(), Some("blog"));
+    }
+
+    /// The file that travels with the folder names its site.
+    #[test]
+    fn config_names_the_site_when_the_two_files_disagree() {
+        let dir = vault_with_state(MOSS_BLOG);
+        let path = dir.path().to_str().unwrap();
+        fs::write(dir.path().join(".moss/config.toml"), "[deploy.moss]\nsite = \"journal\"\n").unwrap();
+        assert_eq!(crate::build::site_config::get_domain_config(path).unwrap().site_id.as_deref(), Some("journal"));
+        record_site_id(path, "journal").unwrap();
+        let state = fs::read_to_string(dir.path().join(".moss/state.toml")).unwrap();
+        assert!(state.contains("site_id = \"journal\""), "{state}");
     }
 }

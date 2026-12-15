@@ -1131,17 +1131,18 @@ fn a_save_asks_what_the_watchers_event_for_it_would() {
 /// still ships; a build that ships starts the count again. With nothing
 /// queued, or no watcher at all (a one-shot build), a lost page ships.
 #[test]
-fn a_lost_page_gives_way_to_a_queued_change_a_bounded_number_of_times_in_a_row() {
+fn a_lost_page_queues_a_fresh_walk_a_bounded_number_of_times_in_a_row() {
     let folder = "/give-way-bound";
     assert!(!gives_way(folder, true), "no watcher: a one-shot build ships");
     let handle = register(folder);
-    assert!(!gives_way(folder, true), "nothing queued: the page was deleted");
-    handle.enqueue(RebuildRequest::full());
     assert!(!gives_way(folder, false), "a build that read every page ships");
+    assert!(!handle.slot_occupied(), "and queues nothing");
     for n in 0..GIVE_WAY_LIMIT {
         assert!(gives_way(folder, true), "give way {n}");
     }
+    assert!(handle.take().is_some(), "each one that gave way queued a fresh walk");
     assert!(!gives_way(folder, true), "the next one ships");
+    assert!(!handle.slot_occupied(), "and queues nothing");
     assert!(gives_way(folder, true), "and the count starts again");
     deregister(folder, &handle);
 }

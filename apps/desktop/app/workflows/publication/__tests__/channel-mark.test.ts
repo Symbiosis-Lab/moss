@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { ChannelChoice } from "../../../bindings";
-import { channelMark, channelQuestion, copyOf, type ChannelAsk } from "../channel-mark";
+import { channelDecision, channelQuestion, copyOf, type ChannelAsk, type Intent } from "../channel-mark";
+
+/** The mark of a channel nobody is pressing. */
+const channelMark = (c: ChannelChoice, edited: boolean | null, signedOut?: boolean) =>
+  channelDecision({ choice: c, edited, account: signedOut === undefined ? undefined : signedOut ? "out" : "in", intent: { kind: "idle" }, editor: false }).mark;
 
 const OUT = { at: "out", url: "https://x.example/1", since: "2026-12-03T10:00:00Z", scheduled: false } as const;
 const REMOVING = { at: "removing", url: "https://x.example/1" } as const;
@@ -70,5 +74,41 @@ describe("channelQuestion", () => {
     [{ about: "site", url: OUT.url, since: OUT.since }, ["Already published", "Published Dec 3", "Cancel", "Publish again", "Open site"]],
   ] as Array<[ChannelAsk, Array<string | undefined>]>)("%j", (a, said) => {
     expect(ask(a)).toEqual(said);
+  });
+});
+
+describe("channelDecision", () => {
+  const draft = { uid: "page-a", channel: "threads", id: "12345", account: "synthetic" };
+  const t = { visit: 1, channel: "threads", n: 1 };
+  const UNREAD = { at: "needs", failed: false, url: null, reason: null, cause: null } as const;
+  const decide = (c: ChannelChoice, more: { intent?: Intent; editor?: boolean; taken?: typeof draft; account?: "in" | "out" } = {}) =>
+    channelDecision({ choice: c, edited: null, intent: { kind: "idle" }, editor: false, ...more });
+
+  test.each([
+    ["due and on: pressed, lit, a click turns it off, a publish sends it", choice({}), {}, true, "pending", "off", "due"],
+    ["due and off: a click turns it on", choice({ on: false }), {}, false, "off", "turn-on", undefined],
+    ["due, off, opening an editor: a click checks the account first", choice({ on: false, opens_editor: true }), { editor: true }, false, "off", "enable", undefined],
+    ["a recorded draft rests unpressed until a press selects it", choice({ resume_draft: draft }), {}, false, "off", "enable", undefined],
+    ["an unread copy rests off; a press sends it again", choice({ rest: UNREAD }), {}, false, "off", "enable", undefined],
+    ["a failed copy asks", choice({ rest: FAILED }), {}, true, "attention", "ask", undefined],
+    ["signed out and on: a click turns it off, never asks", choice({}), { account: "out" }, true, "attention", "off", undefined],
+    ["a second post waiting: a click takes it back", choice({ rest: { at: "goes", second: true } }), {}, true, "pending", "take-back", "due"],
+    ["the account being checked: pressed, unlit, sends nothing", choice({ on: false, resume_draft: draft }), { intent: { kind: "checking", t } }, true, "off", "off", undefined],
+    ["an unread copy being set to go: pressed and lit, sends nothing yet", choice({ on: false, rest: UNREAD }), { intent: { kind: "saving", t, on: true } }, true, "pending", "off", undefined],
+    ["turned off while that write is in flight: shows off, a click turns it back on", choice({ rest: UNREAD }), { intent: { kind: "saving", t, on: false } }, false, "off", "enable", undefined],
+    ["a selected draft: a publish resumes it", choice({ resume_draft: draft }), { intent: { kind: "selected", t, draft } }, true, "pending", "off", "resume"],
+    ["the draft the running send took stays lit, unpressed", choice({ resume_draft: draft }), { taken: draft }, false, "pending", "off", undefined],
+  ] as const)("%s", (_, c, more, pressed, lamp, click, target) => {
+    const d = decide(c, more as never);
+    expect(d.pressed).toBe(pressed);
+    expect(d.mark.lamp).toBe(lamp);
+    expect(typeof d.click === "object" ? "ask" : d.click).toBe(click);
+    expect(d.target?.kind).toBe(target);
+  });
+
+  test("a channel that can't take the page sends nothing, whatever is pressed", () => {
+    const d = decide(choice({ origin: "unavailable" }), { intent: { kind: "selected", t, draft } });
+    expect(d.mark.lamp).toBe("off");
+    expect(d.target).toBeUndefined();
   });
 });

@@ -35,7 +35,8 @@
 use crate::domain::dns::{mark_unreachable, records_satisfied_by, RecordVerdict};
 use crate::domain::connect::resolver;
 use crate::domain::verdict::ProbeVerdict;
-use crate::plugins::types::DnsTarget;
+use crate::plugins::types::{DnsRecord, DnsTarget};
+use moss_build::config::deployment::records_for;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::time::Duration;
@@ -79,8 +80,11 @@ pub enum HttpsVerdict {
 pub struct DomainProbe {
     /// The host that was checked.
     pub host: String,
-    /// Per-record verdicts, in the order the deployer listed them — which is
-    /// also the order the records table renders, so the UI can zip the two.
+    /// The zone the records are added in. `None` when it could not be found
+    /// out: then nothing was checked, and `records` is empty for that reason.
+    pub zone: Option<String>,
+    /// Per-record verdicts, in the order the deployer listed them. Their
+    /// `expected` side, written for this host, is what the records table lists.
     pub records: Vec<RecordVerdict>,
     pub https: HttpsVerdict,
     /// Unix seconds. What the freshness stamp counts from.
@@ -90,7 +94,7 @@ pub struct DomainProbe {
 impl DomainProbe {
     /// Every expected record is in place.
     pub fn records_complete(&self) -> bool {
-        self.records.iter().all(RecordVerdict::is_found)
+        self.zone.is_some() && self.records.iter().all(RecordVerdict::is_found)
     }
 
     /// Something answers where it should not — as opposed to nothing
@@ -145,17 +149,36 @@ impl DomainProbe {
 /// *observations*, and the caller (a poller behind a status row) has nothing
 /// useful to do with an `Err` that it cannot do with a verdict.
 pub async fn probe(host: &str, target: &DnsTarget) -> DomainProbe {
-    let expected = &target.records;
-    // Records are zone-relative: `www.example.com` and `example.com` share one
-    // zone, and the deployer's `@` and `www` rows describe it, not the host.
-    let zone = zone_of(host);
-    let observation = resolver::observe(zone, expected).await;
+    let zone = resolver::zone_of(&crate::system::proxy_reqwest::client(), host).await;
+    probe_in(zone, host, target, |zone, expected| async move {
+        resolver::observe(&zone, &expected).await
+    })
+    .await
+}
+
+/// `probe` with the zone known and the lookups passed in.
+async fn probe_in<F, Fut>(zone: Option<String>, host: &str, target: &DnsTarget, observe: F) -> DomainProbe
+where
+    F: FnOnce(String, Vec<DnsRecord>) -> Fut,
+    Fut: std::future::Future<Output = resolver::Observation>,
+{
+    let Some(zone) = zone else {
+        return DomainProbe {
+            host: host.to_string(),
+            zone: None,
+            records: Vec::new(),
+            https: HttpsVerdict::Skipped,
+            checked_at: crate::domain::unix_now(),
+        };
+    };
+    let expected = records_for(&target.records, &host.to_ascii_lowercase(), &zone);
+    let observation = observe(zone.clone(), expected.clone()).await;
     let mut records = mark_unreachable(
-        records_satisfied_by(expected, &observation.records),
+        records_satisfied_by(&expected, &observation.records),
         &observation.unreachable,
     );
-    let on_cdn = cdn_fronted_names(&records, zone).await;
-    records = accept_cdn_cnames(records, zone, &on_cdn);
+    let on_cdn = cdn_fronted_names(&records, &zone).await;
+    records = accept_cdn_cnames(records, &zone, &on_cdn);
 
     // Asking for the page before DNS points here would only ever produce a
     // failure that the record verdicts already explain, and it costs a
@@ -168,6 +191,7 @@ pub async fn probe(host: &str, target: &DnsTarget) -> DomainProbe {
 
     DomainProbe {
         host: host.to_string(),
+        zone: Some(zone),
         records,
         https,
         checked_at: crate::domain::unix_now(),
@@ -178,15 +202,6 @@ pub async fn probe(host: &str, target: &DnsTarget) -> DomainProbe {
 /// Cloudflare-for-SaaS fallback origin. A CNAME here is the intended state,
 /// not a stray record.
 const CDN_CNAME_TARGET: &str = "sites.mosspub.com";
-
-/// The registered domain a host's records live under: the host minus a
-/// leading `www.`.
-fn zone_of(host: &str) -> &str {
-    match host.strip_prefix("www.") {
-        Some(rest) if rest.contains('.') => rest,
-        _ => host,
-    }
-}
 
 /// Names (as `fqdn_for` spells them) that an unsatisfied `A` record would be
 /// looked up at and that CNAME to the CDN instead. One CNAME lookup per

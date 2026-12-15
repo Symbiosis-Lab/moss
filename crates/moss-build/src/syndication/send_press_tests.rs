@@ -77,6 +77,18 @@ async fn a_linkedin_article_published_in_its_editor_is_posted() {
     assert!(source.contains(live), "written to syndicated:");
 }
 
+/// A re-fill refused because the LinkedIn draft held other text: the editor
+/// stays with the author, and their press on Publish still records the copy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_linkedin_article_published_after_a_refused_refill_is_posted() {
+    let send = super::fixtures::LinkedinSend::refused().await;
+    assert!(send.manager.pressed(send.channel, &send.publish), "the press ends the copy");
+    let live = send.live;
+    let (record, source) = send.finish().await;
+    assert_eq!((record.state, record.remote.unwrap().url), (State::Posted, live.to_string()));
+    assert!(source.contains(live), "written to syndicated:");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_draft_the_author_schedules_keeps_its_address_and_is_not_opened_again() {
     let site = opened(Some(recorded()));

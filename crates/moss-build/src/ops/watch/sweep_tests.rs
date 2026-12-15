@@ -1448,8 +1448,6 @@ fn availability_resumed_suffix_eof_is_not_complete_structure() {
     std::fs::write(dir.path().join("a.md"), "# Already visited").unwrap();
     std::fs::write(dir.path().join("b.md"), "# Suffix").unwrap();
     let session = FolderSession::new(dir.path().into());
-    let folder = dir.path().to_string_lossy().into_owned();
-    crate::system::folder_session::registry().insert(folder.clone(), session.clone());
     let pool = crate::build::cloud_prefetch::Prefetcher::with_materializer(3, std::sync::Arc::new(|_| Ok(())), false);
     let (send, receive) = std::sync::mpsc::channel();
     pool.set_settlement_emitter(std::sync::Arc::new(move |event| { let _ = send.send(event); }));
@@ -1479,7 +1477,6 @@ fn availability_resumed_suffix_eof_is_not_complete_structure() {
     let event = receive.recv_timeout(Duration::from_millis(30));
     let wakes = pool.take_structural_arrivals(dir.path()).wake_count();
     session.cancel.cancel();
-    crate::system::folder_session::registry().remove(&folder);
     assert!(event.is_err(), "suffix EOF must not emit Ready for the whole source tree");
     assert_eq!(wakes, 0, "suffix completion cannot certify a rebuild arrival");
 }

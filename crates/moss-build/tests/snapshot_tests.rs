@@ -77,7 +77,7 @@ fn build_sync(folder_path: &str, auto_serve: bool) -> Result<String, String> {
         plugins: PluginMode::Skip,
         watch: false,
         start_server: auto_serve,
-        host: cli_host_ports(folder_path),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(folder_path))),
         trigger: BuildTrigger::Full, reason: None,
         // Mirrors `build_sync`'s own doc comment on `PipelineConfig::
         // exits_after_build`: this process drops its runtime right after
@@ -2430,10 +2430,10 @@ fn test_images_not_promoted_when_md_children_exist() {
     );
 }
 
-/// The `<div class="date-line">…</div>` row of a built page, up to the
+/// The `<div class="moss-date-line date-line">…</div>` row of a built page, up to the
 /// reading-size control that ends a dated article's row (an event's row has none).
 fn date_line(html: &str) -> &str {
-    let start = html.find(r#"<div class="date-line">"#).expect("page has a meta line");
+    let start = html.find(r#"<div class="moss-date-line date-line">"#).expect("page has a meta line");
     let rest = &html[start..];
     let end = rest.find(r#"<div class="font-anchor""#).or_else(|| rest.find("</div>")).expect("meta line ends");
     &rest[..end]

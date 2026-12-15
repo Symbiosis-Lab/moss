@@ -281,6 +281,7 @@ async fn a_landed_publish_declares_its_address_to_moss_for_a_signed_in_folder() 
     let mut config = crate::build::site_config::get_domain_config(&folder_str).unwrap();
     config.site_id = Some("my-site".to_string());
     crate::vault::deployment_state::save_domain_config(&folder_str, &config).unwrap();
+    crate::vault::deployment_state::record_site_id(&folder_str, "my-site").unwrap();
 
     record_landing(&cx, &sealed, &folder_str, "github", &landed("http://example.onion")).await;
     assert_eq!(declared(), 0, "an address the service cannot prove");

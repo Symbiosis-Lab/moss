@@ -437,12 +437,13 @@ pub(crate) enum OperationOwner {
 }
 
 impl OperationOwner {
-    /// The folder's registered session, looked up once at an entry point that
-    /// has no session of its own. A build passes the session it entered with
+    /// The open session, when it is `path`'s, for callers that reach a folder
+    /// through a path alone (the editor's listings, the sweep's walk, the
+    /// watch-target scan). A build passes the session it entered with
     /// ([`of`](Self::of)), so a close after entry still cancels it.
     pub fn for_folder(path: &Path) -> Self {
-        path.to_str().and_then(|path| crate::system::folder_session::registry().get(path))
-            .map(|session| Self::of(Some(&session))).unwrap_or(Self::Host)
+        let open = crate::system::folder_session::registry().current();
+        Self::of(open.as_ref().filter(|session| session.folder == path))
     }
 
     pub fn of(session: Option<&Arc<crate::system::folder_session::FolderSession>>) -> Self {

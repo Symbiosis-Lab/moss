@@ -71,6 +71,8 @@ export interface ProbeRecord {
 
 export interface ProbeReading {
   host: string;
+  /** `null`: no resolver could say which zone the host is in, so nothing was checked. */
+  zone?: string | null;
   records: ProbeRecord[];
   /**
    * Mirrors the Rust `HttpsVerdict`. `certificate_rejected` and
@@ -146,6 +148,7 @@ export interface MachineInput {
  */
 export interface WireProbe {
   host: string;
+  zone: string | null;
   records: Array<{
     status: VerdictStatus;
     expected: { record_type: string; name: string; value: string };
@@ -160,6 +163,7 @@ export interface WireProbe {
 export function readingFromProbe(p: WireProbe): ProbeReading {
   return {
     host: p.host,
+    zone: p.zone,
     records: p.records.map((r) => ({
       status: r.status,
       expected: r.expected,
@@ -167,27 +171,6 @@ export function readingFromProbe(p: WireProbe): ProbeReading {
     })),
     https: p.https,
     checked_at: p.checked_at,
-  };
-}
-
-/**
- * `DnsTarget` → the instruction block.
- *
- * One component renders any deployer's records, so this takes the record list
- * as it comes and does not interpret it: moss hosting's apex A, the GitHub
- * plugin's four Pages A records, IPFS's `_dnslink` TXT. `undefined` when there
- * is nothing to paste, which is what makes the block absent rather than empty.
- */
-export function recordsFromTarget(
-  target: { records: Array<{ record_type: string; name: string; value: string }> } | null,
-): RecordsModel | undefined {
-  if (!target?.records.length) return undefined;
-  return {
-    rows: target.records.map((r) => ({
-      type: r.record_type as RecordsModel['rows'][number]['type'],
-      name: r.name,
-      value: r.value,
-    })),
   };
 }
 
@@ -205,18 +188,26 @@ const startable = (s: CdnStatus | null): boolean => s === 'disabled' || s === 'f
 
 /**
  * The records the user has to add: the server's list once there is an edge
- * hostname, the deploy target's own without one. None while the server has not
- * said who runs the DNS, since a domain bought through moss has nothing to add.
+ * hostname, the ones the probe looked for without one. Those are the deploy
+ * target's, written for this name, which the stored ones aren't. None while the
+ * server has not said who runs the DNS, since a domain bought through moss has
+ * nothing to add.
  */
 export function recordsToAdd(
-  target: RecordsModel | undefined,
+  probe: ProbeReading | null,
   deployMethod: string | null,
   hosted: HostedReading | null,
 ): RecordsModel | undefined {
-  if (!acceleratable(deployMethod)) return target;
-  if (!hosted || hosted.managed) return undefined;
-  if (startable(hosted.cdnStatus)) return target;
-  return hosted.rows.length ? { rows: hosted.rows } : undefined;
+  let rows = (probe?.records ?? []).map(({ expected: r }) => ({
+    type: r.record_type as RecordsModel['rows'][number]['type'],
+    name: r.name,
+    value: r.value,
+  }));
+  if (acceleratable(deployMethod)) {
+    if (!hosted || hosted.managed) return undefined;
+    if (!startable(hosted.cdnStatus)) rows = hosted.rows;
+  }
+  return rows.length ? { rows } : undefined;
 }
 
 /** What `discover_dns_provider` answers, in the shape this module reads. */
@@ -298,6 +289,7 @@ function pointsElsewhere(probe: ProbeReading): boolean {
  * so a contradicted reading is never mistaken for an inconclusive one.
  */
 export function isInconclusive(probe: ProbeReading): boolean {
+  if (probe.zone === null) return true;
   if (pointsElsewhere(probe)) return false;
   if (recordsComplete(probe) && answering(probe)) return false;
   return probe.records.length > 0 && probe.records.every((r) => r.status === 'inconclusive');

@@ -19,6 +19,16 @@ fn only_a_two_label_registered_domain_is_accepted() {
 }
 
 #[test]
+fn a_clean_name_keeps_its_subdomain_and_drops_www() {
+    for (input, clean) in [("https://Blog.Example.com/", "blog.example.com"), ("www.blog.example.com", "blog.example.com"), ("www.example.com", "example.com"), ("example.co.uk", "example.co.uk")] {
+        assert_eq!(clean_domain(input).unwrap(), clean, "{}", input);
+    }
+    for bad in ["", "localhost", "exa mple.com", "example.com/path", ".com", "a..com"] {
+        assert!(clean_domain(bad).is_err(), "{}", bad);
+    }
+}
+
+#[test]
 fn the_apex_address_is_added_once_and_an_empty_name_means_the_apex() {
     let records = required_records(&[rec("CNAME", "www", "sites.mosspub.com")]);
     assert_eq!((records[0].record_type.as_str(), records[0].name.as_str()), ("A", "@"));

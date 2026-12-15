@@ -264,3 +264,15 @@ fn cover_type_resolve() {
     assert_eq!(CoverType::resolve(None, Some(CoverType::Video)), None);
     assert_eq!(CoverType::resolve(None, None), None);
 }
+
+#[test]
+fn a_listing_cover_places_an_area_for_the_card() {
+    let mut assets = crate::asset_snapshot::AssetSnapshot::new();
+    assets.dimensions.insert(std::path::PathBuf::from("photo.jpg"), (1000, 1500));
+    let attrs = crate::media::parse_media_attrs("focus:10%,5%,30%,20%");
+    let html = cover_html("photo.jpg", CoverType::Image, "", "moss-card-cover", &attrs, false, Some(&assets), Loading::Lazy, None);
+    for property in ["--moss-at-card:50% 0%", "--moss-at-card-narrow:", "--moss-at-card-lead:"] {
+        assert!(html.contains(property), "{property} in {html}");
+    }
+    assert!(!html.contains("object-position:"), "{html}");
+}

@@ -760,7 +760,7 @@ fn each_segment_is_placement_display_or_caption() {
 fn read_image_words_sorts_every_segment() {
     let words = read_image_words("focus:20%,62%|A caption");
     assert_eq!((words.display.as_str(), words.caption.as_str()), ("focus:20%,62%", "A caption"));
-    assert_eq!(words.img_style().as_deref(), Some("object-position:20% 62%"));
+    assert_eq!(words.image_display().to_inline_style().as_deref(), Some("object-position:20% 62%"));
 
     let words = read_image_words("Title page|contain|wide");
     assert_eq!(words.placement.width, Some("wide"));

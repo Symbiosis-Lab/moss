@@ -126,7 +126,7 @@ async fn headless_watch_rebuild_publishes_file_changed_on_the_sse_carrier() {
     )
     .unwrap();
     crate::build_shell::watch::trigger_rebuild_with_lock(
-        &crate::build_shell::watch::RebuildHost::resolve(None, folder.clone()),
+        &crate::build_shell::watch::RebuildHost::resolve(None, &super::open_race_tests::a_session(&folder)),
         None,
         &[],
         crate::build::BuildTrigger::Full,
@@ -191,7 +191,7 @@ async fn an_announced_rename_is_reported_as_moved_by_a_rebuild_with_no_pairs() {
     // the bytes are the same, so here only the announced pair can pair it.
     std::fs::write(vault.join("announced-b.md"), "# Alpha\n\nbody, edited after the move\n").unwrap();
     crate::build_shell::watch::trigger_rebuild_with_lock(
-        &crate::build_shell::watch::RebuildHost::resolve(None, folder.clone()),
+        &crate::build_shell::watch::RebuildHost::resolve(None, &super::open_race_tests::a_session(&folder)),
         None,
         &[],
         crate::build::BuildTrigger::Full,

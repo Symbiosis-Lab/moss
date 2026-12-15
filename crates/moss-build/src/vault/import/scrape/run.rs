@@ -621,9 +621,19 @@ pub(crate) async fn scrape_into(
 
         let linked_files = linked_file_urls(&article.markdown, &url, &scope);
         // A picture is often linked as well as shown, so count each address once.
-        let pending: std::collections::HashSet<&String> =
+        let downloads: std::collections::HashSet<&String> =
             article.media_urls.iter().chain(&linked_files).filter(|u| !state.assets.is_settled(u)).collect();
-        let mut progress = FileProgress::new(pending.len());
+        let mut progress = FileProgress::new(downloads.len());
+
+        // The page goes in the folder now, its pictures at their live
+        // addresses, and is written again once they are local.
+        if config.recursive && !downloads.is_empty() {
+            let title = article.metadata.title.clone();
+            if let Some(note) = compose_note(&mut article, &HashMap::new(), None, &url, Some(&scope)) {
+                first_writes.write(out_dir, &scope, &PendingPage::new(&url, &note)?, &pending, held)?;
+            }
+            article.metadata.title = title;
+        }
 
         let images = pictures_in_order(&article.markdown, &article.media_urls);
         let media = MediaWriter {
@@ -689,7 +699,8 @@ pub(crate) async fn scrape_into(
                 }
                 pending.push(PendingPage::new(&url, &note)?);
                 if config.recursive {
-                    first_writes.write(out_dir, &scope, &pending, held)?;
+                    let (page, others) = pending.split_last().expect("a page was just pushed");
+                    first_writes.write(out_dir, &scope, page, others, held)?;
                 }
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());

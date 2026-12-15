@@ -28,7 +28,7 @@ export type ResultLike<T> =
   | { status: 'error'; error: string };
 
 export interface EmailVerifyCommands {
-  requestEmailVerification(email: string, sessionId: string): Promise<ResultLike<unknown>>;
+  requestEmailVerification(email: string, sessionId: string): Promise<ResultLike<{ new_accounts_limited: boolean }>>;
   checkEmailVerification(sessionId: string): Promise<ResultLike<{ status: string }>>;
   linkEmailToIdentity(email: string): Promise<unknown>;
 }
@@ -44,7 +44,7 @@ export function generateVerifySessionId(): string {
 }
 
 export type RequestVerificationResult =
-  | { ok: true; sessionId: string }
+  | { ok: true; sessionId: string; newAccountsLimited: boolean }
   | { ok: false; error: string };
 
 /**
@@ -61,13 +61,13 @@ export async function requestVerification(
     if (res.status !== 'ok') {
       return { ok: false, error: res.error || t('deployment.email.send_failed') };
     }
+    return { ok: true, sessionId, newAccountsLimited: res.data?.new_accounts_limited === true };
   } catch (e) {
     return {
       ok: false,
       error: e instanceof Error ? e.message : t('deployment.email.send_failed'),
     };
   }
-  return { ok: true, sessionId };
 }
 
 export interface VerifyPoller {
@@ -280,7 +280,7 @@ export function createEmailVerifyInline(opts: EmailVerifyInlineOptions): EmailVe
       onError(res.error);
       return;
     }
-    renderWaiting(email, res.sessionId);
+    renderWaiting(email, res.sessionId, res.newAccountsLimited);
   }
 
   function startPoll(email: string, sessionId: string): void {
@@ -299,7 +299,7 @@ export function createEmailVerifyInline(opts: EmailVerifyInlineOptions): EmailVe
     });
   }
 
-  function renderWaiting(email: string, sessionId: string): void {
+  function renderWaiting(email: string, sessionId: string, newAccountsLimited: boolean): void {
     body.innerHTML = '';
     destroyResend();
     input = null;
@@ -324,6 +324,12 @@ export function createEmailVerifyInline(opts: EmailVerifyInlineOptions): EmailVe
     const template = t('deployment.email.check', { email: '\u0000' });
     const [before, after] = template.split('\u0000');
     label.append(before ?? '', strong, after ?? '');
+    if (newAccountsLimited) {
+      const note = document.createElement('span');
+      note.dataset.slot = 'new-accounts-limited';
+      note.textContent = ` ${t('deployment.email.new_accounts_limited')}`;
+      label.appendChild(note);
+    }
     waiting.appendChild(label);
 
     const dots = document.createElement('span');

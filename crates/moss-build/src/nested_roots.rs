@@ -521,11 +521,14 @@ fn note(answer: &mut CopyEvidence, found: CopyEvidence) {
 fn records_publish(dir: &Path, names: &[std::ffi::OsString]) -> CopyEvidence {
     let has = |names: &[std::ffi::OsString], name: &str| names.iter().any(|n| n == name);
     let mut answer = CopyEvidence::Unpublished;
-    if has(names, "state.toml") {
-        match state_evidence(&dir.join("state.toml")) {
-            CopyEvidence::Published => return CopyEvidence::Published,
-            CopyEvidence::Unpublished => {}
-            found => note(&mut answer, found),
+    let readers: [(&str, fn(&Path) -> CopyEvidence); 2] = [("state.toml", state_evidence), ("config.toml", config_evidence)];
+    for (file, evidence) in readers {
+        if has(names, file) {
+            match evidence(&dir.join(file)) {
+                CopyEvidence::Published => return CopyEvidence::Published,
+                CopyEvidence::Unpublished => {}
+                found => note(&mut answer, found),
+            }
         }
     }
     for trail in PUBLISH_TRAILS {
@@ -594,6 +597,23 @@ fn state_evidence(state: &Path) -> CopyEvidence {
     }
 }
 
+fn config_evidence(config: &Path) -> CopyEvidence {
+    match config_site(config) {
+        Ok(Some(_)) => CopyEvidence::Published,
+        Ok(None) => CopyEvidence::Unpublished,
+        Err(evidence) => evidence,
+    }
+}
+
+/// `[deploy.moss] site` in a `config.toml`, which travels with the folder
+/// when its `state.toml` does not.
+fn config_site(path: &Path) -> Result<Option<String>, CopyEvidence> {
+    let Some(bytes) = local_file(path)? else { return Ok(None) };
+    let text = String::from_utf8(bytes).map_err(|_| CopyEvidence::Unreadable)?;
+    let config = crate::config::ConfigFile::parse(&text).map_err(|_| CopyEvidence::Unreadable)?;
+    Ok(crate::build::site_config::moss_site(&config))
+}
+
 /// A signed-in email is a publish trace. A file that does not parse says
 /// nothing either way, which is not the same as saying no.
 fn email_evidence(public: &Path) -> CopyEvidence {
@@ -637,8 +657,17 @@ fn nested_root_info(dir: &Path, root: &Path, data_in: Option<&MossCopy>) -> Nest
     }
 }
 
+/// The config's site wins over the state's, as in `deployment_state_for`.
+/// A config that cannot be read yet leaves "not published" unknown.
 fn read_publish_state(dir: &Path) -> (Option<bool>, Option<String>) {
-    publish_state(&dir.join(".moss").join("state.toml"), Some(false))
+    let moss = dir.join(".moss");
+    let (published, site_id) = publish_state(&moss.join("state.toml"), Some(false));
+    match config_site(&moss.join("config.toml")) {
+        Ok(Some(site)) => (Some(true), Some(site)),
+        Ok(None) => (published, site_id),
+        Err(_) if published == Some(true) => (published, site_id),
+        Err(_) => (None, None),
+    }
 }
 
 /// What a `state.toml` says: `(published, site_id)`. Any publish trace counts,

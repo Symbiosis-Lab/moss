@@ -285,6 +285,7 @@ mod view_site_url_tests {
             ..Default::default()
         };
         crate::vault::deployment_state::save_domain_config(path, &config).expect("write state.toml");
+        crate::vault::deployment_state::record_site_id(path, "her-blog").expect("write the site id");
         // Domain is authored intent (config.toml); dns verification is an
         // observation (state.toml). Written through their real writers so
         // these tests exercise the same read path the app does.
@@ -1001,10 +1002,10 @@ pub async fn resolve_publish_inputs(
     let _phase = crate::build::phase::PhaseTrace::start("resolve_inputs");
     let folder_str = folder.to_string_lossy().to_string();
     // NOT `unwrap_or_default()`: this read is what decides whether to register,
-    // and an unparsable `state.toml` defaults to `site_id: None` — "this folder
-    // never published". A registered folder whose state.toml is evicted would
-    // pass the gate and mint a SECOND site. A missing file is `Ok(Default)`, so
-    // a genuine first publish is unaffected.
+    // and a default has `site_id: None` — "this folder never published". A
+    // registered folder whose config or state is evicted would pass the gate and
+    // mint a SECOND site. Missing files are `Ok(Default)`, so a genuine first
+    // publish is unaffected.
     let config = crate::build::site_config::get_domain_config(&folder_str)?;
     hosting_serves_this_address(&folder_str)?;
 

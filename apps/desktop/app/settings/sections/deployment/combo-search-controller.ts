@@ -9,6 +9,7 @@
 import { debug, error as logError } from '@symbiosis-lab/moss-ui/ui/log';
 import type { AssignableDomain } from '../../../bindings';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
+import { acceleratable } from '../../../workflows/domain/state-machine';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,17 @@ export function validateDomainInput(input: string): { ok: true } | { ok: false; 
   return { ok: true };
 }
 
+/**
+ * The labels of a whole name (`blog.example.com`), or null for anything a
+ * host could not serve: an invalid name, one label, an empty label, a one-letter TLD.
+ */
+export function domainLabels(input: string): string[] | null {
+  const name = input.trim().toLowerCase();
+  if (!validateDomainInput(name).ok) return null;
+  const labels = name.split('.');
+  return labels.length >= 2 && labels.every((l) => l !== '') && labels[labels.length - 1].length >= 2 ? labels : null;
+}
+
 export interface SearchRemoteResult {
   results: SearchResultDomain[];
   hasMore: boolean;
@@ -94,6 +106,12 @@ export interface ComboSearchControllerOpts {
   debounceMs?: number;
   minQueryLength?: number;
   extendedThreshold?: number;
+  /**
+   * The folder's deploy method. Another host (set, not `moss`) serves any
+   * name, so a subdomain settles for connecting; moss's server sells and
+   * links only a registered domain. The same test as the Rust connect.
+   */
+  deployMethod?: () => string | null;
   onChange: () => void;
 }
 
@@ -112,6 +130,7 @@ export class ComboSearchController {
   private readonly debounceMs: number;
   private readonly minQueryLength: number;
   private readonly extendedThreshold: number;
+  private readonly deployMethod: () => string | null;
   private readonly onChange: () => void;
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -126,6 +145,7 @@ export class ComboSearchController {
     this.debounceMs = opts.debounceMs ?? 500;
     this.minQueryLength = opts.minQueryLength ?? 1;
     this.extendedThreshold = opts.extendedThreshold ?? 10;
+    this.deployMethod = opts.deployMethod ?? (() => null);
     this.onChange = opts.onChange;
   }
 
@@ -189,6 +209,15 @@ export class ComboSearchController {
         this.popularInFlight = null;
         this._state = { kind: 'hint', query: trimmed, hint: validation.hint };
         debug(`[ComboSearch] setQuery: validation hint="${validation.hint}" query="${trimmed}"`);
+        this.onChange();
+        return;
+      }
+      // The name search answers only a registered domain, so a subdomain never asks it.
+      if ((domainLabels(trimmed)?.length ?? 0) > 2) {
+        this.popularInFlight = null;
+        this._state = !acceleratable(this.deployMethod())
+          ? { kind: 'done', query: trimmed, results: [] }
+          : { kind: 'hint', query: trimmed, hint: t('deployment.domain.hint_whole_domain') };
         this.onChange();
         return;
       }

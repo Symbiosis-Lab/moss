@@ -447,7 +447,7 @@ mod tests {
             width: None,
             align: None,
             class_names: Vec::new(),
-            img_style: None,
+            display: Default::default(),
             italic_caption: false,
             link: None,
         }

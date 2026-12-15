@@ -89,11 +89,11 @@ pub(crate) fn run_cli_build(folder_path: &str, flags: moss_build::ops::BuildFlag
     moss_build::ops::run_headless_build(moss_build::ops::HeadlessBuildRun {
         folder_path: folder_path.to_string(),
         flags,
-        host_ports: std::sync::Arc::new(|folder| crate::events::host_ports(None, folder)),
+        host_ports: std::sync::Arc::new(|session| crate::events::host_ports(None, session)),
         serve: Default::default(),
-        start_watch: Box::new(|folder, plugins| {
+        start_watch: Box::new(|session, plugins| {
             Box::pin(async move {
-                crate::build_shell::watch::start_file_watching_headless(folder, plugins).await
+                crate::build_shell::watch::start_file_watching_headless(session, plugins).await
             })
         }),
     })

@@ -82,8 +82,10 @@ const dot = (editor: Frame) => editor.locator('.cm-focus-point-dot');
 /** Put the caret on the line reading `text` and wait for the dot on the picture drawn below that line. */
 async function select(editor: Frame, text: string): Promise<void> {
   await line(editor, text).click();
-  await expect.poll(() => editor.evaluate(() => document.querySelector('.cm-focus-point-dot')?.closest('.cm-lp-image-row')?.previousElementSibling?.textContent ?? null), { timeout: 10_000 }).toBe(text);
+  await expect.poll(() => dotUnder(editor), { timeout: 10_000 }).toBe(text);
 }
+/** The line whose picture carries the dot, or null. */
+const dotUnder = (editor: Frame) => editor.evaluate(() => document.querySelector('.cm-focus-point-dot')?.closest('.cm-lp-image-row')?.previousElementSibling?.textContent ?? null);
 const pagePictures = (preview: Frame) => preview.evaluate(() =>
   [...document.querySelectorAll<HTMLImageElement>('img[src*="room"]')].map((i) => ({ loaded: i.complete && i.naturalWidth > 0, crop: i.style.objectPosition })));
 
@@ -134,6 +136,25 @@ for (const width of [900, 2400]) {
     }
   });
 }
+
+test('a picture asked about while the preview reloads still gets its dot', async ({ page }) => {
+  writeFileSync(join(serve.site, 'index.md'), GALLERY);
+  const { editor, preview } = await openEditor(page, { width: 900, pictures: 6 });
+  await expect.poll(() => pagePictures(preview).then((p) => p.length), { timeout: 60_000 }).toBe(6);
+  await select(editor, CELLS[0]);
+  // The reloaded page's stylesheet is held, so its bridge, which runs after it, cannot answer the question the caret asks; it is let go once the question has timed out.
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const port = new URL(preview.url()).port;
+  await page.route((url) => url.port === port && url.pathname.endsWith('.css'), async (route) => { await held; await route.continue(); });
+  const reloaded = page.waitForEvent('framenavigated', (f) => f === preview);
+  await preview.evaluate(() => location.reload());
+  await reloaded;
+  await line(editor, CELLS[1]).click();
+  await page.waitForTimeout(6_000);
+  release();
+  await expect.poll(() => dotUnder(editor), { timeout: 10_000 }).toBe(CELLS[1]);
+});
 
 test('dragging the dot writes a position the build reads, and the picture stays on the page', async ({ page, browserName }) => {
   const { editor, preview } = await openEditor(page);

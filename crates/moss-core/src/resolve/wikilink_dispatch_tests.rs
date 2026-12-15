@@ -770,9 +770,9 @@ fn dispatch_image_cover_emits_object_fit_on_inner_img() {
     let emit = dispatch_img(Some("cover"));
     match figure_of(&emit) {
         Block::Figure {
-            img_style, caption, ..
+            display, caption, ..
         } => {
-            assert_eq!(img_style.as_deref(), Some("object-fit:cover"));
+            assert_eq!(display.to_inline_style().as_deref(), Some("object-fit:cover"));
             assert!(caption.is_none(), "structural alias is not a caption");
         }
         other => panic!("expected Figure, got {other:?}"),
@@ -790,8 +790,8 @@ fn dispatch_image_cover_left_emits_fit_and_position() {
     use crate::ast::node::Block;
     let emit = dispatch_img(Some("cover left"));
     match figure_of(&emit) {
-        Block::Figure { img_style, .. } => {
-            let style = img_style.as_deref().expect("style present");
+        Block::Figure { display, .. } => {
+            let style = display.to_inline_style().expect("style present");
             assert!(style.contains("object-fit:cover"), "got: {style}");
             assert!(style.contains("object-position:left"), "got: {style}");
         }
@@ -804,8 +804,8 @@ fn dispatch_image_params_form_emits_object_fit() {
     use crate::ast::node::Block;
     let emit = dispatch_img(Some("fit=cover"));
     match figure_of(&emit) {
-        Block::Figure { img_style, .. } => {
-            assert_eq!(img_style.as_deref(), Some("object-fit:cover"));
+        Block::Figure { display, .. } => {
+            assert_eq!(display.to_inline_style().as_deref(), Some("object-fit:cover"));
         }
         other => panic!("expected Figure, got {other:?}"),
     }
@@ -816,8 +816,8 @@ fn dispatch_image_two_word_position_combines() {
     use crate::ast::node::Block;
     let emit = dispatch_img(Some("cover top left"));
     match figure_of(&emit) {
-        Block::Figure { img_style, .. } => {
-            let style = img_style.as_deref().expect("style present");
+        Block::Figure { display, .. } => {
+            let style = display.to_inline_style().expect("style present");
             assert!(style.contains("object-fit:cover"), "got: {style}");
             assert!(style.contains("object-position:top left"), "got: {style}");
         }
@@ -830,8 +830,8 @@ fn dispatch_image_focus_point_sets_object_position() {
     use crate::ast::node::Block;
     let emit = dispatch_img(Some("focus:20%,62%"));
     match figure_of(&emit) {
-        Block::Figure { img_style, .. } => {
-            assert_eq!(img_style.as_deref(), Some("object-position:20% 62%"));
+        Block::Figure { display, .. } => {
+            assert_eq!(display.to_inline_style().as_deref(), Some("object-position:20% 62%"));
         }
         other => panic!("expected Figure, got {other:?}"),
     }
@@ -982,7 +982,7 @@ fn image_pothole_vocabulary_table() {
             width,
             align,
             caption,
-            img_style,
+            display,
             ..
         } = figure_of(&emit)
         else {
@@ -1003,7 +1003,7 @@ fn image_pothole_vocabulary_table() {
         if got_caption != row.caption {
             row_failures.push(format!("caption {:?} != {:?}", got_caption, row.caption));
         }
-        match (img_style.as_deref(), row.img_style) {
+        match (display.to_inline_style().as_deref(), row.img_style) {
             (Some(got), Some(want)) if got.contains(want) => {}
             (None, None) => {}
             (got, want) => {

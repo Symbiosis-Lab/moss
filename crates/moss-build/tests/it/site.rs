@@ -116,7 +116,7 @@ fn full_config(folder_path: &str, trigger: moss_build::build::BuildTrigger) -> m
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(folder_path),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(folder_path))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: None,

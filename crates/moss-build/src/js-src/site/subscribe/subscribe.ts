@@ -192,7 +192,7 @@ export function hydrateSubscribeForm(form: HTMLFormElement): void {
       // A 2xx that does not say the address is subscribed (an empty or
       // unreadable body, a proxy's page) is not a subscription.
       if (!res.ok || (!signIn && (data.subscribed !== true || data.confirmationSent !== true))) {
-        showStatus(form, 'error', copy);
+        showStatus(form, 'error', copy, res.status === 429 ? copy.tryLater : undefined);
         setState(form, 'error', btn);
         return;
       }

@@ -30,14 +30,27 @@ const NAMED: Record<string, Point> = {
 /** A dot this close (in percentage points, on both axes) to a named position takes the name. */
 export const SNAP_POINTS = 4;
 
-const FIT = new Set(['cover', 'contain', 'fill', 'none', 'scale-down', 'scaledown']);
+const FIT = new Set(['cover', 'contain', 'whole', 'fill', 'none', 'scale-down', 'scaledown']);
 const ALIGN = new Set(['align-left', 'align-right', 'alignleft', 'alignright']);
 
-/** The point a position word names, or null when it is not one. */
+/** An area every frame keeps in view, in whole percentages of the picture. */
+export interface Area { x: number; y: number; w: number; h: number }
+
+/** The area a `focus:X%,Y%,W%,H%` word names, or null when it is not one (moss-core's `Area::new`). */
+export function areaOfPosition(word: string): Area | null {
+  const m = /^focus:(\d{1,3})%,(\d{1,3})%,(\d{1,3})%,(\d{1,3})%$/i.exec(word.trim());
+  if (!m) return null;
+  const [x, y, w, h] = m.slice(1).map(Number);
+  return w > 0 && h > 0 && x + w <= 100 && y + h <= 100 ? { x, y, w, h } : null;
+}
+
+/** The point a position word names (an area's centre, rounded up), or null when it is not one. */
 export function pointOfPosition(word: string): Point | null {
   const w = word.trim().toLowerCase().replace(/\s+/g, '-');
   const named = NAMED[w] ?? NAMED[w.replace(/^(top|bottom)(left|right)$/, '$1-$2')];
   if (named) return { ...named };
+  const area = areaOfPosition(w);
+  if (area) return { x: area.x + Math.ceil(area.w / 2), y: area.y + Math.ceil(area.h / 2) };
   const m = /^focus:(\d{1,3})%,(\d{1,3})%$/.exec(w);
   if (!m) return null;
   const x = Number(m[1]);

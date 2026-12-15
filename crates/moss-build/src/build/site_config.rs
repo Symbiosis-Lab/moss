@@ -343,14 +343,14 @@ pub fn get_domain_config(project_path: &str) -> Result<DomainDeploymentConfig, S
 /// [`get_domain_config`] with every file read through `read`, so a caller that
 /// must answer at once passes [`read_managed_toml_no_wait`].
 pub fn domain_config_read_with(project_path: &str, read: TomlReader) -> Result<DomainDeploymentConfig, String> {
-    let state = deployment_state_read_with(project_path, read)?;
-    // ONE parse of config.toml for both authored inputs: the target selector
-    // (`[hooks] deploy`) and the site's address (`[site].url`). The raw
-    // key, deliberately NOT `plugins::discovery::get_hook_config`, which
+    // ONE parse of config.toml for every authored input: the site id, the
+    // target selector (`[hooks] deploy`) and the site's address (`[site].url`).
+    // The raw key, deliberately NOT `plugins::discovery::get_hook_config`, which
     // injects the build-time `DEFAULT_DEPLOYER` fallback: an unconfigured
     // folder must read as "no selection" so the first publish opens the
     // choice, not a silent default.
     let config = project_config_read_with(project_path, read)?;
+    let state = deployment_state_for(project_path, read, &config)?;
     let hooks_deploy = config
         .section(&["hooks", "deploy"])
         .and_then(|v| v.as_str())
@@ -439,21 +439,43 @@ fn deployment_state_read_with(
     project_path: &str,
     read: TomlReader,
 ) -> Result<crate::config::deployment::DeploymentState, String> {
-    let state_path = Path::new(project_path).join(".moss").join("state.toml");
-    let Some(content) = read(&state_path)? else {
-        return Ok(Default::default());
-    };
-    deployment_state_from_document(&state_path, &content)
+    let config = project_config_read_with(project_path, read)?;
+    deployment_state_for(project_path, read, &config)
 }
 
-/// Read `site_id` from `.moss/state.toml [deployment]`.
+/// The folder's deployment state, its site id taken from `config.toml`, which
+/// travels with the folder: a copy synced or cloned without the `state.toml`
+/// of the computer that published it still names its site.
+fn deployment_state_for(
+    project_path: &str,
+    read: TomlReader,
+    config: &ConfigFile,
+) -> Result<crate::config::deployment::DeploymentState, String> {
+    let state_path = Path::new(project_path).join(".moss").join("state.toml");
+    let mut state = match read(&state_path)? {
+        Some(content) => deployment_state_from_document(&state_path, &content)?,
+        None => Default::default(),
+    };
+    if let Some(site) = moss_site(config) {
+        state.site_id = Some(site);
+    }
+    Ok(state)
+}
+
+/// `[deploy.moss] site`: the folder's site on moss's hosting.
+pub(crate) fn moss_site(config: &ConfigFile) -> Option<String> {
+    let site = config.section(&["deploy", "moss", "site"])?.as_str()?.trim();
+    (!site.is_empty()).then(|| site.to_string())
+}
+
+/// The folder's site id on moss's hosting.
 ///
 /// The "have I deployed this folder yet?" question, which the domain verb, the
 /// email commands and the newsletter sender each ask before they can name a
 /// site. It sits beside the reader it wraps rather than in any one caller.
 pub fn site_id_for_folder(folder: &Path) -> Result<String, String> {
     let config = get_domain_config(&folder.to_string_lossy())
-        .map_err(|e| format!("failed to read .moss/state.toml: {}", e))?;
+        .map_err(|e| format!("failed to read the folder's site: {}", e))?;
     config
         .site_id
         .ok_or_else(|| "no site_id — publish this folder first (moss publish <folder>)".to_string())
@@ -692,14 +714,10 @@ mod attachment_folder_tests {
     /// A folder nobody has deployed has no `site_id`, and the error says what
     /// to run — the domain verb and the newsletter sender both stop here.
     #[test]
-    fn site_id_for_folder_errors_without_state_toml() {
+    fn site_id_for_folder_errors_without_a_site() {
         let tmp = tempfile::tempdir().unwrap();
         let err = site_id_for_folder(tmp.path()).unwrap_err();
-        assert!(
-            err.contains("no site_id") || err.contains("state.toml"),
-            "got: {}",
-            err
-        );
+        assert!(err.contains("no site_id"), "got: {}", err);
     }
 }
 

@@ -20,6 +20,7 @@ fn rec(record_type: &str, name: &str, value: &str) -> DnsRecord {
 fn probe_of(records: Vec<RecordVerdict>, https: HttpsVerdict) -> DomainProbe {
     DomainProbe {
         host: "example.com".to_string(),
+        zone: Some("example.com".to_string()),
         records,
         https,
         checked_at: 0,
@@ -370,11 +371,43 @@ fn an_http2_protocol_error_after_a_successful_handshake_is_not_a_certificate_rej
     assert!(!is_certificate_rejection(&err));
 }
 
-#[test]
-fn a_www_host_is_checked_against_the_zone_it_lives_in() {
-    assert_eq!(zone_of("www.blakesnotebook.example"), "blakesnotebook.example");
-    assert_eq!(zone_of("blakesnotebook.example"), "blakesnotebook.example");
-    assert_eq!(zone_of("www.com"), "www.com");
+#[tokio::test]
+async fn a_name_inside_a_zone_is_checked_against_the_one_record_for_it() {
+    let target = DnsTarget {
+        records: vec![
+            rec("A", "@", "185.199.108.153"),
+            rec("A", "@", "185.199.109.153"),
+            rec("A", "@", "185.199.110.153"),
+            rec("A", "@", "185.199.111.153"),
+            rec("CNAME", "www", "owner.github.io"),
+        ],
+    };
+    let zone = Some("example.com".to_string());
+    // Answering from elsewhere, so the page isn't asked for.
+    let p = probe_in(zone, "Blog.Example.com", &target, |zone, expected| async move {
+        assert_eq!(zone, "example.com");
+        assert_eq!(expected, vec![rec("CNAME", "blog", "owner.github.io")]);
+        resolver::Observation { records: vec![rec("CNAME", "blog", "old.example.net")], unreachable: vec![] }
+    })
+    .await;
+    assert_eq!(
+        p.records,
+        vec![RecordVerdict::Mismatched {
+            expected: rec("CNAME", "blog", "owner.github.io"),
+            actual: vec!["old.example.net".to_string()],
+        }]
+    );
+}
+
+#[tokio::test]
+async fn without_a_zone_nothing_is_checked_and_nothing_is_confirmed() {
+    let target = DnsTarget { records: vec![rec("CNAME", "www", "owner.github.io")] };
+    let mut p = probe_in(None, "blog.example.com", &target, |_, _| async { panic!("nothing to look up") }).await;
+    assert_eq!((p.records.len(), &p.https), (0, &HttpsVerdict::Skipped));
+    assert_eq!(p.verdict(), ProbeVerdict::Inconclusive);
+
+    p.https = HttpsVerdict::Answered { status: 200 };
+    assert_eq!(p.verdict(), ProbeVerdict::Inconclusive);
 }
 
 #[test]

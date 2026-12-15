@@ -29,14 +29,23 @@ function firstWord(doc) {
 }
 
 /** The last character of the page's text, as a Range: where a reader clicks to keep writing.
- * The editor draws only the lines near the view, so this scrolls to the bottom first and answers
- * once the last lines are drawn. */
+ * The editor draws only the lines near the view, and room can follow the last line, so this scrolls
+ * the last character drawn into the view (not to the bottom) and answers once it is there. */
 export function textEnd(doc) {
+  const range = lastCharacter(doc);
   const scroller = doc.querySelector('.cm-scroller');
-  if (scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2) {
-    scroller.scrollTop = scroller.scrollHeight;
-    return null;
-  }
+  if (!range || !scroller) return range;
+  const box = range.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  const off = box.bottom > view.bottom ? box.bottom - view.bottom : Math.min(box.top - view.top, 0);
+  if (Math.abs(off) < 1) return range;
+  const before = scroller.scrollTop;
+  scroller.scrollTop += off;
+  // A scroller already as far as it goes shows all it can.
+  return scroller.scrollTop === before ? range : null;
+}
+
+function lastCharacter(doc) {
   const lines = [...doc.querySelectorAll('.cm-content .cm-line')].reverse();
   for (const line of lines) {
     const walker = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);

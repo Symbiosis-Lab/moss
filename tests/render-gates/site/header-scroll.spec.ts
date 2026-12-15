@@ -784,3 +784,41 @@ for (const path of [TRAIL, `http://localhost:${gatePort('header-scroll:en')}${SH
     });
   });
 }
+
+// The reading line stands on the row and fills with the share of the page read.
+for (const width of WIDTHS) {
+  test(`at ${width} the row stands on a reading line that fills as the page is read`, async ({ page }) => {
+    await open(page, PATH_PAGE, width);
+    const line = () =>
+      page.evaluate(() => {
+        const track = document.querySelector<HTMLElement>('body > header .moss-nav-island-progress')!;
+        const fill = track.querySelector<HTMLElement>('.moss-nav-island-progress-fill')!;
+        const t = track.getBoundingClientRect();
+        const f = fill.getBoundingClientRect();
+        const nav = document.querySelector('body > header > .main-nav')!.getBoundingClientRect();
+        const root = document.documentElement;
+        return {
+          share: f.width / t.width,
+          read: window.scrollY / (root.scrollHeight - root.clientHeight),
+          drawn: t.height > 0 && f.height > 0 && getComputedStyle(fill).visibility !== 'hidden',
+          onRow: Math.abs(t.bottom - nav.bottom) <= 2,
+        };
+      });
+    const end = await page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
+    await scrollTo(page, Math.round(end / 2) + 40);
+    await scrollTo(page, Math.round(end / 2));
+    expect(await row(page)).toBe('shown');
+    const half = await line();
+    expect(half.drawn).toBe(true);
+    expect(half.onRow).toBe(true);
+    expect(half.share).toBeCloseTo(half.read, 1);
+    expect(half.share).toBeGreaterThan(0.2);
+    expect(half.share).toBeLessThan(0.8);
+    await scrollTo(page, end);
+    await scrollTo(page, end - 30);
+    await scrollTo(page, end - 10);
+    const atEnd = await line();
+    expect(atEnd.share).toBeCloseTo(atEnd.read, 1);
+    expect(atEnd.share).toBeGreaterThan(0.95);
+  });
+}

@@ -25,6 +25,16 @@ pub enum SectionPart {
 }
 
 impl SectionEmission {
+    pub(super) fn embeds<'a>(&'a self, out: &mut Vec<(&'a str, &'a str)>) {
+        for part in &self.parts {
+            match (part, self.id.as_deref()) {
+                (SectionPart::Embed(marker), Some(id)) => out.push((id, marker)),
+                (SectionPart::Section(inner), _) => inner.embeds(out),
+                (SectionPart::Embed(_), None) => {}
+            }
+        }
+    }
+
     pub fn to_html(&self) -> String {
         let mut out = self.heading.clone();
         for part in &self.parts {

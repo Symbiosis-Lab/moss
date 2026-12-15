@@ -24,7 +24,9 @@ const PLANTED = ['My private title', 'A sentence of the body.', 'mira@mail.examp
 const BIG = 30 * 1024 * 1024;
 const PANEL = 'moss-panel-1';
 // The answer a channel declares for a press on Publish.
-const PRESS = [{ domains: ['news.example'], answers: [{ on: 'publish', method: 'POST', path: '/api/v1/drafts/{id}/publish', id: 'id', state: 'status' }] }];
+const PRESS = [{ domains: ['news.example'], answers: [{ on: 'publish', method: 'POST', path: '/api/v1/drafts/{id}/publish', id: 'id', state: 'status' },
+  // A press whose reply has no body: the request is the answer.
+  { on: 'publish', method: 'POST', path: '/api/v1/graphql', request: true, state: 'PUBLISHED' }] }];
 const SCRIPT = `${PAGE}(${JSON.stringify({ panel: PANEL, domains: ['news.example'], editors: [], press: PRESS, keys: ['is_published', 'status'], values: ['published', 'draft'] })})`;
 const scripted = new WeakSet<object>();
 
@@ -38,6 +40,7 @@ async function open(page: Page, url = DRAFT, html = '<p>editor</p>', wrapped = t
     if (to.pathname === '/big') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'x'.repeat(BIG) }) });
     if (to.pathname.endsWith('/activity')) return route.fulfill({ status: 204 });
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (to.pathname.endsWith('/graphql')) return route.fulfill({ headers, contentType: 'text/plain', body: '' });
     const answer = to.pathname.endsWith('/flags') ? { paid: true, audience: 'published', status: 'draft' } : to.pathname.endsWith('/publish')
       ? { id: +ID, slug: 'my-post', is_published: true, status: 'published', post: { id: 1, title: PLANTED[0] }, [ID]: { body: PLANTED[1] } }
       : { id: +ID, draft_title: PLANTED[0], audience: 'everyone', handle: PLANTED[3], status: PLANTED[1] };
@@ -112,6 +115,15 @@ test('a declared publish answer is handed on as the engine reads it, once the wa
   const seen = await presses(page, j);
   expect(seen).toEqual([{ method: 'POST', path: `/api/v1/drafts/${ID}/publish`, status: 200, id: ID, state: 'published' }]);
   for (const planted of PLANTED) expect(JSON.stringify(seen)).not.toContain(planted);
+});
+
+test('a press whose reply has no body is read from its request and the page address', async ({ page }) => {
+  await open(page);
+  const j = await start(page);
+  await post(page, '/api/v1/graphql', JSON.stringify({ variables: { article: `urn:li:fsd_firstPartyArticle:${ID}` } }));
+  await post(page, '/api/v1/graphql', JSON.stringify({ variables: { article: 'urn:li:fsd_firstPartyArticle:987654321' } }));
+  const seen = await presses(page, j);
+  expect(seen).toEqual([{ method: 'POST', path: '/api/v1/graphql', status: 200, draft: ID, state: 'PUBLISHED', url: DRAFT }]);
 });
 
 test('a value under a name moss does not list stays in the page', async ({ page }) => {
