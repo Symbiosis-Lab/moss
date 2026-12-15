@@ -4,7 +4,7 @@
 // list still refuses, as `in-app`.
 import fixture from '../../tests/render-gates/app/harness/fixtures/booking-site-settings.json';
 import type { PluginConfigInfo } from '../../app/bindings';
-import { answer, refuse, Refusal, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import { answer, refuse, refuseNow, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
 
 export const REFUSED: Record<string, RefusalKind> = {
   deploy_site: 'publish',
@@ -92,7 +92,7 @@ export function answerPluginSettings(onPreview: (on: boolean) => void): void {
   // Booking is the one plugin this window installs: its page is the plugin's own manifest and a
   // folder with nothing offered yet, and every other install is refused.
   answer('install_plugin', (args) => {
-    if (args.pluginId !== 'booking') throw new Refusal('install_plugin', 'in-app');
+    if (args.pluginId !== 'booking') refuseNow('install_plugin', 'in-app');
     booking = true;
   });
   answer('get_installed_plugin_configs', () => (booking ? [bookingConfig()] : []));
