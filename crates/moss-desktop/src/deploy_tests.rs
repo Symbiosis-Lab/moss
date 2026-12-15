@@ -596,7 +596,7 @@ fn a_bare_receipt() -> PublishReceipt {
 
 #[test]
 fn fold_page_change_summary_folds_the_stashed_pages_and_counts_into_the_receipt() {
-    let state = crate::state::AppState::new();
+    let state = crate::infra::folder_state::DesktopFolderState::default();
     state.stash_page_change_summary("moss:site-1", a_page_change_summary());
 
     let mut receipt = a_bare_receipt();
@@ -614,7 +614,7 @@ fn fold_page_change_summary_folds_the_stashed_pages_and_counts_into_the_receipt(
 
 #[test]
 fn fold_page_change_summary_carries_the_removed_addresses_to_the_receipt() {
-    let state = crate::state::AppState::new();
+    let state = crate::infra::folder_state::DesktopFolderState::default();
     let mut summary = a_page_change_summary();
     summary.removed_addresses = vec![moss_build::deploy::change_record::RemovedAddressRecord {
         path: "/feed.xml".into(),
@@ -632,7 +632,7 @@ fn fold_page_change_summary_carries_the_removed_addresses_to_the_receipt() {
 
 #[test]
 fn fold_page_change_summary_clears_the_stash_after_reading_it() {
-    let state = crate::state::AppState::new();
+    let state = crate::infra::folder_state::DesktopFolderState::default();
     state.stash_page_change_summary("moss:site-1", a_page_change_summary());
 
     fold_page_change_summary(&mut a_bare_receipt(), &state, "moss:site-1");
@@ -647,7 +647,7 @@ fn fold_page_change_summary_clears_the_stash_after_reading_it() {
 
 #[test]
 fn fold_page_change_summary_leaves_the_receipt_untouched_on_a_miss() {
-    let state = crate::state::AppState::new();
+    let state = crate::infra::folder_state::DesktopFolderState::default();
     state.stash_page_change_summary("moss:site-OTHER", a_page_change_summary());
 
     let mut receipt = a_bare_receipt();
@@ -775,8 +775,7 @@ fn env_held_still() -> std::sync::MutexGuard<'static, ()> {
 
 /// One publish rebuild of `folder`, run to its promote the way `rebuild_if_stale` does.
 async fn publish_rebuild_of(folder: &Path, session: &std::sync::Arc<crate::system::folder_session::FolderSession>, trigger: crate::build::BuildTrigger) {
-    let mut host = crate::events::host_ports(None, &folder.to_string_lossy());
-    host.services.session = Some(session.clone());
+    let host = crate::events::host_ports(None, session);
     crate::build::run_pipeline(publish_rebuild_config(folder, host, None, trigger)).await.expect("rebuild");
     let started = std::time::Instant::now();
     while session.has_ui_bound() {
@@ -815,9 +814,7 @@ async fn a_publish_after_a_search_read_ships_its_bundle_without_rendering_a_page
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let key = folder.to_string_lossy().into_owned();
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
-    crate::system::folder_session::registry().insert(key.clone(), session.clone());
     let mp = MossPaths::new(&folder);
     // Two builds leave a seal a later build can prove against: the first one's
     // media are new against no manifest.
@@ -829,7 +826,6 @@ async fn a_publish_after_a_search_read_ships_its_bundle_without_rendering_a_page
     publish_rebuild_of(&folder, &session, trigger).await;
     assert_eq!(pages_rendered(&folder), 0, "a stale index alone moved no page");
     assert!(!settle(&mp, true).await, "current ships the bundle the search read published");
-    crate::system::folder_session::registry().remove(&key);
 }
 
 /// A seal of `root`, with its generation directory on disk.
@@ -875,7 +871,7 @@ impl moss_build::build::ports::announcer::SealAnnouncer for Slot {
     async fn publish_change_set(&self, _project_root: &Path, _change_set: Option<moss_build::build::manifest::change_set::ChangeSet>) {}
 }
 
-/// A small site in its own folder, with a registered session.
+/// A small site in its own folder, with a session of its own.
 struct Site {
     _tmp: tempfile::TempDir,
     folder: PathBuf,
@@ -897,14 +893,12 @@ impl Site {
             std::fs::write(path, text).unwrap();
         }
         let session = crate::system::folder_session::FolderSession::new(folder.clone());
-        crate::system::folder_session::registry().insert(folder.to_string_lossy().into_owned(), session.clone());
         Self { _tmp: tmp, folder, session }
     }
 
     /// One build into `slot`, drained and settled like `publish_rebuild_of`.
     async fn build(&self, slot: &std::sync::Arc<Slot>, config: impl FnOnce(crate::build::HostPorts) -> crate::build::PipelineConfig) -> String {
-        let mut host = crate::events::host_ports(None, &self.folder.to_string_lossy());
-        host.services.session = Some(self.session.clone());
+        let mut host = crate::events::host_ports(None, &self.session);
         host.announcer = slot.clone();
         host.site_dir = Some(crate::build_shell::nothing_served().into_cell());
         host.launch_server = Some(std::sync::Arc::new(|_, _| Box::pin(async { Ok(47_313) })));
@@ -963,12 +957,6 @@ impl Site {
 
     fn shipped(slot: &Slot) -> std::collections::HashMap<String, String> {
         slot.0.lock().unwrap().as_ref().expect("the slot holds a manifest").files().into_owned()
-    }
-}
-
-impl Drop for Site {
-    fn drop(&mut self) {
-        crate::system::folder_session::registry().remove(&self.folder.to_string_lossy());
     }
 }
 

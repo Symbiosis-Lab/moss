@@ -20,6 +20,11 @@ pub(super) fn fixture_folder() -> (tempfile::TempDir, String) {
     (tmp, folder)
 }
 
+/// A standalone session for `folder`, the unit the rebuild machinery now runs under.
+pub(super) fn a_session(folder: &str) -> Arc<crate::system::folder_session::FolderSession> {
+    crate::system::folder_session::FolderSession::new(folder.into())
+}
+
 /// A headless [`RebuildHost`] whose `progress` closure counts how many times
 /// a rebuild body (`do_rebuild_and_notify`) asked it for a fresh sink — which
 /// happens exactly once per REAL `run_pipeline` call the rebuild machinery
@@ -36,8 +41,8 @@ fn counting_host(folder: &str, counter: Arc<AtomicUsize>) -> RebuildHost {
             crate::build::null_sink()
         }),
         ports: Arc::new({
-            let folder = folder.to_string();
-            move || crate::events::host_ports(None, &folder)
+            let session = a_session(folder);
+            move || crate::events::host_ports(None, &session)
         }),
         cadence: crate::system::cadence::receiver_for(None),
     }
@@ -79,7 +84,7 @@ async fn worker_registered_early_a_dispatch_coalesces_instead_of_building_inline
     let counter = Arc::new(AtomicUsize::new(0));
     let host = counting_host(&folder, counter.clone());
 
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     assert!(
         worker::get(&folder).is_some(),
         "ensure_rebuild_worker must register a worker synchronously"
@@ -115,7 +120,7 @@ async fn worker_registered_early_a_dispatch_coalesces_instead_of_building_inline
 async fn a_watch_rebuild_records_watch_as_its_reason() {
     let (_tmp, folder) = fixture_folder();
     let host = counting_host(&folder, Arc::new(AtomicUsize::new(0)));
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
 
     trigger_rebuild_with_lock(&host, None, &[], BuildTrigger::Full, crate::build::BuildReason::Watch).await;
 
@@ -149,7 +154,7 @@ async fn a_watch_rebuild_records_watch_as_its_reason() {
 async fn reopening_the_same_folder_evicts_a_worker_whose_shutdown_is_already_requested() {
     let (_tmp, folder) = fixture_folder();
 
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     let stale = worker::get(&folder).expect("first open registers a worker");
     // The gap `register_worker`'s unconditional eviction exists to survive:
     // shutdown requested, but not yet deregistered.
@@ -159,7 +164,7 @@ async fn reopening_the_same_folder_evicts_a_worker_whose_shutdown_is_already_req
         "the stale handle is still registered — deregister has not run yet"
     );
 
-    ensure_rebuild_worker(None, folder.clone());
+    ensure_rebuild_worker(None, &a_session(&folder));
     let fresh = worker::get(&folder).expect("re-open registers a worker");
 
     assert!(
@@ -185,9 +190,9 @@ async fn rearming_a_watched_folder_keeps_its_worker_registered() {
         Arc::new(moss_build::build::ports::spawner::TokioSpawner);
 
     // Open registers the worker; each `build_folder` then arms the watcher.
-    ensure_rebuild_worker(None, folder.clone());
-    arm_watch(None, folder.clone(), None, Some(&state), emit.clone(), spawner.clone()).await;
-    arm_watch(None, folder.clone(), None, Some(&state), emit, spawner).await;
+    ensure_rebuild_worker(None, &a_session(&folder));
+    arm_watch(None, a_session(&folder), None, Some(&state), emit.clone(), spawner.clone()).await;
+    arm_watch(None, a_session(&folder), None, Some(&state), emit, spawner).await;
 
     // The replaced watcher task processes its shutdown asynchronously; watch
     // the registry across that window rather than guess how long it takes.

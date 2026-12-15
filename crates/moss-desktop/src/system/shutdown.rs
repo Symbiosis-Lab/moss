@@ -510,10 +510,10 @@ fn teardown_workspace_resources(app: &AppHandle) {
 
     // 1. Fire every registered session's cancel token. Single source of
     //    truth — bridges propagate to the legacy *ConversionState consumers.
-    //    drain() (not remove(active_folder)): the registry, not AppState, is
+    //    close() (not by path): the registry, not AppState, is
     //    what actually holds live sessions.
     crate::preview::takeover::retire(app, None);
-    let sessions = crate::system::folder_session::registry().drain();
+    let sessions = crate::system::folder_session::registry().close();
     for s in &sessions {
         s.cancel.cancel();
     }

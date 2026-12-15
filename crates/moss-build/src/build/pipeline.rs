@@ -1247,7 +1247,7 @@ fn build_inner(
         .and_then(|s| s.session.as_ref())
         .map(|s| crate::phase!("lock_wait", { s.blocking_lock_stage_write() }));
     // After both locks: a one-shot build keeps the folder's until its cards are drawn.
-    let card_queue = crate::build::page::og_card::queue::CardQueue::of(folder_path);
+    let card_queue = crate::build::page::og_card::queue::CardQueue::of(services.and_then(|s| s.session.as_ref()));
     let painting = card_queue.hold();
     // A complete prior route can stay on immutable `current` while staging is
     // rewritten. Final readiness below decides whether to show the new stage.

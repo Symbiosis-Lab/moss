@@ -53,7 +53,7 @@ fn open_replaces_folder_session_through_exactly_one_gated_helper_and_never_arms(
     let open = read_open_rs();
 
     for needle in [
-        "folder_session::register_session(",
+        ".open_requested(",
         "registry.kill_all()",
         "shutdown::drain_watchers(",
     ] {
@@ -84,9 +84,9 @@ fn open_replaces_folder_session_through_exactly_one_gated_helper_and_never_arms(
          baseline"
     );
     assert_eq!(
-        open.matches("replace_folder_session(app, folder_path)").count(),
+        open.matches("replace_folder_session(app, folder_path, ticket)").count(),
         1,
-        "replace_folder_session(app, folder_path) must be called exactly once — \
+        "replace_folder_session(app, folder_path, ticket) must be called exactly once — \
          a second call site would replace the session twice per open"
     );
 
@@ -98,7 +98,7 @@ fn open_replaces_folder_session_through_exactly_one_gated_helper_and_never_arms(
         .find("replaces_folder_session()")
         .expect("build_with_preview_window must gate the call on MountPlan::replaces_folder_session()");
     let call_idx = body
-        .find("replace_folder_session(app, folder_path)")
-        .expect("replace_folder_session(app, folder_path) call not found");
+        .find("replace_folder_session(app, folder_path, ticket)")
+        .expect("replace_folder_session(app, folder_path, ticket) call not found");
     assert!(guard_idx < call_idx, "the gate must precede the call");
 }

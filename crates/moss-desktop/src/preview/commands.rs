@@ -103,8 +103,7 @@ pub async fn set_preview_requirement(
     let reported_folder = PathBuf::from(folder_path);
     require_same_canonical_folder(&folder, &reported_folder)?;
     let folder_str = folder.to_str().ok_or("Project path is not valid UTF-8")?;
-    let session = moss_build::system::folder_session::registry()
-        .get(folder_str)
+    let session = crate::infra::folder_state::session_for(&folder)
         .ok_or("No active preview session for this folder")?;
     // Disk reads (the article map, existence probes) stay off the async
     // runtime, and finish before the sealed-manifest lock below is taken.
@@ -124,16 +123,15 @@ pub async fn set_preview_requirement(
     // lower a previous wait without rebuilding the entire folder.
     // Hold the selected-seal slot through the synchronous verdict and emit:
     // a newer build must not replace it between the check and the gate event.
-    let selected = state.current_sealed_manifest.lock().await;
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
+    let selected = folder_state.current_sealed_manifest.lock().await;
     if let Some(sealed) = selected.as_ref() {
         let paths = MossPaths::new(&folder);
         if sealed.belongs_to(&folder) && paths.generation_dir(sealed.generation_id()).is_dir() {
             let verdict = sealed.preview_readiness(&requirement);
             let route_present = sealed.preview_route_present(&requirement);
             let still_current = session.preview_requirement().as_ref() == Some(&requirement)
-                && state.require_project_path().ok().as_ref() == Some(&folder)
-                && moss_build::system::folder_session::registry().get(folder_str)
-                    .is_some_and(|active| std::sync::Arc::ptr_eq(&active, &session));
+                && session.is_current();
             if still_current {
                 let phase = announce_navigation_gate(folder_str, verdict, route_present);
                 crate::events::emit_cloud_sync(&app, &moss_build::build::ports::reporter::CloudSync {
@@ -373,6 +371,8 @@ async fn deploy_site_body(
     );
 
     let folder_path = folder_path_buf.to_string_lossy().to_string();
+    let session = crate::infra::folder_state::session_for(&folder_path_buf)
+        .ok_or("The open folder has changed")?;
 
     // Read BEFORE the plugin runs — `run_plugin_deploy_inner` below calls
     // `record_publish`, which overwrites `last_deployment_url` on success.
@@ -404,7 +404,7 @@ async fn deploy_site_body(
     // stale. Never unconditionally: a reseal of unchanged content fires a
     // classified PublishChangeSet mid-ship that blocks the post-publish badge
     // reset on every plugin publish.
-    crate::deploy::rebuild_if_stale(&app, &state, &moss_paths, &folder_path_buf, &sink).await?;
+    crate::deploy::rebuild_if_stale(&app, &session, &moss_paths, &folder_path_buf, &sink).await?;
 
     // What that rebuild sealed, so a landed publish can record what went live
     // (and so the next build can diff against it instead of shrugging). Read
@@ -422,15 +422,11 @@ async fn deploy_site_body(
     // `rebuild_if_stale`. Both raise it through `require_sealed`, so the
     // author meets one sentence either way.
     //
-    // The slot is app-global and NOT folder-keyed (a known gap — see
-    // `AppState::current_sealed_manifest`), and a folder switch does not clear
-    // it. So make the manifest prove it belongs to THIS folder before trusting
-    // it: publishing site B while the slot still holds site A's seal would
-    // otherwise record A's tree under B, and B's next change set would report
-    // every A page deleted and every B page added. Failing the check refuses
-    // the publish rather than shipping a tree nothing can name.
+    // The slot belongs to this folder's session, but its generation can still
+    // be gone from disk: refuse to record a tree nothing can name.
     let sealed: Option<crate::build::manifest::SealedManifest> = {
-        let slot = state.current_sealed_manifest.lock().await;
+        let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
+        let slot = folder_state.current_sealed_manifest.lock().await;
         slot.clone()
     }
     .filter(|s| moss_paths.generation_dir(s.generation_id()).is_dir());
@@ -440,7 +436,7 @@ async fn deploy_site_body(
     // sealed. What a long-lived process has and a one-shot does not is above:
     // the detached scope, the Tor pre-flight, the in-flight drain, the
     // staleness rebuild, and a seal a watcher put in `AppState`.
-    let ports = crate::deploy::app_seam::AppPorts::new(&app, &state);
+    let ports = crate::deploy::app_seam::AppPorts::new(&app, &state, session.clone());
     let route = moss_build::deploy::route::DeployRoute::resolve(&folder_path_buf, None);
     let mut counts = None;
     let published = if let moss_build::deploy::route::DeployRoute::Direct { .. } = route {

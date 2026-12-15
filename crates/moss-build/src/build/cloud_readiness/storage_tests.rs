@@ -5,13 +5,10 @@ fn pool() -> crate::build::cloud_prefetch::Prefetcher {
     crate::build::cloud_prefetch::Prefetcher::with_materializer(3, Arc::new(|_| Ok(())), false)
 }
 
-struct SessionGuard { path: String, session: Arc<crate::system::folder_session::FolderSession> }
+struct SessionGuard { session: Arc<crate::system::folder_session::FolderSession> }
 impl SessionGuard {
     fn new(path: &Path) -> Self {
-        let path = path.to_string_lossy().into_owned();
-        let session = crate::system::folder_session::FolderSession::new(PathBuf::from(&path));
-        crate::system::folder_session::registry().insert(path.clone(), session.clone());
-        Self { path, session }
+        Self { session: crate::system::folder_session::FolderSession::new(path.to_path_buf()) }
     }
 
     fn owner(&self) -> OperationOwner { OperationOwner::of(Some(&self.session)) }
@@ -19,7 +16,6 @@ impl SessionGuard {
 impl Drop for SessionGuard {
     fn drop(&mut self) {
         self.session.cancel.cancel();
-        crate::system::folder_session::registry().remove(&self.path);
     }
 }
 
@@ -257,8 +253,6 @@ fn availability_capacity_pending_receives_one_wake_when_other_work_frees_admissi
     assert_eq!(pool.snapshot().waiting, crate::build::cloud_prefetch::BACKGROUND_WAITING);
     let root = tempfile::tempdir().unwrap();
     let session = crate::system::folder_session::FolderSession::new(root.path().to_path_buf());
-    let registered = root.path().to_str().unwrap().to_string();
-    crate::system::folder_session::registry().insert(registered.clone(), session.clone());
     std::fs::write(root.path().join("story.md"), "# story").unwrap();
     let path = root.path().to_path_buf();
     let attempts = Arc::new(AtomicUsize::new(0));
@@ -282,7 +276,6 @@ fn availability_capacity_pending_receives_one_wake_when_other_work_frees_admissi
     let result = await_operation_in(&pool, root.path(), OperationPolicy::SourceWalk, true, Duration::from_secs(1), OperationOwner::of(Some(&session)), &|| {}, source).unwrap();
     let StorageValue::Directory { entries, .. } = &*result else { panic!("wrong operation") };
     assert_eq!(entries.len(), 1);
-    crate::system::folder_session::registry().remove(&registered);
     session.cancel.cancel();
 }
 
@@ -354,9 +347,7 @@ fn availability_closed_folder_drops_deferred_retry_and_emits_no_old_completion()
     let (send, receive) = std::sync::mpsc::channel();
     pool.set_settlement_emitter(Arc::new(move |event| { send.send(event).unwrap(); }));
     let root = tempfile::tempdir().unwrap();
-    let registered = root.path().to_str().unwrap().to_owned();
     let session = crate::system::folder_session::FolderSession::new(root.path().to_path_buf());
-    crate::system::folder_session::registry().insert(registered.clone(), session.clone());
     let path = root.path().to_path_buf();
     let operation: Operation = Arc::new(move || Err(refused(&path, StorageOperation::ReadDirOpen)));
     let result = await_operation_in(&pool, root.path(), OperationPolicy::SourceWalk, true, Duration::from_millis(20), OperationOwner::of(Some(&session)), &|| {}, operation);
@@ -367,7 +358,6 @@ fn availability_closed_folder_drops_deferred_retry_and_emits_no_old_completion()
         if start.elapsed() >= Duration::from_secs(1) { break; }
         std::thread::sleep(Duration::from_millis(1));
     }
-    crate::system::folder_session::registry().remove(&registered);
     assert_eq!(pool.snapshot().waiting + pool.snapshot().in_flight, 0, "closed session must release returned-refusal tasks");
     assert_eq!(pool.take_structural_arrivals(root.path()).wake_count(), 0);
     assert!(receive.try_recv().is_err(), "closed folder cannot receive an obsolete terminal event");
@@ -448,7 +438,6 @@ fn availability_editor_admission_intents_are_bounded_and_closed_owners_are_prune
     let root = tempfile::tempdir().unwrap();
     let registered = root.path().join("0").to_string_lossy().into_owned();
     let session = crate::system::folder_session::FolderSession::new(registered.clone().into());
-    crate::system::folder_session::registry().insert(registered.clone(), session.clone());
     let mut faults = Vec::new();
     for i in 0..=12 {
         let path = root.path().join(i.to_string());
@@ -471,7 +460,6 @@ fn availability_editor_admission_intents_are_bounded_and_closed_owners_are_prune
     *gate.0.lock().unwrap() = true;
     gate.1.notify_all();
     wait_until(|| pool.snapshot().waiting + pool.snapshot().in_flight == 0);
-    crate::system::folder_session::registry().remove(&registered);
 }
 
 #[test]
@@ -613,11 +601,9 @@ fn availability_reopened_same_folder_retains_a_fresh_request_after_old_native_ca
     let pool = pool();
     let root = tempfile::tempdir().unwrap();
     let path = root.path().to_path_buf();
-    let folder = path.to_string_lossy().into_owned();
     let child = path.join("visible.md");
     std::fs::write(&child, "old").unwrap();
     let old = crate::system::folder_session::FolderSession::new(path.clone());
-    crate::system::folder_session::registry().insert(folder.clone(), old.clone());
     let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
     let collected = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let old_collected = collected.clone();
@@ -633,9 +619,7 @@ fn availability_reopened_same_folder_retains_a_fresh_request_after_old_native_ca
     pool.structural_operation(OperationKey { path: path.clone(), policy: OperationPolicy::SourceWalk }, OperationOwner::of(Some(&old)), operation).unwrap();
     wait_until(|| collected.load(Ordering::Acquire));
     old.cancel.cancel();
-    crate::system::folder_session::registry().remove(&folder);
     let fresh = registered.then(|| crate::system::folder_session::FolderSession::new(path.clone()));
-    if let Some(fresh) = &fresh { crate::system::folder_session::registry().insert(folder.clone(), fresh.clone()); }
     std::fs::write(&child, "new complete candidate").unwrap();
     let native = directory_operation(&path, &path, false);
     let calls = Arc::new(AtomicUsize::new(0));
@@ -660,7 +644,6 @@ fn availability_reopened_same_folder_retains_a_fresh_request_after_old_native_ca
     let event = receive.recv_timeout(Duration::from_secs(2));
     wait_until(|| pool.snapshot().in_flight + pool.snapshot().waiting == 0);
     if let Some(fresh) = &fresh { fresh.cancel.cancel(); }
-    crate::system::folder_session::registry().remove(&folder);
     assert!(event.is_ok(), "the timed-out new session must retain a fresh recovery request, independently of the obsolete owner's cancellation");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(matches!(event.unwrap(), crate::types::events::MossEvent::SourceStructureSettled { outcome: crate::types::events::SourceStructureOutcome::Ready, .. }));

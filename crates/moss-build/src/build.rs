@@ -1392,7 +1392,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
 
             // Acquire FolderSession clone so the spawned task can decrement
             // its UiBound counter once seal+persist completes.
-            let session_opt = crate::system::folder_session::registry().get(&folder_path);
+            let session_opt = services.session.clone();
 
             // Taken BEFORE spawning so wait_for_in_flight_work gates on this
             // task starting immediately (no window where has_ui_bound() is false).
@@ -1532,7 +1532,6 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                     #[cfg(test)]
                     let _ = ONE_SHOT_TAIL_TEST_HOOK.try_with(|hook| hook("rendered"));
                     let mp = crate::moss_paths::MossPaths::new(std::path::Path::new(&folder_path));
-                    let session = crate::system::folder_session::registry().get(&folder_path);
                     let Some(mut pending) = advertise_sealed(
                         &SealPorts {
                             events: config.host.events.clone(),
@@ -1544,7 +1543,7 @@ async fn run_pipeline_body(config: &PipelineConfig, pass: Pass) -> Result<PassOu
                         sealed,
                         assets_for_advertise.clone(),
                         std::sync::Arc::new(|_: &str| false),
-                        session.clone(),
+                        services.session.clone(),
                         promotion_epoch,
                         locked_at_nanos,
                         render,
@@ -2048,8 +2047,16 @@ async fn advertise_sealed(
     // It serializes WRITERS. It is not, and cannot be, a reader-side guard:
     // the preview server takes no lock, so the rule that keeps it whole is
     // that this phase unlinks only what the render on screen does not name.
+    // A session another opening replaced leaves without writing: the stage is
+    // the new opening's now (see `FolderSession::lock_stage_if_current`).
     let _stage_write_guard = match &session {
-        Some(s) => Some(crate::phase!("lock_wait", { s.lock_stage_write().await })),
+        Some(s) => {
+            let Some(guard) = crate::phase!("lock_wait", { s.lock_stage_if_current().await }) else {
+                log::info!("seal tail for a closed opening of this folder left without writing");
+                return None;
+            };
+            Some(guard)
+        }
         None => None,
     };
     // Tails that seal together queue on this lock. A newer sealed render's
@@ -2086,12 +2093,7 @@ async fn advertise_sealed(
     // Background assets have drained. Validate only the selected page's
     // direct local CSS/script outputs before writing hashes.json or scheduling
     // promotion; media and unrelated pages do not affect preview readiness.
-    let active_session = session.as_ref().filter(|s| {
-        !s.cancel.is_cancelled()
-            && crate::system::folder_session::registry()
-                .get(folder_path)
-                .is_some_and(|current| std::sync::Arc::ptr_eq(&current, s))
-    });
+    let active_session = session.as_ref().filter(|s| !s.cancel.is_cancelled() && s.is_current());
     let selected_requirement = active_session.and_then(|s| s.preview_requirement());
     if guards.gave_way && matches!(&presence_verdict, crate::build::ship::ShipVerdict::Ship) {
         presence_verdict = crate::build::ship::ShipVerdict::Withhold(crate::build::ship::WithholdReason::GaveWay);

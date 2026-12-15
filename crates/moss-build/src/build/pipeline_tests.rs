@@ -609,7 +609,6 @@ async fn cards_wait_from_a_builds_locks_until_it_is_shown() {
         crate::build::render::IncrementalGates::default(),
         crate::build::feeds::search_lane::Freshness::Now, &test_cache_keys())).unwrap();
     session.cancel.cancel();
-    crate::system::folder_session::registry().remove(root.as_str());
     let events = reporter.1.into_inner().unwrap();
     let [(_, before_the_locks), rendering @ .., (last, when_shown)] = events.as_slice() else { panic!("{events:?}") };
     assert!(!before_the_locks, "a build waiting for the folder holds no card: the one it waits for may be drawing them");
@@ -2514,9 +2513,7 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     // the build's resolved `VaultRoot` does.
     let folder = tmp.path().canonicalize().unwrap();
     fs::write(folder.join("index.md"), "# Home\n\nbody\n").unwrap();
-    let folder_key = folder.to_string_lossy().to_string();
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
-    crate::system::folder_session::registry().insert(folder_key.clone(), session.clone());
     let mp = crate::moss_paths::MossPaths::new(&folder);
     let _record = crate::build::lifecycle::lock_for(&mp);
     let cell = crate::moss_paths::Served::test_cell(std::path::PathBuf::new());
@@ -2586,7 +2583,6 @@ async fn a_rebuild_sweeps_staging_only_when_the_render_on_screen_is_promoted() {
     build().await.expect("build 3");
     assert_eq!(cell.read().unwrap().dir, mp.staging_dir(), "a ready render returns to staging");
     drained().await;
-    crate::system::folder_session::registry().remove(&folder_key);
 }
 
 /// A detached encode stores each finished video's blobs and transform record
@@ -9031,21 +9027,17 @@ fn an_author_supplied_web_manifest_wins_over_the_generated_one() {
 fn close_folder_during_its_scan(dir: &std::path::Path, fault: &crate::build::cloud_readiness::storage::TestFault) -> (crate::types::services::BuildServices, std::thread::JoinHandle<std::time::Instant>) {
     let watch = fault.watch();
     let (services, session) = open_folder(dir);
-    let folder = dir.to_string_lossy().into_owned();
     (services, std::thread::spawn(move || {
         assert!(watch.wait_for_first_refusal(), "the build never reached its scan");
         session.cancel.cancel();
-        crate::system::folder_session::registry().remove(&folder);
         std::time::Instant::now()
     }))
 }
 
-/// Register a session for `dir` and the services a build of it enters with.
+/// Open a session for `dir` and the services a build of it enters with.
 fn open_folder(dir: &std::path::Path) -> (crate::types::services::BuildServices, std::sync::Arc<crate::system::folder_session::FolderSession>) {
-    let folder = dir.to_string_lossy().into_owned();
     let session = crate::system::folder_session::FolderSession::new(dir.to_path_buf());
-    crate::system::folder_session::registry().insert(folder.clone(), session.clone());
-    (crate::types::services::BuildServices::headless_for(&folder), session)
+    (crate::types::services::BuildServices::headless_for(Some(session.clone())), session)
 }
 
 #[test]
@@ -9110,7 +9102,6 @@ fn a_folder_closed_before_its_scan_still_cancels_the_scan() {
                 live_port: None, rename_pairs: Vec::new(),
             };
             session.cancel.cancel();
-            crate::system::folder_session::registry().remove(folder);
             let _fault = TestFault::install(&dir, &dir, StorageOperation::RootMetadata, 20, std::time::Duration::from_millis(20));
             let started = std::time::Instant::now();
             assert!(run_pipeline(config).await.is_err());

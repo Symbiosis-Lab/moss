@@ -16,7 +16,7 @@ fn build(folder: &Path, trigger: moss_build::build::BuildTrigger) -> Result<Stri
         plugins: PluginMode::Skip,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder.to_string_lossy()),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(folder.to_path_buf())),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: None,

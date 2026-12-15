@@ -109,7 +109,7 @@ pub use detached_registry::{
     DetachedKind, DetachedOwner, DetachedScope, DetachedTaskMeta, DetachedTaskSnapshot, TaskId,
     DetachedRegistry,
 };
-pub use folder_session::{FolderSession, FolderSessionRegistry, register_session};
+pub use folder_session::{FolderSession, FolderSessionRegistry};
 // TODO: should_keep_dock_visible is subsumed by
 // window_controller::reconcile_activation_policy; retained for its tests.
 pub use close_action::should_keep_dock_visible;

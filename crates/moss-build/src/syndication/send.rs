@@ -276,7 +276,7 @@ impl<'a> SendOptions<'a> {
 pub async fn after_publish(
     folder: &Path,
     site_url: &str,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     retry: &[String],
     only_source: Option<&str>,
     emit: &(dyn Fn(&Sent) + Sync),
@@ -284,7 +284,8 @@ pub async fn after_publish(
     let sign_ins = SignIns::app_default();
     let opts = SendOptions { site_url, retry, resume_draft: None, emit, only_source, only_channel: None, cap: PER_RUN, check_pages: true, sign_ins: sign_ins.as_ref() };
     let folder_str = folder.to_string_lossy();
-    after_live(folder, &opts, || host_ports(&folder_str).plugins.get_or_create(&folder_str)).await
+    // Only the host's plugin manager is wanted, so a standalone session will do.
+    after_live(folder, &opts, || host_ports(&crate::system::folder_session::FolderSession::new(folder.to_path_buf())).plugins.get_or_create(&folder_str)).await
 }
 
 /// Send the folder's due copies, for a host whose publish is live: the

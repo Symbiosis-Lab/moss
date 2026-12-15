@@ -307,7 +307,8 @@ pub struct BuildServices {
 }
 
 impl BuildServices {
-    /// Construct a headless instance for a real build of `folder_path`.
+    /// Construct a headless instance for a real build of the folder `session`
+    /// opened.
     ///
     /// The only difference from [`headless`](Self::headless) is that the
     /// folder's `FolderSession` is attached, which is what gives a headless
@@ -319,8 +320,8 @@ impl BuildServices {
     /// The session also holds the folder's variant registry, so every build of
     /// the folder in this process promises into the one registry the preview
     /// server reads (see `FolderSession`'s `assets`).
-    pub fn headless_for(folder_path: &str) -> Self {
-        let mut services = Self { session: crate::system::folder_session::registry().get(folder_path), ..Self::headless() };
+    pub fn headless_for(session: Option<std::sync::Arc<crate::system::folder_session::FolderSession>>) -> Self {
+        let mut services = Self { session, ..Self::headless() };
         if let Some(session) = &services.session {
             services.assets = Some(session.assets());
         }
@@ -706,41 +707,26 @@ mod tests {
         assert!(services.assets.is_some());
     }
 
-    /// `#[tokio::test]`, not `#[test]`: `register_session` reaches the
-    /// PROCESS-GLOBAL registry, and its first step drains whatever session is
-    /// already there onto `tokio::spawn`. With no prior session that spawn
-    /// never runs, which is why a plain `#[test]` passed for as long as this
-    /// was the only lib test registering one. `deploy::one_shot`'s seal test now
-    /// registers one too, and this began panicking "no reactor running" —
-    /// deterministically, on an ordering nothing declares.
-    #[tokio::test]
-    async fn headless_for_a_registered_folder_attaches_that_session() {
-        // Registering drains every other session in the process-global
-        // registry, which would unseat a seal test's vault running beside it.
-        let _serial = crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner());
-        // The regression this guards: a headless build with no session takes
-        // NO stage-write lock — not in the pipeline, not in the seal tail, not
-        // in the watcher's admission probe — so `moss build --serve --watch`
-        // ran rebuild N+1 against the staging dir build N's seal tail was still
-        // materializing. `headless()` (no folder) is the unit-test shape and
-        // legitimately has none; a real build goes through `headless_for`.
+    #[test]
+    fn headless_for_attaches_the_session_it_is_given() {
+        // A headless build with no session takes NO stage-write lock — not in
+        // the pipeline, not in the seal tail, not in the watcher's admission
+        // probe — so `moss build --serve --watch` ran rebuild N+1 against the
+        // staging dir build N's seal tail was still materializing. `headless()`
+        // (no folder) is the unit-test shape and legitimately has none; a real
+        // build goes through `headless_for`.
         let dir = tempfile::tempdir().expect("tempdir");
-        let folder = dir.path().to_string_lossy().to_string();
+        assert!(BuildServices::headless_for(None).session.is_none());
 
-        let unregistered = BuildServices::headless_for(&folder);
-        assert!(
-            unregistered.session.is_none(),
-            "no session registered for this folder yet"
-        );
-
-        let session = crate::system::folder_session::register_session(&folder);
-        let services = BuildServices::headless_for(&folder);
+        let session = crate::system::folder_session::FolderSession::new(dir.path().to_path_buf());
+        let services = BuildServices::headless_for(Some(session.clone()));
         let attached = services.session.as_ref().expect("session attached");
         assert!(
             std::sync::Arc::ptr_eq(attached, &session),
-            "must attach the SAME session the registry holds, not a fresh one — \
+            "must attach the SAME session it was given, not a fresh one — \
              a private session is a private lock, which is the bug"
         );
+        assert!(std::sync::Arc::ptr_eq(&services.assets.expect("assets"), &session.assets()));
     }
 
     #[test]

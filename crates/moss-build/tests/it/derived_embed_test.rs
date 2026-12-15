@@ -104,7 +104,7 @@ impl Site {
             plugins,
             watch: false,
             start_server: false,
-            host: cli_host_ports(&folder),
+            host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
             trigger: BuildTrigger::Full, reason: None,
             exits_after_build: mode == DeriveMode::Await,
             site_url_override: None,

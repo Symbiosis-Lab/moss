@@ -487,19 +487,19 @@ pub async fn run_dry_run(
     folder: &Path,
     route: &DeployRoute,
     requested_site_id: Option<&str>,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     overwrite_newer: bool,
 ) -> Result<DryRun, String> {
     let local = check_locally(folder, route, requested_site_id).await?;
 
     let folder_str = folder.to_string_lossy().to_string();
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::registry().open(std::path::Path::new(&folder_str)).await;
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     // The seal already classified the build against the last publish; asking
     // again would walk the tree twice.
     let (sealed, change_set) =
-        super::one_shot::build_and_describe(&root, host_ports(&folder_str), plugins, false).await?;
+        super::one_shot::build_and_describe(&root, host_ports(&session), plugins, false).await?;
     let sealed = super::one_shot::require_sealed(sealed)?;
     let change_set = change_set.ok_or("the build produced no change set to describe")?;
 

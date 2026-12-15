@@ -112,7 +112,6 @@ pub trait DeployPorts: Send + Sync {
         identity: &crate::identity::Identity,
         environment: crate::config::environment::HostingEnvironment,
         site_id: &str,
-        folder_path: &str,
         generation_id: &str,
         summary: &crate::deploy::change_record::PageChangeSummary,
     );
@@ -176,7 +175,6 @@ mod tests {
             _identity: &crate::identity::Identity,
             _environment: crate::config::environment::HostingEnvironment,
             _site_id: &str,
-            _folder_path: &str,
             _generation_id: &str,
             _summary: &crate::deploy::change_record::PageChangeSummary,
         ) {

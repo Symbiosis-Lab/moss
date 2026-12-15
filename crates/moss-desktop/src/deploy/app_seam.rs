@@ -78,11 +78,12 @@ pub fn for_app(app: &tauri::AppHandle) -> Arc<dyn DeploySink> {
 pub(crate) struct AppPorts<'a> {
     app: &'a tauri::AppHandle,
     state: &'a crate::state::AppState,
+    session: Arc<crate::system::folder_session::FolderSession>,
 }
 
 impl<'a> AppPorts<'a> {
-    pub(crate) fn new(app: &'a tauri::AppHandle, state: &'a crate::state::AppState) -> Self {
-        Self { app, state }
+    pub(crate) fn new(app: &'a tauri::AppHandle, state: &'a crate::state::AppState, session: Arc<crate::system::folder_session::FolderSession>) -> Self {
+        Self { app, state, session }
     }
 }
 
@@ -106,9 +107,10 @@ impl DeployPorts for AppPorts<'_> {
         // after `push_site_inner` returns. Safe unconditionally: this fires from inside
         // `record_landed`, which `push_site_inner` awaits before returning, so
         // the write always precedes the same publish's receipt build.
-        self.state.stash_page_change_summary(target, summary.clone());
+        self.session.extension::<crate::infra::folder_state::DesktopFolderState>()
+            .stash_page_change_summary(target, summary.clone());
 
-        if let Some(cs) = recompute_after_landing(folder, target, self.state).await {
+        if let Some(cs) = recompute_after_landing(&self.session, folder, target).await {
             crate::events::emit_moss_event_all(
                 self.app,
                 crate::events::MossEvent::PublishChangeSet(cs),
@@ -163,7 +165,6 @@ impl DeployPorts for AppPorts<'_> {
         identity: &Identity,
         environment: HostingEnvironment,
         site_id: &str,
-        folder_path: &str,
         generation_id: &str,
         summary: &moss_build::deploy::change_record::PageChangeSummary,
     ) {
@@ -171,18 +172,18 @@ impl DeployPorts for AppPorts<'_> {
         // argument live only as long as this call, but the burst must
         // outlive it — that is the whole point of "fire-and-forget".
         let app = self.app.clone();
+        let session = self.session.clone();
         let identity = identity.clone();
         let site_id = site_id.to_string();
-        let folder_path = folder_path.to_string();
         let generation_id = generation_id.to_string();
         let summary = summary.clone();
         tokio::spawn(async move {
             run_moss_verification_burst(
                 &app,
+                &session,
                 &identity,
                 environment,
                 &site_id,
-                &folder_path,
                 &generation_id,
                 &summary,
                 PublishVerdictOrigin::Publish,
@@ -237,6 +238,7 @@ fn moss_resume_inputs(
 /// already initialized).
 pub(crate) fn resume_moss_verification(
     app: &tauri::AppHandle,
+    session: &Arc<crate::system::folder_session::FolderSession>,
     folder_path: &str,
     config: &crate::domain::types::DomainDeploymentConfig,
 ) {
@@ -246,14 +248,14 @@ pub(crate) fn resume_moss_verification(
     let Ok(identity) = state.resolve_identity_for(Path::new(folder_path)) else { return };
     let environment = crate::domain::config::resolve_environment(folder_path);
     let app = app.clone();
-    let folder_path = folder_path.to_string();
+    let session = session.clone();
     tokio::spawn(async move {
         run_moss_verification_burst(
             &app,
+            &session,
             &identity,
             environment,
             &site_id,
-            &folder_path,
             &generation_id,
             &moss_build::deploy::change_record::PageChangeSummary::default(),
             PublishVerdictOrigin::Resume,
@@ -285,14 +287,15 @@ const MOSS_VERIFY_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from
 /// row itself in that state.
 async fn run_moss_verification_burst(
     app: &tauri::AppHandle,
+    session: &Arc<crate::system::folder_session::FolderSession>,
     identity: &Identity,
     environment: HostingEnvironment,
     site_id: &str,
-    folder_path: &str,
     generation_id: &str,
     summary: &moss_build::deploy::change_record::PageChangeSummary,
     origin: PublishVerdictOrigin,
 ) {
+    let folder_path = &*session.folder.to_string_lossy();
     let client = MossSetaClient::for_environment(identity, &environment);
 
     let live = client.live_generation(site_id).await.map(|live| live.generation_id);
@@ -328,11 +331,8 @@ async fn run_moss_verification_burst(
     // just-completed publish and from `resume_moss_verification` on folder
     // open, and a global slot would let either one answer for the wrong
     // folder.
-    {
-        use tauri::Manager;
-        app.state::<crate::state::AppState>()
-            .set_latest_moss_verdict(folder_path, Some(verdict.clone()));
-    }
+    session.extension::<crate::infra::folder_state::DesktopFolderState>()
+        .set_latest_moss_verdict(Some(verdict.clone()));
     crate::events::emit_moss_event_all(app, MossEvent::PublishVerdict(verdict));
 }
 
@@ -655,16 +655,16 @@ async fn verify_page_rows_after(
 ///
 /// Returns what the caller should PUSH — `None` when there is nothing new to
 /// say, either because no manifest is advertised or because
-/// [`AppState::apply_change_set`] refused a verdict about a folder that is not
-/// the open project.
+/// the session is no longer the open folder.
 ///
 /// Split from `record_landed` so the state transition is testable without a
 /// `tauri::AppHandle`; the emit is the only thing left outside it.
 async fn recompute_after_landing(
+    session: &crate::system::folder_session::FolderSession,
     folder: &Path,
     target: &str,
-    state: &crate::state::AppState,
 ) -> Option<change_set::ChangeSet> {
+    let folder_state = session.extension::<crate::infra::folder_state::DesktopFolderState>();
     let mp = MossPaths::new(folder);
 
     // A publish landing changes one of the change set's two inputs — the
@@ -682,20 +682,19 @@ async fn recompute_after_landing(
     // heuristic in the UI could ever get right.
     let record = published_record::load_for(&mp, Some(target));
     let recomputed = {
-        let live = state.current_sealed_manifest.lock().await;
+        let live = folder_state.current_sealed_manifest.lock().await;
         live.as_ref().map(|m| change_set::classify(record.as_ref(), m.site_hashes_view()))
     };
 
     match recomputed {
-        // `apply_change_set` hands back only what it accepted (it refuses a
-        // verdict about a folder that is not the open project), and the event
-        // payload names no folder — so push exactly that and nothing else.
-        Some(cs) => state.apply_change_set(folder, Some(cs)).await,
+        // The event payload names no folder, so only the open folder's answer
+        // is pushed; a session that was replaced keeps its own stash.
+        Some(cs) => folder_state.apply_change_set(Some(cs)).await.filter(|_| session.is_current()),
         // No manifest is advertised, so there is nothing to diff against and no
         // honest answer to give. `None` ("no answer yet") beats the pre-publish
         // one, which describes work that is now live.
         None => {
-            state.clear_change_set(folder).await;
+            folder_state.clear_change_set().await;
             None
         }
     }

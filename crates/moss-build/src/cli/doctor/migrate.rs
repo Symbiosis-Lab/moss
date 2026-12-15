@@ -493,7 +493,7 @@ impl ScratchBuild {
 
 /// A real headless build of `root` and the manifest it sealed, with the setup
 /// a fresh CLI process owes first: the headless logger, the plugin admission
-/// check, and a folder session inside a runtime of its own.
+/// check, and a runtime of its own.
 pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::manifest::SealedManifest, String> {
     crate::build::cli_output::install_headless_logger();
     crate::plugins::install::registry_client::enforce::install_headless_for_running_app(false);
@@ -502,12 +502,6 @@ pub(super) fn headless_build_sealed(root: &VaultRoot) -> Result<crate::build::ma
         .enable_all()
         .build()
         .map_err(|e| format!("failed to start runtime: {e}"))?;
-    // In the runtime: a second build in this process spawns the first one's shutdown.
-    let _session = {
-        let _context = runtime.enter();
-        crate::system::folder_session::register_session(root.as_str())
-    };
-
     // The copy's own notes and progress are not the author's to read here; errors still show.
     let _quiet = crate::build::cli_output::quiet();
     let level = log::max_level();

@@ -153,7 +153,7 @@ async fn a_folder_ordered_by_a_cascaded_sort_is_named_by_the_build_and_its_home_
         write(dir.path(), rel, text);
     }
     let root = VaultRoot::resolve(dir.path());
-    let ports = crate::cli::host::cli_host_ports(root.as_str());
+    let ports = crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str())));
     let built = crate::deploy::one_shot::build_and_seal(&root, ports, crate::build::PluginMode::Skip, false).await.unwrap();
     let sealed = crate::deploy::one_shot::require_sealed(built).unwrap();
     let named = sealed.unlinked_folders();

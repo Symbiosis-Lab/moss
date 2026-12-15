@@ -40,7 +40,7 @@ fn run(root: &Path, trigger: BuildTrigger, plugins: moss_build::build::PluginMod
         plugins,
         watch: false,
         start_server: false,
-        host: cli_host_ports(&folder),
+        host: cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger, reason: None,
         exits_after_build: true,
         site_url_override: site_url.map(str::to_string),
@@ -749,7 +749,7 @@ fn serve_with(root: &Path, cell: &moss_build::moss_paths::ServedCell, trigger: B
     use moss_build::build::{run_pipeline, PipelineConfig};
     let heard = std::sync::Arc::new(Heard::default());
     let folder = root.to_string_lossy().into_owned();
-    let mut host = moss_build::cli::host::cli_host_ports(&folder);
+    let mut host = moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder)));
     host.site_dir = Some(cell.clone());
     host.launch_server = Some(std::sync::Arc::new(|_, _| Box::pin(async { Ok(PREVIEW_PORT) })));
     host.services.reporter = std::sync::Arc::new(Ear(heard.clone()));
@@ -924,7 +924,7 @@ fn a_build_that_neither_serves_nor_exits_does_not_stop() {
         plugins: moss_build::build::PluginMode::SlotsOnly,
         watch: false,
         start_server: false,
-        host: moss_build::cli::host::cli_host_ports(&folder),
+        host: moss_build::cli::host::cli_host_ports(&moss_build::system::folder_session::FolderSession::new(std::path::PathBuf::from(&folder))),
         trigger: BuildTrigger::Unobserved, reason: None,
         exits_after_build: false,
         site_url_override: None,

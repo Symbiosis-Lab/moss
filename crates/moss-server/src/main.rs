@@ -125,18 +125,19 @@ fn main() {
             watch: true,
             ..Default::default()
         },
-        host_ports: Arc::new(|folder| moss_build::cli::host::cli_host_ports(folder)),
+        host_ports: Arc::new(|session| moss_build::cli::host::cli_host_ports(session)),
         serve: moss_build::ops::serve::HeadlessServe {
             host_routes: Some(editor_routes::editor_routes(&folder_path)),
             port_base: args.port,
             ..Default::default()
         },
-        start_watch: Box::new(|folder, plugins| {
+        start_watch: Box::new(|session, plugins| {
             Box::pin(async move {
                 moss_build::ops::watch::headless::start(
                     moss_build::ops::watch::headless::HeadlessWatchConfig {
-                        folder_path: folder,
-                        host_ports: Arc::new(|f| moss_build::cli::host::cli_host_ports(f)),
+                        folder_path: session.folder.to_string_lossy().into_owned(),
+                        session,
+                        host_ports: Arc::new(|s| moss_build::cli::host::cli_host_ports(s)),
                         plugins,
                     },
                 )

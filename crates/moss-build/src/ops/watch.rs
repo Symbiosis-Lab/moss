@@ -94,6 +94,8 @@ pub type RebuildAttempt = Arc<
 pub struct WatchConfig {
     /// The watched project root.
     pub folder_path: String,
+    /// The folder's open session; its derived work follows `cadence`.
+    pub session: Arc<crate::system::folder_session::FolderSession>,
     /// Runs the worker loop and the watcher session task.
     pub spawner: Arc<dyn Spawner>,
     /// Resolves when the host wants this folder's watch torn down. The GUI
@@ -253,6 +255,7 @@ async fn edits_since_shown(folder: std::path::PathBuf) -> Option<worker::Rebuild
 pub async fn start(config: WatchConfig) {
     let WatchConfig {
         folder_path,
+        session,
         spawner,
         mut shutdown_rx,
         emit,
@@ -269,11 +272,8 @@ pub async fn start(config: WatchConfig) {
     let health = supervision::register(&folder_path);
 
     // Derived work (the debounced seal, search) waits on this cadence while
-    // nobody is looking. The host registers the session before its watch
-    // starts; without one the gate stays open, which is today's behavior.
-    if let Some(session) = crate::system::folder_session::registry().get(&folder_path) {
-        session.follow_cadence(cadence.clone());
-    }
+    // nobody is looking.
+    session.follow_cadence(cadence.clone());
 
     drop(spawner.spawn(Box::pin(async move {
         // The task's claim on the folder's worker, released on every exit

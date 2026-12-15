@@ -154,16 +154,21 @@ pub fn emit_moss_event_all(app: &tauri::AppHandle, event: MossEvent) {
 /// - `promoted` broadcasts per webview rather than `app.emit()` — the action
 ///   panel is a CHILD webview, and a subscriber there would silently never hear
 ///   an isolated broadcast (see `emit_moss_event_all`).
-/// - `publish_change_set`'s push obeys the stash (`AppState::apply_change_set`):
-///   the event names no folder, so emitting what the stash refused would paint
-///   the folder we LEFT on the open one's publish button.
+/// - `publish_change_set` pushes only while its session is the open one: the
+///   event names no folder, so a tail from the folder we LEFT would paint its
+///   counts on the open one's publish button.
 pub struct AppAnnouncer {
     app: tauri::AppHandle,
+    session: std::sync::Arc<crate::system::folder_session::FolderSession>,
 }
 
 impl AppAnnouncer {
-    pub fn new(app: tauri::AppHandle) -> Self {
-        Self { app }
+    pub fn new(app: tauri::AppHandle, session: std::sync::Arc<crate::system::folder_session::FolderSession>) -> Self {
+        Self { app, session }
+    }
+
+    fn folder_state(&self) -> std::sync::Arc<crate::infra::folder_state::DesktopFolderState> {
+        self.session.extension()
     }
 }
 
@@ -179,32 +184,24 @@ impl crate::build::ports::announcer::SealAnnouncer for AppAnnouncer {
     }
 
     async fn adopt_sealed(&self, sealed: crate::build::manifest::SealedManifest) {
-        use tauri::Manager;
-        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
-            let mut slot = s.current_sealed_manifest.lock().await;
-            *slot = Some(sealed);
-        }
+        *self.folder_state().current_sealed_manifest.lock().await = Some(sealed);
     }
 
     async fn publish_change_set(
         &self,
-        project_root: &std::path::Path,
+        _project_root: &std::path::Path,
         change_set: Option<crate::build::manifest::change_set::ChangeSet>,
     ) {
-        use tauri::Manager;
-        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
-            if let Some(cs) = s.apply_change_set(project_root, change_set).await {
-                emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
-            }
+        let stored = self.folder_state().apply_change_set(change_set).await;
+        if let Some(cs) = stored.filter(|_| self.session.is_current()) {
+            emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
         }
     }
 
-    async fn note_unadopted_seal(&self, project_root: &std::path::Path, generation_id: &str) {
-        use tauri::Manager;
-        if let Some(s) = self.app.try_state::<crate::state::AppState>() {
-            if let Some(cs) = s.mark_change_set_pending(project_root, generation_id).await {
-                emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
-            }
+    async fn note_unadopted_seal(&self, _project_root: &std::path::Path, generation_id: &str) {
+        let pending = self.folder_state().mark_change_set_pending(generation_id).await;
+        if let Some(cs) = pending.filter(|_| self.session.is_current()) {
+            emit_moss_event_all(&self.app, MossEvent::PublishChangeSet(cs));
         }
     }
 }

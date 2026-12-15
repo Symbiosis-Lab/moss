@@ -421,7 +421,7 @@ pub fn is_onionpress_host(folder_path: &str) -> bool {
 /// Folder-scoped by construction: the task ends when the session's cancel
 /// token fires, and a session exists only for an open folder, so nothing can
 /// start a watch from app launch. One folder is open at a time and
-/// `register_session` drains the previous session before the next registers,
+/// opening a folder retires the previous session first,
 /// so at most one watch feeds the supervisor.
 pub fn watch(
     app: tauri::AppHandle,
@@ -640,11 +640,14 @@ pub fn emit_verifying_stage(app: &tauri::AppHandle, result: &crate::plugins::typ
 #[tauri::command]
 #[specta::specta]
 pub fn get_publish_verdict(
-    state: tauri::State<'_, crate::state::AppState>,
     target: PublishTarget,
     folder_path: String,
 ) -> Option<PublishVerdict> {
-    route_publish_verdict(target, || state.latest_moss_verdict(&folder_path))
+    route_publish_verdict(target, || {
+        crate::infra::folder_state::session_for(std::path::Path::new(&folder_path))?
+            .extension::<crate::infra::folder_state::DesktopFolderState>()
+            .latest_moss_verdict()
+    })
 }
 
 /// The routing behind [`get_publish_verdict`], carved out so a unit test can
@@ -682,7 +685,9 @@ pub async fn resume_publish_verification(
 ) -> Result<(), String> {
     let config = crate::domain::config::get_domain_config(&folder_path)?;
     // moss hosting resumes via its own fire-and-forget burst below.
-    crate::deploy::app_seam::resume_moss_verification(&app, &folder_path, &config);
+    if let Some(session) = crate::infra::folder_state::session_for(std::path::Path::new(&folder_path)) {
+        crate::deploy::app_seam::resume_moss_verification(&app, &session, &folder_path, &config);
+    }
 
     let (generation, already_live) = match verify::pending_verification(&config) {
         Some(g) => (g, false),

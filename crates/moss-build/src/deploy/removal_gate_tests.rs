@@ -642,7 +642,7 @@ async fn a_folder_with_colliding_names_builds_and_refuses_publish() {
     let root = crate::vault::paths::VaultRoot::resolve(folder.path());
     for build in ["first", "second"] {
         let sealed = crate::deploy::one_shot::require_sealed(
-            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()), crate::build::PluginMode::Skip, false).await.unwrap(),
+            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()))), crate::build::PluginMode::Skip, false).await.unwrap(),
         ).unwrap();
         let refusal = super::removal_gate::refuse_output_collisions(&sealed).unwrap_err();
         assert!(refusal.contains("leaves out `photo.png`") && refusal.contains("rename `photo.jpg` or `photo.png`"), "{build}: {refusal}");
@@ -666,7 +666,7 @@ async fn a_guest_folder_missing_from_the_build_refuses_publish_and_an_empty_one_
     let root = crate::vault::paths::VaultRoot::resolve(folder.path());
     let build = || async {
         crate::deploy::one_shot::require_sealed(
-            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(root.as_str()), crate::build::PluginMode::Skip, false).await.unwrap(),
+            crate::deploy::one_shot::build_and_seal(&root, crate::cli::host::cli_host_ports(&crate::system::folder_session::FolderSession::new(std::path::PathBuf::from(root.as_str()))), crate::build::PluginMode::Skip, false).await.unwrap(),
         ).unwrap()
     };
     assert_eq!(super::removal_gate::refuse_output_collisions(&build().await), Ok(()));

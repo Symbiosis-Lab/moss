@@ -32,13 +32,8 @@
 //! deploy — the state the bug needs is A promoted and adopted while B's bytes are on
 //! the stage.
 //!
-//! Builds run without a `FolderSession` of their own. A session makes every worker
-//! park a task on its cancel token for the life of the session, which would keep the
-//! runtime from ever reading quiet, and this harness needs exactly that reading: it
-//! is how it knows A's background workers have finished reading the vault before the
-//! edit lands. The tail still takes the registered session's stage-write lock, as in
-//! production; nothing here runs two writers at once, so the lock has nothing to
-//! order.
+//! Every build runs in the vault's one `FolderSession`, as a watch rebuild does: the
+//! tail takes its stage lock and the builds share its card queue.
 //!
 //! **Not covered**, so nobody assumes otherwise: video (needs FFmpeg, which the build
 //! downloads when absent — not hermetic), notebooks (`resolve_asset_directory` reads
@@ -51,7 +46,6 @@ use crate::build::manifest::SealedManifest;
 use crate::build::ports::host::HostPorts;
 use crate::build::ports::spawner::{CapturingSpawner, Task};
 use crate::deploy::one_shot::capture_seal;
-use crate::system::folder_session::FolderSession;
 use crate::types::services::BuildServices;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -161,13 +155,8 @@ struct Overlap {
     mp: crate::moss_paths::MossPaths,
     spawner: Arc<CapturingSpawner>,
     served: crate::moss_paths::ServedCell,
+    session: Arc<crate::system::folder_session::FolderSession>,
     _record: Arc<crate::build::lifecycle::LifecycleCell>,
-}
-
-impl Drop for Overlap {
-    fn drop(&mut self) {
-        crate::system::folder_session::registry().remove(&self.folder.to_string_lossy());
-    }
 }
 
 /// A build that has rendered, whose tail has not run yet.
@@ -205,15 +194,13 @@ impl Overlap {
         std::fs::create_dir_all(&base).unwrap();
         let tmp = tempfile::Builder::new().prefix("moss-overlap").tempdir_in(&base).unwrap();
         let folder = tmp.path().canonicalize().unwrap();
-        // What the tail takes its lock from: `run_pipeline` reads the registry.
-        let session = FolderSession::new(folder.clone());
-        crate::system::folder_session::registry().insert(folder.to_string_lossy().to_string(), session);
         let mp = crate::moss_paths::MossPaths::new(&folder);
         // The tail holds this record in production; held here for the whole run so a
         // parallel test's folder lookup cannot evict it between builds.
         let record = crate::build::lifecycle::lock_for(&mp);
         let vault = Overlap {
             _tmp: tmp,
+            session: crate::system::folder_session::FolderSession::new(folder.clone()),
             folder,
             mp,
             spawner: Arc::default(),
@@ -265,7 +252,7 @@ impl Overlap {
         let mut host = HostPorts {
             site_dir: Some(self.served.clone()),
             spawner: self.spawner.clone(),
-            services: BuildServices::headless(),
+            services: BuildServices::headless_for(Some(self.session.clone())),
             ..crate::build::ports::host::test_host_ports()
         };
         let sealed = capture_seal(&mut host);
@@ -312,15 +299,18 @@ impl Overlap {
 /// build has finished READING THE VAULT. Without this the edit below could land
 /// under a worker still to read the file, and that worker would register the edited
 /// bytes as its own — consistent, and invisible to the harness.
-async fn until_background_work_is_done() {
+///
+/// The session's cancel bridges stay parked until it closes; they are not work.
+async fn until_background_work_is_done(vault: &Overlap) {
     let metrics = tokio::runtime::Handle::current().metrics();
+    let working = || metrics.num_alive_tasks().saturating_sub(vault.session.parked_tasks());
     for _ in 0..4000 {
-        if metrics.num_alive_tasks() == 0 {
+        if working() == 0 {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    panic!("a build's background work never finished: {} tasks alive", metrics.num_alive_tasks());
+    panic!("a build's background work never finished: {} tasks alive", working());
 }
 
 // ---------------------------------------------------------------------------
@@ -387,12 +377,12 @@ async fn overlap(edit: &Edit) -> Outcome {
     // A: its own small edit, so its generation is not build 0's.
     vault.write("notes.md", &notes("", "A-EDIT"));
     let a = vault.build_holding_its_tail(md_only("notes.md")).await;
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
 
     // The edit under test, then B.
     (edit.apply)(&vault);
     let b = vault.build_holding_its_tail((edit.trigger)()).await;
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
     let b_rendered = vault.pages_rendered_by_last_build();
 
     // Ordering: both builds have rendered and neither tail has run. Nothing reached
@@ -743,29 +733,29 @@ async fn pages_carried_from_an_unsealed_switch_off_bring_no_sharing_card_back() 
     assert!(warm.lock().unwrap().as_ref().is_some_and(names_card), "cards are on");
     vault.write(".moss/config.toml", "schema_version = 6\n\n[site]\nlang = \"en\"\nsharing_cards = false\n");
     drop(vault.build_holding_its_tail(BuildTrigger::Full).await);
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
     let pages = vault.pages_rendered_by_last_build();
 
     edit_post_b("body. B-MARK")(&vault);
     let b = vault.build_holding_its_tail(md_only("posts/b.md")).await;
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
     assert!(vault.pages_rendered_by_last_build() < pages, "B carries A's pages");
     assert!(!names_card(&b.release(&vault.mp).await), "B names a card of the last seal's");
 }
 
 /// A renames a page, so its card takes a new address; B carries that page and is the one that seals.
-async fn a_carried_pages_card_ships(before_b: fn(&Overlap)) {
-    let vault = Overlap::new();
+async fn a_carried_pages_card_ships(before_b: fn(&mut Overlap)) {
+    let mut vault = Overlap::new();
     vault.warm_up().await;
     vault.write("notes.md", &notes("", "").replace("title: Notes", "title: Notes retitled"));
     let a = vault.build_holding_its_tail(md_only("notes.md")).await;
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
     drop(a);
 
-    before_b(&vault);
+    before_b(&mut vault);
     edit_post_b("body. B-MARK")(&vault);
     let b = vault.build_holding_its_tail(md_only("posts/b.md")).await;
-    until_background_work_is_done().await;
+    until_background_work_is_done(&vault).await;
     let b = b.release(&vault.mp).await;
 
     let page = vault.generated(&b, "notes/index.html");
@@ -784,8 +774,8 @@ async fn a_page_carried_from_an_unsealed_render_ships_its_card() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_page_carried_from_another_processes_unsealed_render_ships_its_card() {
     a_carried_pages_card_ships(|vault| {
-        let session = FolderSession::new(vault.folder.clone());
-        crate::system::folder_session::registry().insert(vault.folder.to_string_lossy().to_string(), session);
+        vault.session.cancel.cancel();
+        vault.session = crate::system::folder_session::FolderSession::new(vault.folder.clone());
     })
     .await;
 }

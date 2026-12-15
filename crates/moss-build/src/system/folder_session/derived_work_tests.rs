@@ -58,10 +58,7 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
 
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().canonicalize().unwrap().to_string_lossy().to_string();
-    // Inserted directly: `register_session` drains every other session in the
-    // process, including concurrently running tests' own.
     let session = FolderSession::new(std::path::PathBuf::from(&folder));
-    super::super::registry().insert(folder.clone(), session.clone());
     let (cadence_tx, cadence) = watch::channel(Cadence::Live);
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
     let dispatch: RebuildDispatch = Arc::new(|_| Box::pin(async {}));
@@ -69,6 +66,7 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
         Arc::new(|_, _| Box::pin(async { worker::AttemptOutcome::Completed }));
     start(WatchConfig {
         folder_path: folder.clone(),
+        session: session.clone(),
         spawner: Arc::new(crate::build::ports::spawner::TokioSpawner),
         shutdown_rx,
         emit: Arc::new(|_| {}),
@@ -82,7 +80,6 @@ async fn a_watch_start_attaches_its_cadence_to_the_folder_session() {
     assert!(session.derived_work_gate().is_closed(), "the session must follow the watch's cadence");
 
     let _ = shutdown_tx.send(());
-    super::super::registry().remove(&folder);
 }
 
 /// A gate taken before the watch starts follows the cadence attached after

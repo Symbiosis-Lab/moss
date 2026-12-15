@@ -202,7 +202,7 @@ async fn settle_already_live(
     }
     let generation_id = server_says.unwrap_or(sealed.generation_id()).to_string();
     ports
-        .begin_moss_verification(identity, environment.clone(), site_id, &folder, &generation_id, &summary)
+        .begin_moss_verification(identity, environment.clone(), site_id, &generation_id, &summary)
         .await;
     PushResult::Success { url: view_site_url(&folder, site_id, environment), files_uploaded: 0, files_removed: 0, generation_id }
 }
@@ -337,7 +337,6 @@ async fn push_site_inner_impl(
             identity,
             environment.clone(),
             &site_id,
-            &folder_path_str,
             &generation,
             &page_summary,
         )
@@ -549,7 +548,7 @@ impl PublishOverrides {
 /// site, lifted by `overwrite_newer` — see [`crate::deploy::resolve_publish_inputs`].
 pub async fn run_hosted_deploy(
     folder: &Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     requested_site_id: Option<&str>,
     overrides: PublishOverrides,
@@ -569,13 +568,13 @@ pub async fn run_hosted_deploy(
 
     // The stage-write lock every concurrent-build path takes. `run_pipeline`
     // reaches for it, and so does the seal tail.
-    let _session = crate::system::folder_session::register_session(&folder_str);
+    let session = crate::system::folder_session::registry().open(std::path::Path::new(&folder_str)).await;
 
     sink.stage(progress::DeployStage::Preparing, 0, 0, "Building the site...");
 
     let root = crate::vault::paths::VaultRoot::resolve(folder);
     let build = || async {
-        let taken = super::one_shot::build_and_seal(&root, host_ports(&folder_str), plugins, overrides.accept_removals).await?;
+        let taken = super::one_shot::build_and_seal(&root, host_ports(&session), plugins, overrides.accept_removals).await?;
         // Only after the build: the verdict this reads is the build's own, and
         // asking before it would refuse on the previous run's answer or on none.
         overrides.accept(folder, taken.as_ref());
@@ -785,7 +784,6 @@ mod tests {
     /// One recorded `begin_moss_verification` call.
     struct VerificationCall {
         site_id: String,
-        folder_path: String,
         generation_id: String,
         summary: crate::deploy::change_record::PageChangeSummary,
     }
@@ -820,13 +818,11 @@ mod tests {
             _identity: &Identity,
             _environment: HostingEnvironment,
             site_id: &str,
-            folder_path: &str,
             generation_id: &str,
             summary: &crate::deploy::change_record::PageChangeSummary,
         ) {
             self.events.lock().unwrap().push(SpyEvent::Verification(VerificationCall {
                 site_id: site_id.to_string(),
-                folder_path: folder_path.to_string(),
                 generation_id: generation_id.to_string(),
                 summary: summary.clone(),
             }));
@@ -1053,7 +1049,6 @@ mod tests {
             panic!("second event must be the verification burst, after landing")
         };
         assert_eq!(call.site_id, "verify-test");
-        assert_eq!(call.folder_path, dir.path().to_string_lossy().to_string());
         assert_eq!(call.generation_id, sealed.generation_id());
         assert_eq!(
             call.summary,

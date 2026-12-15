@@ -52,8 +52,8 @@ pub(super) fn rig_in(state: &CadenceState, tmp: tempfile::TempDir, folder: Strin
             }
         }),
         ports: Arc::new({
-            let folder = folder.clone();
-            move || crate::events::host_ports(None, &folder)
+            let session = crate::system::folder_session::FolderSession::new(folder.clone().into());
+            move || crate::events::host_ports(None, &session)
         }),
         cadence: state.receiver(),
     });

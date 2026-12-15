@@ -3205,9 +3205,6 @@ async fn a_page_rewritten_on_disk_between_two_real_builds_is_in_modified_paths()
 
     let root = crate::vault::paths::VaultRoot::resolve(&folder);
     let folder_key = root.as_str().to_string();
-    // Not in the global session registry: a concurrent test opening a folder
-    // (`register_session`) drains and cancels every registered session, and a
-    // cancelled build records no stash.
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
     let _record = crate::build::lifecycle::lock_for(&crate::moss_paths::MossPaths::new(&folder));
     let cell = crate::moss_paths::Served::test_cell(PathBuf::new());
@@ -3544,15 +3541,8 @@ async fn announce_one_save(evict_another_page: bool) {
     let root = crate::vault::paths::VaultRoot::resolve(&folder);
     let folder_key = root.as_str().to_string();
     let mp = crate::moss_paths::MossPaths::new(&folder);
-    // A registered session is the one the seal asks about when it reveals a
-    // render. Inserted rather than `register_session`, which shuts down every
-    // other registered session (a seal test's vault running beside this one);
-    // the lock keeps a test that does call it from shutting down this one.
-    let _serial = evict_another_page.then(|| crate::ENV_TEST_MUTEX.lock().unwrap_or_else(|e| e.into_inner()));
+    // The session the seal asks about when it reveals a render.
     let session = crate::system::folder_session::FolderSession::new(folder.clone());
-    if evict_another_page {
-        crate::system::folder_session::registry().insert(folder_key.clone(), session.clone());
-    }
     let _record = crate::build::lifecycle::lock_for(&mp);
     let heard = std::sync::Arc::new(Heard::default());
     let build = || {
@@ -3621,7 +3611,6 @@ async fn announce_one_save(evict_another_page: bool) {
         assert!(heard.0.lock().unwrap().iter().any(names_note), "the page reached the preview: {:?}", heard.0.lock().unwrap());
         let kept = load_previous_hashes(&folder_key).files.get("notes/handout.css").cloned();
         assert_eq!(kept, first_css, "the seal withheld build 2, so hashes.json keeps build 1's stylesheet");
-        crate::system::folder_session::registry().remove(&folder_key);
         return;
     }
     let show = heard.0.lock().unwrap().first().cloned().expect("the show sends an event");

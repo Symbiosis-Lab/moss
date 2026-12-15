@@ -331,7 +331,7 @@ fn publishable(folder: &Path) -> Result<Settings, String> {
 /// [`publish_sealed`].
 pub async fn build_and_publish(
     folder: &Path,
-    host_ports: &(dyn Fn(&str) -> crate::build::HostPorts + Send + Sync),
+    host_ports: &(dyn Fn(&std::sync::Arc<crate::system::folder_session::FolderSession>) -> crate::build::HostPorts + Send + Sync),
     plugins: crate::build::PluginMode,
     overrides: crate::deploy::push::PublishOverrides,
     take_over: bool,
@@ -340,8 +340,8 @@ pub async fn build_and_publish(
 ) -> Result<crate::deploy::PushResult, String> {
     let folder_str = folder.to_string_lossy().to_string();
     publishable(folder)?;
-    let _session = crate::system::folder_session::register_session(&folder_str);
-    let sealed = crate::deploy::one_shot::build_for_publish(folder, host_ports(&folder_str), plugins, &overrides, sink).await?;
+    let session = crate::system::folder_session::registry().open(std::path::Path::new(&folder_str)).await;
+    let sealed = crate::deploy::one_shot::build_for_publish(folder, host_ports(&session), plugins, &overrides, sink).await?;
     let sealed = crate::deploy::one_shot::require_sealed(sealed)?;
     let allow = Allow { mass_removal: crate::deploy::mass_remove::removal_accepted(overrides.accept_removals), take_over };
     let (landed, published) = publish_sealed(folder, Some(&sealed), keys, &crate::deploy::one_shot::HeadlessDeployPorts, sink, allow).await?;
