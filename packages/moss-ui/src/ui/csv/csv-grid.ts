@@ -3,7 +3,6 @@
 // of its own beyond the selected cell and the cell being edited. A committed edit is one
 // transaction on the document, so save, undo and merge are the editor's own.
 
-import { isolateHistory } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n/index';
 import { csvMarksField, csvTableOf } from './cm-csv';
@@ -41,7 +40,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
 
   function commit(changes: CsvChange[], kind: string): void {
     if (changes.length === 0) return;
-    view.dispatch({ changes, annotations: isolateHistory.of('full'), userEvent: `input.csv-${kind}` });
+    view.dispatch({ changes, userEvent: `input.csv-${kind}` });
   }
 
   // ── Drawing ──────────────────────────────────────────────────────────────
