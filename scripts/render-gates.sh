@@ -35,6 +35,7 @@
 #   bash scripts/render-gates.sh --jobs auto            # as many as RENDER_GATES_MEM_GB allows; see "Sharding" below
 #   bash scripts/render-gates.sh --check                # every playwright/*.config.ts is classified exactly once; exit 1 and name it otherwise
 #   bash scripts/render-gates.sh comments-cascade       # one, by config name (positional args override the group)
+#   RENDER_GATES_TESTS="<spec>:<line> ..." bash scripts/render-gates.sh <gate>   # only these tests of one gate
 #   MOSS_BIN=target/release/moss-cli bash scripts/render-gates.sh   # point at a release build instead of the debug default
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -342,6 +343,11 @@ case "$GROUP" in
     ;;
 esac
 [ ${#POSITIONAL[@]} -gt 0 ] && GATES=("${POSITIONAL[@]}")
+# --select would store the partial run as the gate's green, and another gate has no such tests.
+if [ -n "${RENDER_GATES_TESTS:-}" ] && { [ "$SELECT" = true ] || [ ${#POSITIONAL[@]} -ne 1 ]; }; then
+  echo "RENDER_GATES_TESTS needs exactly one named gate, and no --select" >&2
+  exit 1
+fi
 
 if [ "$DO_LIST" = true ]; then
   printf '%s\n' "${GATES[@]}"
@@ -400,7 +406,8 @@ node "${RENDER_GATES_LAUNCH_PROBE:-scripts/browser-launch-probe.mjs}" ${PROJECT:
 # keeps two gates from building the same site at once.
 # Every run ends early once its first failures share one cause (playwright/one-cause-stop.ts).
 pw() {
-  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts"
+  # shellcheck disable=SC2086 # one argument per test
+  set -- "$@" --reporter="line,$PWD/playwright/one-cause-stop.ts" ${RENDER_GATES_TESTS:-}
   if [ "$SELECT" = true ]; then
     GATE_INPUTS_OUT="$inputs" NODE_OPTIONS="--require $PWD/tests/support/gate-inputs.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}" \
       npx playwright test "$@"

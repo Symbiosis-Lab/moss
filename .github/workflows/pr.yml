@@ -504,6 +504,9 @@ jobs:
       - name: Render gate early-stop tests
         run: node --test scripts/__tests__/render-gates-early-stop.test.mjs
 
+      - name: render-gates.sh runs only the named tests of one gate
+        run: node --test scripts/__tests__/render-gates-tests-filter.test.mjs
+
       - name: Installer tests
         run: node --test scripts/__tests__/install-scripts.test.mjs
 
