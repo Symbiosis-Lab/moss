@@ -26,6 +26,8 @@ const sheets = [
   'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/ctx-menu.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/style.css',
   'node_modules/@symbiosis-lab/moss-ui/src/ui/editor/editor.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/ui/editor/cm/embed/popover/popover.css',
+  'node_modules/@symbiosis-lab/moss-ui/src/ui/styles/shared/modal.css',
 ].map((p) => stripImports(readFileSync(resolve(ROOT, p), 'utf8')));
 
 const bundle = (entry: string): string => buildSync({
@@ -59,7 +61,7 @@ async function mount(page: Page, size: { width: number; height: number }, script
 }
 
 /** Opens one of the menus harness's boxes by the bottom-right corner of the visible page. */
-async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing' | 'openBlock' | 'openMenu' | 'openDropdown'): Promise<void> {
+async function openAtCorner(page: Page, opener: string): Promise<void> {
   await page.evaluate((name) => {
     const open = (globalThis as unknown as Record<string, (x: number, y: number) => void>)[name]!;
     open(document.body.clientWidth - 20, window.innerHeight - 20);
@@ -70,6 +72,8 @@ async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing' | 'o
 async function expectInside(page: Page, selector: string): Promise<void> {
   // A size change is answered before the next paint, so judge a painted frame.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  // A sheet slides up from below the window, so judge where it comes to rest.
+  await page.locator(selector).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   const b = await page.locator(selector).evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw: document.body.clientWidth, vh: window.innerHeight };
@@ -123,6 +127,33 @@ for (const size of SIZES) {
     await expectInside(page, '.cm-block-options');
   });
 
+  for (const [name, opener, selector] of [
+    ['comment', 'openComment', '.cm-comment-popover'],
+    ['insert menu', 'openInsert', '.cm-slash-menu'],
+    ['embed popover', 'openEmbed', '.moss-popover'],
+    ['drop hint', 'openDropHint', '.moss-drop-hint'],
+  ] as const) {
+    test(`the ${name} stays inside the window when its content grows (${size.name})`, async ({ page }) => {
+      await mount(page, size, menusBundle);
+      await openAtCorner(page, opener);
+      await expect(page.locator(selector)).toBeVisible();
+      await expectInside(page, selector);
+      await page.locator(selector).evaluate((el) => {
+        const more = document.createElement('p');
+        more.textContent = 'One longer line of content. '.repeat(8);
+        el.append(more);
+      });
+      await expectInside(page, selector);
+    });
+  }
+
+  test(`a question with a long explanation stays inside the window (${size.name})`, async ({ page }) => {
+    await mount(page, size, menusBundle);
+    await openAtCorner(page, 'openConfirm');
+    await expect(page.locator('.moss-modal--confirm')).toBeVisible();
+    await expectInside(page, '.moss-modal--confirm');
+  });
+
   for (const [name, opener] of [['menu', 'openMenu'], ['dropdown', 'openDropdown']] as const) {
     test(`a ${name} stays inside the window when a row opens a longer list (${size.name})`, async ({ page }) => {
       await mount(page, size, menusBundle);
@@ -141,4 +172,15 @@ test('a menu stays in the visible page while the editor is open beside it', asyn
   expect(await page.evaluate(() => document.body.clientWidth)).toBe(800);
   await openAtCorner(page, 'openMenu');
   await expectInside(page, '.ctx-menu');
+});
+
+test('an embed popover follows its line when the editor scrolls', async ({ page }) => {
+  await mount(page, SIZES[0]!, menusBundle);
+  await page.evaluate(() => (globalThis as unknown as { openEmbedInScroller(): void }).openEmbedInScroller());
+  const popover = page.locator('.moss-popover');
+  await expect(popover).toBeVisible();
+  const top = () => popover.evaluate((el) => el.getBoundingClientRect().top);
+  const before = await top();
+  await page.locator('.cm-scroller').evaluate((el) => { el.scrollTop = 50; });
+  await expect.poll(async () => Math.round(before - await top())).toBe(50);
 });

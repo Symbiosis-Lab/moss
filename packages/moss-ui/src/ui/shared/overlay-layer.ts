@@ -34,6 +34,11 @@ export function pointAnchor(x: number, y: number): () => DOMRect {
   return () => new DOMRect(x, y, 0, 0);
 }
 
+/** The rect of a place in a line of text, which has a height and no width. */
+export function caretRect(at: { left: number; top: number; bottom: number }): DOMRect {
+  return new DOMRect(at.left, at.top, 0, at.bottom - at.top);
+}
+
 /**
  * The anchor of an overlay that hangs from an element. A surface that repaints
  * under an open overlay replaces that element, whose rect then reads as zeros,

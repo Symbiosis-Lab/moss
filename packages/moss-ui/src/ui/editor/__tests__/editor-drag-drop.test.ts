@@ -363,11 +363,9 @@ describe('OS-drop hint pill', () => {
     expect(pill?.textContent).toBe('Drop to embed here');
     expect(cmEl.querySelector('.moss-drop-hint')).toBeNull(); // NOT inside cmEl
 
-    // Verify fixed coordinates derived from getBoundingClientRect():
-    // left = rect.left + rect.width / 2 = 0 + 400/2 = 200
-    // bottom = window.innerHeight - rect.bottom + 16 = 768 - 600 + 16 = 184
+    // Centred on the pane, 16px above its bottom edge.
     expect(pill?.style.left).toBe('200px');
-    expect(pill?.style.bottom).toBe('184px');
+    expect(pill?.style.top).toBe('584px');
   });
 
   test('routeDropIndicator: hint pill is removed from document.body when over nav-body (not editor)', async () => {

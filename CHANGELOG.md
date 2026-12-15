@@ -56,6 +56,7 @@ All notable changes to moss will be documented here.
 - A field you clear in the editor and then set again goes back to its own line in the file, instead of to the end.
 - Changing a field in the editor keeps the quotes its value was written in.
 - One press of Undo, Redo, Insert, Show Embed, Zoom In, Zoom Out or Actual Size in the menu acts once. One Undo could take back several steps at once, and one Zoom In could jump to the largest size.
+- In the app, menus, a field's popover, a block's options and the small box that asks for one line stay inside the window, also when their content grows while they are open. A menu with no room below its button opens above it instead of covering it.
 
 ## [0.15.34] - 2026-12-13
 

@@ -1510,10 +1510,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 
 /* OS-drop pane overlay hint pill — appears bottom-centred over the editor
  * during an OS drag when the cursor is over the editor zone.
- * Appended to document.body (not cmEl) with position:fixed so it is visible
- * even when the editor container has overflow:auto and the document is scrolled.
- * JS computes left/bottom from cmEl.getBoundingClientRect() — mirrors the
- * cm-slash-menu pattern (see editor.css line ~826 + cm-slash-menu.ts:147).
  * Created/removed by JS (routeDropIndicator / showDropZone); uses a real element
  * (not ::after) so it can hold accessible text. */
 .moss-drop-hint {
@@ -1527,7 +1523,6 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
   border: 1px solid var(--moss-color-accent);
   padding: 3px 10px;
   border-radius: 999px;
-  transform: translateX(-50%);
 }
 @media (prefers-reduced-motion: reduce) {
   .moss-drop-hint { transition: none; }

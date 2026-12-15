@@ -40,6 +40,7 @@ import {
 } from './edge-restore';
 import { createLatestWinsSender } from "@symbiosis-lab/moss-ui/ui/latest-wins-sender";
 import { zTier } from '@symbiosis-lab/moss-ui/ui/shared/z-tier';
+import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 
 // The collapsed-pane edge affordance at the preview's LEFT edge, live while no
 // panel is open. It lives in its own module (mirroring the editor's right edge)
@@ -1410,7 +1411,7 @@ async function _runSwap(
     'will-change: opacity',
   ].join('; ');
 
-  document.body.appendChild(overlay);
+  mountOverlay(overlay);
 
   // Fade IN (0→1)
   await _fade(overlay, 0, 1, fadeInMs, 'ease-in');

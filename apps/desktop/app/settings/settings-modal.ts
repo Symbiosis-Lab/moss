@@ -22,6 +22,7 @@ import { eventBus, Events } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { t, onLocaleChange } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 import { SETTINGS_TABS, SettingsTabs } from "./settings-tabs";
 import type { SettingsSection } from "./sections/base-section";
+import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 
 export class SettingsModal extends BaseModal {
   private contentEl: HTMLElement;
@@ -81,8 +82,8 @@ export class SettingsModal extends BaseModal {
     this.container.appendChild(this.contentEl);
 
     // Append to document body immediately (SettingsModal is always in DOM)
-    document.body.appendChild(this.backdrop);
-    document.body.appendChild(this.container);
+    mountOverlay(this.backdrop);
+    mountOverlay(this.container);
 
     // Attach escape and focus trap handlers permanently
     document.addEventListener("keydown", this.escapeHandler!);

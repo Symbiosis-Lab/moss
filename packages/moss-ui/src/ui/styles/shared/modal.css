@@ -147,6 +147,9 @@ body:has(#moss-titlebar) {
   position: fixed;
   top: calc(50% + var(--moss-modal-titlebar-height, 0px) / 2);
   left: 50%;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - var(--moss-modal-titlebar-height, 0px) - 16px);
+  overflow-y: auto;
   transform: translate(-50%, -50%) scale(0.95);
   background: var(--moss-color-bg);
   border: 1px solid var(--moss-border-light);

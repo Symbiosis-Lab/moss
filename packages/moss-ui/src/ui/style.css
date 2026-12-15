@@ -2758,6 +2758,7 @@ body.own-titlebar.platform-linux:has(.action-panel-open) .moss-titlebar [data-ca
   top: var(--moss-titlebar-height, 48px);
   left: 0;
   width: var(--action-panel-width, 440px);
+  max-width: 100%;
   bottom: 0;
   z-index: var(--z-modal); /* a modal surface: covers the panel until dismissed */
   background: var(--moss-color-bg);

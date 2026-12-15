@@ -63,6 +63,7 @@ import { initEditHistoryMenu } from "../utils/edit-history";
 import { toggleEmbedPopover } from './cm/embed/popover/embed-popover';
 import { toggleInsertMenu } from "./cm-slash-menu";
 import { initLocale } from "../i18n/locale-detect";
+import { mountOverlay, placeOverlay, type PlacedOverlay } from "../shared/overlay-layer";
 import { followTheme } from "../shared/theme";
 import { getLocale, t } from "../i18n/index";
 import { applyStaticStrings } from "../i18n/apply-static-strings";
@@ -3534,26 +3535,24 @@ function attachEditorScrollListener(): void {
 
 // ── External Drag-and-Drop Helpers ─────────────────────────────────────
 
-/** Ensure the hint pill is present in document.body, positioned over cmEl.
- * Uses position:fixed so the pill is visible regardless of cmEl's scroll
- * position (cmEl has overflow-y:auto — an absolutely-positioned child would
- * be clipped to the content bottom on long documents, the same trap the slash
- * menu avoids by appending to document.body; see cm-slash-menu.ts:147). */
+let dropHintPlaced: PlacedOverlay | null = null;
+
+/** Shows the hint pill at the bottom centre of the editor. */
 function ensureDropHint(cmEl: HTMLElement): void {
   if (document.querySelector('.moss-drop-hint')) return; // already present
   const pill = document.createElement('div');
   pill.className = 'moss-drop-hint';
   pill.textContent = t('dnd.drop_to_embed');
-  // Position pill at the bottom-centre of the editor using fixed coords derived
-  // from the editor's viewport rect (mirrors the slash-menu positioning pattern).
-  const rect = cmEl.getBoundingClientRect();
-  pill.style.left = `${rect.left + rect.width / 2}px`;
-  pill.style.bottom = `${window.innerHeight - rect.bottom + 16}px`;
-  document.body.appendChild(pill);
+  mountOverlay(pill);
+  dropHintPlaced = placeOverlay(pill, () => {
+    const { left, bottom, width } = cmEl.getBoundingClientRect();
+    return new DOMRect(left, bottom, width, 0);
+  }, 'top', { gap: 16 });
 }
 
-/** Remove the hint pill from document.body if present. */
 function removeDropHint(): void {
+  dropHintPlaced?.stop();
+  dropHintPlaced = null;
   document.querySelector('.moss-drop-hint')?.remove();
 }
 

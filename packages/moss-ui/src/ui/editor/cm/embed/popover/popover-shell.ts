@@ -6,6 +6,7 @@
 import { EditorView, ViewPlugin, keymap, type ViewUpdate } from '@codemirror/view';
 import { Facet, MapMode, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { t } from '../../../../i18n/index';
+import { caretRect, mountOverlay, placeOverlay, type PlacedOverlay } from '../../../../shared/overlay-layer';
 
 /** At or under this width a popover, and the insert menu, is a sheet from the bottom of the screen. */
 export const SHEET_BREAKPOINT = 560;
@@ -103,6 +104,7 @@ const GAP = 8;
 
 class Shell {
   dom: HTMLElement | null = null;
+  private placed: PlacedOverlay | null = null;
   private shown: Shown | null = null;
   private body: PopoverBody | null = null;
   private sheetHeight = 0;
@@ -182,7 +184,7 @@ class Shell {
       e.stopPropagation();
       closePopover(this.view);
     });
-    doc.body.appendChild(dom);
+    mountOverlay(dom);
     this.dom = dom;
     this.mark(s);
     this.place();
@@ -202,34 +204,41 @@ class Shell {
   margin(): number { return this.shown && this.dom && narrow(this.view) ? this.sheetHeight : 0; }
 
   private place(): void {
-    const s = this.shown, dom = this.dom;
-    if (!s || !dom) return;
-    const sheet = narrow(this.view);
-    dom.dataset.placement = sheet ? 'sheet' : 'below';
-    if (sheet) { dom.style.left = dom.style.top = ''; return; }
-    const win = this.view.dom.ownerDocument.defaultView!;
+    const dom = this.dom;
+    if (!this.shown || !dom) return;
+    if (narrow(this.view)) {
+      this.unplace();
+      dom.dataset.placement = 'sheet';
+      dom.style.left = dom.style.top = '';
+      return;
+    }
+    delete dom.dataset.placement;
+    if (this.placed) this.placed.update();
+    // Touching the line, with no gap, so a pointer crossing from one to the other is never over neither.
+    else this.placed = placeOverlay(dom, this.anchor, 'bottom', { align: 'start', gap: 0 });
+  }
+
+  private anchor = (): DOMRect => {
+    const s = this.shown!;
     const line = this.view.lineBlockAt(s.from);
-    const a = s.anchor?.(this.view) ?? {
+    const at = s.anchor?.(this.view) ?? {
       left: this.view.contentDOM.getBoundingClientRect().left + (parseFloat(getComputedStyle(this.view.contentDOM).paddingLeft) || 0),
       top: this.view.documentTop + line.top,
       bottom: this.view.documentTop + line.bottom,
     };
-    const w = dom.offsetWidth, h = dom.offsetHeight;
-    const left = Math.max(GAP, Math.min(a.left - 12, win.innerWidth - w - GAP));
-    // Touching the line, with no gap, so a pointer crossing from one to the other is never over neither.
-    let top = a.bottom;
-    if (top + h > win.innerHeight - GAP) {
-      dom.dataset.placement = 'above';
-      top = a.top - h >= GAP ? a.top - h : Math.max(GAP, win.innerHeight - h - GAP);
-    }
-    dom.style.left = `${left}px`;
-    dom.style.top = `${top}px`;
+    return caretRect({ ...at, left: at.left - 12 });
+  };
+
+  private unplace(): void {
+    this.placed?.stop();
+    this.placed = null;
   }
 
   private teardown(): void {
     const wasFocused = !!this.dom && (this.dom.contains(this.dom.ownerDocument.activeElement));
     this.body?.destroy?.();
     this.body = null;
+    this.unplace();
     this.dom?.remove();
     this.dom = null;
     this.sheetHeight = 0;

@@ -22,6 +22,7 @@
 import { invoke } from './platform/invoke';
 import { t } from '@symbiosis-lab/moss-ui/ui/i18n/index';
 import type { LoginFailureReason } from './bindings';
+import { mountOverlay } from '@symbiosis-lab/moss-ui/ui/shared/overlay-layer';
 
 // ── Overlay singleton ────────────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ function getOrCreateOverlay(): HTMLElement {
     el.className = 'moss-panel-cover moss-login-failure-overlay';
     el.setAttribute('role', 'alert');
     el.setAttribute('aria-live', 'assertive');
-    document.body.appendChild(el);
+    mountOverlay(el);
   }
   return el;
 }

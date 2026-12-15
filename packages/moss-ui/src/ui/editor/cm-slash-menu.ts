@@ -26,6 +26,7 @@ import { narrow } from './cm/embed/popover/popover-shell.js';
 import { insertAllowed } from './cm/fence-insert.js';
 import { mediaHooksFacet, pickAndInsert } from './cm/media-insert.js';
 import { suppressTooltips } from "../components/tooltip";
+import { caretRect, mountOverlay, placeOverlay, type PlacedOverlay } from "../shared/overlay-layer";
 import { t } from "../i18n/index";
 import { INSERT_KEY } from "../utils/kbd-label";
 
@@ -151,8 +152,14 @@ const keyboardHeight = (): number => {
   return vv ? Math.max(0, Math.round(window.innerHeight - vv.offsetTop - vv.height)) : 0;
 };
 
+/** Between the "/" and the menu, and between the menu and the window edge. */
+const GAP = 4;
+const MARGIN = 8;
+
 class SlashMenuPlugin {
   private dom: HTMLElement | null = null;
+  private placed: PlacedOverlay | null = null;
+  private anchor = new DOMRect();
   /** How much of the editor's bottom the sheet and the keyboard under it cover. */
   covered = 0;
   private readonly onViewport = () => { if (this.dom) this.scheduleMeasure(); };
@@ -208,40 +215,22 @@ class SlashMenuPlugin {
         const state = view.state.field(slashMenuField);
         if (!state.active) return null;
         const pending = pendingOf(view.state);
-        const coords = pending ? view.coordsAtPos(pending.from + pending.open.length) : null;
-        if (!coords) return null;
-        // Measure the menu's own width HERE (read phase); reading layout in the
-        // write phase would force an extra reflow.
-        return { coords, menuW: this.dom ? this.dom.offsetWidth : 0 };
+        return pending ? view.coordsAtPos(pending.from + pending.open.length) : null;
       },
-      write: (data) => {
-        if (!this.dom || !data) return;
-        const { coords, menuW } = data;
-        const MARGIN = 8;
+      write: (coords) => {
+        if (!this.dom || !coords) return;
         if (narrow(this.view)) { this.placeSheet(); return; }
         this.covered = 0;
         delete this.dom.dataset.placement;
-        const vh = window.innerHeight;
-        const vw = window.innerWidth;
-        const spaceBelow = vh - coords.bottom - MARGIN;
-        const spaceAbove = coords.top - MARGIN;
-        // position:fixed → viewport coordinates. Prefer below the "/"; flip
-        // above only when below is cramped AND above has more room. Either way,
-        // cap max-height to the chosen gap so the menu stays inside the editor
-        // viewport and SCROLLS (overflow-y:auto) instead of being clipped by the
-        // window edge. Inline max-height overrides the CSS 60vh fallback.
-        const placeAbove = spaceBelow < 180 && spaceAbove > spaceBelow;
-        if (placeAbove) {
-          this.dom.style.top = 'auto';
-          this.dom.style.bottom = `${vh - coords.top + 4}px`;
-          this.dom.style.maxHeight = `${Math.max(0, spaceAbove)}px`;
-        } else {
-          this.dom.style.bottom = 'auto';
-          this.dom.style.top = `${coords.bottom + 4}px`;
-          this.dom.style.maxHeight = `${Math.max(0, spaceBelow)}px`;
-        }
-        // Keep the menu within the viewport horizontally too.
-        this.dom.style.left = `${Math.max(MARGIN, Math.min(coords.left, vw - menuW - MARGIN))}px`;
+        // Below the "/", or above it when below is cramped and above has more
+        // room. The list scrolls inside the side it lands on.
+        const below = window.innerHeight - coords.bottom - MARGIN - GAP;
+        const above = coords.top - MARGIN - GAP;
+        this.dom.style.maxHeight = `${Math.max(0, below < 180 && above > below ? above : below)}px`;
+        this.dom.style.bottom = 'auto';
+        this.anchor = caretRect(coords);
+        if (this.placed) this.placed.update();
+        else this.placed = placeOverlay(this.dom, () => this.anchor, 'bottom', { align: 'start', gap: GAP });
         // Keep the arrow-highlighted item visible as the user navigates a list
         // that overflows the capped height.
         this.dom.querySelector<HTMLElement>('.is-active')
@@ -253,6 +242,7 @@ class SlashMenuPlugin {
   private placeSheet(): void {
     const dom = this.dom!;
     const keyboard = keyboardHeight();
+    this.unplace();
     dom.dataset.placement = 'sheet';
     dom.style.top = dom.style.left = dom.style.maxHeight = '';
     dom.style.bottom = `${keyboard}px`;
@@ -276,7 +266,7 @@ class SlashMenuPlugin {
     if (!this.dom) {
       this.dom = document.createElement('div');
       this.dom.className = 'cm-slash-menu moss-menu';
-      document.body.appendChild(this.dom); // body for fixed positioning
+      mountOverlay(this.dom);
       // `--z-overlay` — above a `--z-popup` tooltip. Opening on a keystroke is
       // no protection: nothing dismisses a tooltip on a keypress but Escape,
       // so one parked under a stationary pointer survives typing "/", and
@@ -312,7 +302,13 @@ class SlashMenuPlugin {
     });
   }
 
+  private unplace(): void {
+    this.placed?.stop();
+    this.placed = null;
+  }
+
   private hideMenu() {
+    this.unplace();
     if (this.dom) { this.dom.remove(); this.dom = null; }
     this.covered = 0;
     this.releaseTooltips?.();
