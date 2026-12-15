@@ -9,7 +9,6 @@ builds_on:
   - "[[Hosting]]"
 goes_on_to:
   - "[[Your records]]"
-  - "[[Plugins]]"
 ---
 
 A service is something your site needs that its pages can't do alone, such as putting it online, sending letters or taking bookings. A provider runs it for you. Each service has its own provider, and changing one leaves the others as they are.
@@ -24,18 +23,24 @@ A service is something your site needs that its pages can't do alone, such as pu
 | [[Analytics]] | Which pages people read |
 | [[Bookings]] | Appointments and payment |
 
-## Providers
+## Your folder keeps it
 
-- **moss's own.** A site published with moss has hosting, letters, forms, members-only pages and visit counts with nothing to set up, and comments once you turn them on.
-- **Symbiosis Lab's plugins.** The makers of moss also run [Booking](https://www.symbiosis-lab.org/services/booking/), and make plugins for other providers, such as SendGrid for letters and GitHub Pages for hosting. Their [service docs](https://www.symbiosis-lab.org/services/) cover setup and pricing.
-- **Anyone's plugin**, or one you write ([[Plugins]]).
-- **Your own server**, for hosting, a comment server or a form receiver ([[Configuration]]).
+Your folder is your site, and a service works with it. What your readers do on the site, such as sign-ups, form answers, comments, bookings and visits, is brought into your folder each time you publish. There you can read it, count it in a spreadsheet, or keep it for good. What you offer, such as the prices and hours of your bookings, is kept there too. If you move to another provider, your records go with the folder ([[Your records]]).
 
-Each service's page lists the providers you can choose.
+## Who provides them
 
-## Kept in your folder
+- **moss.** A site published with moss has hosting, letters, forms, members-only pages and visit counts with nothing to set up, and comments once you turn them on.
+- **Symbiosis Lab**, the makers of moss. Setup and prices are on their [services pages](https://www.symbiosis-lab.org/services/): [hosting](https://www.symbiosis-lab.org/services/hosting/), [newsletter](https://www.symbiosis-lab.org/services/newsletter/), [forms](https://www.symbiosis-lab.org/services/forms/), [comments](https://www.symbiosis-lab.org/services/comments/), [members-only pages](https://www.symbiosis-lab.org/services/members/), [analytics](https://www.symbiosis-lab.org/services/analytics/) and [booking](https://www.symbiosis-lab.org/services/booking/), which is in preview.
 
-What a service gathers comes into your folder each time you publish: subscribers, form answers, comments, bookings and visits ([[Your records]]). What you offer stays there too, in `.moss/config.toml`, such as the prices and hours of your bookings. The folder, not the provider, holds your site.
+Some services have other providers too; each service's page lists them.
+
+## On the way
+
+- Cloudflare, for hosting, your domain and visit counts: being built.
+- Netlify for hosting, and Buttondown for letters: planned.
+- Your list from Substack, Kit or Ghost: coming soon.
+
+Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml).
 
 ## Change provider
 
@@ -43,6 +48,6 @@ In moss
 : Settings (the gear) › Host › Add a host…
 : Settings (the gear) › Subscribers › Newsletter service
 
-A plugin's service, such as Booking, is chosen by installing its plugin; the others are set in [[Configuration#Services|the folder's settings file]]. Your next publish uses the new one. What is already in your folder stays. A new provider starts with what it is given: your list goes with you to a newsletter service, while a new comment server starts with no comments, and answers sent to the old form receiver stay there.
+Your next publish uses the new one. What is already in your folder stays. A new provider starts with what it is given: your list goes with you to a newsletter service, while a new comment server starts with no comments, and answers sent to the old form receiver stay there.
 
-Details: [[Configuration#Services]], [[Data files]]
+Details: [[Data files]]

@@ -6,7 +6,7 @@ uid: "318b271b"
 order: 20
 description: "Readers choose a time, pay, and move or cancel it themselves."
 builds_on:
-  - "[[Plugins]]"
+  - "[[Services]]"
   - "[[Page blocks]]"
 goes_on_to:
   - "[[Your records]]"
@@ -16,7 +16,7 @@ Readers choose a service and a time on your site, pay, and get an email with a l
 
 ## Choose a booking service
 
-A booking service comes as a plugin. Turn on **Preview features** in **App Settings**, then:
+Booking is in preview. [Setup](https://www.symbiosis-lab.org/services/booking/) is on Symbiosis Lab's page. In moss, turn on **Preview features** in **App Settings**, then:
 
 In moss
 : Settings (the gear) › + Install plugin
@@ -65,4 +65,4 @@ Each time you publish, moss brings your bookings into your folder, in `.moss/dat
 - Moving, cancelling and declining from the emailed links, with refunds by your terms.
 - Your bookings, sent back to your folder.
 
-Details: [[Configuration]], [[Data files]], [[Plugin reference]]
+Details: [[Configuration]], [[Data files]]
