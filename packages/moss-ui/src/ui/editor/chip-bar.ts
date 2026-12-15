@@ -1412,15 +1412,22 @@ export class ChipBar {
     // which is what makes undoing the first commit a REMOVE rather than a write
     // back to a value that never existed.
     this.editSnapshot = { key, before: this.store.getValues()[key] };
+    // Only a close by key returns to the chip: a click or a scroll has already taken the user elsewhere.
+    let closingKey = false;
     const handle = openOverlay({
       className: 'pop',
       position: { kind: 'below', anchor },
-      onClose: () => this.onOverlayClosed(),
+      onClose: () => {
+        this.onOverlayClosed();
+        if (closingKey && !this.tearingDown) this.focusField(key);
+      },
       // The system file dialog blurs this webview by existing; that blur is
       // the Browse button working, not the user leaving. Outside clicks still
       // dismiss throughout (shared/ui/dismiss-outside.ts, `suppressBlur`).
       suppressBlur: () => this.assetDialogOpen,
       build: (root) => {
+        root.addEventListener('keydown', (e) => { closingKey = e.key === 'Escape' || e.key === 'Enter'; }, true);
+        root.addEventListener('keyup', () => { closingKey = false; }, true);
         // Header
         const hdr = document.createElement('div');
         hdr.className = 'pop-hdr';

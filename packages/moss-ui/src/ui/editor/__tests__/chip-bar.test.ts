@@ -64,6 +64,27 @@ describe('ChipBar', () => {
     expect(document.activeElement).toBe(container.querySelector('.chip-unified-btn'));
   });
 
+  test.each(['Escape', 'Enter'])('a chip opened with Enter and closed with %s has the keyboard again; a click elsewhere leaves it there', async (key) => {
+    const { store } = makeStore({ title: 'One' });
+    const bar = new ChipBar(makeSchema({ title: { type: 'string' } }), store);
+    bar.render(container);
+    const press = (k: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+    const open = async () => {
+      bar.focusField('title');
+      press('Enter');
+      await vi.waitFor(() => expect(document.activeElement?.closest('.pop')).not.toBeNull());
+    };
+    await open();
+    press(key);
+    expect(document.querySelector('.pop')).toBeNull();
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('title');
+    await open();
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await vi.waitFor(() => expect(document.querySelector('.pop')).toBeNull());
+    expect(document.activeElement).toBe(document.body);
+  });
+
   test('only renders chips for schema fields that have values', () => {
     const schema = makeSchema({
       title: { type: 'string', widget: 'text-input', priority: 10 },
