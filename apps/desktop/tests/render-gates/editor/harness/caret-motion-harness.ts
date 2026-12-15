@@ -31,6 +31,8 @@ export interface CaretSnap {
 
 declare global {
   interface Window {
+    /** The open file's path, for a gate that mounts a non-Markdown file. */
+    __editorPath?: string;
     __editor: CmEditor;
     __view: EditorView;
     mountEditor: (doc: string, title?: string, frontmatter?: Record<string, unknown>) => void;
@@ -98,7 +100,7 @@ window.mountEditor = (doc: string, title?: string, frontmatter?: Record<string, 
     content: doc,
     container: document.getElementById('cm-host')!,
     onChange: () => { window.__changes = (window.__changes ?? 0) + 1; },
-    getFromFile: () => 'editor-test.md',
+    getFromFile: () => window.__editorPath ?? 'editor-test.md',
     getProjectRoot: () => '/fixture',
     getCurrentArticle: () => ({ title: title ?? 'Current article', path: '花園/觀鳥集/' + 'article'.repeat(20) + '.md', locations: ['台北', '京都'], revealLocations: () => { window.__locationsRevealed++; } }),
   });
