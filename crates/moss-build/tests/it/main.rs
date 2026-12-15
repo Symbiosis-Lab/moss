@@ -26,6 +26,7 @@ const OWN_PROCESS: &[&str] = &[
     "incremental_site_oracle",
     "incremental_surface_equivalence",
     "link_preview_setting_test",
+    "list_build_error_language_test",
     "luminance_lazy_test",
     "members_public_test",
     "nav_external_url_test",
