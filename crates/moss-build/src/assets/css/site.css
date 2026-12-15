@@ -3287,6 +3287,22 @@ body > header .site-name {
   column-gap: var(--moss-space-md);
 }
 
+/* A plain name's column holds at least its longest word. Where that leaves the
+   toggles no room (`stack`, set by nav-split.ts) they take a row of their own,
+   and only a word wider than the whole row still breaks. `:where` keeps both at
+   the split's own weight, so a theme's grid-template replaces either. */
+.nav-content[data-nav-split]:where(:not(:has(.breadcrumb-segment))) {
+  grid-template-columns: minmax(min-content, 1fr) auto;
+}
+
+.nav-content[data-nav-split="stack"] {
+  grid-template: "name" "icons" "links" / minmax(0, 1fr);
+}
+
+.nav-content[data-nav-split="stack"] .nav-icons {
+  justify-self: end;
+}
+
 .nav-content[data-nav-split] .nav-right {
   display: contents;
 }
@@ -3316,6 +3332,11 @@ body > header .site-name {
 @media (20rem < width) {
   .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed]) {
     display: flow-root;
+  }
+
+  /* A word with no room beside the toggles moves below them whole; `break-word` would cut it there. A word wider than the row still breaks (`data-nav-break`, set by nav-split.ts). */
+  .nav-content:not(:has(.breadcrumb-segment), [data-nav-owned], [data-nav-themed], [data-nav-break]) .site-name {
+    overflow-wrap: normal;
   }
 
   /* Half the toggles' height above the text's centre, which sits about half a cap height above the baseline. In the name's own font, so a logo whose name has no text sets the line's top itself. */

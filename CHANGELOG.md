@@ -60,6 +60,7 @@ All notable changes to moss will be documented here.
 - On a site in three or more languages, a click on a language in the header opens that language. The last language's click area no longer covers the one before it.
 - In the header, no button's click area overlaps another's: the contents button no longer reaches into the search button beside it.
 - Importing a site that shows its emoji and symbols as small pictures, as WordPress does, brings them in as the characters themselves, not as full-size pictures or gaps.
+- A site name in the header no longer breaks in the middle of a word on a phone. Where its longest word does not fit beside the languages and buttons, they move below the name.
 
 ## [0.15.34] - 2026-12-13
 

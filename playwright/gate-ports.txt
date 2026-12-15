@@ -165,3 +165,5 @@ header-scroll:zh-hans
 header-scroll:trail
 frame-area
 header-hit-areas:multilingual
+nav-split-pack:words
+nav-split-pack:words-themed

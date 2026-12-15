@@ -4583,6 +4583,84 @@ precision = "city"
   },
 };
 
+// A site name of long words beside a toggle of four languages: on a phone the
+// room the toggles leave is narrower than the name's longest word.
+const LONG_WORD_NAME_FILES = {
+    "index.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00401"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.de.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00402"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hans.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00403"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "index.zh-hant.md": `---
+title: Klang Buchsenhausen-Anrode
+uid: "nso00404"
+---
+
+# Klang Buchsenhausen-Anrode
+
+Scratch page for a long site name beside four languages.
+`,
+    "Essays.md": `---
+title: Essays
+uid: "nso00405"
+nav: true
+---
+
+# Essays
+`,
+    "Photographs.md": `---
+title: Photographs
+uid: "nso00406"
+nav: true
+---
+
+# Photographs
+`,
+    ".moss/config.toml": `schema_version = 5
+
+[site]
+lang = "en"
+search = true
+`,
+};
+
+export const LONG_WORD_NAME_GATE: ScratchSiteSpec = {
+  name: "long-word-name-gate",
+  files: { ...LONG_WORD_NAME_FILES, ".moss/theme/style.css": null },
+};
+
+// A stylesheet of its own takes the masthead off the float and onto the measured split.
+export const LONG_WORD_NAME_THEMED_GATE: ScratchSiteSpec = {
+  name: "long-word-name-themed-gate",
+  files: {
+    ...LONG_WORD_NAME_FILES,
+    ".moss/theme/style.css": `.site-name { font: 800 22px/1.1 Helvetica, Arial, sans-serif; }
+`,
+  },
+};
+
 // ── Hero captions stack with the hero content ────────────────────────────────
 // A multi-slide hero's captions and its overlay content (a link) used to be
 // two absolutely-placed boxes at the same bottom corner, drawn on top of each
