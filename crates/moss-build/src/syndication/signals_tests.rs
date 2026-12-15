@@ -34,9 +34,13 @@ pub(crate) fn recorded() -> serde_json::Value {
 }
 
 fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
+    in_force_of(&declared(), recordings, host)
+}
+
+fn in_force_of(declared: &serde_json::Value, recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
     let plugin = tempfile::tempdir().unwrap();
     std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
-    let signals: Signals = serde_json::from_value(declared()).unwrap();
+    let signals: Signals = serde_json::from_value(declared.clone()).unwrap();
     signals.in_force(plugin.path(), host, &["social.example".into()])
 }
 
@@ -64,34 +68,56 @@ fn only_what_the_recordings_prove_is_in_force() {
     assert_eq!(signals.in_force(Path::new("/no/plugin"), Some(HOST), &["social.example".into()]), None, "no recordings");
 }
 
-/// A network whose publish call answers with no body to read: the request, with the
-/// draft's id in it and a 2xx status, is the whole answer.
-fn by_request() -> (Signals, serde_json::Value) {
+fn sent(path: &str, status: u16, draft: &str) -> serde_json::Value {
+    serde_json::json!({ "method": "POST", "path": path, "status": status, "draft": draft, "state": "live", "url": "https://ada.social.example/edit/77" })
+}
+
+/// A network whose publish call to `path` answers with no body to read, so the request,
+/// with the draft's id in it and a 2xx status, is the whole answer; its editor saves
+/// the draft to `save`. The declaration and its recordings.
+fn by_request(path: &str, save: &str) -> (serde_json::Value, serde_json::Value) {
     let mut declared = declared();
-    declared["answers"][1] = serde_json::json!({ "on": "publish", "method": "POST", "path": "/api/graphql", "request": true, "state": "live" });
-    let sent = |status: u16, draft: &str| serde_json::json!({ "method": "POST", "path": "/api/graphql", "status": status, "draft": draft, "state": "live", "url": "https://ada.social.example/edit/77" });
+    declared["answers"][1] = serde_json::json!({ "on": "publish", "method": "POST", "path": path, "request": true, "state": "live" });
     let mut recordings = recorded();
-    recordings["publish"] = serde_json::json!([sent(200, "77")]);
-    recordings["schedule"] = serde_json::Value::Null;
-    recordings["refused"] = serde_json::Value::Null;
-    let plugin = tempfile::tempdir().unwrap();
-    std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
-    let signals: Signals = serde_json::from_value(declared).unwrap();
-    let signals = signals.in_force(plugin.path(), Some(HOST), &["social.example".into()]).expect("a recorded press by request is in force");
-    (signals, serde_json::json!({ "sent": [sent(200, "77"), sent(500, "77"), sent(200, "78")] }))
+    recordings["publish"] = serde_json::json!([sent(path, 200, "77")]);
+    recordings["schedule"] = serde_json::json!([sent("/api/schedule", 200, "77")]);
+    recordings["refused"] = serde_json::json!([sent(path, 422, "77")]);
+    recordings["save"] = serde_json::json!([sent(save, 200, "77")]);
+    (declared, recordings)
+}
+
+fn reads_presses(declared: &serde_json::Value, recordings: &serde_json::Value) -> bool {
+    in_force_of(declared, recordings, Some(HOST)).is_some_and(|s| s.reads(On::Publish))
 }
 
 #[test]
 fn a_press_the_network_answers_without_a_body_is_read_from_its_request() {
-    let (signals, seen) = by_request();
+    let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
+    let signals = in_force_of(&declared, &recordings, Some(HOST)).expect("a recorded press by request is in force");
     assert!(signals.reads(On::Publish));
-    let standing = |n: usize| {
-        let seen: Seen = serde_json::from_value(seen["sent"][n].clone()).unwrap();
+    let standing = |seen: serde_json::Value| {
+        let seen: Seen = serde_json::from_value(seen).unwrap();
         signals.standing(On::Publish, &[seen], "77", &["social.example".into()]).is_out()
     };
-    assert!(standing(0), "a 2xx on this draft is a press");
-    assert!(!standing(1), "a failed request is not");
-    assert!(!standing(2), "another draft's request is not");
+    assert!(standing(sent("/api/publish-article", 200, "77")), "a 2xx on this draft is a press");
+    assert!(!standing(sent("/api/publish-article", 500, "77")), "a failed request is not");
+    assert!(!standing(sent("/api/publish-article", 200, "78")), "another draft's request is not");
+}
+
+#[test]
+fn a_request_is_read_as_a_press_only_where_the_editors_other_requests_are_not() {
+    let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
+    assert!(reads_presses(&declared, &recordings), "a path only a press uses");
+    for key in ["save", "schedule", "refused"] {
+        let mut recordings = recordings.clone();
+        recordings[key] = serde_json::Value::Null;
+        assert!(!reads_presses(&declared, &recordings), "no {key} recording");
+    }
+    let (declared, recordings) = by_request("/api/graphql", "/api/graphql");
+    assert!(!reads_presses(&declared, &recordings), "the editor saves the draft to the same path");
+    let (declared, mut recordings) = by_request("/api/graphql", "/api/drafts");
+    recordings["schedule"] = serde_json::json!([sent("/api/graphql", 200, "77")]);
+    assert!(!reads_presses(&declared, &recordings), "a schedule goes to the same path");
 }
 
 #[test]

@@ -129,6 +129,8 @@ struct Recordings {
     publish: Option<Vec<Seen>>,
     schedule: Option<Vec<Seen>>,
     refused: Option<Vec<Seen>>,
+    /// The editor saving the draft by itself, which a request answer must not read as a press.
+    save: Option<Vec<Seen>>,
 }
 
 /// Where an article stands, as its network's answers say it.
@@ -194,10 +196,12 @@ impl Signals {
         match on {
             On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
             On::Publish => {
-                // A reply can say scheduled or refused, so those are proven too; a request cannot.
-                let replies = self.answers.iter().any(|a| a.on == On::Publish && !a.request);
-                matches!(reads(&r.publish), Some(Standing::Published { .. }))
-                    && (!replies || matches!((reads(&r.schedule), reads(&r.refused)), (Some(Standing::Scheduled), Some(Standing::NotSeen { .. }))))
+                let by = |request| self.answers.iter().any(|a| a.on == On::Publish && a.request == request);
+                let not_seen = |seen| matches!(reads(seen), Some(Standing::NotSeen { .. }));
+                // A reply says scheduled in its own words. A request says only that it was sent,
+                // so the editor's other requests for the draft must not read as a press.
+                let schedule = if by(false) { matches!(reads(&r.schedule), Some(Standing::Scheduled)) } else { not_seen(&r.schedule) };
+                matches!(reads(&r.publish), Some(Standing::Published { .. })) && schedule && not_seen(&r.refused) && (!by(true) || not_seen(&r.save))
             }
         }
     }
