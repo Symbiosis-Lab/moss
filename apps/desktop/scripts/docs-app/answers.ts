@@ -67,10 +67,10 @@ function bookingConfig(): PluginConfigInfo {
 }
 
 /** The Plugins page's settings: a folder that came with a plugin and was opened without it, and
- *  the catalog moss lists, which grows when Preview features is turned on in App Settings. */
+ *  the catalog moss lists, which grows when Preview features is turned on in App Settings. Booking is listed either way. */
 export function answerPluginSettings(onPreview: (on: boolean) => void): void {
   let preview = false;
-  let booking = false;
+  let bookingOn = false;
   const row = (id: string, display_name: string, contributions: string[]) => ({
     id, display_name, version: '1.0.0', description: '', icon_url: null, capabilities: [],
     contributions, installed: false, source: 'plugin', origin: 'registry',
@@ -85,18 +85,19 @@ export function answerPluginSettings(onPreview: (on: boolean) => void): void {
     row('ipfs', 'IPFS', ['deploy_target']),
     row('onionpress', 'OnionPress', ['deploy_target']),
     row('pdf-ocr', 'PDF OCR', ['derivations']),
-    row('booking', 'Booking', ['blocks', 'public_data', 'site_settings']),
   ];
+  // Booking is out of preview: the catalog lists it whether or not Preview features is on.
+  const booking = row('booking', 'Booking', ['blocks', 'public_data', 'site_settings']);
   const config = () => ({ auto_update: 'notify', language: 'en', language_source: 'auto', experimental: { preview_features: preview }, send_reports: false });
-  const listed = () => [...shipped, ...previews].map((p) => (p.id === 'booking' ? { ...p, installed: booking } : p));
-  answer('get_available_channels', () => (preview ? listed() : shipped));
+  const listed = () => [...shipped, ...(preview ? previews : []), { ...booking, installed: bookingOn }];
+  answer('get_available_channels', listed);
   // Booking is the one plugin this window installs: its page is the plugin's own manifest and a
   // folder with nothing offered yet, and every other install is refused.
   answer('install_plugin', (args) => {
     if (args.pluginId !== 'booking') refuseNow('install_plugin', 'in-app');
-    booking = true;
+    bookingOn = true;
   });
-  answer('get_installed_plugin_configs', () => (booking ? [bookingConfig()] : []));
+  answer('get_installed_plugin_configs', () => (bookingOn ? [bookingConfig()] : []));
   answer('get_syndicator_plugins', () => []);
   answer('read_plugin_site_settings', () => ({}));
   answer('save_plugin_site_settings', () => null);

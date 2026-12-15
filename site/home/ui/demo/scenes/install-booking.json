@@ -1,1 +1,1 @@
-{"surface": "settings", "steps": [{"click": "settings.gear", "reveals": 2}, {"click": "settings.appSettings", "reveals": 2}, {"click": "appSettings.preview", "reveals": 1}, {"click": "appSettings.close", "reveals": 3}, {"click": "catalog.tools", "reveals": 1}, {"click": "catalog.booking", "reveals": 2}, {"click": "booking.tab", "reveals": 3}]}
+{"surface": "settings", "steps": [{"click": "settings.gear", "reveals": 2}, {"click": "catalog.tools", "reveals": 1}, {"click": "catalog.booking", "reveals": 2}, {"click": "booking.tab", "reveals": 3}]}
