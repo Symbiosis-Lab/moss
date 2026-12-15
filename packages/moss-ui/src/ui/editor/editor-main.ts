@@ -41,6 +41,7 @@ import { CmFindController } from './cm-find';
 import { isMarkdownFile, detectFileCategory } from './file-types';
 import { csvOpenFailure } from '../csv/csv-view';
 import { attachListOf } from '../csv/lists/attach';
+import { listPath } from '../csv/lists/list-path';
 import { showFileViewer, destroyFileViewer, fileViewerIsOpen } from './file-viewer';
 import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
@@ -2760,6 +2761,11 @@ async function loadFileBody(
         noteDocumentEdited();
       },
       onSchema: (next) => { schema = next; },
+      lists: {
+        read: async () => { const r = await engine.readLists(); if (r.status === 'ok') return r.data; throw r.error; },
+        create: async (name) => { const r = await engine.createList(name); return r.status === 'ok' ? null : r.error; },
+        open: (name) => { void loadFile(listPath(name)); },
+      },
     });
     // Re-show the bar a non-markdown file may have hidden; showing never clears it,
     // so the render fills a shown-but-empty bar.

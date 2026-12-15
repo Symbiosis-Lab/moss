@@ -703,6 +703,24 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 .pop-input + [role="alert"]:not(:empty) { margin-top: 6px; font-size: 12px; color: var(--moss-color-danger); }
 .pop-input.mono { font-family: ui-monospace, SFMono-Regular, monospace; }
 
+/* "Who can read": a row per choice, and the pen that opens a list. */
+.pop-who { font-size: 13px; }
+.pop-who hr { border: 0; border-block-start: 1px solid var(--moss-border-light); margin: 4px 0; }
+.pop-who-row { display: flex; align-items: center; border-radius: var(--moss-radius-sm); }
+.pop-who-row:hover { background: var(--moss-hover-overlay); }
+.pop-who-row label { flex: 1; min-inline-size: 0; display: flex; align-items: center; gap: 8px; min-block-size: 32px; padding-inline: 4px; }
+.pop-who-row input { margin: 0; accent-color: var(--moss-color-accent); }
+.pop-who-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-who-count, .pop-who-why { color: var(--moss-color-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.pop-who-why { flex: 2; }
+.pop-who-edit, .pop-who-new { min-block-size: 32px; border: 0; border-radius: var(--moss-radius-sm); background: none; font: inherit; cursor: pointer; }
+.pop-who-edit { flex: none; inline-size: 32px; display: grid; place-items: center; color: var(--moss-color-text-secondary); }
+.pop-who-edit:hover { color: var(--moss-color-text); }
+.pop-who-new { inline-size: 100%; padding-inline: 4px; text-align: start; color: var(--moss-color-accent); }
+.pop-who-new:hover { background: var(--moss-hover-overlay); }
+.pop-who-create { padding-block-start: 4px; }
+.pop-who-error { margin-block-start: 4px; font-size: 12px; color: var(--moss-error); }
+
 /* Asset Browse button — the "pick it from my disk" escape hatch beside every
    asset search.
    The word is visible rather than hovered: both mounts are floating overlays,

@@ -6,6 +6,7 @@
 import type { ContentSchema, DeclaredField, FieldDefinition, WikilinkCompletion } from '@symbiosis-lab/moss-ui';
 import type { PageFacts } from '@symbiosis-lab/moss-ui';
 import { openOverlay, type OverlayHandle } from './overlay';
+import { type AccessLists, buildAccessEditor } from '../csv/lists/access-editor';
 import { buildEventTimeEditor } from './event-time-editor';
 import { attachTermSuggestions, followTermChip, refreshVaultTerms } from './chip-term-nav';
 import { fromNameList, toNameList } from "../utils/name-list";
@@ -270,6 +271,7 @@ export class ChipBar {
   private onFieldEdit: (key: string, before: unknown, after: unknown) => void = () => {};
   /** @see the `onSchema` constructor option. */
   private onSchema: (schema: ContentSchema) => void = () => {};
+  private readonly lists: AccessLists | null;
   /**
    * The value of the field an open edit popover owns, as it was when the
    * popover opened. `closePop` compares against it and emits at most one
@@ -340,6 +342,8 @@ export class ChipBar {
       onFieldEdit?: (key: string, before: unknown, after: unknown) => void;
       /** The schema changed under the bar (the writer declared a setting); the next page's bar should get this one. */
       onSchema?: (schema: ContentSchema) => void;
+      /** The site's lists, for "Who can read". */
+      lists?: AccessLists;
     },
   ) {
     this.schema = schema;
@@ -350,6 +354,7 @@ export class ChipBar {
     this.slotRole = opts?.slotRole ?? null;
     this.onFieldEdit = opts?.onFieldEdit ?? (() => {});
     this.onSchema = opts?.onSchema ?? (() => {});
+    this.lists = opts?.lists ?? null;
     // Subscribe to store changes: re-render when values change externally.
     // The store notifies immediately on setField so chip-bar reflects every
     // user interaction without buffering. External writes (onFileChanged) also
@@ -1222,6 +1227,7 @@ export class ChipBar {
       if (this.provisional?.key === key) return;
       const beforeRemove = this.store.getValues()[key];
       this.store.removeField(key);
+      this.repaintChipValue(key);
       this.emitOutsideOverlay(key, beforeRemove);
       return;
     }
@@ -1238,6 +1244,7 @@ export class ChipBar {
     // that popover's span — the boundary owns it. Emitting here as well would
     // double count: adding tags `a` then `b` and closing would log {[],[a]},
     // {[a],[a,b]} AND {[],[a,b]}, so the second undo walks the value forward.
+    this.repaintChipValue(key);
     this.emitOutsideOverlay(key, before);
   }
 
@@ -1420,6 +1427,12 @@ export class ChipBar {
           : undefined;
         if (widget === 'date-picker') value ??= suggestion;
 
+        const field = {
+          stored: value,
+          label: fieldLabel(def, key),
+          commit: (v: string | null) => this.commitField(key, v, { immediate: true }),
+          close: () => this.closePop(),
+        };
         if (widget === 'union') {
           this.buildUnionEditor(root, key, def, value);
         } else if (widget === 'tag-input') {
@@ -1427,16 +1440,9 @@ export class ChipBar {
         } else if (widget === 'file-picker') {
           this.buildFilePickerEditor(root, key, value, def);
         } else if (widget === 'event-time') {
-          root.appendChild(buildEventTimeEditor({
-            stored: value,
-            suggestion,
-            label: fieldLabel(def, key),
-            commit: (v) => {
-              this.commitField(key, v, { immediate: true });
-              this.repaintChipValue(key);
-            },
-            close: () => this.closePop(),
-          }));
+          root.appendChild(buildEventTimeEditor({ ...field, suggestion }));
+        } else if (key === 'access' && this.lists) {
+          root.appendChild(buildAccessEditor({ ...field, def, lists: this.lists }));
         } else {
           this.buildSimpleEditor(root, key, widget, def, value);
         }
@@ -1458,8 +1464,8 @@ export class ChipBar {
       // input only appears after "Folder…". Focusing that input at open would
       // pop the folder datalist over the choice — which is why the Child Pages
       // chip read as folder-search-only. Focus the selected segment instead.
-      const inp = handle.el.querySelector(widget === 'union' ? '.pop-union-seg[tabindex="0"]' : 'input, textarea, select') as HTMLElement;
-      inp?.focus();
+      const inp = handle.el.querySelector('.pop-who input:checked') ?? handle.el.querySelector(widget === 'union' ? '.pop-union-seg[tabindex="0"]' : 'input, textarea, select');
+      (inp as HTMLElement | null)?.focus();
     });
   }
 
@@ -1510,7 +1516,6 @@ export class ChipBar {
       // select/date/number) removes the key; the first non-null commit
       // materializes a provisional chip.
       this.commitField(key, parsed, { immediate });
-      this.repaintChipValue(key);
     });
     (el as HTMLElement).addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { this.closePop(); return; }
@@ -1649,7 +1654,6 @@ export class ChipBar {
           rx.addEventListener('click', () => {
             arr.splice(i, 1);
             this.commitField(key, arr.length ? [...arr] : true, { immediate: true });
-            this.repaintChipValue(key);
             // An empty list is `true`, so the segment must follow the pill.
             if (!arr.length) { mode = 'on'; paint(); }
             renderList(true);
@@ -1670,7 +1674,6 @@ export class ChipBar {
             if (v2) {
               arr.push(wrapWikilink(v2));
               this.commitField(key, [...arr]);
-              this.repaintChipValue(key);
               renderList(true);
             }
           }
@@ -1744,7 +1747,6 @@ export class ChipBar {
     // Every edit here is a discrete gesture → immediate write.
     const writeNames = () => {
       this.commitField(key, isOneOf ? fromNameList(tagArr) : [...tagArr], { immediate: true });
-      this.repaintChipValue(key);
     };
 
     // A name list that publishes its values with `of` is picked from a menu of
@@ -1892,7 +1894,6 @@ export class ChipBar {
     const commitRaw = (immediate: boolean): void => {
       const raw = inp.value.trim();
       this.commitField(key, raw ? wrapWikilink(raw) : null, { immediate });
-      this.repaintChipValue(key);
     };
 
     // Commit a chosen dropdown item — a discrete gesture (mouse click or
