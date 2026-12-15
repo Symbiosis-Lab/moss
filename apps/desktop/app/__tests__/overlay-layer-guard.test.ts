@@ -22,7 +22,6 @@ const PENDING = [
   'packages/moss-ui/src/ui/editor/cm/embed/popover/popover-shell.ts',
   'packages/moss-ui/src/ui/editor/editor-main.ts',
   'packages/moss-ui/src/ui/shared/ui/base-modal.ts',
-  'packages/moss-ui/src/ui/shared/ui/ctx-menu.ts',
 ];
 
 /** Things on `body` that are not overlays, and why. */

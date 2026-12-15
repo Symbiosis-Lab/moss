@@ -2,7 +2,15 @@
 import { EditorView } from '@codemirror/view';
 import { openBlockOptions } from '@symbiosis-lab/moss-ui/ui/editor/cm/block-options';
 import { openOverlay } from '@symbiosis-lab/moss-ui/ui/editor/overlay';
+import { openCtxMenu } from '@symbiosis-lab/moss-ui/ui/shared/ui/ctx-menu';
 import { openInputPopover } from '@symbiosis-lab/moss-ui/ui/shared/ui/input-popover';
+
+/** One row that opens a much longer and wider list. */
+const entries = [{
+  kind: 'submenu' as const,
+  label: 'More',
+  entries: Array.from({ length: 12 }, (_, i) => ({ label: `A choice with a rather long name, number ${i + 1}`, action: () => {} })),
+}];
 
 /** A 20px control at a point, for the boxes that hang from one. */
 function control(x: number, y: number): HTMLElement {
@@ -23,4 +31,6 @@ Object.assign(globalThis, {
   openBlock: (x: number, y: number) => openBlockOptions(
     new EditorView({ doc: ':::grid\nOne\n:::', parent: document.body }), control(x, y), 0,
   ),
+  openMenu: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'point', x, y } }),
+  openDropdown: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'below', anchor: control(x, y), align: 'right' } }),
 });

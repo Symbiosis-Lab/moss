@@ -59,7 +59,7 @@ async function mount(page: Page, size: { width: number; height: number }, script
 }
 
 /** Opens one of the menus harness's boxes by the bottom-right corner of the visible page. */
-async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing' | 'openBlock'): Promise<void> {
+async function openAtCorner(page: Page, opener: 'openInput' | 'openGrowing' | 'openBlock' | 'openMenu' | 'openDropdown'): Promise<void> {
   await page.evaluate((name) => {
     const open = (globalThis as unknown as Record<string, (x: number, y: number) => void>)[name]!;
     open(document.body.clientWidth - 20, window.innerHeight - 20);
@@ -122,4 +122,23 @@ for (const size of SIZES) {
     await page.locator('.cm-block-options').evaluate((el) => { el.append(el.firstElementChild!.cloneNode(true), el.firstElementChild!.cloneNode(true)); });
     await expectInside(page, '.cm-block-options');
   });
+
+  for (const [name, opener] of [['menu', 'openMenu'], ['dropdown', 'openDropdown']] as const) {
+    test(`a ${name} stays inside the window when a row opens a longer list (${size.name})`, async ({ page }) => {
+      await mount(page, size, menusBundle);
+      await openAtCorner(page, opener);
+      await expectInside(page, '.ctx-menu');
+      await page.getByText('More').click();
+      await expect(page.getByText('number 12')).toBeAttached();
+      await expectInside(page, '.ctx-menu');
+    });
+  }
 }
+
+test('a menu stays in the visible page while the editor is open beside it', async ({ page }) => {
+  await mount(page, SIZES[0]!, menusBundle);
+  await page.evaluate(() => document.documentElement.style.setProperty('--preview-width-inset', '480px'));
+  expect(await page.evaluate(() => document.body.clientWidth)).toBe(800);
+  await openAtCorner(page, 'openMenu');
+  await expectInside(page, '.ctx-menu');
+});
