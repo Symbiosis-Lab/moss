@@ -56,7 +56,14 @@ pub struct Answer {
     /// the editor's address: `urn:article:{id}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id_as: Option<String>,
+    /// The state's path in the reply; with `request`, the state's word itself.
     pub state: String,
+    /// The reply has nothing to read (the network answers a press with no body):
+    /// the request alone is the answer, by its path and a 2xx status, with the
+    /// draft's id in its path, query or body. `state` is the word it stands for,
+    /// and the article's address is the editor's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub request: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// The article's address, where the answer has only its last part, as
@@ -186,7 +193,12 @@ impl Signals {
         let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().map(|s| self.standing(on, s, &r.id, domains));
         match on {
             On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
-            On::Publish => matches!((reads(&r.publish), reads(&r.schedule), reads(&r.refused)), (Some(Standing::Published { .. }), Some(Standing::Scheduled), Some(Standing::NotSeen { .. }))),
+            On::Publish => {
+                // A reply can say scheduled or refused, so those are proven too; a request cannot.
+                let replies = self.answers.iter().any(|a| a.on == On::Publish && !a.request);
+                matches!(reads(&r.publish), Some(Standing::Published { .. }))
+                    && (!replies || matches!((reads(&r.schedule), reads(&r.refused)), (Some(Standing::Scheduled), Some(Standing::NotSeen { .. }))))
+            }
         }
     }
 
@@ -217,6 +229,7 @@ impl Signals {
             let Some((answer, in_path)) = self.answers.iter().filter(|a| a.on == on && a.method.eq_ignore_ascii_case(&s.method)).find_map(|a| Some((a, id_in(&a.path, &s.path)?))) else { continue };
             read += 1;
             let names = match (&answer.draft, &answer.id) {
+                _ if answer.request => s.draft.as_deref(),
                 (Some(_), _) => s.draft.as_deref(),
                 (None, Some(_)) => s.id.as_deref(),
                 (None, None) => Some(in_path),

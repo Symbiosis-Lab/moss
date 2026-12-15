@@ -64,6 +64,36 @@ fn only_what_the_recordings_prove_is_in_force() {
     assert_eq!(signals.in_force(Path::new("/no/plugin"), Some(HOST), &["social.example".into()]), None, "no recordings");
 }
 
+/// A network whose publish call answers with no body to read: the request, with the
+/// draft's id in it and a 2xx status, is the whole answer.
+fn by_request() -> (Signals, serde_json::Value) {
+    let mut declared = declared();
+    declared["answers"][1] = serde_json::json!({ "on": "publish", "method": "POST", "path": "/api/graphql", "request": true, "state": "live" });
+    let sent = |status: u16, draft: &str| serde_json::json!({ "method": "POST", "path": "/api/graphql", "status": status, "draft": draft, "state": "live", "url": "https://ada.social.example/edit/77" });
+    let mut recordings = recorded();
+    recordings["publish"] = serde_json::json!([sent(200, "77")]);
+    recordings["schedule"] = serde_json::Value::Null;
+    recordings["refused"] = serde_json::Value::Null;
+    let plugin = tempfile::tempdir().unwrap();
+    std::fs::write(plugin.path().join(RECORDINGS), recordings.to_string()).unwrap();
+    let signals: Signals = serde_json::from_value(declared).unwrap();
+    let signals = signals.in_force(plugin.path(), Some(HOST), &["social.example".into()]).expect("a recorded press by request is in force");
+    (signals, serde_json::json!({ "sent": [sent(200, "77"), sent(500, "77"), sent(200, "78")] }))
+}
+
+#[test]
+fn a_press_the_network_answers_without_a_body_is_read_from_its_request() {
+    let (signals, seen) = by_request();
+    assert!(signals.reads(On::Publish));
+    let standing = |n: usize| {
+        let seen: Seen = serde_json::from_value(seen["sent"][n].clone()).unwrap();
+        signals.standing(On::Publish, &[seen], "77", &["social.example".into()]).is_out()
+    };
+    assert!(standing(0), "a 2xx on this draft is a press");
+    assert!(!standing(1), "a failed request is not");
+    assert!(!standing(2), "another draft's request is not");
+}
+
 #[test]
 fn a_setting_is_put_in_the_editors_address_only_as_a_host() {
     assert_eq!(in_force(&recorded(), Some(HOST)).unwrap().editor(), Some((HOST, "/edit/{id}")));
