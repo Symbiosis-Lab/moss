@@ -81,6 +81,33 @@ fn a_top_level_page_is_a_nav_item_and_turns_the_trail_off() {
     assert_eq!(html, [r#"<a href="/about/" class="active" aria-current="page" data-source-file="about.md" data-source-fm="nav">Who</a>"#]);
 }
 
+/// A home listed in the nav under its own label was marked current on every page.
+#[test]
+fn a_home_in_the_nav_is_never_the_section_a_page_is_in() {
+    let site = pages(&[
+        ("index.md", "---\nnav: true\nnav_label: Design work\n---\n# Studio\n"),
+        ("about.md", "---\nnav: true\n---\n# About\n"),
+        ("talks/index.md", "---\nnav: true\n---\n# Talks\n"),
+        ("talks/devcon.md", "# Devcon\n"),
+        ("de/index.md", "---\nnav: true\n---\n# Start\n"),
+        ("de/about.md", "---\nnav: true\n---\n# Über\n"),
+    ]);
+    let links = |url: &str| -> Vec<String> {
+        let here = page(&site, url);
+        let bar = nav_bar_pages(&site, here.lang, &here.edition, true);
+        nav_items(&bar, Some(url), here.lang).into_iter().map(|i| i.html).collect()
+    };
+    let current = |url: &str| -> Vec<String> { links(url).into_iter().filter(|h| h.contains("aria-current")).collect() };
+    assert!(links("about/index.html").iter().any(|h| h.starts_with(r#"<a href="/""#) && h.ends_with(">Design work</a>")), "{:?}", links("about/index.html"));
+    let about = current("about/index.html");
+    assert!(about.len() == 1 && about[0].contains(r#"href="/about/""#), "{about:?}");
+    let talk = current("talks/devcon/index.html");
+    assert!(talk.len() == 1 && talk[0].contains(r#"href="/talks/" class="active" aria-current="true""#), "{talk:?}");
+    assert!(links("de/about/index.html").iter().any(|h| h.contains(r#"href="/de/""#)), "{:?}", links("de/about/index.html"));
+    let de = current("de/about/index.html");
+    assert!(de.len() == 1 && de[0].contains(r#"href="/de/about/""#), "{de:?}");
+}
+
 #[test]
 fn a_translated_home_folder_is_where_the_site_name_links() {
     let site = pages(&[
