@@ -58,6 +58,7 @@ fn only_what_the_recordings_prove_is_in_force() {
         ("published_load", recorded()["draft_load"].clone(), None),
         ("schedule", serde_json::json!([press(200, "live")]), Some(On::Load)),
         ("refused", serde_json::json!([press(200, "live")]), Some(On::Load)),
+        ("refused", serde_json::json!([]), Some(On::Load)),
         ("publish", serde_json::Value::Null, Some(On::Load)),
     ] {
         let mut recordings = recorded();
@@ -109,9 +110,11 @@ fn a_request_is_read_as_a_press_only_where_the_editors_other_requests_are_not() 
     let (declared, recordings) = by_request("/api/publish-article", "/api/drafts");
     assert!(reads_presses(&declared, &recordings), "a path only a press uses");
     for key in ["save", "schedule", "refused"] {
-        let mut recordings = recordings.clone();
-        recordings[key] = serde_json::Value::Null;
-        assert!(!reads_presses(&declared, &recordings), "no {key} recording");
+        for none in [serde_json::Value::Null, serde_json::json!([])] {
+            let mut recordings = recordings.clone();
+            recordings[key] = none;
+            assert!(!reads_presses(&declared, &recordings), "no {key} recording: {}", recordings[key]);
+        }
     }
     let (declared, recordings) = by_request("/api/graphql", "/api/graphql");
     assert!(!reads_presses(&declared, &recordings), "the editor saves the draft to the same path");

@@ -192,7 +192,8 @@ impl Signals {
     }
 
     fn proven(&self, on: On, r: &Recordings, domains: &[String]) -> bool {
-        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().map(|s| self.standing(on, s, &r.id, domains));
+        // An empty recording shows nothing, so it proves no more than a missing one.
+        let reads = |seen: &Option<Vec<Seen>>| seen.as_ref().filter(|s| !s.is_empty()).map(|s| self.standing(on, s, &r.id, domains));
         match on {
             On::Load => matches!((reads(&r.draft_load), reads(&r.published_load)), (Some(Standing::Draft), Some(Standing::Published { .. }))),
             On::Publish => {
