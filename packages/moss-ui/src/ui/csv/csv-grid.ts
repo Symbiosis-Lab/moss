@@ -121,6 +121,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     if (!csv || !td || editing) return;
     const value = initial ?? csv.rows[sel.row]?.cells[sel.col]?.value ?? '';
     const input = editorInput(value, t('csv.edit_cell'));
+    if (td.querySelector('.csv-placeholder')) input.placeholder = placeholder;
     editing = { input, row: sel.row, col: sel.col };
     td.classList.add('csv-editing');
     td.replaceChildren(input);

@@ -48,6 +48,16 @@ describe('a new list', () => {
     expect(text()).toBe('email\n');
   });
 
+  test('the example stays in the cell once it is open, and in no other', () => {
+    csv.setPlaceholder('name@example.org');
+    key(table(), 'Enter');
+    expect(input().placeholder).toBe('name@example.org');
+    input().value = 'ada@example.org';
+    key(input(), 'Enter');
+    key(table(), 'Enter');
+    expect(input().placeholder).toBe('');
+  });
+
   test('typing and Enter fills the row and moves to the next', () => {
     key(table(), 'a');
     input().value = 'ada@example.org';
