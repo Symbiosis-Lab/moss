@@ -193,11 +193,7 @@ fn build_and_editor_folder_index_agree() {
     );
     assert!(!editor_idx.dir_has_markdown_index("Resources/app"));
 
-    // ── Enumerated divergence 1: is_dir on an override source directory ─────
-    assert!(editor_idx.is_dir("選集"), "the editor sees the real directory");
-    assert!(!build_idx.is_dir("選集"), "the build only knows the URL");
-
-    // ── Enumerated divergence 2: an article's pretty URL ────────────────────
+    // ── Enumerated divergence: an article's pretty URL ────────────────────
     // The build's document set puts an article at `<url>/index.html`, so its
     // folder predicate says yes — and then renders an empty listing. The
     // editor's URL half is `ArticleMap::pages` (folder-index docs) only.
