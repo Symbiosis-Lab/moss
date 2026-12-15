@@ -25,7 +25,7 @@ A service is something your site needs that its pages can't do alone, such as pu
 
 ## Your folder keeps it
 
-Your folder is your site, and a service works with it. What your readers do on the site, such as sign-ups, form answers, comments, bookings and visits, is brought into your folder each time you publish. There you can read it, count it in a spreadsheet, or keep it for good. What you offer, such as the prices and hours of your bookings, is kept there too. If you move to another provider, what is already in your folder stays ([[Your records]]).
+Your folder is your site, and a service works with it. For the services moss hosts, letters, forms and comments, and for Symbiosis Lab's booking service, what your readers do on the site is brought into your folder after you publish. There you can read it, count it in a spreadsheet, or keep it for good. Another provider may keep its records on its own side. What you offer, such as the prices and hours of your bookings, is kept there too. If you move to another provider, what is already in your folder stays ([[Your records]]).
 
 ## Who provides them
 
