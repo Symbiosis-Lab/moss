@@ -27,7 +27,7 @@ In moss
 </ul>
 <!-- /providers -->
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml&use=Booking).
+Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 ## Make the pages
 

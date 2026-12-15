@@ -30,7 +30,7 @@ Your folder is your site, and a service works with it. What your readers do on t
 ## Who provides them
 
 - **moss.** A site published with moss has hosting, letters, forms, members-only pages and visit counts with nothing to set up, and comments once you turn them on.
-- **Symbiosis Lab**, the makers of moss. Setup and prices are on their [services pages](https://www.symbiosis-lab.org/services/): [hosting](https://www.symbiosis-lab.org/services/hosting/), [newsletter](https://www.symbiosis-lab.org/services/newsletter/), [forms](https://www.symbiosis-lab.org/services/forms/), [comments](https://www.symbiosis-lab.org/services/comments/), [members-only pages](https://www.symbiosis-lab.org/services/members/), [analytics](https://www.symbiosis-lab.org/services/analytics/) and [booking](https://www.symbiosis-lab.org/services/booking/), which is in preview.
+- **Symbiosis Lab**, the makers of moss. Setup is on their [services pages](https://www.symbiosis-lab.org/services/): [hosting](https://www.symbiosis-lab.org/services/hosting/), [newsletter](https://www.symbiosis-lab.org/services/newsletter/), [forms](https://www.symbiosis-lab.org/services/forms/), [comments](https://www.symbiosis-lab.org/services/comments/), [members-only pages](https://www.symbiosis-lab.org/services/members/), [analytics](https://www.symbiosis-lab.org/services/analytics/) and [booking](https://www.symbiosis-lab.org/services/booking/), which is in preview.
 
 Some services have other providers too; each service's page lists them.
 
@@ -40,7 +40,7 @@ Some services have other providers too; each service's page lists them.
 - Netlify for hosting, and Buttondown for letters: planned.
 - Your list from Substack, Kit or Ghost: coming soon.
 
-Yours isn't here? [Ask for it](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml).
+Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
 ## Change provider
 
