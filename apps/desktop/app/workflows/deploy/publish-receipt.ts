@@ -736,8 +736,8 @@ export interface PublishScope {
   readonly copiesDue: readonly string[];
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
-  /** The post's chosen networks that wait for a sign-in, none of them in `platforms`. */
-  readonly signedOut?: readonly string[];
+  /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
+  readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean }>;
   readonly resumeDraft?: import('@symbiosis-lab/moss-ui/ui/context/event-bus').SyndicationStateChangedEvent['resumeDraft'];
   /** The run goes on after a stop, with only these channels. */
   readonly left?: boolean;

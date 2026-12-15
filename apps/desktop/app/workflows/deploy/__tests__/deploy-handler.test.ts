@@ -611,8 +611,8 @@ describe("DeployHandler", () => {
       });
     };
     const withCopy = { enabledPlatforms: ["website", "matters"], isOnArticle: true, articleSourcePath: "posts/test.md", copiesDue: ["matters"] };
-    const rail = (checkCopies: () => Promise<boolean>, askSignIn = vi.fn()) =>
-      vi.stubGlobal("mossPublicationManager", { checkCopies, askSignIn, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
+    const rail = (checkCopies: () => Promise<boolean>, askFirst = vi.fn()) =>
+      vi.stubGlobal("mossPublicationManager", { checkCopies, askFirst, consumeDraft: vi.fn(), refreshChannels: vi.fn(), setChannelError: vi.fn(), clearChannelError: vi.fn(), setSite: vi.fn(), getPluginDisplayName: (id: string) => id });
 
     afterEach(() => vi.unstubAllGlobals());
 
@@ -658,15 +658,15 @@ describe("DeployHandler", () => {
     test("a press the check left nothing to send asks the signed-out network to sign in", async () => {
       deployed();
       const onlySubstack = { ...withCopy, enabledPlatforms: ["substack"], copiesDue: ["substack"] };
-      const askSignIn = vi.fn();
+      const askFirst = vi.fn();
       rail(async () => {
         eventBus.emit(Events.SYNDICATION_STATE_CHANGED, { ...onlySubstack, enabledPlatforms: [], copiesDue: [], byName: true });
         return true;
-      }, askSignIn);
+      }, askFirst);
       deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
       await enableDeployButton(onlySubstack);
       mockButton.click();
-      await vi.waitFor(() => expect(askSignIn).toHaveBeenCalledWith(["substack"]));
+      await vi.waitFor(() => expect(askFirst).toHaveBeenCalledWith(["substack"]));
       expect(commands.sendCopies).not.toHaveBeenCalled();
       expect(mockButton.classList.contains("loading")).toBe(false);
     });

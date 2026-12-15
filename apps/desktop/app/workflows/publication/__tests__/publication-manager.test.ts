@@ -44,6 +44,7 @@ const choices = () => [...chosen].map(([channel, origin]) => ({
 }));
 
 vi.mock("../../../platform/invoke", () => ({
+  Channel: class {},
   invoke: vi.fn().mockImplementation((cmd: string, args?: Record<string, unknown>) => {
     if (cmd === 'read_post_channels') return Promise.resolve(choices());
     if (cmd === 'set_post_channel') {
@@ -286,6 +287,7 @@ describe("PublicationManager", () => {
       website().click();
       await answer(1);
       await vi.waitFor(() => expect(now.publish).toHaveBeenCalledTimes(1));
+      publicationManager.setChannelError("website", "failed");
       website().click();
       await answer(0);
       await vi.waitFor(() => expect(badgeIn(website())).toBeNull());
@@ -1119,7 +1121,7 @@ describe("PublicationManager", () => {
         state.rest = { at: 'goes', second: false };
         onPost();
         await shows('bang');
-        manager.askSignIn(['website', 'matters']);
+        manager.askFirst(['website', 'matters']);
         await pick('Sign in');
         await shows('dot');
         expect(state.on).toBe(true);
@@ -1129,7 +1131,7 @@ describe("PublicationManager", () => {
         state.rest = { at: 'goes', second: false };
         onPost();
         await shows('dot');
-        manager.askSignIn(['matters']);
+        manager.askFirst(['matters']);
         await new Promise((r) => setTimeout(r, 0));
         expect(document.querySelector('.moss-modal--confirm')).toBeNull();
       });
@@ -1138,23 +1140,28 @@ describe("PublicationManager", () => {
         let handler: DeployHandler;
         const publish = () => document.querySelector<HTMLButtonElement>('.moss-deploy-button')!;
 
-        const open = async (on: boolean) => {
-          account = { state: 'signed-out', name: null };
-          state = { on, rest: { at: 'goes', second: false }, edit_goes: true };
+        const open = async (on: boolean, rest: Record<string, unknown> = { at: 'goes', second: false }, edited = 0) => {
+          account = { state: rest.at === 'goes' ? 'signed-out' : 'signed-in', name: null };
+          state = { on, rest, edit_goes: true };
           const base = invokeMock.getMockImplementation()!;
           invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
             if (cmd === 'get_syndicator_plugins') return Promise.resolve([{ name: 'substack', login_capable: true }]);
             if (cmd === 'read_post_channels') return Promise.resolve([{ channel: 'substack', origin: 'post', ...state }]);
             if (cmd === 'get_deployment_status') return Promise.resolve({ has_deployment: true, url: 'https://x.example', deployed_at: null, dns_target: null, metadata: null });
-            if (cmd === 'get_publish_change_set') return Promise.resolve({ classified: true, added: 0, edited: 0, deleted: 0, restyled: 0, assets: 0, flat_upload: 0, flat_remove: 0, removed_assets: 0, pages: [], removed: [] });
+            if (cmd === 'list_stale_sources') return Promise.resolve([]);
+            if (cmd === 'get_pending_removals') return Promise.resolve({ removals: [] });
+            if (cmd === 'send_copies') return Promise.resolve({ answer: 'sent', copies: [] });
+            if (cmd === 'get_deploy_config') return Promise.resolve({ site_id: 'my-site', deploy_method: 'github-pages' });
+            if (cmd === 'get_publish_change_set') return Promise.resolve({ classified: true, added: 0, edited, deleted: 0, restyled: 0, assets: 0, flat_upload: 0, flat_remove: 0, removed_assets: 0, pages: [], removed: [] });
             return base(cmd, args);
           });
           await manager.reloadPlugins();
           window.mossPublicationManager = manager;
           document.body.insertAdjacentHTML('beforeend', '<button class="moss-deploy-button"></button>');
           handler = new DeployHandler('.moss-deploy-button', '/site');
+          manager.setPublishNow({ publish: () => handler.publish(), sendOnly: (...targets) => handler.sendOnly(...targets) });
           onPost();
-          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ isOnArticle: true, enabledPlatforms: [] }));
+          await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ isOnArticle: true, enabledPlatforms: edited ? ['website'] : [] }));
         };
         afterEach(() => { handler.destroy(); Reflect.deleteProperty(window, 'mossPublicationManager'); });
 
@@ -1166,6 +1173,27 @@ describe("PublicationManager", () => {
           await pick('Sign in');
           await vi.waitFor(() => expect(sent.at(-1)?.copiesDue).toEqual(['substack']));
           expect(callsOf('connect_account')).toHaveLength(1);
+        });
+
+        test("with only a failed network on, a press asks, and Try again sends it once", async () => {
+          await open(true, FAILED);
+          await vi.waitFor(() => expect(publish().getAttribute('data-tooltip')).toContain('needs your answer'));
+          expect(publish().disabled).toBe(false);
+          publish().click();
+          await pick('Try again');
+          await vi.waitFor(() => expect(callsOf('send_copies')).toHaveLength(1));
+          expect(callsOf('send_copies')[0]).toMatchObject({ request: { retry: ['substack'] } });
+        });
+
+        test.each([['up to date', 0], ['changed', 1]])("with a failed website that is %s, a press asks, and Try again publishes it once", async (_, edited) => {
+          await open(false, undefined, edited);
+          manager.setChannelError('website', 'failed');
+          expect(publish().disabled).toBe(false);
+          expect(publish().getAttribute('data-tooltip')).toContain('needs your answer');
+          publish().click();
+          await pick('Try again');
+          await vi.waitFor(() => expect(callsOf('deploy_site')).toHaveLength(1));
+          expect(document.querySelector('.moss-modal--confirm')).toBeNull();
         });
 
         test("with no network on, it is disabled", async () => {

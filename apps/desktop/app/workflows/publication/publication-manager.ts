@@ -661,10 +661,12 @@ export class PublicationManager {
     await this.ask(platform, { about: 'signed-out', failed: false }, press);
   }
 
-  /** A publish with nothing to send but to signed-out networks asks the first of them to sign in. */
-  askSignIn(platforms: readonly string[]): void {
-    const platform = platforms.find((p) => this.markOf(p).ask?.about === 'signed-out');
-    if (platform) void this.ask(platform, this.markOf(platform).ask!, this.choices.begin(platform));
+  /** A publish with nothing it can send opens the question of the first of these that waits for the author. */
+  askFirst(platforms: readonly string[]): void {
+    for (const platform of platforms) {
+      const { lamp, ask } = this.markOf(platform);
+      if (lamp === 'attention' && ask) return void this.ask(platform, ask, this.isCopyChannel(platform) ? this.choices.begin(platform) : null);
+    }
   }
 
   /**
@@ -759,13 +761,14 @@ export class PublicationManager {
     if (act === 'leave-out') return this.turn(platform, false);
     if (act === 'sign-in' && press) return this.signIn(press, asked.about === 'signed-out' && asked.failed);
     if (platform === 'website') {
-      if (act === 'try-again') return this.now?.publish();
       this.state.website = true;
-      this.siteAgain = true;
-      return this.applyStates();
+      // A site already up to date goes out only when it is asked for again.
+      this.siteAgain = this.site.current;
+      if (act !== 'try-again') return this.applyStates();
     }
-    if (platform === 'email') {
-      this.clearChannelError('email');
+    if (!this.isCopyChannel(platform)) {
+      // Until the failure is cleared the channel waits for an answer, and a publish leaves it out.
+      this.clearChannelError(platform);
       return this.now?.publish();
     }
     if (act === 'again') { await this.choices.again(platform, true); return; }
@@ -1002,7 +1005,8 @@ export class PublicationManager {
     const going = this.goesOut();
     const copies = this.isOnArticle ? Object.keys(this.state).filter((p) => this.isCopyChannel(p)).map((p) => [p, this.decisionOf(p)] as const) : [];
     const due = this.isOnArticle ? going.filter((p) => p !== 'website') : [];
-    const signedOut = copies.filter(([, d]) => d.mark.ask?.about === 'signed-out').map(([p]) => p);
+    const asking = Object.keys(this.state).map((p) => ({ channel: p, mark: this.markOf(p) })).filter(({ mark }) => mark.lamp === 'attention')
+      .map(({ channel, mark }) => ({ channel, signedOut: mark.ask?.about === 'signed-out' }));
     const resume = copies.map(([p, d]) => (going.includes(p) ? d.target : undefined)).find((target) => target?.kind === 'resume');
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
@@ -1013,10 +1017,10 @@ export class PublicationManager {
       visit: this.choices.visit,
       copiesDue: due,
       editors: due.filter((p) => this.choices.of(p)?.opens_editor),
-      signedOut,
+      asking,
       ...(resume?.kind === 'resume' ? { resumeDraft: resume.draft } : {}),
       // A channel the post is set for that this publish won't send waits for the author, so the send names its channels.
-      byName: signedOut.length > 0 || copies.some(([p, d]) => d.target?.kind === 'resume'
+      byName: asking.some((a) => a.signedOut) || copies.some(([p, d]) => d.target?.kind === 'resume'
         || this.choices.intentOf(p).kind !== 'idle' || !!this.choices.of(p)?.resume_draft || (!!this.choices.of(p)?.on && !d.pressed)),
     });
   }

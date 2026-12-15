@@ -25,6 +25,7 @@ import { reportPublishProgress, resetPublishProgress } from "../../shared/publis
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
+import { lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, SETA_PAGE, showPublishedAddresses } from "./deploy-addresses";
@@ -611,7 +612,7 @@ export class DeployHandler {
     this.unsubscribe = eventBus.on<SyndicationStateChangedEvent>(
       Events.SYNDICATION_STATE_CHANGED,
       (data) => {
-        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], signedOut: data.signedOut ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
+        this.page = { platforms: data.enabledPlatforms, onArticle: data.isOnArticle, sourcePath: data.articleSourcePath ?? null, visit: data.visit, copiesDue: data.copiesDue ?? [], editors: data.editors ?? [], asking: data.asking ?? [], byName: data.byName, resumeDraft: data.resumeDraft };
         // Synchronous update first (handles no-channels cases immediately)
         this.updateDisabledState();
         // Then async refresh of deployment cache (for syndicate-only mode)
@@ -705,7 +706,7 @@ export class DeployHandler {
     const pressed = asked ?? this.page;
     if (this.publishBusy()) return;
     // Nothing to check or send: the press is for the question alone.
-    if (!pressed.platforms.length && pressed.signedOut?.length) return window.mossPublicationManager?.askSignIn(pressed.signedOut);
+    if (!pressed.platforms.length && pressed.asking?.length) return window.mossPublicationManager?.askFirst(pressed.asking.map((a) => a.channel));
 
     if (this.verificationPhase) {
       // Supersede: a click during checking nulls the pending walk,
@@ -738,7 +739,7 @@ export class DeployHandler {
     const scope = checkedScope(pressed, this.page);
     if (!scope.platforms.length) {
       this.setNormalState();
-      return window.mossPublicationManager?.askSignIn(pressed.platforms);
+      return window.mossPublicationManager?.askFirst(pressed.platforms);
     }
     if (this.pressPanel && !scope.editors?.includes(this.pressPanel)) this.closePressPanel();
 
@@ -2216,9 +2217,9 @@ export class DeployHandler {
     this.syncSite();
     const inFlight = this.isDeploying || (this.shipRingMounted && !this.verificationPhase);
     if (applyPublishWait(this.button, inFlight)) return;
-    const { platforms, signedOut = [] } = this.page;
+    const { platforms, asking = [] } = this.page;
 
-    if (!platforms.length && !signedOut.length) {
+    if (!platforms.length && !asking.length) {
       this.button.disabled = true;
       this.button.setAttribute('data-tooltip', t('deploy_toast.no_channel_selected'));
       return;
@@ -2257,7 +2258,11 @@ export class DeployHandler {
     // The enabled button's tooltip is the change set, which has an honest
     // sentence in every shape; with none yet the attribute is removed.
     if (!platforms.length) {
-      this.button.setAttribute('data-tooltip', t('copies.held.signed_out', { name: andList(signedOut.map(placeName)) }));
+      const signedOut = asking.filter((a) => a.signedOut).map((a) => placeName(a.channel));
+      this.button.setAttribute('data-tooltip', [
+        ...(signedOut.length ? [t('copies.held.signed_out', { name: andList(signedOut) })] : []),
+        ...asking.filter((a) => !a.signedOut).map((a) => lampTooltip(placeName(a.channel), 'attention')),
+      ].join(' · '));
     } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never
       // published" from "published, but not from THIS machine" — it derives
