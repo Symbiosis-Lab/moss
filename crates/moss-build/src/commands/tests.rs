@@ -810,6 +810,39 @@ fn a_remote_path_through_a_symlink_into_moss_own_files_is_refused() {
     assert!(super::resolve(&TestHost::site(&root), &VaultPath::from("link/new.md")).is_ok(), "the app's own host is unchanged");
 }
 
+/// The browser editor opens and saves a list as a document. Nothing else in
+/// the lists folder is one, and no other command takes a list by its path.
+#[tokio::test]
+async fn a_remote_caller_opens_and_saves_a_list_and_nothing_beside_it() {
+    let (_d, root) = pages();
+    let lists = root.join(".moss/lists");
+    std::fs::create_dir_all(lists.join("old")).unwrap();
+    std::fs::write(root.join(".moss/token"), "secret").unwrap(); // allow:raw_write a scratch folder the test made
+    let list = ".moss/lists/申请人.csv";
+    for file in [list, ".moss/lists/notes.txt", ".moss/lists/everyone.csv", ".moss/lists/old/申请人.csv"] {
+        std::fs::write(root.join(file), "email\nann@example.org\n").unwrap(); // allow:raw_write a scratch folder the test made
+    }
+    let remote = TestHost::remote(&root);
+    let open = async |path: &str| session_read::dispatch(&remote, "parse_frontmatter", json!({ "filePath": path })).await.unwrap();
+
+    let read = open(list).await.expect("the list opens");
+    assert_eq!(read["body"], "email\nann@example.org\n");
+    let save = json!({ "filePath": list, "frontmatter": {}, "body": "email\nbo@example.org\n", "expectedHash": read["hash"], "keepDisplaced": false, "order": [] });
+    let saved = write::dispatch(&remote, "save_editor_content", save).await.unwrap().expect("the list saves");
+    assert_eq!(saved["status"], "saved");
+    assert_eq!(std::fs::read_to_string(root.join(list)).unwrap(), "email\nbo@example.org\n");
+
+    for other in [".moss/lists/notes.txt", ".moss/lists/everyone.csv", ".moss/lists/old/申请人.csv", ".moss/lists/../token"] {
+        assert!(open(other).await.is_err(), "{other}");
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.join(".moss/token"), lists.join("友人.csv")).unwrap();
+        assert!(open(".moss/lists/友人.csv").await.is_err(), "a list's name on another file");
+    }
+    assert!(super::resolve(&remote, &VaultPath::from(list)).is_err(), "moved, copied and deleted by name only");
+}
+
 /// A remote caller cannot copy, rename or move into moss's own folder, which
 /// would carry its files out under another name or put a folder in its place.
 #[tokio::test]

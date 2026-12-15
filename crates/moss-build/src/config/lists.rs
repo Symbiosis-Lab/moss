@@ -14,6 +14,13 @@ pub(crate) const MAX_ROWS: usize = 5_000;
 pub(crate) const MAX_BYTES: u64 = 512 * 1024;
 const DIR: &str = ".moss/lists";
 
+/// Whether a folder-relative path is a list's own file: directly in the lists
+/// folder, under a name a page can use.
+pub fn is_list_file(relative: &Path) -> bool {
+    relative.parent() == Some(Path::new(DIR))
+        && relative.file_name().and_then(|file| file.to_str()?.strip_suffix(".csv")).and_then(ListName::parse).is_some()
+}
+
 /// A list file as read: its folded addresses, and what was found in its rows.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct List {

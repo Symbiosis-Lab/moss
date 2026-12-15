@@ -30,7 +30,7 @@ pub struct FileArgs {
 }
 
 pub async fn parse_frontmatter(host: &dyn CommandHost, a: FileArgs) -> Result<ParsedFrontmatter, String> {
-    crate::editor::content::parse_frontmatter_from_disk(lossy(&resolve(host, &a.file_path)?)).await
+    crate::editor::content::parse_frontmatter_from_disk(lossy(&super::resolve_document(host, &a.file_path)?)).await
 }
 
 #[derive(serde::Deserialize, specta::Type)]

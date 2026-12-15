@@ -158,6 +158,18 @@ impl From<String> for VaultPath {
 /// travels as written. With none open, only the commands that read the file
 /// they are given run, and the path is taken as given.
 pub(crate) fn resolve(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBuf, String> {
+    resolve_unless(host, path, crate::build::scan::classify::is_moss_internal)
+}
+
+/// [`resolve`] for the commands that open and save one document, which an
+/// access list is. Commands that move, copy or delete a file use [`resolve`]:
+/// a list is renamed and deleted by name, where the pages it is for are checked.
+pub(crate) fn resolve_document(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBuf, String> {
+    use crate::{build::scan::classify::is_moss_internal, config::lists::is_list_file};
+    resolve_unless(host, path, |relative| is_moss_internal(relative) && !is_list_file(relative))
+}
+
+fn resolve_unless(host: &dyn CommandHost, path: &VaultPath, refused: fn(&Path) -> bool) -> Result<PathBuf, String> {
     let Some(root) = host.folder() else {
         return Ok(PathBuf::from(path.as_written()));
     };
@@ -165,18 +177,23 @@ pub(crate) fn resolve(host: &dyn CommandHost, path: &VaultPath) -> Result<PathBu
     let lexical = crate::vault::fs::validate_entry_path(root, &joined.to_string_lossy())?;
     let resolved = lexical.canonicalize().unwrap_or(lexical);
     if host.refuses_moss_dir() {
-        refuse_moss_internal(root, &resolved, path.as_written())?;
+        refuse_where(root, &resolved, path.as_written(), refused)?;
     }
     Ok(resolved)
 }
 
-/// Refuses `path` when it lies in moss's own files, judged on where it really
-/// leads: a symlinked folder is followed even for a file not created yet.
+/// Refuses `path` when it lies in moss's own files.
 pub(crate) fn refuse_moss_internal(root: &Path, path: &Path, as_written: &str) -> Result<(), String> {
+    refuse_where(root, path, as_written, crate::build::scan::classify::is_moss_internal)
+}
+
+/// Judges `path` on where it really leads: a symlinked folder is followed even
+/// for a file not created yet.
+fn refuse_where(root: &Path, path: &Path, as_written: &str, refused: fn(&Path) -> bool) -> Result<(), String> {
     let canonical = crate::vault::fs::canonicalize_allowing_missing(root, path)?;
     let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let relative = canonical.strip_prefix(&canonical_root).unwrap_or(&canonical);
-    if crate::build::scan::classify::is_moss_internal(relative) {
+    if refused(relative) {
         return Err(format!("'{as_written}' is one of moss's own files"));
     }
     Ok(())

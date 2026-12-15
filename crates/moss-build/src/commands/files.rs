@@ -223,7 +223,7 @@ pub async fn save_editor_content(
     host: &dyn CommandHost,
     a: SaveEditorContentArgs,
 ) -> Result<crate::editor::content::SaveResult, String> {
-    let path = lossy(&resolve(host, &a.file_path)?);
+    let path = lossy(&super::resolve_document(host, &a.file_path)?);
     let r = host.saving(&path, &mut || {
         crate::editor::content::persist_editor_content(&path, &a.frontmatter, &a.body, &a.expected_hash, a.keep_displaced, &a.order)
     })?;
