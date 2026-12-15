@@ -93,6 +93,9 @@ GATES_NOBUILD=(
   channel-lamp
   # channel-chip-reason: the shipped PublicationManager on a hidden post; the chip that cannot take it is dimmed and its tooltip says the engine's reason.
   channel-chip-reason
+  # overlay-edge: the shipped rail and tooltip layer at the window's edge, at 1280 and 390; a floating box that grows
+  # after it opens stays inside the window.
+  overlay-edge
   # fill-editor: the script moss runs in a network's editor, over a plain contenteditable in both
   # engines: each reshaping, CJK and RTL, pictures over their marks, and no mark left after a failure.
   fill-editor
@@ -388,7 +391,7 @@ is_excluded_gate() {
 # by design. So nothing this script runs needs WebKit on Linux CI; Playwright
 # installs Chromium only there.
 APP_UI_GATES=(
-  advisory-text-fit attachment-row busy-affordance button-shape channel-lamp channel-chip-reason chip-bar fill-editor publish-watch
+  advisory-text-fit attachment-row busy-affordance button-shape channel-lamp channel-chip-reason overlay-edge chip-bar fill-editor publish-watch
   chrome-backdrop composer-exclusion content-alignment create-menu domain-row edge-restore email-arming menu-surface
   editor editor-caption editor-chrome-geometry editor-measure editor-room waiting-screen
   editor-visual file-tree file-tree-gestures first-publish-visual
