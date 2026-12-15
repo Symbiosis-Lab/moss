@@ -23,7 +23,6 @@ const TARGETS = {
   'booking.addService': (doc) => doc.querySelector('.moss-site-settings-map[data-map="services"] [data-action="add"]'),
   'booking.serviceName': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="name"] input'),
   'booking.serviceRate': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="per_hour"] input'),
-  'booking.serviceHoursTo': (doc) => doc.querySelector('[data-map="services"] .moss-disclosure [data-field="max"] input'),
   'booking.tab': (doc) => doc.querySelector('.moss-settings-tabs [role="tab"][data-section-id="booking"]'),
   'catalog.trust': (doc) => doc.querySelector('.moss-folder-trust-row button'),
 };

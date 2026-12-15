@@ -19,7 +19,7 @@ Press the gear, open **App Settings** and turn on **Preview features**. Then ope
 
 ## Set what you offer
 
-In the **Booking** tab, type a short name such as `guided-walk` in the box under **Services** and press **Add service**. Then fill in the service's **Name**, **Rate per hour** and **Hours**, or choose **Fixed price** and give a length and a price. Below it are your opening hours and cancellation terms. [▶](#scene=booking-offer)
+In the **Booking** tab, type a short name such as `guided-walk` in the box under **Services** and press **Add service**. Then fill in the service's **Name** and **Rate per hour**; **Hours** sets the shortest and longest booking. Or choose **Fixed price** and give a length and a price. Below it are your opening hours and cancellation terms. [▶](#scene=booking-offer)
 
 Setting up your calendar and payments: [Booking setup](https://www.symbiosis-lab.org/services/booking/).
 
