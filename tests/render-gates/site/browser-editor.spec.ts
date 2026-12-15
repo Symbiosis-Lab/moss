@@ -90,6 +90,7 @@ import { type Dirent, existsSync, mkdirSync, readdirSync, readFileSync, renameSy
 import { crc32, deflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { png } from '../../e2e/helpers/contents-ruler-site';
+import { pngRows } from '../../../apps/desktop/tests/render-gates/editor/harness/png';
 import { frameOf, openEditor as openEditorFrames, openShell, useEditServe } from '../../e2e/helpers/edit-serve';
 import { buildPreviewCtxEntries, type PreviewCtxPayload } from '../../../packages/moss-ui/src/ui/preview/preview-context-menu';
 
@@ -755,10 +756,8 @@ test('paired ::: fences hang in the margin, no block indented, an unpaired one s
     const hang = el.querySelector('.cm-hang')?.getBoundingClientRect();
     const own = el.getBoundingClientRect();
     const textLeft = own.left + parseFloat(getComputedStyle(el).paddingLeft);
-    const rail = getComputedStyle(el, '::after');
     return {
       hung: !!hang, hangRight: hang?.right ?? null, hangLeft: hang?.left ?? null, textLeft,
-      railWidth: rail.content === 'none' ? 0 : parseFloat(rail.width), railLeft: rail.content === 'none' ? null : own.left + parseFloat(rail.left),
       menuTarget: !!el.querySelector('.cm-hang[data-indicator]'),
     };
   });
@@ -774,28 +773,29 @@ test('paired ::: fences hang in the margin, no block indented, an unpaired one s
     console.log(`hung fences: viewport ${width}px, editor pane ${paneWidth}px, text inset ${padding}px`);
     if (regime === 'below') narrowInset = narrowInset || padding;
     else expect(padding, 'past the switch the inset grows with the pane').toBeGreaterThan(narrowInset);
-    const open = await geometry(':::grid');
+    const rails = async (text: string) => (await paintOf(line(text))).rails;
+    const open = { ...(await geometry(':::grid')), rails: await rails(':::grid') };
     expect(open.hung, `the opening fence hangs at ${width}px`).toBe(true);
     expect(open.hangRight!, 'the marker ends before the text column').toBeLessThanOrEqual(open.textLeft);
     expect(open.hangLeft!, 'the marker is not clipped off the left edge').toBeGreaterThanOrEqual(0);
-    expect(open.railWidth, 'one rail beside the outer fence').toBeGreaterThan(0);
-    expect(open.railLeft! + open.railWidth, "the outer block's rail ends before its fence's marker").toBeLessThanOrEqual(open.hangLeft!);
+    expect(open.rails.length, 'one rail beside the outer fence').toBe(1);
+    expect(open.rails[0].right, "the outer block's rail ends before its fence's marker").toBeLessThanOrEqual(open.hangLeft! - 1);
 
     // No block indents: a nested fence, a body line and a nested block's body start where the outer fence's text does.
-    const nested = await geometry('::::buttons');
+    const nested = { ...(await geometry('::::buttons')), rails: await rails('::::buttons') };
     expect(nested.hung).toBe(true);
-    const body = await geometry('One.');
+    const body = { ...(await geometry('One.')), rails: await rails('One.') };
     expect(body.hung).toBe(false);
     for (const g of [nested, body, await geometry('[Go]')]) expect(Math.abs(g.textLeft - open.textLeft), 'text starts at the same x at every depth').toBeLessThanOrEqual(1);
     expect(Math.abs(nested.hangRight! - open.hangRight!), 'the marks share one column').toBeLessThanOrEqual(1);
-    expect(nested.railWidth, 'a nested line draws one rail more').toBeGreaterThan(body.railWidth - 1);
+    expect(nested.rails.length, 'a nested line draws one rail more').toBe(body.rails.length + 1);
 
     const close = await line(':::').evaluateAll((els) => els.map((el) => ({ text: el.textContent, hung: !!el.querySelector('.cm-hang') })));
     expect(close.filter((l) => l.hung).length, 'both closing fences hang and so does the outer opening one').toBeGreaterThanOrEqual(3);
 
-    const lone = await geometry(':::note');
+    const lone = { ...(await geometry(':::note')), rails: await rails(':::note') };
     expect(lone.hung, 'an unpaired fence stays in the text column').toBe(false);
-    expect(lone.railWidth).toBe(0);
+    expect(lone.rails).toHaveLength(0);
   }
 
   await editor.locator('.cm-line', { hasText: '# Heading' }).locator('.cm-hang').click();
@@ -905,6 +905,39 @@ async function openMargin(page: Page) {
   return { editor, line, left };
 }
 
+/**
+ * What a line paints, read from a screenshot of the line itself: its rails and its shade, as x in the frame. Rails and shade are layers of the line's own background, so pixels are the only honest reading. A rail is a run of pixels that differs from what the line shows under it (the shade, or the page); the shade is the run of tinted pixels that ends at the line's right edge. Rows 1 and h-2 are read: a rail is straight only if both rows agree. Pixels are whole, so positions are good to a pixel.
+ */
+async function paintOf(line: Locator) {
+  const geo = await line.evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    // A quote's bar stands in the indent past the reading inset; only what is left of the inset can be a block's rail.
+    const quote = el.classList.contains('cm-lp-blockquote') ? parseFloat(cs.getPropertyValue('--moss-quote-indent')) || 0 : 0;
+    return { left: r.left, inset: parseFloat(cs.paddingLeft) - quote, shaded: el.classList.contains('cm-sc-shaded') };
+  });
+  const { w, h, px } = pngRows(await line.screenshot({ scale: 'css', animations: 'disabled' }));
+  const far = (a: number[], b: number[]) => Math.max(...a.map((c, i) => Math.abs(c - b[i])));
+  const bg = px(w - 1, 1);
+  let edge = w; while (edge > 0 && far(px(edge - 1, 1), bg) <= 2) edge--;
+  let shade: { alpha: number; left: number; right: number; full: boolean } | null = null;
+  const fill = edge > 4 ? px(edge - 3, 1) : bg;
+  if (geo.shaded && edge > 4) {
+    let left = edge; while (left > 0 && far(px(left - 1, 1), bg) > 2) left--;
+    shade = { alpha: (bg[0] - fill[0]) / (bg[0] - 120), left: geo.left + left, right: geo.left + edge, full: far(px(edge - 2, 0), fill) <= 2 && far(px(edge - 2, h - 1), fill) <= 2 };
+  }
+  const railsAt = (y: number) => {
+    const out: { left: number; right: number }[] = [];
+    for (let x = 0; x < Math.round(geo.inset); x++) {
+      if (far(px(x, y), shade && geo.left + x >= shade.left ? fill : bg) <= 40) continue;
+      const last = out.at(-1);
+      if (last && last.right === geo.left + x) last.right++; else out.push({ left: geo.left + x, right: geo.left + x + 1 });
+    }
+    return out;
+  };
+  const rails = railsAt(1), bottom = railsAt(h - 2);
+  return { rails, straight: rails.length === bottom.length && rails.every((r, i) => r.left === bottom[i].left && r.right === bottom[i].right), shade, tinted: far(px(w >> 1, 1), bg) > 2 };
+}
+
 /** The page `look.md` open in the editor, and what each of its lines measures: where its text starts, its marks, its rails and its shading. */
 async function openLook(page: Page) {
   const { editor } = await openEditor(page);
@@ -913,12 +946,11 @@ async function openLook(page: Page) {
   await editor.click('.seg[data-path="look.md"]');
   await expect(editor.locator('.cm-content')).toContainText('Closing line.', { timeout: 15_000 });
   await expect(editor.locator('.cm-line', { hasText: 'Sixth words.' })).toBeVisible();
-  const model = () => editor.evaluate(() => {
+  const read = () => editor.evaluate(() => {
     const px = (v: string) => parseFloat(v);
     const sc = document.querySelector('.cm-scroller')!.getBoundingClientRect();
     const lines = [...document.querySelectorAll<HTMLElement>('.cm-line')].map((el) => {
       const own = el.getBoundingClientRect(), cs = getComputedStyle(el);
-      const rail = getComputedStyle(el, '::after'), shade = getComputedStyle(el, '::before');
       const gap = px(cs.getPropertyValue('--sc-gap'));
       const marks = [...el.querySelectorAll<HTMLElement>('.cm-hang')].map((h) => h.getBoundingClientRect());
       // The ink of a mark: its box less trailing spaces (a heading's `#` run carries one).
@@ -926,7 +958,6 @@ async function openLook(page: Page) {
         const t = h.firstChild; if (!h.textContent!.trim() || t?.nodeType !== 3) return h.getBoundingClientRect();
         const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, h.textContent!.trimEnd().length); return r.getBoundingClientRect();
       });
-      const drawn = rail.content !== 'none' && el.classList.contains('cm-sc-rail');
       return {
         text: el.textContent!.slice(0, 24),
         blockLine: el.classList.contains('cm-sc-line'),
@@ -936,16 +967,23 @@ async function openLook(page: Page) {
         textLeft: own.left + px(cs.paddingLeft), top: own.top, bottom: own.bottom, right: own.right,
         marks: marks.map((m) => ({ left: m.left, right: m.right, width: m.width, mid: (m.top + m.bottom) / 2 })), lineHeight: px(cs.lineHeight) || px(cs.fontSize) * 1.6, fontSize: px(cs.fontSize), ink: ink.map((m) => ({ left: m.left, right: m.right })),
         from: Number(el.style.getPropertyValue('--sc-from') || 0),
-        rails: drawn ? Array.from({ length: Math.round((px(rail.width) - px(cs.getPropertyValue('--sc-w'))) / gap) + 1 }, (_, k) => ({ left: own.left + px(rail.left) + k * gap, right: own.left + px(rail.left) + k * gap + px(cs.getPropertyValue('--sc-w')) })) : [],
         shaded: el.classList.contains('cm-sc-shaded'),
-        shade: shade.content === 'none' ? null : { alpha: Number(/, ([\d.]+)\)$/.exec(shade.backgroundColor)?.[1] ?? 1), left: own.left + px(shade.left), right: own.right - px(shade.right), top: own.top + px(shade.top), bottom: own.bottom - px(shade.bottom) },
         lineBg: cs.backgroundColor,
-        dividerLefts: el.classList.contains('cm-sc-line-divider') ? cs.backgroundPositionX.split(', ').map((v) => own.left + px(v)) : [],
       };
     });
     const scroller = document.querySelector('.cm-scroller')!;
     return { lines, paneLeft: sc.left, paneRight: sc.right, overflow: scroller.scrollWidth - scroller.clientWidth };
   });
+  // Every line is read from its pixels.
+  const model = async () => {
+    const base = await read();
+    const all = editor.locator('.cm-line');
+    const lines = [];
+    for (const [i, l] of base.lines.entries()) {
+      lines.push({ ...l, ...await paintOf(all.nth(i)) });
+    }
+    return { ...base, lines };
+  };
   return { editor, model };
 }
 
@@ -972,9 +1010,10 @@ for (const width of [1280, 830, 800, 601, 390, 320]) test(`no block indents and 
     }
     if (!l.blockLine) { expect(l.rails, `${name}: no rails outside a block`).toHaveLength(0); continue; }
     expect(l.rails, `${name}: one rail per enclosing block, to the cap`).toHaveLength(Math.min(l.depth, l.cap));
+    expect(l.straight, `${name}: the rails run the line's full height`).toBe(true);
     l.rails.forEach((r, k) => {
       expect(r.left, `${name}: rail ${k + 1} is whole in the pane`).toBeGreaterThanOrEqual(paneLeft);
-      expect(Math.abs(r.left - (rail.get(k) ?? r.left)), `${name}: rail ${k + 1} is as straight as on every other line`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(r.left - (rail.get(k) ?? r.left)), `${name}: rail ${k + 1} is as straight as on every other line (pixels are whole)`).toBeLessThanOrEqual(1);
       rail.set(k, rail.get(k) ?? r.left);
       if (k > 0) expect(r.left - l.rails[k - 1].right, `${name}: rails ${k} and ${k + 1} are apart`).toBeGreaterThanOrEqual(1);
     });
@@ -1019,16 +1058,15 @@ for (const width of [1280, 390, 320]) test(`a named block is shaded whole, fence
     const name = `${JSON.stringify(l.text)} (${l.kind}, depth ${l.depth})`;
     expect(l.lineBg, `${name}: the line itself paints nothing, so nothing doubles`).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
     if (l.text.startsWith(':::{.shelf}') || l.text === 'Shelf words.' || l.text.startsWith('### Shelf')) {
-      expect(l.shaded || l.shade?.alpha, `${name}: a nameless block is not shaded`).toBeFalsy();
+      expect(l.shaded || l.shade || l.tinted, `${name}: a nameless block is not shaded`).toBeFalsy();
       continue;
     }
     const start = l.rails[Math.min(l.from, l.cap) - 1]?.left;
-    if (l.kind === 'divider') { for (const x of l.dividerLefts) expect(Math.abs(x - start), `${name}: the divider's tint starts at its block's rail`).toBeLessThanOrEqual(1); continue; }
     expect(l.shade, `${name}: shaded`).not.toBeNull();
     expect(l.shade!.alpha, `${name}: visibly`).toBeGreaterThan(0);
     expect(Math.abs(l.shade!.left - start), `${name}: from its block's rail`).toBeLessThanOrEqual(1);
     expect(Math.abs(l.shade!.right - (l.right - inset + 8)), `${name}: 8px past the reading column's edge`).toBeLessThanOrEqual(1);
-    expect([Math.round(l.shade!.top - l.top), Math.round(l.bottom - l.shade!.bottom)], `${name}: the full height of its line, so lines join`).toEqual([0, 0]);
+    expect(l.shade!.full, `${name}: the full height of its line, so lines join`).toBe(true);
     alpha.set(l.text, l.shade!.alpha);
   }
   for (const h of lines.filter((l) => /^###? /.test(l.text))) expect(h.bottom - h.top, `${JSON.stringify(h.text)}: a heading line is as tall as a body line at its size`).toBeGreaterThanOrEqual(1.625 * h.fontSize - 0.5);
