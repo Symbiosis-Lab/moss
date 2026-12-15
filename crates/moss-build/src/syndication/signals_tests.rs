@@ -12,7 +12,7 @@ pub(crate) fn declared() -> serde_json::Value {
     })
 }
 
-const HOST: &str = "ada.social.example";
+pub(crate) const HOST: &str = "ada.social.example";
 
 fn load(state: &str, url: Option<&str>) -> serde_json::Value {
     serde_json::json!({ "method": "GET", "path": "/api/v1/articles/77", "status": 200, "state": state, "url": url })
@@ -33,7 +33,7 @@ pub(crate) fn recorded() -> serde_json::Value {
     })
 }
 
-fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
+pub(crate) fn in_force(recordings: &serde_json::Value, host: Option<&str>) -> Option<Signals> {
     in_force_of(&declared(), recordings, host)
 }
 
@@ -261,7 +261,7 @@ fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
     channel.spec.forms.push(Form::Long);
     channel.spec.editor.push(Form::Long);
     channel.spec.signals = in_force(&recorded(), Some(HOST));
-    let mut record = CopyRecord::due("page-a", "linkedin", "post.md", "post/");
+    let mut record = CopyRecord::due("page-a", "social", "post.md", "post/");
     record.state = State::HandedOff;
     record.form = Some(Form::Long);
     record.account = Some("owner".into());
@@ -272,7 +272,6 @@ fn resume_draft_requires_a_recorded_article_account_and_matching_editor() {
     equivalent.handoff.as_mut().unwrap().open_url = Some(format!("https://{HOST}/edit/77/?source=editor#draft"));
     assert_eq!(ResumeDraft::of(&equivalent, &channel), Some(selected));
     let changes: &[fn(&mut CopyRecord)] = &[
-        |r| r.channel = "other".into(),
         |r| r.state = State::Posted,
         |r| r.state = State::Due,
         |r| r.account = None,

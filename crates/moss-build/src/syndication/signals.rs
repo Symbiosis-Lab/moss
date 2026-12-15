@@ -321,7 +321,7 @@ pub struct ResumeDraft {
 
 impl ResumeDraft {
     pub fn of(record: &CopyRecord, channel: &CopyChannel) -> Option<Self> {
-        let article_editor = record.channel == "linkedin" && record.form == Some(Form::Long)
+        let article_editor = record.form == Some(Form::Long)
             && channel.spec.takes(Form::Long) && channel.spec.waits_in_editor(record.form);
         if !article_editor || record.state != State::HandedOff || record.remote.is_some()
             || record.stays.is_some() || record.handoff.as_ref()?.scheduled {

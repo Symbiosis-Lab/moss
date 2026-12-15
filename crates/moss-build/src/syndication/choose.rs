@@ -282,7 +282,7 @@ impl PostView<'_> {
             Verdict::NotSetUp => (false, ChoiceOrigin::NotIncluded),
             Verdict::Due | Verdict::Update | Verdict::Adopt { .. } => (true, chosen),
         };
-        let waiting = record.as_ref().filter(|r| r.channel == "linkedin" && r.state == State::HandedOff
+        let waiting = record.as_ref().filter(|r| r.state == State::HandedOff
             && r.form == Some(super::channel::Form::Long) && !r.handoff.as_ref().is_some_and(|h| h.scheduled)
             && !matches!(&rest, Rest::Out { .. }));
         let verified = waiting.and_then(|r| super::signals::ResumeDraft::of(r, info));

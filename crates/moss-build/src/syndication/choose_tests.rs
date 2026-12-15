@@ -669,3 +669,28 @@ fn a_page_in_a_guest_folder_goes_to_no_channel_and_says_why() {
     assert!(chips.iter().all(|c| c.reason.as_deref() == Some(PLAIN)), "{chips:?}");
     assert_eq!(set_post(dir.path(), SOURCE, "bluesky", true), Err(PLAIN.to_string()));
 }
+
+/// A channel is offered its waiting draft by what its manifest says (a long
+/// form waiting in the editor, a signal it reads on load), whatever it is called.
+#[test]
+fn a_handed_off_article_on_any_channel_whose_manifest_reads_drafts_offers_its_draft() {
+    use super::super::channel::Form;
+    use super::super::record::Handoff;
+    use super::super::signals::tests::{in_force, recorded, HOST};
+    let dir = tempfile::tempdir().unwrap();
+    let records = Records::at(dir.path().join("copies"));
+    let mut r = CopyRecord::due(UID, "social", SOURCE, URL);
+    r.state = State::HandedOff;
+    r.form = Some(Form::Long);
+    r.account = Some("owner".into());
+    r.handoff = Some(Handoff { id: Some("77".into()), open_url: Some(format!("https://{HOST}/edit/77")), unread: true, ..Default::default() });
+    records.save(&r).unwrap();
+    let mut info = ChannelInfo { domains: vec!["social.example".into()], ..Default::default() };
+    info.spec.forms.push(Form::Long);
+    info.spec.editor.push(Form::Long);
+    info.spec.signals = in_force(&recorded(), Some(HOST));
+    let list = strings(&["social"]);
+    let view = PostView { facts: PostFacts { uid: UID, own: &list, listed: &[], already_live: false }, list: &list, folders: &[], live: Live::Yes, records };
+    let choice = view.choice("social", &info, plan::verdict("social", Some(&info), &view.facts, &view.records, false, None), Some(Form::Long));
+    assert_eq!(choice.resume_draft.map(|d| d.id), Some("77".to_string()), "{:?}", choice.rest);
+}
