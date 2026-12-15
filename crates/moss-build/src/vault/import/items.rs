@@ -149,7 +149,8 @@ pub(crate) fn write_items(
 ) -> Result<(ImportResult, OutputPaths), String> {
     let scope = UrlScope::new(base_of(site).as_str()).map_err(|e| e.to_string())?;
     let paths = OutputPaths::reserve_with(folder, &scope, pages, held, &Default::default())?;
-    let written = paths.write(folder, pages, &HashMap::new(), true)?;
+    let (written, left_out) = paths.write(folder, pages, &HashMap::new(), true)?;
+    report.extend(left_out.iter().map(|page| format!("{page}: your own text stays; the export's members' text was not added.")));
     scrape.kept_pages += held.note(pages, &paths);
     scrape.total_pages += written.len();
     add_redirects(folder, site, &paths, redirects, &mut report)?;

@@ -307,8 +307,6 @@ pub(crate) fn compose_note(
     };
     if article.members_only {
         page.frontmatter.members = Some(moss_core::frontmatter::members::Members::Subscribers);
-        page.body.clear();
-        return Some(page.render(PageStyle::Html));
     }
     page.localize(remote_to_local);
     let mut markdown = page.body;
@@ -318,7 +316,9 @@ pub(crate) fn compose_note(
     }
 
     if markdown.trim().is_empty() {
-        return None;
+        // A locked post with nothing public still has its page.
+        page.body = String::new();
+        return article.members_only.then(|| page.render(PageStyle::Html));
     }
 
     if let Some(title) = article.metadata.title.clone() {
@@ -752,7 +752,7 @@ pub(crate) async fn scrape_into(
     let (own, kept_edited) = first_writes.settle(out_dir, held);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
     first_writes.place(out_dir, &paths, &own);
-    let written = paths.write(out_dir, &pending, &redirects, config.recursive)?;
+    let (written, _) = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
     let kept_stubs = held.kept_stubs(&pending);

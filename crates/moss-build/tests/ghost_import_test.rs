@@ -237,7 +237,7 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
     let _home = rt.block_on(server.mock("GET", "/").with_header("content-type", "text/html")
         .with_body(page(&format!("<p><a href=\"{base}/members/\">Members</a>, <a href=\"{base}/paid/\">Paid</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
     let _paid = rt.block_on(server.mock("GET", "/paid/").with_header("content-type", "text/html")
-        .with_body(page("<aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
+        .with_body(page("<aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>").replace("<h1>Members</h1>", "")).create_async());
     let _members = rt.block_on(server.mock("GET", "/members/").with_header("content-type", "text/html")
         .with_body(page("<p>The public opening.</p><aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
     let temp = tempfile::tempdir().unwrap();
@@ -247,9 +247,10 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
 
     let options = || ImportOptions { recursive: true, private_members_dir: Some(temp.path().join("private")), ..Default::default() };
     rt.block_on(import_source(&format!("{base}/"), &out, options(), |_| {})).unwrap();
-    assert!(!fs::read_to_string(out.join("members.md")).unwrap().contains(PRIVATE));
     let crawled = moss_core::frontmatter::parse(&fs::read_to_string(out.join("paid.md")).unwrap());
     assert!(crawled.frontmatter["members"] == "subscribers" && crawled.body.trim().is_empty(), "the crawl read only the lock");
+    let preview = fs::read_to_string(out.join("members.md")).unwrap();
+    assert!(preview.contains("The public opening.") && !preview.contains("Subscribe to read") && !preview.contains(PRIVATE), "{preview}");
     rt.block_on(import_source(bundle.to_str().unwrap(), &out, options(), |_| {})).unwrap();
 
     let members = fs::read_to_string(out.join("members.md")).unwrap();
@@ -259,6 +260,7 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
     assert!(!paid.body.trim().is_empty(), "the export brings the paid text");
     assert_eq!(access_of(&temp, "paid.md").as_deref(), Some("paid members"));
     assert!(!paid.frontmatter.contains_key("members"), "a free subscriber must not read a paid post: {:?}", paid.frontmatter);
+    assert_eq!(members.matches("The public opening.").count(), 1, "the opening the crawl read stays: {members}");
     assert!(!out.join("members 2.md").exists());
     let config = fs::read_to_string(out.join(".moss/config.toml")).unwrap();
     assert!(config.contains("min_moss_version"), "{config}");
@@ -270,6 +272,54 @@ fn an_address_import_then_the_export_keeps_the_members_text_private() {
         let bytes = fs::read(entry.path()).unwrap();
         assert!(!bytes.windows(PRIVATE.len()).any(|v| v == PRIVATE.as_bytes()), "{}", entry.path().display());
     }
+}
+
+/// A theme may print an excerpt before the lock box of a post whose export
+/// has no public-preview divider: the whole text goes under that opening.
+/// When the author rewrote the page instead, theirs stays and the report
+/// says the members' text was left out.
+#[test]
+fn an_export_without_a_divider_still_brings_the_members_text() {
+    let rt = runtime();
+    moss_build::vault::import::scrape::fetch::allow_loopback();
+    let mut server = rt.block_on(mockito::Server::new_async());
+    let base = server.url();
+    let page = |body: &str| format!("<html><head><title>Copper Journal</title></head><body><article><h1>Paid</h1>{body}</article></body></html>");
+    let _home = rt.block_on(server.mock("GET", "/").with_header("content-type", "text/html")
+        .with_body(page(&format!("<p><a href=\"{base}/paid/\">Paid</a> and enough words for the content scorer to keep this page body.</p>"))).create_async());
+    let _paid = rt.block_on(server.mock("GET", "/paid/").with_header("content-type", "text/html")
+        .with_body(page("<p>The excerpt the theme prints.</p><aside class=\"gh-post-upgrade-cta\">Subscribe to read</aside>")).create_async());
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle"); copy_fixture(&bundle);
+    fs::write(bundle.join("site.json"), format!("{{\"url\":\"{base}/\",\"title\":\"Copper Journal\"}}")).unwrap();
+    let options = || ImportOptions { recursive: true, private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let crawl = |name: &str| {
+        let out = temp.path().join(name); fs::create_dir(&out).unwrap();
+        rt.block_on(import_source(&format!("{base}/"), &out, options(), |_| {})).unwrap();
+        out
+    };
+    let export = |out: &Path| rt.block_on(import_source(bundle.to_str().unwrap(), out, options(), |_| {})).unwrap().report;
+    let left_out = |report: &[String]| report.iter().filter(|line| line.contains("paid.md")).count();
+
+    let out = crawl("untouched");
+    let report = export(&out);
+    let paid = fs::read_to_string(out.join("paid.md")).unwrap();
+    let (opening, members) = paid.split_once("<!--members-only-->").expect("the mark stays");
+    assert!(opening.contains("The excerpt the theme prints.") && !opening.contains(PRIVATE), "{paid}");
+    assert!(members.contains(PRIVATE), "the members' text is under the opening: {paid}");
+    let fields = moss_core::frontmatter::frontmatter_map(&paid);
+    assert_eq!(fields.get("access").and_then(|v| v.as_str()), Some("paid members"), "{paid}");
+    assert!(!fields.contains_key("members"), "a free subscriber must not read a paid post: {paid}");
+    assert_eq!(left_out(&report), 0, "{report:?}");
+    assert_eq!(left_out(&export(&out)), 0, "a second export has nothing to add");
+    assert_eq!(fs::read_to_string(out.join("paid.md")).unwrap(), paid);
+
+    let out = crawl("rewritten");
+    let edited = fs::read_to_string(out.join("paid.md")).unwrap().replace("<!--members-only-->", "My own ending.");
+    fs::write(out.join("paid.md"), &edited).unwrap();
+    let report = export(&out);
+    assert!(!fs::read_to_string(out.join("paid.md")).unwrap().contains(PRIVATE), "the author's page stays theirs");
+    assert_eq!(left_out(&report), 1, "{report:?}");
 }
 
 /// A page written empty that takes an export's text takes the export's

@@ -310,14 +310,16 @@ impl OutputPaths {
         self.kept.contains_key(path)
     }
 
+    /// The pages written, and the kept ones whose own text left the incoming
+    /// members' text out.
     pub fn write(
         &self,
         folder: &Path,
         pages: &[PendingPage],
         redirects: &HashMap<String, String>,
         recursive: bool,
-    ) -> Result<Vec<String>, String> {
-        let mut written = Vec::new();
+    ) -> Result<(Vec<String>, Vec<String>), String> {
+        let (mut written, mut left_out) = (Vec::new(), Vec::new());
         let mut members = false;
         let no_pages = HashMap::new();
         for page in pages {
@@ -328,7 +330,9 @@ impl OutputPaths {
             let content = render_note(&source, &page.source, relative,
                 if recursive { &self.pages } else { &no_pages }, redirects, recursive.then_some(&self.scope));
             if let Some(&this_run) = self.kept.get(relative) {
-                members |= add_absent_fields(folder, relative, &content, this_run).is_some_and(|merged| restricts(&merged));
+                let (merged, whole) = add_absent_fields(folder, relative, &content, this_run);
+                members |= merged.is_some_and(|merged| restricts(&merged));
+                if !whole { left_out.push(relative.clone()); }
                 continue;
             }
             crate::vault::import::page::write_note(folder, relative, &content)?;
@@ -336,7 +340,7 @@ impl OutputPaths {
             written.push(relative.clone());
         }
         if members { crate::vault::config::require_moss(folder, crate::vault::config::MEMBERS_MOSS)?; }
-        Ok(written)
+        Ok((written, left_out))
     }
 }
 
@@ -467,21 +471,33 @@ impl FirstWrites {
 const PLACEMENT: &[&str] = &["draft", "members", "nav", "order", "weight"];
 
 /// Give a page the folder already had the fields of `incoming` it lacks, and
-/// return the page as written. Every field it has stays, and so does its
-/// body, unless it has none (a restricted page a public crawl could only
-/// write empty): then it takes `incoming`'s body, and `incoming`'s `draft`
-/// and readers (`members` or `access`) replace the page's own, so a body
-/// never lands without its visibility. A page an earlier import or the author wrote never takes a
-/// placement field otherwise, so one the author removed stays removed.
-fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bool) -> Option<String> {
-    use moss_core::frontmatter::FieldEdit;
+/// return the page as written, and whether it holds all of `incoming`'s
+/// members' text. Every field it has stays, and so does its body, unless it
+/// has none, or only the public opening of a restricted page (all a crawl
+/// could read): then it takes `incoming`'s body, under the opening it has only
+/// the members' part where a mark divides it, and `incoming`'s `draft` and
+/// readers (`members` or `access`) replace the page's own, so a body never
+/// lands without its visibility. A page an earlier import or the author wrote
+/// never takes a placement field otherwise, so one the author removed stays
+/// removed.
+fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bool) -> (Option<String>, bool) {
+    use moss_core::frontmatter::{members::MARKER, FieldEdit};
     let split = |text: &str| moss_core::frontmatter::frontmatter_span(text).and_then(|s| Some((text.get(..s.body)?.to_string(), text.get(s.body..)?.to_string())));
     let mapping: serde_yaml::Mapping = moss_core::frontmatter::frontmatter_map(incoming)
         .into_iter().map(|(k, v)| (serde_yaml::Value::String(k), v)).collect();
+    let mut whole = true;
     let result = crate::build::cloud_readiness::rewrite_input(&folder.join(relative), |bytes| {
         let existing = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
         let body = split(incoming).map(|(_, body)| body).filter(|b| !b.trim().is_empty());
-        let body = body.filter(|_| split(existing).is_some_and(|(_, own)| own.trim().is_empty()));
+        let own = split(existing).map(|(_, own)| own.trim().to_string());
+        let body = body.zip(own).and_then(|(body, own)| {
+            if own.is_empty() { return Some(body); }
+            let members = body.split_once(MARKER).map_or(body.as_str(), |(_, members)| members).trim();
+            if members.is_empty() || own.contains(members) { return None; }
+            let opening = own.ends_with(MARKER);
+            whole = opening || !restricts(incoming);
+            opening.then(|| format!("{own}\n\n{members}\n"))
+        });
         let mapping: serde_yaml::Mapping = mapping.iter().filter(|(key, _)| {
             let key = key.as_str().unwrap_or("");
             this_run || !PLACEMENT.contains(&key) || (body.is_some() && matches!(key, "draft" | "members"))
@@ -503,10 +519,10 @@ fn add_absent_fields(folder: &Path, relative: &str, incoming: &str, this_run: bo
             _ => merged.or_else(|| (existing.as_bytes() != bytes).then(|| existing.clone())),
         })
     });
-    result.unwrap_or_else(|e| {
+    (result.unwrap_or_else(|e| {
         log::warn!("import: kept {relative} as it was; could not add the fields it lacks: {e}");
         None
-    })
+    }), whole)
 }
 
 /// Whether an older moss would publish more of this page than this one does.
@@ -750,7 +766,7 @@ mod tests {
         let incoming = imported("https://www.example.test/post", "date: \"2024-05-01\"\ndraft: true\nnav: true\nweight: 2\n");
         let pages = vec![PendingPage::new("https://www.example.test/post", &incoming).unwrap()];
         let paths = OutputPaths::reserve(folder.path(), &scope("https://example.test/"), &pages).unwrap();
-        let written = paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
+        let (written, _) = paths.write(folder.path(), &pages, &HashMap::new(), true).unwrap();
         assert!(written.is_empty(), "{written:?}");
         assert!(!folder.path().join("post 2.md").exists());
         let after = std::fs::read_to_string(folder.path().join("post.md")).unwrap();
