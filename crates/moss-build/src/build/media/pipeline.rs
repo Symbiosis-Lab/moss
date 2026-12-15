@@ -1242,7 +1242,7 @@ fn copy_asset_entry(
     // (whether to dirs or files) report `is_file() == false` under the
     // walker's default `follow_links(false)`.
     if file_type.is_symlink() {
-        let outcome = crate::build::media::symlink::handle_symlink_entry(file_path, source_root, canonical_source_root, output_dir);
+        let outcome = crate::build::media::symlink::handle_symlink_entry(file_path, source_root, canonical_source_root, output_dir, &ctx.dir_overrides);
         if preserve_link(&outcome, site_hashes, &mut run.live_symlinks, "symlink").is_some() {
             run.stats.preserved_symlinks += 1;
         } else {
@@ -1258,12 +1258,12 @@ fn copy_asset_entry(
     // handles it via its own symlink branch — no alias branch needed there.
     #[cfg(target_os = "macos")]
     if file_type.is_file() && !gated {
-        use crate::build::media::symlink::handle_alias_entry;
-        if let Some(outcome) = handle_alias_entry(
+        if let Some(outcome) = crate::build::media::symlink::handle_alias_entry(
             file_path,
             source_root,
             canonical_source_root,
             output_dir,
+            &ctx.dir_overrides,
         ) {
             // Count any non-Preserved alias outcome (escape/broken/
             // processable/absolute/unresolvable) as a skipped symlink.

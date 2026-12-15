@@ -50,6 +50,7 @@ const OWN_PROCESS: &[&str] = &[
 ];
 
 mod accordion_callouts_test;
+mod linked_media_into_spaced_folder_test;
 mod ai_switches_test;
 mod bare_year_date_test;
 mod beacon_file_test;
