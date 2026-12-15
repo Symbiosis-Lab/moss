@@ -3,7 +3,7 @@
 # offered it. It takes no updates either: moss's updater would replace it with
 # the stable app.
 #
-#   gh workflow run test-build.yml -f plugins='linkedin@<commit> xcom@<commit>'
+#   gh workflow run test-build.yml
 #   gh run download <run id> -n moss-test-build
 #
 # The app is called moss-longform and has an identifier of its own, so it
@@ -17,12 +17,6 @@ name: Test build
 
 on:
   workflow_dispatch:
-    inputs:
-      plugins:
-        description: 'Registry plugins to bundle: <id>@<full moss-registry commit>, separated by spaces'
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: read
@@ -56,16 +50,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin
-
-      - name: Bundle the registry plugins
-        if: inputs.plugins != ''
-        env:
-          PLUGINS: ${{ inputs.plugins }}
-        run: |
-          set -euo pipefail
-          git clone --quiet https://github.com/Symbiosis-Lab/moss-registry "$RUNNER_TEMP/moss-registry"
-          read -ra SPECS <<< "$PLUGINS"
-          scripts/bundle-registry-plugins.sh "$RUNNER_TEMP/moss-registry" "${SPECS[@]}"
 
       - run: pnpm install --frozen-lockfile
         env:
