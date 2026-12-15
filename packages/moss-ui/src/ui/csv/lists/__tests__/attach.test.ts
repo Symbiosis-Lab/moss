@@ -19,9 +19,10 @@ describe('attachListOf', () => {
       expect(o.engine.checkList).toHaveBeenCalledWith('email\n');
     }
   });
-  test('any other csv keeps the generic band', () => {
+  test('any other csv keeps the generic band', async () => {
     const o = base();
     attachListOf({ ...o, filePath: '/site/data/books.csv' });
+    await new Promise((r) => setTimeout(r, 0));
     expect(o.engine.checkList).not.toHaveBeenCalled();
   });
 });
