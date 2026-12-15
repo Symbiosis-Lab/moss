@@ -3,7 +3,7 @@
 
 use super::{teardown_plugin_system, DividerState};
 use crate::infra::app_config::AppLanguage;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::Emitter;
 use tauri::Manager;
 
@@ -422,7 +422,9 @@ async fn open_with_preview_window(
     // Must precede the guard: the guard then sees the vault root itself,
     // so a suspicious vault reached via a subdir still gets its
     // question.
-    let (folder_path, target_file) = up_resolve(folder_path, target_file);
+    let (resolved_path, target_file) = up_resolve(folder_path, target_file);
+    let rerooted_from = (resolved_path != folder_path).then(|| PathBuf::from(folder_path));
+    let folder_path = resolved_path;
     let folder_path: &str = &folder_path;
     let target_file: Option<&str> = target_file.as_deref();
 
@@ -639,12 +641,12 @@ async fn open_with_preview_window(
         {
             log::warn!("Failed to record recent folder: {e}");
         }
-        if let Some(asked_for) = &asked_for {
-            let toast = crate::system::nested_site_guard::opened_inside_toast(
-                crate::infra::app_config::app_language(),
-                asked_for,
-                Path::new(folder_path),
-            );
+        if let Some(toast) = crate::system::nested_site_guard::open_notice(
+            crate::infra::app_config::app_language(),
+            asked_for.as_deref(),
+            rerooted_from.as_deref(),
+            Path::new(folder_path),
+        ) {
             crate::system::feedback_router::present_workspace_toast(app, crate::events::MossEvent::ShowToast(toast));
         }
         // A successful mount admits serving verification; preparation ran

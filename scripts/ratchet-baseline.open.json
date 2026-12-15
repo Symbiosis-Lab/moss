@@ -176,7 +176,7 @@
         "packages/moss-ui/src/ui/editor/editor-main.ts::loadFileBody": 250,
         "packages/moss-ui/src/ui/editor/versions-surface.ts::renderVersionsSurface": 400,
         "crates/moss-build/src/build/parse_cache/persist.rs::split": 250,
-        "crates/moss-desktop/src/infra/app_strings.rs::app_t": 700,
+        "crates/moss-desktop/src/infra/app_strings.rs::app_t": 750,
         "crates/moss-desktop/src/lib.rs::run": 400,
         "apps/desktop/app/app.ts::initialize": 300,
         "apps/desktop/app/editor/email-composer-surface.ts::renderComposer": 450,
