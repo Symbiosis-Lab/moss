@@ -63,7 +63,8 @@ impl Framed {
 }
 
 /// The frames the build draws a picture in, one per shape the stylesheet gives it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(serde::Deserialize))]
 #[serde(rename_all = "snake_case")]
 pub enum FrameKind {
     /// The opening hero from 48rem.
