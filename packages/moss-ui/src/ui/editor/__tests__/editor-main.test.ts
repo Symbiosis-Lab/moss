@@ -3111,11 +3111,11 @@ describe('editor-main when another writer changes the open file', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   let ownEdits: ChangeSet[];
-  async function boot(): Promise<void> {
+  async function boot(page: unknown = { status: 'ok', data: { frontmatter: FM, body: BASE } }): Promise<void> {
     editors = [];
     ownEdits = [];
     setContent = vi.fn((t: string) => { editors.at(-1)!.text = t; });
-    mockCommands.parseFrontmatter.mockResolvedValue({ status: 'ok', data: { frontmatter: FM, body: BASE } });
+    mockCommands.parseFrontmatter.mockResolvedValue(page);
     // One text per editor, restored from a parked document as CM6 does.
     MockCmEditor.mockImplementation((options: { content: string; restore?: { doc: string }; onChange: () => void }) => {
       const inst = { text: options.restore?.doc ?? options.content };
@@ -3179,7 +3179,7 @@ describe('editor-main when another writer changes the open file', () => {
     await outsideWrite('one\ntwo\nthree by an agent\n');
     expect(shown()).toBe('one typed\ntwo\nthree by an agent\n');
     expect(await flush()).toBe(true);
-    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', textHash(FM, 'one\ntwo\nthree by an agent\n'), false]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', textHash(FM, 'one\ntwo\nthree by an agent\n'), false, []]);
   });
 
   test("an outside write to the line being typed: the person's line is saved over it, keeping the other first", async () => {
@@ -3192,7 +3192,7 @@ describe('editor-main when another writer changes the open file', () => {
     mockCommands.saveEditorContent.mockImplementation(async (...a: [string, unknown, string]) => ({ ...(await savedWithHash(...a)), data: { ...(await savedWithHash(...a)).data, displaced: 'v1' } }));
     expect(await flush()).toBe(true);
     // Named on the disk's hash, so a third write is still refused, and asked to keep what it replaces.
-    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', agent.data.hash, true]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one typed\ntwo\nthree by an agent\n', agent.data.hash, true, []]);
     await vi.waitFor(() => expect(notices()).toContain('was kept in Versions'));
   });
 
@@ -3213,7 +3213,7 @@ describe('editor-main when another writer changes the open file', () => {
     expect(shown()).toBe('one by an agent\ntwo\nthree\nfour, typed since\n');
     expect(await flush()).toBe(true);
     // An ordinary save: on the base the last save left, keeping nothing.
-    expect(saves().at(-1)!.slice(2)).toEqual(['one by an agent\ntwo\nthree\nfour, typed since\n', textHash(FM, 'one typed\ntwo\nthree\nfour, typed since\n'), false]);
+    expect(saves().at(-1)!.slice(2)).toEqual(['one by an agent\ntwo\nthree\nfour, typed since\n', textHash(FM, 'one typed\ntwo\nthree\nfour, typed since\n'), false, ['title']]);
     await vi.waitFor(() => expect(notices()).not.toContain('was kept in Versions'));
   });
 
@@ -3226,8 +3226,8 @@ describe('editor-main when another writer changes the open file', () => {
       .mockImplementation(savedWithHash);
     expect(await flush()).toBe(true);
     expect(saves().map((c) => c.slice(2))).toEqual([
-      ['one typed\ntwo\nthree\n', textHash(FM, BASE), false],
-      ['one typed\ntwo\nthree by an agent\n', agent.data.hash, false],
+      ['one typed\ntwo\nthree\n', textHash(FM, BASE), false, []],
+      ['one typed\ntwo\nthree by an agent\n', agent.data.hash, false, []],
     ]);
   });
 
@@ -3238,7 +3238,51 @@ describe('editor-main when another writer changes the open file', () => {
     await outsideWrite(BASE, { title: 'Hello', uid: '1a2b3c4d' });
     expect(store.getValues()).toEqual({ title: 'Local edit', uid: '1a2b3c4d' });
     expect(await flush()).toBe(true);
-    expect(saves().at(-1)!.slice(1)).toEqual([{ title: 'Local edit', uid: '1a2b3c4d' }, BASE, textHash({ title: 'Hello', uid: '1a2b3c4d' }, BASE), false]);
+    expect(saves().at(-1)!.slice(1)).toEqual([{ title: 'Local edit', uid: '1a2b3c4d' }, BASE, textHash({ title: 'Hello', uid: '1a2b3c4d' }, BASE), false, []]);
+  });
+
+  test('a cleared field keeps its place through the save and the reload after it', async () => {
+    const full = { title: 'Hello', stage: 'open', deadline: '2026-12-18' };
+    const { stage: _, ...cleared } = full;
+    const read = disk(BASE, full);
+    await boot({ ...read, data: { ...read.data, order: ['title', 'stage', 'deadline'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    store.removeField('stage');
+    expect(await flush()).toBe(true);
+    const after = disk('one by an agent\ntwo\nthree\n', { ...cleared, uid: '1a2b3c4d' });
+    mockCommands.parseFrontmatter.mockResolvedValue({ ...after, data: { ...after.data, order: ['title', 'deadline', 'uid'] } });
+    await listenCallbacks.get('moss-event')!({ kind: 'FileChanged', payload: { modified_paths: [FILE_REL] } });
+    store.setField('stage', 'open');
+    expect(await flush()).toBe(true);
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', 'stage', 'deadline', 'uid']);
+  });
+
+  test('a field first set on this page keeps its place when it is cleared and set again', async () => {
+    const read = disk(BASE, { title: '漫畫獎' });
+    await boot({ ...read, data: { ...read.data, order: ['title'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    for (const step of [
+      () => store.setField('階段', '徵件中'),
+      () => store.setField('截止日期', '2026-12-18'),
+      () => store.removeField('階段'),
+      () => store.setField('階段', '徵件中'),
+    ]) {
+      step();
+      expect(await flush()).toBe(true);
+    }
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', '階段', '截止日期']);
+  });
+
+  test('fields first set in one save are remembered in the order the file lists them', async () => {
+    const read = disk(BASE, { title: '漫畫獎' });
+    await boot({ ...read, data: { ...read.data, order: ['title'] } });
+    const store = (window as any).__moss_debug.getFrontmatterStore();
+    store.setField('階段', '徵件中');
+    store.setField('截止日期', '2026-12-18');
+    expect(await flush()).toBe(true);
+    store.removeField('截止日期');
+    expect(await flush()).toBe(true);
+    expect((saves().at(-1) as unknown[])[5]).toEqual(['title', '截止日期', '階段']);
   });
 
   const openFile = (filePath: string) => listenCallbacks.get('editor:load-file')!({ filePath });
@@ -5218,7 +5262,7 @@ describe('editor-main when the open file leaves outside moss', () => {
 
     mockCommands.saveEditorContent.mockImplementation(savedWithHash);
     await fileChanged({ source_renames: [['note.md', 'field-notes.md']] });
-    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenLastCalledWith('/proj/field-notes.md', expect.anything(), expect.anything(), expect.any(String), false), { timeout: 3000 });
+    await vi.waitFor(() => expect(mockCommands.saveEditorContent).toHaveBeenLastCalledWith('/proj/field-notes.md', expect.anything(), expect.anything(), expect.any(String), false, []), { timeout: 3000 });
   });
 
   test('deleted with unsaved text: the document stays, and Save it back creates the file then saves into it', async () => {
@@ -5447,7 +5491,7 @@ describe('a page with no answer yet keeps the active document', () => {
     expect(undoDepth(view.state)).toBe(depth);
     await vi.advanceTimersByTimeAsync(1000);
     expect(mockCommands.saveEditorContent).toHaveBeenCalledWith(
-      home, expect.anything(), 'Original body — unsaved', expect.anything(), false,
+      home, expect.anything(), 'Original body — unsaved', expect.anything(), false, [],
     );
     expect(undo(view)).toBe(true);
     expect(editor.getContent()).toBe('Original body');

@@ -586,14 +586,17 @@ function unsavedAwareSaveState(): SaveState {
 // longer has it; disk observations compare by hash, never mtime.
 /** The disk text the buffer was last reconciled with. `keep`: it holds another
  *  writer's lines the person's text won over, which the save writing over them
- *  keeps in history first; riding with the base, a parked document keeps it. */
-interface DocumentBase extends DocumentText { hash: string; keep?: true }
+ *  keeps in history first; riding with the base, a parked document keeps it.
+ *  `order`: every frontmatter key seen since the page was opened, in the file's
+ *  order, so the engine can put a cleared field back where it was. */
+interface DocumentBase extends DocumentText { hash: string; keep?: true; order: string[] }
 let documentBase: DocumentBase | null = null;
 
 function baseFrom(parsed: ParsedFrontmatter): DocumentBase {
   const fm = parsed.frontmatter;
   return {
     hash: parsed.hash,
+    order: parsed.order ?? [],
     // CM6 holds LF, so the base body is compared in that form.
     body: parsed.body.replace(/\r\n?/g, '\n'),
     frontmatter: fm && typeof fm === 'object' && !Array.isArray(fm) ? fm as Record<string, unknown> : {},
@@ -3087,6 +3090,7 @@ async function saveActiveDocument(reason: 'autosave' | 'forced' = 'autosave'): P
           body,
           base.hash,
           base.keep === true,
+          base.order,
         );
         if (result.status === 'ok' && result.data?.status === 'gone') {
           // Nothing was written: the file left this path a moment ago. Keep the
@@ -3117,7 +3121,9 @@ async function saveActiveDocument(reason: 'autosave' | 'forced' = 'autosave'): P
             break;
           }
           if (result.data.status === 'saved' && cmEditor === editor) {
-            documentBase = { hash: result.data.hash, body, frontmatter };
+            // The engine writes fields that have no place yet sorted by name.
+            const order = [...new Set([...base.order, ...Object.keys(frontmatter).sort()])];
+            documentBase = { hash: result.data.hash, body, frontmatter, order };
             otherWriters.withdrawNotKept();
             if (result.data.displaced) otherWriters.announceKept(path);
           }
@@ -3168,6 +3174,7 @@ function reconcileWithDisk(disk: ParsedFrontmatter): 'unchanged' | 'applied' | '
   if (disk.hash === base.hash) return 'unchanged';
   const next = baseFrom(disk);
   if (!store) next.frontmatter = {};
+  next.order = [...new Set([...base.order, ...next.order])];
   const buffer = { body: editor.getContent(), frontmatter: store?.getValues() ?? {} };
   const merge = mergeExternal(base, next, buffer);
   // The build's evidence names spans in the bytes it read; mapped through this

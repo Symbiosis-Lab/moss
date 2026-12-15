@@ -1023,15 +1023,26 @@ fn scalar_text(value: &serde_yaml::Value) -> Result<String, String> {
 }
 
 /// [`edit_fields`] with the edits that turn the page's fields into `fields`:
-/// a key `fields` lacks is removed, one whose value differs is set.
-pub fn set_fields(content: &str, fields: &HashMap<String, serde_yaml::Value>) -> Result<String, String> {
+/// a key `fields` lacks is removed, one whose value differs is set. A new key
+/// that `order` names goes back to its place there ([`field_order`] when the
+/// page was read), beside its nearest neighbour still in the file.
+pub fn set_fields(content: &str, fields: &HashMap<String, serde_yaml::Value>, order: &[String]) -> Result<String, String> {
     let old = parse(content).frontmatter;
     let edits: Vec<FieldEdit> = fields
         .iter()
         .map(|(key, value)| FieldEdit::Set { key: key.clone(), value: value.clone() })
         .chain(old.keys().filter(|key| !fields.contains_key(*key)).map(|key| FieldEdit::Remove { key: key.clone() }))
         .collect();
-    edit_fields(content, &edits)
+    edit_fields_in_order(content, &edits, order)
+}
+
+/// The page's top-level keys in the order the file writes them; empty when
+/// there is no `---` block to edit.
+pub fn field_order(content: &str) -> Vec<String> {
+    frontmatter_span(content)
+        .filter(|span| span.kind == FrontmatterKind::Yaml)
+        .map(|span| entries(content, span.fields).into_iter().map(|e| e.key).collect())
+        .unwrap_or_default()
 }
 
 /// Apply `edits` to the frontmatter of `content`, changing only the lines of
@@ -1047,18 +1058,23 @@ pub fn set_fields(content: &str, fields: &HashMap<String, serde_yaml::Value>) ->
 /// that is a map ([`FieldEdit::SetChild`] edits inside one), and any result
 /// whose fields do not read back as exactly the old ones with the edits applied.
 pub fn edit_fields(content: &str, edits: &[FieldEdit]) -> Result<String, String> {
+    edit_fields_in_order(content, edits, &[])
+}
+
+fn edit_fields_in_order(content: &str, edits: &[FieldEdit], order: &[String]) -> Result<String, String> {
     let mut seen = std::collections::HashSet::new();
     if let Some(dup) = edits.iter().map(FieldEdit::key).find(|k| !seen.insert(*k)) {
         return Err(format!("`{dup}` is edited twice"));
     }
     let newline = if content.contains("\r\n") { "\r\n" } else { "\n" };
-    let appended_text = |mut new: Vec<(&String, &serde_yaml::Value)>| -> Result<String, String> {
-        new.sort_by(|a, b| a.0.cmp(b.0));
+    let place = |key: &str| order.iter().position(|k| k == key);
+    let new_text = |mut new: Vec<(&String, &serde_yaml::Value)>| -> Result<String, String> {
+        new.sort_by_key(|(key, _)| (place(key).unwrap_or(usize::MAX), *key));
         new.into_iter().map(|(key, value)| entry_text(key, value, newline)).collect()
     };
 
     let Some(span) = frontmatter_span(content) else {
-        let mut lines = appended_text(edits.iter().filter_map(|e| match e {
+        let mut lines = new_text(edits.iter().filter_map(|e| match e {
             FieldEdit::Set { key, value } => Some((key, value)),
             FieldEdit::Remove { .. } | FieldEdit::SetChild { .. } => None,
         }).collect())?;
@@ -1091,7 +1107,16 @@ pub fn edit_fields(content: &str, edits: &[FieldEdit]) -> Result<String, String>
 
     // Replacements on the original, applied back to front.
     let mut splices: Vec<(Range<usize>, String)> = Vec::new();
-    let mut appended = Vec::new();
+    let mut inserted: std::collections::BTreeMap<usize, Vec<_>> = Default::default();
+    let insert_at = |key: &str| {
+        let stays = |k: &String| found.iter().find(|e| e.key == *k)
+            .filter(|_| !edits.iter().any(|edit| matches!(edit, FieldEdit::Remove { key } if key == k)));
+        let (earlier, later) = order.split_at(place(key).unwrap_or(order.len()));
+        place(key)
+            .and_then(|_| earlier.iter().rev().find_map(stays).map(|e| e.lines.end)
+                .or_else(|| later.iter().find_map(stays).map(|e| e.comment_from)))
+            .unwrap_or(span.fields.end)
+    };
     let mut expected = before.frontmatter.clone();
     for edit in edits {
         let entry = found.iter().find(|e| e.key == edit.key());
@@ -1106,7 +1131,7 @@ pub fn edit_fields(content: &str, edits: &[FieldEdit]) -> Result<String, String>
             }
             (FieldEdit::Set { key, value }, _) if before.frontmatter.get(key).is_some_and(|old| same_value(old, value)) => {}
             (FieldEdit::Set { key, value }, None) => {
-                appended.push((key, value));
+                inserted.entry(insert_at(key)).or_default().push((key, value));
                 expected.insert(key.clone(), value.clone());
             }
             (FieldEdit::Set { key, value }, Some(entry)) => {
@@ -1118,8 +1143,11 @@ pub fn edit_fields(content: &str, edits: &[FieldEdit]) -> Result<String, String>
             }
         }
     }
-    splices.push((span.fields.end..span.fields.end, appended_text(appended)?));
-    splices.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    for (at, new) in inserted {
+        splices.push((at..at, new_text(new)?));
+    }
+    // Where one starts, an insertion goes in after the entry there is replaced.
+    splices.sort_by_key(|(range, _)| std::cmp::Reverse((range.start, range.end)));
     let mut out = content.to_string();
     for (range, text) in splices {
         out.replace_range(range, &text);

@@ -2024,6 +2024,10 @@ hash: string;
  */
 frontmatter: JsonValue; 
 /**
+ * The frontmatter's keys in the file's order, for a save to hand back.
+ */
+order?: string[]; 
+/**
  * The markdown body (everything after the closing `---`).
  */
 body: string; 
@@ -2627,7 +2631,11 @@ row: number; reason: Reason;
  */
 repeatOf: number | null }
 
-export type SaveEditorContentArgs = { filePath: VaultPath; frontmatter: JsonValue; body: string; expectedHash: string; keepDisplaced?: boolean }
+export type SaveEditorContentArgs = { filePath: VaultPath; frontmatter: JsonValue; body: string; expectedHash: string; keepDisplaced?: boolean; 
+/**
+ * The `order` the page was read with; a field put back returns to its place.
+ */
+order?: string[] }
 
 /**
  * What an editor save did. A failure to write is an `Err`; this is the
@@ -3805,7 +3813,7 @@ export type EngineParams = {
 	scan_references_for_delete: [paths: VaultPath[]];
 	clean_references_and_delete: [paths: VaultPath[]];
 	undo_rename: [undoId: string];
-	save_editor_content: [filePath: VaultPath, frontmatter: JsonValue, body: string, expectedHash: string, keepDisplaced?: boolean];
+	save_editor_content: [filePath: VaultPath, frontmatter: JsonValue, body: string, expectedHash: string, keepDisplaced?: boolean, order?: string[]];
 	restore_version: [id: string, scope: VersionScope, mode: RestoreMode];
 	save_version: [label: string | null];
 	write_editor_file_binary: [relativePath: VaultPath, dataBase64: string];
@@ -3876,7 +3884,7 @@ export const ENGINE_PARAMS = {
 	scan_references_for_delete: ["paths"],
 	clean_references_and_delete: ["paths"],
 	undo_rename: ["undoId"],
-	save_editor_content: ["filePath", "frontmatter", "body", "expectedHash", "keepDisplaced"],
+	save_editor_content: ["filePath", "frontmatter", "body", "expectedHash", "keepDisplaced", "order"],
 	restore_version: ["id", "scope", "mode"],
 	save_version: ["label"],
 	write_editor_file_binary: ["relativePath", "dataBase64"],

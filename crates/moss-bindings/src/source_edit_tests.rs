@@ -60,14 +60,14 @@ fn tree_matches_the_engine_shape_and_filters_before_sorting() {
 
 #[test]
 fn save_uses_utf8_text_in_and_byte_arrays_out() {
-    let out = value(decide_save(None, None, "{}", "河灣\n"));
+    let out = value(decide_save(None, None, "{}", "河灣\n", &[]));
     assert_eq!(out, json!({"status":"write", "bytes":"河灣\n".as_bytes()}));
-    assert_eq!(value(decide_save(Some("same"), Some("stale"), "{}", "same")), json!({"status":"already-saved"}));
-    let conflict = value(decide_save(Some("other writer"), Some("stale"), "{}", "mine"));
+    assert_eq!(value(decide_save(Some("same"), Some("stale"), "{}", "same", &[])), json!({"status":"already-saved"}));
+    let conflict = value(decide_save(Some("other writer"), Some("stale"), "{}", "mine", &[]));
     assert_eq!(conflict["status"], "conflict");
     assert_eq!(conflict["disk"], value(parse_frontmatter("other writer")));
-    assert!(decide_save(None, None, "{", "body").is_err());
-    assert!(decide_save(None, None, "[]", "body").is_err());
+    assert!(decide_save(None, None, "{", "body", &[]).is_err());
+    assert!(decide_save(None, None, "[]", "body", &[]).is_err());
 }
 
 #[test]
@@ -112,5 +112,5 @@ fn tree_computes_settings_roles_from_config_and_file_facts() {
 
 #[test]
 fn missing_disk_with_an_expected_hash_serializes_as_gone() {
-    assert_eq!(value(decide_save(None, Some(&page::content_hash(b"old")), "{}", "new")), json!({"status":"gone"}));
+    assert_eq!(value(decide_save(None, Some(&page::content_hash(b"old")), "{}", "new", &[])), json!({"status":"gone"}));
 }

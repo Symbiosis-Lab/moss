@@ -439,7 +439,7 @@ mod tests {
     ) -> Result<SaveResult, String> {
         let path = file_path.clone();
         save_with_task(registry, window_id, &path, move || {
-            super::super::content::persist_editor_content(&file_path, &frontmatter, &body, &expected_hash, keep_displaced)
+            super::super::content::persist_editor_content(&file_path, &frontmatter, &body, &expected_hash, keep_displaced, &[])
         })
     }
 

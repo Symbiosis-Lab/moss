@@ -879,7 +879,7 @@ mod edit_fields_tests {
     #[test]
     fn a_number_written_as_a_float_is_the_same_whole_number() {
         let fields = HashMap::from([("ratio".to_string(), Value::Number(1.into()))]);
-        assert_eq!(set_fields("---\nratio: 1.0\n---\n", &fields).unwrap(), "---\nratio: 1.0\n---\n");
+        assert_eq!(set_fields("---\nratio: 1.0\n---\n", &fields, &[]).unwrap(), "---\nratio: 1.0\n---\n");
     }
 
     #[test]
@@ -891,7 +891,7 @@ mod edit_fields_tests {
     #[test]
     fn set_fields_removes_what_the_new_fields_lack() {
         let fields = HashMap::from([("title".to_string(), Value::String("Harbour: Dusk".into()))]);
-        assert_eq!(set_fields("---\ntitle: \"Harbour: Dusk\"\nold: 1\n---\nbody\n", &fields).unwrap(), "---\ntitle: \"Harbour: Dusk\"\n---\nbody\n");
+        assert_eq!(set_fields("---\ntitle: \"Harbour: Dusk\"\nold: 1\n---\nbody\n", &fields, &[]).unwrap(), "---\ntitle: \"Harbour: Dusk\"\n---\nbody\n");
     }
 
     #[test]
