@@ -59,7 +59,7 @@ Your pages stay in the folder. Before switching, check what the new host support
 
 Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
-Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on **Preview features** in **App Settings**.
+Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light.png" alt="" width="26" height="26"><img class="app-ico on-dark" src="/assets/app/ico-settings.dark.png" alt="" width="26" height="26">, open **Host**, press **Add a host…** and pick one. For those in preview, first turn on [[Preview features]].
 
 <figure class="app-shot">
 <video class="app-clip on-light" src="/assets/app/change-host.en.light.mp4" poster="/assets/app/change-host.en.light.png" width="1152" height="864" controls muted loop playsinline preload="none" aria-label="The pointer presses the gear, opens Host, presses Add a host…, then GitHub. Host now says GitHub Pages."></video>
@@ -68,7 +68,7 @@ Press the gear <img class="app-ico on-light" src="/assets/app/ico-settings.light
 
 For a host with its own upload API, a developer can add a deploy plugin ([[Plugins]]). To upload the static files yourself, see [[Command line]].
 
-Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss hosting, write to hi@symbiosis-lab.org.
+Your next **Publish** goes to the new host. The old one keeps its last copy until you delete it there. For a copy on moss hosting, [ask us](https://www.symbiosis-lab.org/services/help/).
 
 A new host gives your site a new address, unless you use [[Address|your own domain]].
 

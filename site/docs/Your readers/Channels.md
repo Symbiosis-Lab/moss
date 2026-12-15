@@ -51,7 +51,7 @@ Press <img class="app-ico on-light" src="/assets/app/channel-bar-ico-add.light.p
 
 Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
 
-A channel in preview is listed once **Preview features** is on: press the gear, then **App Settings**.
+A channel in preview is listed once [[Preview features]] is on.
 
 What each network does with a changed or deleted post is in its plugin's README, linked above.
 

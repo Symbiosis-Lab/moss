@@ -26,11 +26,11 @@ If it's a plugin, [tell us here](https://github.com/Symbiosis-Lab/moss-registry/
 ## Ask for something
 
 - [A service moss doesn't work with yet](https://github.com/Symbiosis-Lab/moss-registry/issues/new?template=service_request.yml)
-- [A cloud drive to test](mailto:hi@symbiosis-lab.org)
+- [A cloud drive to test](https://www.symbiosis-lab.org/services/help/)
 - [An idea for moss](https://github.com/Symbiosis-Lab/moss/issues/new/choose)
 
 ## Without GitHub
 
-These links go to GitHub, where you need an account and everyone can read what you write. You can also write to hi@symbiosis-lab.org. When reporting a problem, include your moss version and what computer you use. If you have a LOG number, include it too.
+These links go to GitHub, where you need an account and everyone can read what you write. You can also [write to us](https://www.symbiosis-lab.org/services/help/). When reporting a problem, include your moss version and what computer you use. If you have a LOG number, include it too.
 
-Tell us about a security fault [in private](https://github.com/Symbiosis-Lab/moss/security/advisories/new) or at the same address.
+Tell us about a security fault [in private](https://github.com/Symbiosis-Lab/moss/security/advisories/new) or through [the same page](https://www.symbiosis-lab.org/services/help/).

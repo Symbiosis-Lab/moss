@@ -55,6 +55,6 @@ These are tested on a Mac. Have the drive keep the folder's files on each comput
 
 Details: [[Data files]]
 
-Yours isn't here? [Tell us which drive you use](mailto:hi@symbiosis-lab.org).
+Yours isn't here? [Tell us which drive you use](https://www.symbiosis-lab.org/services/help/).
 
 A shared cloud folder is for people who may edit and publish the site. Guest submissions without that access are still in development.

@@ -15,24 +15,12 @@ Readers choose a service and a time on your site and get an email with a link to
 
 ## Install the Booking plugin
 
-Press the gear, open **App Settings** and turn on **Preview features**. Then open **Tools** and click **Booking**. Its tab appears. [▶](#scene=install-booking)
+Press the gear, open **Tools** and click **Booking**. Its tab appears. [▶](#scene=install-booking)
 
-## Set what you offer
+## Set it up
 
-In the **Booking** tab, type a short name under **Services** and press **Add service**. Then fill in its name and price. Below are your opening hours and cancellation terms. [▶](#scene=booking-offer)
-
-Setting up your calendar and payments: [Booking setup](https://www.symbiosis-lab.org/services/booking/).
-
-## Put booking on a page
-
-Booking takes four pages, each with a booking block. [The steps](https://www.symbiosis-lab.org/services/booking/turn-it-on/) are on Symbiosis Lab's page.
-
-## Publish
-
-Press **Publish**. The offer and the four pages go onto your site.
+What you offer, your hours and the booking pages are set up on Symbiosis Lab's page: [Booking setup](https://www.symbiosis-lab.org/services/booking/).
 
 ## Your bookings
 
 After you publish, your bookings come into your folder ([[Your records]]). The ones already there stay.
-
-Details: [[Configuration]], [[Data files]]

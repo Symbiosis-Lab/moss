@@ -159,9 +159,10 @@ async function main() {
     }
   }
 
-  // Rule 2: every scene file is used by at least one page.
+  // Rule 2: every scene file is used by at least one page, or is one another site plays from this window.
+  const PLAYED_ELSEWHERE = new Set(['booking-offer']);
   for (const name of sceneFileNames) {
-    if (!usedScenes.has(name)) {
+    if (!usedScenes.has(name) && !PLAYED_ELSEWHERE.has(name)) {
       errors.push(`site/home/ui/demo/scenes/${name}.json is not linked by any page`);
     }
   }
