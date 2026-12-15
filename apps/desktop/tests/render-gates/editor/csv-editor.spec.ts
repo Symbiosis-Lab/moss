@@ -65,3 +65,17 @@ test('a quote that never closes opens as text and says where', async ({ page }) 
   await expect(page.locator('.moss-csv-grid')).toBeHidden();
   await expect(page.locator('.moss-csv-band')).toContainText('A quote on line 2 never closes');
 });
+
+test('a long table draws the rows in view as it scrolls, and the scrollbar keeps the full size', async ({ page }) => {
+  const rows = Array.from({ length: 3000 }, (_, i) => `r${i},x`);
+  await mountCsv(page, `name,note\n${rows.join('\n')}\n`);
+  expect(await page.locator('.moss-csv-grid tr[role="row"]').count()).toBeLessThan(200);
+  expect(await page.locator('.moss-csv-grid').evaluate((e) => e.scrollHeight)).toBeGreaterThan(3000 * 20);
+  await page.locator('.moss-csv-grid').evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await expect(cell(page, 3000, 0)).toBeVisible();
+  expect(await page.locator('.moss-csv-grid tr[role="row"]').count()).toBeLessThan(200);
+  await cell(page, 3000, 0).click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowUp');
+  await expect(cell(page, 2999, 0)).toHaveClass(/csv-selected/);
+});

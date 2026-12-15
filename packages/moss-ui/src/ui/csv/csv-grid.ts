@@ -2,11 +2,14 @@
 // document. It draws the tokenizer's output on every call to `render()` and keeps no model
 // of its own beyond the selected cell and the cell being edited. A committed edit is one
 // transaction on the document, so save, undo and merge are the editor's own.
+//
+// Only the rows in view, a margin around them, the header, the selected row and the row
+// being edited are drawn; spacers stand in for the rest so the scrollbar keeps the true size.
 
 import type { EditorView } from '@codemirror/view';
 import { t } from '../i18n/index';
 import { csvMarksField, csvTableOf } from './cm-csv';
-import { drawTable, el, openCsvMenu } from './csv-grid-draw';
+import { cellAfter, createRowWindow, editorInput, el, openCsvMenu, type Move } from './csv-grid-draw';
 import { deleteColumn, deleteRow, insertColumn, insertRow, pasteBlock, setCell, type CsvChange, type CsvTable } from './csv-text';
 
 export interface CsvGrid {
@@ -22,8 +25,6 @@ export interface CsvGridOptions {
   requestText(): void;
 }
 
-type Move = 'down' | 'right' | 'left' | 'stay';
-
 let gridCount = 0;
 
 export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGrid {
@@ -36,6 +37,8 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   let sel = { row: 0, col: 0 };
   let editing: { input: HTMLInputElement | HTMLTextAreaElement; row: number; col: number } | null = null;
   let cols = 1;
+  const rows = createRowWindow(root, table);
+  let redrawing = false;
   const idPrefix = `csv-${++gridCount}`;
 
   const current = (): CsvTable | null => csvTableOf(view.state);
@@ -50,14 +53,28 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
 
   // ── Drawing ──────────────────────────────────────────────────────────────
 
-  function render(): void {
-    editing = null;
+  function render(): void { editing = null; draw(); }
+
+  /** Redraw the window, keeping an open edit alive: its input moves into the new cell. */
+  function draw(): void {
     const csv = current();
     const top = root.scrollTop;
-    cols = csv ? drawTable(table, csv, view.state.field(csvMarksField), idPrefix) : 1;
+    const open = editing;
+    const caret = open && [open.input.selectionStart, open.input.selectionEnd] as const;
+    redrawing = true;
+    cols = csv ? rows.draw(csv, view.state.field(csvMarksField), idPrefix, [sel.row, ...(editing ? [editing.row] : [])]) : 1;
+    const td = open && cellAt(open.row, open.col);
+    if (open && td) {
+      td.classList.add('csv-editing');
+      td.replaceChildren(open.input);
+      open.input.focus();
+      if (caret?.[0] != null && caret[1] != null) open.input.setSelectionRange(caret[0], caret[1]);
+    }
+    redrawing = false;
     clampSelection();
     paintSelection(false);
     root.scrollTop = top;
+    rows.measure(rowCount());
   }
 
   function cellAt(r: number, c: number): HTMLElement | null {
@@ -69,6 +86,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   }
 
   function paintSelection(scroll = true): void {
+    if (scroll && !cellAt(sel.row, sel.col)) draw();
     const prev = table.querySelector('[aria-selected="true"]');
     prev?.classList.remove('csv-selected');
     prev?.removeAttribute('aria-selected');
@@ -93,17 +111,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     const td = cellAt(sel.row, sel.col);
     if (!csv || !td || editing) return;
     const value = initial ?? csv.rows[sel.row]?.cells[sel.col]?.value ?? '';
-    const input = value.includes('\n') ? el('textarea', 'csv-input') : el('input', 'csv-input');
-    if (input instanceof HTMLTextAreaElement) input.rows = Math.min(6, value.split('\n').length + 1);
-    input.value = value;
-    input.setAttribute('aria-label', t('csv.edit_cell'));
+    const input = editorInput(value, t('csv.edit_cell'));
     editing = { input, row: sel.row, col: sel.col };
     td.classList.add('csv-editing');
     td.replaceChildren(input);
     input.focus();
     if (initial === undefined) input.select();
     input.addEventListener('keydown', (e: Event) => onInputKey(e as KeyboardEvent));
-    input.addEventListener('blur', () => { if (editing?.input === input) finishEdit('stay'); });
+    input.addEventListener('blur', () => { if (!redrawing && editing?.input === input) finishEdit('stay'); });
   }
 
   function onInputKey(e: KeyboardEvent): void {
@@ -116,7 +131,6 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
 
   function cancelEdit(): void {
     if (!editing) return;
-    editing = null;
     render();
     table.focus();
   }
@@ -128,16 +142,8 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     const { input, row, col } = editing;
     editing = null;
     const changes = setCell(csv, row, col, input.value);
-    let next = { row, col };
-    if (move === 'down') {
-      if (row === csv.rows.length - 1) changes.push(...insertRow(csv, csv.rows.length));
-      next = { row: row + 1, col };
-    } else if (move === 'right') {
-      next = col + 1 < cols ? { row, col: col + 1 } : { row: Math.min(row + 1, csv.rows.length - 1), col: 0 };
-    } else if (move === 'left') {
-      next = col > 0 ? { row, col: col - 1 } : { row, col };
-    }
-    sel = next;
+    if (move === 'down' && row === csv.rows.length - 1) changes.push(...insertRow(csv, csv.rows.length));
+    sel = cellAfter(move, row, col, csv.rows.length, cols);
     if (!commit(changes, 'cell')) render();
     table.focus();
   }
@@ -240,6 +246,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     else if (cell) { select(Number(cell.dataset.r), Number(cell.dataset.c)); openMenu(anchor, 'row', Number(cell.dataset.r)); }
   }
 
+  root.addEventListener('scroll', () => rows.onScroll(rowCount, draw), { passive: true });
   root.addEventListener('mousedown', onPointerDown);
   root.addEventListener('dblclick', (e) => { if ((e.target as HTMLElement).closest('td[data-c]')) beginEdit(); });
   root.addEventListener('keydown', onKeyDown);
@@ -251,6 +258,6 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     el: root,
     render,
     focus: () => table.focus(),
-    destroy: () => root.remove(),
+    destroy: () => { rows.destroy(); root.remove(); },
   };
 }

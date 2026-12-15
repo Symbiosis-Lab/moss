@@ -175,6 +175,38 @@ describe('one redraw and the accessible selection', () => {
   });
 });
 
+describe('a long table draws only the rows in view', () => {
+  const big = (n: number) => `a,b\n${Array.from({ length: n }, (_, i) => `r${i},x`).join('\n')}\n`;
+  const table = () => container.querySelector<HTMLElement>('table')!;
+  const drawnRows = () => container.querySelectorAll('tr[role="row"]').length;
+  test('the drawn rows stay few, and the grid reports the true size', () => {
+    mount(big(4000));
+    expect(drawnRows()).toBeLessThan(200);
+    expect(table().getAttribute('aria-rowcount')).toBe('4002');
+    expect(container.querySelector('tr[aria-rowindex="1"]')).not.toBeNull();
+  });
+  test('arrowing past the window draws and selects the active cell', () => {
+    mount(big(4000));
+    click(cell(1, 0));
+    for (let i = 0; i < 100; i++) key(table(), 'ArrowDown');
+    expect(cell(101, 0)).not.toBeNull();
+    expect(table().getAttribute('aria-activedescendant')).toBe(cell(101, 0).id);
+    expect(cell(101, 0).getAttribute('aria-selected')).toBe('true');
+    expect(drawnRows()).toBeLessThan(200);
+  });
+  test('an edit far from the first window survives a redraw and commits', () => {
+    mount(big(4000));
+    click(cell(1, 0));
+    for (let i = 0; i < 100; i++) key(table(), 'ArrowDown');
+    key(table(), 'Enter');
+    input().value = 'edited';
+    container.querySelector('.moss-csv-grid')!.dispatchEvent(new Event('scroll'));
+    expect(input().isConnected).toBe(true);
+    key(input(), 'Enter');
+    expect(view.state.doc.line(102).text).toBe('edited,x');
+  });
+});
+
 describe('paste', () => {
   test('a block from a spreadsheet fills from the selected cell as one change', () => {
     mount('a,b\n1,2\n');

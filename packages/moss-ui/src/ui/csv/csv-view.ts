@@ -96,7 +96,7 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     userMode = next;
     chosen.set(key(), next);
     paint();
-    if (next === 'table') grid.focus(); else { view.requestMeasure(); view.focus(); }
+    if (next === 'table') { grid.render(); grid.focus(); } else { view.requestMeasure(); view.focus(); }
   }
 
   let destroyed = false;

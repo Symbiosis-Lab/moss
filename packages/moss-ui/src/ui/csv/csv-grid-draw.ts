@@ -14,15 +14,71 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   return node;
 };
 
-/** Rebuild `table` from `csv`; returns the number of columns drawn. */
-export function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[], idPrefix: string): number {
-  const cols = Math.max(1, ...csv.rows.map((r) => r.cells.length));
+/** Rows drawn beyond the visible ones, each side. */
+const MARGIN = 30;
+/** Row height before one has been measured. */
+export const ROW_HEIGHT = 27;
+/** The viewport height when the grid has no layout. */
+const VIEWPORT = 600;
+
+function viewRows(root: HTMLElement, rowHeight: number): [number, number] {
+  const top = root.scrollTop;
+  return [Math.floor(top / rowHeight), Math.ceil((top + (root.clientHeight || VIEWPORT)) / rowHeight)];
+}
+
+/** Draws `table` for the rows `root` shows, plus the rows the caller pins (the selected one, the one being edited). */
+export function createRowWindow(root: HTMLElement, table: HTMLTableElement) {
+  let rowHeight = ROW_HEIGHT;
+  let span = { from: 1, to: 1 };
+  let frame = 0;
+  return {
+    /** Rebuild the table; returns the number of columns. */
+    draw(csv: CsvTable, marks: CsvMark[], idPrefix: string, pinned: number[]): number {
+      const count = csv.rows.length;
+      const [first, last] = viewRows(root, rowHeight);
+      span = { from: Math.max(1, first - MARGIN), to: Math.min(count, last + MARGIN + 1) };
+      const rows = new Set<number>(count > 0 ? [0] : []);
+      for (let r = span.from; r < span.to; r++) rows.add(r);
+      for (const r of pinned) if (r < count) rows.add(r);
+      return drawTable(table, csv, marks, idPrefix, [...rows].sort((x, y) => x - y), rowHeight);
+    },
+    /** True once the view is within a few rows of what is drawn, with more rows beyond. */
+    nearsEdge(count: number): boolean {
+      const [first, last] = viewRows(root, rowHeight);
+      return (first - 3 < span.from && span.from > 1) || (last + 3 > span.to && span.to < count);
+    },
+    /** Scrolling: redraw once a frame, and only when the view nears the edge of what is drawn. */
+    onScroll(count: () => number, redraw: () => void): void {
+      if (frame || typeof requestAnimationFrame === 'undefined') return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (this.nearsEdge(count())) redraw();
+      });
+    },
+    destroy(): void { if (frame) cancelAnimationFrame(frame); },
+    /** Take the real row height from a drawn row; spacers are resized in place, so no rebuild is needed. */
+    measure(count: number): void {
+      const h = table.querySelector<HTMLElement>('tr[role="row"]:not(.csv-head)')?.offsetHeight ?? 0;
+      if (h <= 0 || Math.abs(h - rowHeight) < 0.5) return;
+      rowHeight = h;
+      resizeSpacers(table, rowHeight, count);
+    },
+  };
+}
+
+/** Rebuild `table` with only the rows in `drawn` (ascending indexes); each gap is a spacer of `rowHeight` per skipped row, so the scrollbar keeps the whole table's size. Returns the number of columns. */
+function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[], idPrefix: string, drawn: number[], rowHeight: number): number {
+  const cols = csv.rows.reduce((m, r) => Math.max(m, r.cells.length), 1);
   const headCols = csv.rows[0]?.cells.length ?? 0;
   const marks = new Map(marksList.map((m) => [m.row, m]));
   const body = el('tbody');
-  csv.rows.forEach((row, r) => {
+  let next = 0;
+  for (const r of drawn) {
+    if (r > next) body.appendChild(spacer((r - next) * rowHeight, cols + 2));
+    const row = csv.rows[r];
     const tr = el('tr', r === 0 ? 'csv-head' : undefined);
     tr.setAttribute('role', 'row');
+    tr.setAttribute('aria-rowindex', String(r + 1));
     const mark = marks.get(r + 1);
     if (mark) { tr.classList.add('csv-mark', `csv-mark-${mark.level}`); tr.title = mark.message; }
     const num = el('th', 'csv-rownum', String(r + 1));
@@ -34,12 +90,38 @@ export function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: Csv
     for (let c = 0; c < cols; c++) tr.appendChild(cellNode(row.cells[c]?.value, r, c, r === 0 && c >= headCols, idPrefix));
     if (r === 0) tr.appendChild(el('td', 'csv-add-col')).appendChild(addButton('add-column', 'csv.add_column'));
     body.appendChild(tr);
-  });
+    next = r + 1;
+  }
+  if (csv.rows.length > next) body.appendChild(spacer((csv.rows.length - next) * rowHeight, cols + 2));
   const add = el('tr', 'csv-add-row');
+  add.setAttribute('aria-rowindex', String(csv.rows.length + 1));
   add.appendChild(el('th', 'csv-rownum')).appendChild(addButton('add-row', 'csv.add_row'));
   body.appendChild(add);
+  table.setAttribute('aria-rowcount', String(csv.rows.length + 1));
   table.replaceChildren(body);
   return cols;
+}
+
+/** After the row height is measured, resize each spacer in place; no rebuild. */
+export function resizeSpacers(table: HTMLElement, rowHeight: number, count: number): void {
+  const gaps = [...table.querySelectorAll<HTMLElement>('.csv-spacer td')];
+  const drawn = [...table.querySelectorAll('tr[role="row"]')].map((tr) => Number(tr.getAttribute('aria-rowindex')) - 1);
+  let next = 0;
+  for (const r of [...drawn, count]) {
+    if (r > next) { const gap = gaps.shift(); if (gap) gap.style.height = `${(r - next) * rowHeight}px`; }
+    next = r + 1;
+  }
+}
+
+/** Stands in for rows not drawn. */
+function spacer(height: number, span: number): HTMLElement {
+  const tr = el('tr', 'csv-spacer');
+  tr.setAttribute('aria-hidden', 'true');
+  const td = el('td');
+  td.colSpan = span;
+  td.style.height = `${height}px`;
+  tr.appendChild(td);
+  return tr;
 }
 
 function addButton(action: string, label: Key): HTMLElement {
@@ -94,4 +176,23 @@ export function openCsvMenu(anchor: HTMLElement, kind: 'row' | 'column', run: (a
       item(row ? 'csv.row_delete' : 'csv.col_delete', `${kind}-delete`, 'delete'),
     ],
   });
+}
+
+export type Move = 'down' | 'right' | 'left' | 'stay';
+
+/** Where the selection goes after a committed edit at (`row`, `col`). */
+export function cellAfter(move: Move, row: number, col: number, rows: number, cols: number): { row: number; col: number } {
+  if (move === 'down') return { row: row + 1, col };
+  if (move === 'right') return col + 1 < cols ? { row, col: col + 1 } : { row: Math.min(row + 1, rows - 1), col: 0 };
+  if (move === 'left') return { row, col: Math.max(0, col - 1) };
+  return { row, col };
+}
+
+/** The input a cell is edited in: a textarea when the value has several lines. */
+export function editorInput(value: string, label: string): HTMLInputElement | HTMLTextAreaElement {
+  const input = value.includes('\n') ? el('textarea', 'csv-input') : el('input', 'csv-input');
+  if (input instanceof HTMLTextAreaElement) input.rows = Math.min(6, value.split('\n').length + 1);
+  input.value = value;
+  input.setAttribute('aria-label', label);
+  return input;
 }

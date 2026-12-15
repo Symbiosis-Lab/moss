@@ -76,3 +76,4 @@
 .moss-csv-grid .csv-add { font: inherit; color: var(--moss-color-text-secondary); background: none; border: 0; cursor: pointer; padding: 0 6px; }
 .moss-csv-grid .csv-add-col { border-right: 0; background: none; }
 .moss-csv-grid .csv-add-row .csv-rownum { border-bottom: 0; }
+.moss-csv-grid .csv-spacer td { padding: 0; border: 0; min-width: 0; max-width: none; }
