@@ -9,13 +9,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../render-gates.sh', import.meta.url));
-const TESTS = 'tests/render-gates/site/hero-slide.spec.ts:12 tests/render-gates/site/hero-slide.spec.ts:40';
+const TESTS = '/tmp/a red run/failed.tests';
 
 function run(args, tests = TESTS) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'render-gates-tests-'));
   const log = path.join(dir, 'calls');
   fs.writeFileSync(log, '');
-  fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash\necho "$*" >> "${log}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'npx'), `#!/bin/bash\n(IFS="|"; echo " $*") >> "${log}"\n`, { mode: 0o755 });
   fs.writeFileSync(path.join(dir, 'probe.mjs'), '');
   const r = spawnSync('bash', [SCRIPT, ...args], {
     encoding: 'utf8',
@@ -30,18 +30,17 @@ function run(args, tests = TESTS) {
   return { status: r.status, err: r.stderr, calls };
 }
 
-test('one gate runs only the named tests, each its own argument', () => {
-  const { status, calls } = run(['hero-slide', '--project', 'webkit']);
+test('one gate runs only the tests its list names', () => {
+  const { status, calls } = run(['hero-slide']);
   assert.equal(status, 0);
-  const played = calls.filter((c) => !c.includes('--list'));
-  assert.equal(played.length, 1);
-  assert.ok(played[0].includes('--project=webkit') && played[0].endsWith(` ${TESTS}`), played[0]);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].endsWith(`|--test-list|${TESTS}`), calls[0]);
 });
 
 test('without the variable nothing is added', () => {
   const { status, calls } = run(['hero-slide'], '');
   assert.equal(status, 0);
-  assert.ok(calls.length === 1 && !calls[0].includes('.spec.ts'), calls.join('\n'));
+  assert.ok(calls.length === 1 && !calls[0].includes('--test-list'), calls.join('\n'));
 });
 
 for (const [why, args] of [
