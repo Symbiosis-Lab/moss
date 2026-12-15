@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 async function bootEditorMain() {
   // A fresh host per boot, as the editor webview loads it; the bus records emits.
@@ -17,14 +17,14 @@ const { mockCommands, listenCallbacks, MockFileTree } = vi.hoisted(() => {
   const listenCallbacks = new Map<string, Function>();
   const ok = (data: unknown = null) => vi.fn().mockResolvedValue({ status: 'ok', data });
   const mockCommands = {
-    pageFacts: ok({ position: null, auto: {} }),
+    pageFacts: ok({ position: null, auto: {}, unread: [] }),
     takePendingStarterPicker: vi.fn().mockResolvedValue(false),
     getSchema: ok({ fields: [] }),
     getProjectPath: ok('/proj'),
     resolvePageSource: ok({ source_path: null, takeover: null }),
     editorBootstrap: vi.fn().mockResolvedValue({
       status: 'ok',
-      data: { schema: { fields: [] }, project_path: '/proj', initial_file: null, root_name: 'proj' },
+      data: { schema: { frontmatter: { fields: {} } }, project_path: '/proj', initial_file: null, root_name: 'proj' },
     }),
     parseFrontmatter: vi.fn(),
     computeHeadingState: ok({ visible: false, text: '', source: 'Filename' }),
@@ -73,6 +73,8 @@ vi.mock('../folder-mode/folder-mode', async (orig) => ({
 
 describe('editor-main with a list open over the page', () => {
   const originalLocation = window.location;
+  // Transforming the editor's modules for the first time can outlast a test's own limit on a busy machine.
+  beforeAll(async () => { await import('../editor-main'); }, 60_000);
 
   beforeEach(() => {
     vi.resetModules();
@@ -118,8 +120,11 @@ describe('editor-main with a list open over the page', () => {
   const load = (path: string) => listenCallbacks.get('editor:load-source')!({ sourcePath: path, isDir: false });
   const chipBars = async () => vi.mocked((await import('../chip-bar')).ChipBar).mock;
 
-  async function openOverPage(pane: { leave: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }) {
-    mockCommands.parseFrontmatter.mockImplementation(async (p: string) => page(p));
+  async function openOverPage(pane: { leave: ReturnType<typeof vi.fn>; save: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }, fields: Record<string, unknown> = {}) {
+    mockCommands.parseFrontmatter.mockImplementation(async (p: string) => {
+      const loaded = page(p);
+      return { ...loaded, data: { ...loaded.data, frontmatter: { ...loaded.data.frontmatter, ...fields } } };
+    });
     openListPane.mockReset().mockResolvedValue(pane);
     await bootEditorMain();
     await vi.waitFor(() => expect(listenCallbacks.has('editor:load-source')).toBe(true));
@@ -134,7 +139,7 @@ describe('editor-main with a list open over the page', () => {
     options.lists.open('申请人');
     await vi.waitFor(() => expect(openListPane).toHaveBeenCalledOnce());
     await new Promise((r) => setTimeout(r, 0));
-    return { tree, bars, before, options: openListPane.mock.calls[0][0] as { name: string; onBack(): void; openPage(path: string): void } };
+    return { tree, bars, before, options: openListPane.mock.calls[0][0] as { name: string; onBack(): void; onDeleted(): void; openPage(path: string): void } };
   }
   const pane = (left: boolean) => ({ leave: vi.fn(async () => left), save: vi.fn(async () => left), close: vi.fn() });
 
@@ -167,5 +172,24 @@ describe('editor-main with a list open over the page', () => {
     await load('/proj/about.md');
     await vi.waitFor(() => expect(mockCommands.parseFrontmatter).toHaveBeenCalledWith('/proj/about.md'));
     expect(list.close).toHaveBeenCalledOnce();
+  });
+
+  describe('with the real chip bar', () => {
+    beforeEach(async () => {
+      vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} });
+      const { ChipBar } = await vi.importActual<typeof import('../chip-bar')>('../chip-bar');
+      vi.mocked((await import('../chip-bar')).ChipBar)
+        .mockImplementation((...args: ConstructorParameters<typeof ChipBar>) => new ChipBar(...args));
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    test.each([['Back', 'onBack'], ['deleting the list', 'onDeleted']] as const)('%s puts the keyboard on the page\'s "Who can read" chip', async (_, way) => {
+      const list = pane(true);
+      const { options } = await openOverPage(list, { access: '申请人' });
+      expect(document.activeElement).toBe(document.body);
+      options[way]();
+      await vi.waitFor(() => expect(list.close).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect((document.activeElement as HTMLElement).dataset.key).toBe('access'));
+    });
   });
 });

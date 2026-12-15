@@ -49,6 +49,21 @@ describe('ChipBar', () => {
     document.body.innerHTML = '';
   });
 
+  test('a chip given the keyboard answers Enter and keeps it across a redraw; without the chip, the add button takes it', () => {
+    const { store } = makeStore({ title: 'One', draft: false });
+    const bar = new ChipBar(makeSchema({ title: { type: 'string' }, draft: { type: 'boolean' } }), store);
+    bar.render(container);
+    bar.focusField('draft');
+    const first = document.activeElement as HTMLElement;
+    expect(first.dataset.key).toBe('draft');
+    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(store.getValues().draft).toBe(true);
+    expect(document.activeElement).not.toBe(first);
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('draft');
+    bar.focusField('access');
+    expect(document.activeElement).toBe(container.querySelector('.chip-unified-btn'));
+  });
+
   test('only renders chips for schema fields that have values', () => {
     const schema = makeSchema({
       title: { type: 'string', widget: 'text-input', priority: 10 },

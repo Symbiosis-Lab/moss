@@ -469,7 +469,12 @@ export class ChipBar {
    */
   private redraw(): void {
     if (this.activeOverlay) this.pendingRefresh = true;
-    else if (this.container) this.renderChips();
+    else if (this.container) {
+      const held = this.container.contains(document.activeElement)
+        ? document.activeElement?.closest<HTMLElement>('.chip[data-key]')?.dataset.key : undefined;
+      this.renderChips();
+      if (held) this.focusField(held);
+    }
   }
 
   /**
@@ -577,9 +582,21 @@ export class ChipBar {
     chip.classList.add('moss-revealed');
   }
 
-  /** Put the keyboard on a field's chip. */
+  /** Put the keyboard on a field's chip, or on the add button when the page has no such chip. */
   focusField(fieldName: string): void {
-    this.container?.querySelector<HTMLElement>(`.chip[data-key="${CSS.escape(fieldName)}"]`)?.focus();
+    if (this.hiddenFields.some(f => f.key === fieldName)) this.promoteToFront(fieldName);
+    (this.container?.querySelector<HTMLElement>(`.chip[data-key="${CSS.escape(fieldName)}"]`) ?? this.unifiedBtn)?.focus();
+  }
+
+  /** Let `el` hold focus and answer Enter and Space as a click. */
+  private actAsButton(el: HTMLElement, tabIndex: number, signal?: AbortSignal): void {
+    el.setAttribute('role', 'button');
+    el.tabIndex = tabIndex;
+    el.addEventListener('keydown', (e) => {
+      if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      el.click();
+    }, { signal });
   }
 
   /**
@@ -859,21 +876,15 @@ export class ChipBar {
     // A real tab stop, not just a click target: the menu it opens hands focus
     // BACK here on Escape, and a control that cannot hold focus makes that
     // restoration a no-op that drops the user at <body>.
-    btn.setAttribute('role', 'button');
+    this.actAsButton(btn, 0, signal);
     btn.setAttribute('aria-label', t('chip.add_property'));
     btn.setAttribute('aria-haspopup', 'listbox');
-    btn.tabIndex = 0;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (this.activeOverlay?.kind === 'unified') { this.closePop(); return; }
       this.closePop();
       btn.classList.add('on');
       this.showUnifiedDropdown(btn);
-    }, { signal });
-    btn.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      btn.click();
     }, { signal });
     bar.appendChild(btn);
     this.unifiedBtn = btn;
@@ -1011,6 +1022,7 @@ export class ChipBar {
     const c = document.createElement('span');
     c.className = 'chip';
     c.dataset.key = key;
+    this.actAsButton(c, -1, signal);
     if (provisional) c.classList.add('chip--provisional');
     else if (this.pageFacts.unread.includes(key)) c.classList.add('chip--unread');
     const widget = provisional
