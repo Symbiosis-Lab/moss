@@ -699,6 +699,8 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 .pop-x:hover { background: var(--moss-hover-overlay); }
 .pop-input { width: 100%; border: 1px solid var(--moss-border-light); border-radius: 4px; padding: 5px 8px; font-size: 12px; color: var(--moss-color-text); outline: none; background: var(--moss-color-bg); font-family: inherit; }
 .pop-input:focus { border-color: var(--moss-color-accent); }
+.pop-input[aria-invalid="true"] { border-color: var(--moss-color-danger); }
+.pop-input + [role="alert"]:not(:empty) { margin-top: 6px; font-size: 12px; color: var(--moss-color-danger); }
 .pop-input.mono { font-family: ui-monospace, SFMono-Regular, monospace; }
 
 /* Asset Browse button — the "pick it from my disk" escape hatch beside every

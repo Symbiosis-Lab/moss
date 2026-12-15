@@ -40,10 +40,11 @@ export function choiceText<T>(def: Pick<FieldDefinition, 'enum_labels'> | null |
   return (typeof value === 'string' ? labelIn(def?.enum_labels?.[value]) : undefined) ?? value;
 }
 
-/** A menu of `values` by their labels, led by an empty prompt. */
+/** A menu of `values` by their labels, led by an empty prompt. A `current` that is not among them comes next, as it is. */
 export function choiceMenu(def: Pick<FieldDefinition, 'enum_labels'> | null | undefined, values: readonly string[], current = ''): HTMLSelectElement {
   const el = document.createElement('select');
-  for (const value of ['', ...values]) {
+  const own = current !== '' && !values.includes(current) ? [current] : [];
+  for (const value of ['', ...own, ...values]) {
     const o = document.createElement('option');
     o.value = value;
     o.textContent = value ? choiceText(def, value) : t('chip.ui.select_placeholder');

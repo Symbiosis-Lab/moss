@@ -453,7 +453,8 @@ impl crate::fields::FieldDecl {
             FieldKind::Choice => (FieldType::String, Widget::Select, None),
             FieldKind::Page => (FieldType::String, Widget::WikilinkPicker, None),
             FieldKind::Pages => (FieldType::Array, Widget::WikilinkListPicker, None),
-            FieldKind::Text | FieldKind::Url | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
+            FieldKind::Url => (FieldType::String, Widget::TextInput, Some("url".to_string())),
+            FieldKind::Text | FieldKind::Period | FieldKind::Count => (FieldType::String, Widget::TextInput, None),
         };
         let (enum_values, enum_labels) = if self.kind == FieldKind::Choice { choice_enums(&self.choices) } else { (None, None) };
         Some(FieldDefinition {
@@ -637,6 +638,14 @@ mod tests {
         assert_eq!(date.field_type, FieldType::String);
         assert_eq!(date.widget, Some(Widget::DatePicker));
         assert_eq!(date.format.as_deref(), Some("date"));
+    }
+
+    #[test]
+    fn a_declared_url_field_tells_the_editor_it_takes_an_address() {
+        use crate::fields::{FieldDecl, FieldKind};
+        let format = |kind| FieldDecl { kind, ..Default::default() }.definition().unwrap().format;
+        assert_eq!(format(FieldKind::Url).as_deref(), Some("url"));
+        assert_eq!(format(FieldKind::Text), None);
     }
 
     #[test]

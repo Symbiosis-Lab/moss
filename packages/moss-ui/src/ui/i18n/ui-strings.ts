@@ -229,6 +229,9 @@ const EN = {
 
   // Chip bar widget UI
   'chip.ui.select_placeholder': '-- Select --',
+  'chip.ui.bad_link': 'Enter an address starting with https://, http:// or /',
+  'chip.ui.link_has_spaces': 'Links can’t have spaces',
+  'chip.ui.bad_date': 'Not a valid date',
   'chip.ui.remove_field': 'Remove setting',
   'chip.ui.auto_label': 'auto: {value}',
   'chip.ui.copy_value': 'Copy value',
@@ -2458,6 +2461,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.footer': 'Diese Seite als Link in der Fußzeile der Website anzeigen.',
     'fm_hint.nav_cta': 'Den Link zu dieser Seite in der Navigationsleiste als Schaltfläche zeigen, für einen Aufruf wie „Spenden“.',
     'chip.ui.select_placeholder': '-- Auswählen --',
+    'chip.ui.bad_link': 'Eine Adresse eingeben, die mit https://, http:// oder / beginnt',
+    'chip.ui.link_has_spaces': 'Links dürfen keine Leerzeichen enthalten',
+    'chip.ui.bad_date': 'Kein gültiges Datum',
     'chip.ui.remove_field': 'Einstellung entfernen',
     'chip.ui.auto_label': 'automatisch: {value}',
     'chip.ui.copy_value': 'Wert kopieren',
@@ -4428,6 +4434,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.nav_cta': '在导航栏中将此页面的链接显示为按钮，用于“捐赠”等行动号召。',
 
     'chip.ui.select_placeholder': '-- 选择 --',
+    'chip.ui.bad_link': '请输入以 https://、http:// 或 / 开头的网址',
+    'chip.ui.link_has_spaces': '链接中不能有空格',
+    'chip.ui.bad_date': '日期无效',
     'chip.ui.remove_field': '删除设置',
     'chip.ui.auto_label': '自动：{value}',
     'chip.ui.copy_value': '复制值',
@@ -6465,6 +6474,9 @@ export const UI_STRINGS: Record<AppLocale, UiStringMap> = {
     'fm_hint.nav_cta': '在導覽列中將此頁面的連結顯示為按鈕，用於「捐款」等行動呼籲。',
 
     'chip.ui.select_placeholder': '-- 選擇 --',
+    'chip.ui.bad_link': '請輸入以 https://、http:// 或 / 開頭的網址',
+    'chip.ui.link_has_spaces': '連結中不能有空格',
+    'chip.ui.bad_date': '日期無效',
     'chip.ui.remove_field': '刪除設定',
     'chip.ui.auto_label': '自動：{value}',
     'chip.ui.copy_value': '複製值',

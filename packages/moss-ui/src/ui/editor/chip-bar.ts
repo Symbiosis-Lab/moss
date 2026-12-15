@@ -23,6 +23,7 @@ import { langName } from "../i18n/lang-names";
 import { createGenerationToken } from "../shared/utils/generation-token";
 import { engine } from '../engine';
 import { newSettingRow } from './chip-new-setting';
+import { applyCorrectionPolicy, isTypingUrlStart, valueProblem, WIDGET_EDITORS } from './field-widgets';
 
 /** A chip field entry: key, schema definition, and current value. */
 interface ChipField { key: string; def: FieldDefinition | null; value: unknown; suggestion?: string }
@@ -177,123 +178,8 @@ const SEARCH_DEBOUNCE_MS = 150;
  */
 const HOVER_INTENT_MS = 150;
 
-// ── Autocorrect policy ───────────────────────────────────────────────
-//
-// Two classes of field:
-//   Prose (text-area widget): descriptive text that benefits from OS-level
-//     spellcheck and autocapitalize. We still disable autocorrect (OS
-//     autocorrect silently rewrites URLs and field values mid-keystroke).
-//   Identifier (text-input, tag-input, and any structured picker): machine-
-//     readable values (slug, URL, lang, translationKey, tags …). Full
-//     suppression: autocorrect + autocapitalize + spellcheck off, plus
-//     autocomplete=off so the browser does not suggest previous field values.
-//
-// The discriminator is the WIDGET TYPE string — text-area is unambiguously
-// prose; text-input is unambiguously identifier (even `title` uses text-input
-// in the schema, so it follows the same rule for consistency).
-
-function applyCorrectionPolicy(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  isProse: boolean,
-): void {
-  // autocorrect=off on all fields — OS autocorrect silently rewrites
-  // structured values (URLs, dates, identifiers) mid-keystroke.
-  el.setAttribute('autocorrect', 'off');
-  if (isProse) {
-    // Prose: keep OS-level spellcheck and autocapitalize (first-word cap,
-    // proper-noun detection) — they help composition without mangling values.
-    el.setAttribute('autocapitalize', 'sentences');
-    el.spellcheck = true;
-  } else {
-    // Identifier: suppress all correction surfaces.
-    el.setAttribute('autocapitalize', 'off');
-    el.spellcheck = false;
-    el.autocomplete = 'off';
-  }
-}
-
-// ── Widget editors table ─────────────────────────────────────────────
-// Every "simple" widget (i.e. anything that maps to a single <input>,
-// <select>, or <textarea>) shares the same shell: pop header, focus on
-// open, Escape to close, commit on edit. Per-widget differences are:
-//   - element kind + initial value formatting
-//   - which event fires the commit (input vs change)
-//   - how to coerce the raw string back to the value the YAML cares about
-//   - whether Enter closes the popover (true for text-input only — Enter
-//     in a number field, date field, etc. is meaningful to the widget)
-//
-// Tag-input is NOT in this table: it has a different DOM (chip-list + add
-// input) and multi-key handling (Enter to add, Backspace on empty to pop)
-// that doesn't fold into the build/event/parse triple.
-
-type WidgetInputEl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-
-interface WidgetEditorSpec {
-  build(def: FieldDefinition | null, value: unknown): WidgetInputEl;
-  event: 'change' | 'input';
-  parse(raw: string): unknown;
-  closeOnEnter?: boolean;
-}
-
-const WIDGET_EDITORS: Record<string, WidgetEditorSpec> = {
-  'date-picker': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'date';
-      const s = String(v ?? '');
-      if (s) el.value = s.length > 10 ? s.slice(0, 10) : s;
-      // Date fields are structured/identifier — full suppression.
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'change',
-    parse: (raw) => raw || null,
-  },
-  'select': {
-    build: (def, v) => choiceMenu(def, def?.enum_values ?? [], String(v ?? '')),
-    event: 'change',
-    parse: (raw) => raw || null,
-  },
-  'text-area': {
-    build: (_def, v) => {
-      const el = document.createElement('textarea');
-      el.value = String(v ?? '');
-      el.rows = 3;
-      // Prose widget: keep autocapitalize + spellcheck, only disable autocorrect.
-      applyCorrectionPolicy(el, true);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw,
-  },
-  'number-input': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'number';
-      el.value = v != null ? String(v) : '';
-      // Numbers are structured — full suppression.
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw ? Number(raw) : null,
-  },
-  'text-input': {
-    build: (_def, v) => {
-      const el = document.createElement('input');
-      el.type = 'text';
-      el.value = String(v ?? '');
-      // Identifier widget: full suppression (url, slug, lang, translationKey,
-      // title, publisher, external_url — all text-input fields are
-      // machine-readable or short-form identifiers in the moss schema).
-      applyCorrectionPolicy(el, false);
-      return el;
-    },
-    event: 'input',
-    parse: (raw) => raw,
-    closeOnEnter: true,
-  },
-};
+/** How long the typing in a date field rests before a bad date is named. */
+const DATE_PAUSE_MS = 700;
 
 /** Sort group names by GROUP_SORT_ORDER, unknowns at end alphabetically. */
 function sortGroups(groups: string[]): string[] {
@@ -1590,8 +1476,32 @@ export class ChipBar {
     const spec = WIDGET_EDITORS[widget] ?? WIDGET_EDITORS['text-input'];
     const el = spec.build(def, value);
     el.className = 'pop-input';
+    const message = document.createElement('div');
+    message.id = 'pop-problem';
+    message.setAttribute('role', 'alert');
+    const show = (problem: string | null) => {
+      message.textContent = problem ?? '';
+      if (problem === null) el.removeAttribute('aria-invalid');
+      else el.setAttribute('aria-invalid', 'true');
+    };
+    el.setAttribute('aria-describedby', message.id);
+    const check = () => show(isTypingUrlStart(el, def) ? null : valueProblem(el, def));
+    if (el.type !== 'date') el.addEventListener('input', check);
+    else {
+      // Half a date is bad input too, and an empty field sends only key events
+      // until its date is valid, so a bad date waits for the typing to pause.
+      let pause: ReturnType<typeof setTimeout>;
+      for (const typed of ['input', 'keyup']) {
+        el.addEventListener(typed, () => {
+          clearTimeout(pause);
+          pause = setTimeout(check, DATE_PAUSE_MS);
+        });
+      }
+    }
+    const read = () => spec.parse(def?.format === 'url' ? el.value.trim() : el.value);
     el.addEventListener(spec.event, () => {
-      const parsed = spec.parse((el as HTMLInputElement).value);
+      if (valueProblem(el, def) !== null) return;
+      const parsed = read();
       // select and date-picker fire 'change' (discrete gesture) → immediate write.
       // text-input and text-area fire 'input' (per-character) → debounced write.
       // number-input fires 'input' → debounced (same as text).
@@ -1605,6 +1515,8 @@ export class ChipBar {
     (el as HTMLElement).addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { this.closePop(); return; }
       if (e.key !== 'Enter') return;
+      const problem = valueProblem(el, def);
+      if (problem !== null) { show(problem); return; }
       if (spec.closeOnEnter) { this.closePop(); return; }
       // Enter in a textarea types a newline — never a commit gesture.
       if (el instanceof HTMLTextAreaElement) return;
@@ -1613,11 +1525,12 @@ export class ChipBar {
       // picker's prefilled "today" suggestion, which 'change' alone would
       // never fire for. (A no-op re-commit on an existing chip is absorbed
       // by the store's equality short-circuit.)
-      const parsed = spec.parse((el as HTMLInputElement).value);
+      const parsed = read();
       if (parsed !== null) this.commitField(key, parsed, { immediate: true });
       this.closePop();
     });
-    p.appendChild(el);
+    show(valueProblem(el, def));
+    p.append(el, message);
   }
 
   // Union editor: a three-way segmented choice [On] [Off] [Folder…]. The
