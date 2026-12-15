@@ -331,3 +331,39 @@ fn an_export_says_which_feature_images_are_in_cover_only() {
     let hidden = run(&bundle);
     assert!(hidden.iter().any(|l| l == line), "{hidden:?}");
 }
+
+/// Imports the fixture after `edit` changes its export tables.
+fn import_edited(edit: impl FnOnce(&mut serde_json::Value)) -> (tempfile::TempDir, moss_build::vault::import::ImportResult) {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle");
+    copy_fixture(&bundle);
+    let mut export: serde_json::Value = serde_json::from_str(&fs::read_to_string(bundle.join("export.json")).unwrap()).unwrap();
+    edit(&mut export["db"][0]["data"]);
+    fs::write(bundle.join("export.json"), export.to_string()).unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let options = ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() };
+    let result = runtime().block_on(import_source(bundle.to_str().unwrap(), &out, options, |_| {})).unwrap();
+    (temp, result)
+}
+
+#[test]
+fn a_tag_no_post_uses_gets_no_tag_page() {
+    let (temp, _) = import_edited(|data| {
+        data["tags"].as_array_mut().unwrap().push(serde_json::json!({ "id": "t2", "slug": "unused", "name": "Unused", "visibility": "public" }));
+    });
+    assert!(temp.path().join("site/tag/field-notes.md").exists());
+    assert!(!temp.path().join("site/tag/unused.md").exists());
+}
+
+#[test]
+fn the_report_counts_one_restricted_or_paid_post_in_the_singular() {
+    let (_, one) = import_edited(|data| {
+        for post in data["posts"].as_array_mut().unwrap() {
+            if post["visibility"] == "members" { post["visibility"] = "public".into(); }
+        }
+    });
+    assert!(one.report.iter().any(|l| l == "1 restricted post retains its full source; builds publish only its public preview."), "{:?}", one.report);
+    assert!(one.report.iter().any(|l| l == "1 paid post remains restricted; paid access is not available yet."), "{:?}", one.report);
+    let (_, two) = import_edited(|_| {});
+    assert!(two.report.iter().any(|l| l == "2 restricted posts retain their full source; builds publish only their public previews."), "{:?}", two.report);
+}

@@ -38,7 +38,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let mut restricted = 0;
     let mut paid = 0;
     let mut cover_only = 0;
-    for post in posts {
+    for post in &posts {
         let slug = text(&post, "slug").unwrap_or_else(|| text(&post, "id").unwrap_or("post"));
         let source = base.join(&format!("{slug}/")).map_err(|e| e.to_string())?;
         if source.origin() != base.origin() { return Err("Post slug leaves the site's origin".into()); }
@@ -75,7 +75,8 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false, ..Default::default() });
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
-    for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal")) {
+    let in_use = |tag: &Value| post_tags.iter().any(|link| link["tag_id"] == tag["id"] && posts.iter().any(|post| post["id"] == link["post_id"]));
+    for tag in tags.iter().filter(|v| text(v, "visibility") != Some("internal") && in_use(v)) {
         let (Some(slug), Some(name)) = (text(tag, "slug"), text(tag, "name")) else { continue };
         let source = base.join(&format!("tag/{slug}/")).map_err(|e| e.to_string())?;
         let description = text(tag, "description");
@@ -104,9 +105,15 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
     if restricted > 0 {
-        report.push(format!("{restricted} restricted posts retain their full source; builds publish only their public previews."));
+        report.push(match restricted {
+            1 => "1 restricted post retains its full source; builds publish only its public preview.".into(),
+            n => format!("{n} restricted posts retain their full source; builds publish only their public previews."),
+        });
     }
-    if paid > 0 { report.push(format!("{paid} paid posts remain restricted; paid access is not available yet.")); }
+    if paid > 0 { report.push(match paid {
+        1 => "1 paid post remains restricted; paid access is not available yet.".into(),
+        n => format!("{n} paid posts remain restricted; paid access is not available yet."),
+    }); }
     report.extend(super::page::cover_only_line("Feature images", cover_only));
     report.push(match subscribers {
         Some(_) => "Reader files are waiting in private app data for Import a list after publishing; consume or discard them there.".into(),
