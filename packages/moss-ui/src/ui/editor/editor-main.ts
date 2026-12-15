@@ -19,7 +19,7 @@ import { initLayoutDiag } from "../lib/diag-editor";
 startDiagSummary('action-panel');
 initLayoutDiag();
 
-import { info as logInfo, error as logError, debug, warn } from "../log";
+import { info as logInfo, debug, warn } from "../log";
 import { installHostToastRuntime } from "../utils/open-external";
 import type { ContentSchema, JsonValue } from '@symbiosis-lab/moss-ui';
 import { dispatchEditorFileChanged } from './editor-file-changed';
@@ -40,6 +40,7 @@ import { matchesKeySpec, isMacPlatform, UNDO_KEY, REDO_KEY } from "../utils/kbd-
 import { CmFindController } from './cm-find';
 import { isMarkdownFile, detectFileCategory } from './file-types';
 import { csvOpenFailure } from '../csv/csv-view';
+import { attachListOf } from '../csv/lists/attach';
 import { showFileViewer, destroyFileViewer, fileViewerIsOpen } from './file-viewer';
 import { FileTree, createOneFile } from './tree';
 import { EntryRegistry } from './entry-registry';
@@ -81,14 +82,14 @@ import { installControlCharGuard } from "../shared/ui/control-char-guard";
 import { setOsDropCaret, snapToBlockBoundary } from './cm-os-drop-caret';
 import { insertEntryEmbedsAtCoords, embedFor, type RefFor } from './cm-drop';
 import { mountNoContentPane, SOURCE_PENDING_EVENT, type SourcePendingPayload } from './session/no-content-pane';
-import { removeToastById, showToast } from "../shared/ui/toast/toast-manager";
+import { showToast } from "../shared/ui/toast/toast-manager";
 import { createOutsideFile } from './session/outside-file';
 import { EDITOR_GOTO_LINE, EDITOR_GOTO_RULE, EDITOR_OPEN_FIELD, EDITOR_OPEN_PUBLISH_PREFLIGHT, EDITOR_REVEAL_FIELD, EDITOR_REVEAL_IN_TREE } from './session/editor-position';
 import { runAction } from "../shared/ui/run-action";
 import { mountFolderMode, unmountFolderMode } from './folder-mode/folder-mode';
 import { makeCardClickHandler, dispatchCard } from './folder-mode/folder-mode-handlers';
 import { decideEditorSurface, shouldLoadContentPage, editorQueryFromNode, resolveNodeForEdit, folderHomeTakeover, editorNodeFromQuery, readEditorNode, type EditorNodeWire, type EditorSurface, type Takeover } from './session/node-class';
-import { mountPaneState, unmountPaneState } from './pane-state';
+import { unmountPaneState } from './pane-state';
 import { dismissNavSkeleton, dismissEditorSkeleton } from './editor-skeleton';
 import {
   findNearestHeading,
@@ -2924,6 +2925,7 @@ async function loadFileBody(
   // (vs. a folder/empty surface). Pairs with the editor:seal log so a stuck-seal
   // vs. wrong-surface vs. mount-failure can be told apart from moss.log alone.
   void logInfo(`[loadFile] mounted CM6 editor — isMarkdown=${isMarkdown} bodyLen=${body.length}`);
+  attachListOf({ editor: cmEditor, filePath, projectRoot, engine, openPage: (path) => { void loadFile(path); } });
 
   // Re-parent the heading element INTO CM6's scroller so it scrolls with
   // the markdown body. CM6 only manages `.cm-content`'s children; the

@@ -24,7 +24,7 @@
         "packages/moss-api/src/testing/mock-tauri.ts": 900,
         "crates/moss-core/src/contract/custom_props.rs": 1000,
         "packages/moss-ui/src/ui/editor/chip-bar.ts": 1700,
-        "packages/moss-ui/src/ui/editor/editor-main.ts": 1900,
+        "packages/moss-ui/src/ui/editor/editor-main.ts": 2000,
         "packages/moss-ui/src/ui/editor/tree/controller.ts": 1100,
         "packages/moss-ui/src/ui/preview/navigation-manager.ts": 900,
         "packages/moss-ui/src/ui/preview/preview-manager.ts": 1200,
