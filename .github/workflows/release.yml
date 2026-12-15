@@ -1,10 +1,14 @@
 # Builds, signs and publishes a moss release, then ships its registries.
 #
 # A release is cut by merging the release pull request to `main`: every build
-# leg runs, and create-release, the one job that runs after all of them, tags
-# the commit and leaves a DRAFT release with the installers, the command-line
-# binaries, latest.json and SHA256SUMS. A failed leg leaves no tag and no
-# release. Publishing the draft (a person's act) fires `release: published`,
+# leg runs, and create-release, the one job that runs after all of them,
+# leaves a DRAFT release with the installers, the command-line binaries,
+# latest.json and SHA256SUMS. A failed leg leaves no release.
+#
+# The draft is what a person tries, and publishing it ships those same files
+# with no second build. GitHub creates the tag at that moment. Until then a
+# draft that fails its trial is replaced by the next run of the same version.
+# Publishing (a person's act) fires `release: published`,
 # which publishes moss-core to crates.io and the npm packages here. The npm
 # wrapper, the Homebrew tap and the registry's starter pin each look for a
 # newer release once a day, so nothing here holds a token for them.
@@ -865,12 +869,6 @@ jobs:
           jq -er '.assets[]' ../scripts/cli-release-assets.json \
             | xargs shasum -a 256 moss.dmg moss-windows-setup.exe moss-linux.AppImage moss-linux.deb > SHA256SUMS
           cat SHA256SUMS
-
-      - name: Tag the commit
-        if: env.DRY_RUN != 'true'
-        run: |
-          git tag -f "$TAG" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
 
       - name: Create the draft release
         if: env.DRY_RUN != 'true'
