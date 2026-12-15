@@ -136,6 +136,17 @@ const PICTURES = ['---', 'title: Pictures', '---',
   '![[picnotes/|style:summary]]', ''].join('\n');
 const PICTURE_MENU = 'a right-click on a picture in the preview';
 
+const NO_DRAWN = 'a picture or player is never drawn under its line';
+// Each source line below, in its own spelling, carries one picture or player; the gallery's three lines are one run.
+const NO_DRAWN_PAGE = ['---', 'title: Nodrawn', '---', 'Plain line.', '',
+  '![[f1.png]]', '', '![alt one](f2.png)', '', '![[f3.png|800x450]]', '', '![alt four|50%](f4.png)', '',
+  '[![alt five](f5.png)](about.md)', '', '[![[f6.png|alt six]](about.md)', '',
+  ':::gallery', '![[g1.png]]', '![[g2.png]]', '![[g3.png]]', ':::', '',
+  '![[clip.mp4]]', '', '![[sound.mp3]]', '',
+  ':::hero', '![[h1.png]]', '# Hero title', ':::', '',
+  ':::hero {image=h2.png}', '# Second hero', ':::', '', 'Last line.', ''].join('\n');
+const KEYBOARD_ONLY = ['f5', 'f6', 'h2'];
+const NO_DRAWN_FILES = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'g1', 'g2', 'g3', 'h1', 'h2'];
 const COLOUR_GATE = 'a colour in a theme stylesheet has a swatch, and a pick from it is written to the file';
 // A heading, a paragraph with a link, and a grid of two columns, at known lines of the file.
 const POINT_PAGE = '---\ntitle: Point\n---\n## Point here\n\nIntro words and [About](about.md).\n\n:::grid 2\nLeft words.\n+++\nRight words.\n:::\n\n> [!note]+ Open fold\n> Folded words.\n';
@@ -268,6 +279,12 @@ const serve = useEditServe('browser-editor', (site, testInfo) => {
     writeFileSync(join(site, 'sq.png'), png(60, 60, [120, 150, 90]));
     mkdirSync(join(site, 'picnotes'));
     writeFileSync(join(site, 'picnotes', 'first.md'), '---\ntitle: First\ncover: ../room.png\n---\nA first note.\n');
+  }
+  if (testInfo.title.startsWith(NO_DRAWN)) {
+    writeFileSync(join(site, 'nodrawn.md'), NO_DRAWN_PAGE);
+    for (const name of NO_DRAWN_FILES) writeFileSync(join(site, `${name}.png`), png(80, 60, [120, 140, 90]));
+    writeFileSync(join(site, 'clip.mp4'), Buffer.alloc(2048));
+    writeFileSync(join(site, 'sound.mp3'), Buffer.alloc(2048));
   }
   if (testInfo.title === COLOUR_GATE) {
     mkdirSync(join(site, '.moss', 'theme'), { recursive: true });
@@ -1167,6 +1184,62 @@ for (const width of [420, 1280]) test(`a tile at ${width}px: 24px in the margin,
   await expect(popover, 'the same press closes it').toHaveCount(0);
   expect(await editor.locator('[role="menu"]').count()).toBe(0);
   expect(readFileSync(join(serve.site, 'margin.md'), 'utf8')).toBe(before);
+});
+
+for (const width of [1280, 390]) test(`${NO_DRAWN} at ${width}px: a thumbnail in the margin, one line per source line, an unbroken rail through a gallery, and a popover with the picture or player`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 2600 });
+  const { editor } = await openEditor(page);
+  await editor.waitForSelector('.cm-content', { timeout: 30_000 });
+  await openTreeRoot(editor);
+  await editor.click('.seg[data-path="nodrawn.md"]');
+  await expect(editor.locator('.cm-content')).toContainText('Last line.', { timeout: 15_000 });
+  const line = (text: string) => editor.locator('.cm-line', { hasText: text });
+  const source = NO_DRAWN_PAGE.split('\n').slice(3); // the properties above the text are not lines of it
+  await expect(editor.locator('.cm-content .cm-line'), 'one line per source line').toHaveCount(source.length);
+  // Pictures draw late: wait until the first has its thumbnail, so a drawing would be there to find.
+  await pictureOnScreen(line('f1.png').first().locator('.cm-tile'));
+  expect(await editor.locator('.cm-content').evaluate((el) => el.querySelectorAll('img, video, audio, iframe, canvas, svg').length), 'nothing is drawn in the text').toBe(0);
+  const plain = await line('Plain line.').evaluate((el) => el.getBoundingClientRect().height);
+  const tiled = await editor.locator('.cm-line:has(.cm-tile)').evaluateAll((els) => els.map((el) => ({ text: el.textContent!, h: el.getBoundingClientRect().height })));
+  // A picture in a link, and the picture attribute of a hero fence, have no tile: their door is the keyboard.
+  expect(tiled.length, 'every picture and player alone on its line has its tile').toBe(NO_DRAWN_FILES.length + 2 - KEYBOARD_ONLY.length);
+  for (const r of tiled) expect(Math.abs(r.h - plain), `${r.text}: the line keeps its own height`).toBeLessThanOrEqual(1);
+  // The gallery's rail runs unbroken: every line of it, fences included, draws it at one edge and the lines touch.
+  const from = await editor.locator('.cm-line').evaluateAll((els) => els.findIndex((el) => el.textContent!.startsWith(':::gallery')));
+  const run = [];
+  for (let i = 0; i < 5; i++) {
+    const row = editor.locator('.cm-line').nth(from + i);
+    const r = await row.evaluate((el) => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
+    run.push({ ...r, rails: (await paintOf(row)).rails });
+  }
+  run.forEach((r, i) => {
+    expect(r.rails.length, `gallery line ${i} draws one rail`).toBe(1);
+    expect(Math.abs(r.rails[0].left - run[0].rails[0].left), `gallery line ${i}: one rail edge`).toBeLessThanOrEqual(1);
+    if (i) expect(Math.abs(r.top - run[i - 1].bottom), `no gap between gallery lines ${i - 1} and ${i}`).toBeLessThanOrEqual(1);
+  });
+  const before = readFileSync(join(serve.site, 'nodrawn.md'), 'utf8');
+  const popover = editor.locator('.moss-popover');
+  const players = ['clip.mp4', 'sound.mp3'];
+  const caretIn = (name: string) => editor.evaluate((needle) => {
+    const content = document.querySelector('.cm-content') as HTMLElement & { cmTile?: { view?: { state: { doc: { toString(): string } }; dispatch(spec: object): void; focus(): void } } };
+    const view = content.cmTile?.view;
+    if (!view) throw new Error('CodeMirror no longer keeps its view at .cm-content.cmTile.view');
+    view.focus();
+    view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(needle) + 1 }, scrollIntoView: true });
+  }, name);
+  for (const name of [...NO_DRAWN_FILES.map((n) => `${n}.png`), ...players]) {
+    const row = line(name).first();
+    await row.scrollIntoViewIfNeeded();
+    if (KEYBOARD_ONLY.includes(name.replace('.png', ''))) {
+      await caretIn(name);
+      await page.keyboard.press('ControlOrMeta+Shift+Y');
+    } else await row.locator('.cm-tile').first().click();
+    await expect(popover, `${name}: the popover opens`).toBeVisible({ timeout: 15_000 });
+    await expect(popover.locator(players.includes(name) ? (name.endsWith('mp4') ? 'video' : 'audio') : 'img').first(), `${name}: the popover holds it`).toBeAttached({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(popover).toHaveCount(0);
+  }
+  expect(readFileSync(join(serve.site, 'nodrawn.md'), 'utf8'), 'opening popovers writes nothing').toBe(before);
 });
 
 for (const width of [420, 1280]) test(`a click on the ::: of a block selects it at ${width}px, with no menu; Backspace deletes the block, one undo returns it`, async ({ page }) => {
