@@ -55,7 +55,7 @@ What you offer lives in your folder, in `[services.booking]` in `.moss/config.to
 
 ## Your bookings
 
-After you publish, moss brings your bookings into your folder from Symbiosis Lab's booking service, in `.moss/data/booking/bookings.jsonl` ([[Your records]]). The ones already there stay.
+After you publish, moss brings your bookings into your folder from Symbiosis Lab's booking service ([[Your records]]). The ones already there stay.
 
 ## What a booking service supplies
 
