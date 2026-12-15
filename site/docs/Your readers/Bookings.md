@@ -25,17 +25,7 @@ Setting up your calendar and payments: [Booking setup](https://www.symbiosis-lab
 
 ## Put booking on a page
 
-Booking takes four pages: one to book, one readers return to after they book, one their email link opens to move or cancel, and one the desk opens from its email. In the editor, add a booking block to each: type `:::booking {page=book}`, a line of text for readers whose booking can't load, and `:::`. Use `done`, `manage` and `desk` for the others.
-
-Then name the four pages in `.moss/config.toml`:
-
-```toml
-[services.booking.pages]
-book = "/book/"
-done = "/book/done/"
-manage = "/book/manage/"
-desk = "/book/desk/"
-```
+Booking takes four pages, each with a booking block. [The steps](https://www.symbiosis-lab.org/services/booking/turn-it-on/) are on Symbiosis Lab's page.
 
 ## Publish
 
