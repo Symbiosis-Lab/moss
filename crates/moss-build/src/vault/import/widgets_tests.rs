@@ -651,3 +651,20 @@ fn a_hosted_signup_in_the_footer_stays_dropped() {
     assert_eq!(count, WidgetCount::default());
     assert!(!md.contains("portal/signup") && !md.contains(":::buttons"), "{md}");
 }
+
+#[test]
+fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
+    let emoji = |alt: &str, size: &str| {
+        format!(r#"<img class="emoji" role="img" draggable="false" {size} src="https://cdn.example.test/svg/25aa.svg" alt="{alt}">"#)
+    };
+    let body = format!(
+        "<p>North Press {}/ River Archive {}/ Fern Camp</p><p>Made by {} hand {}</p>",
+        emoji("▪", ""),
+        emoji("▪", r#"width="16" height="16""#),
+        emoji("team badge", ""),
+        emoji("ℹ\u{fe0f}", ""),
+    );
+    let (md, _) = run(&page("", &body));
+    assert!(md.contains("North Press ▪/ River Archive ▪/ Fern Camp"), "{md}");
+    assert!(md.contains("![team badge|](https://cdn.example.test/svg/25aa.svg) hand ℹ\u{fe0f}"), "a picture with a worded alt stays a picture: {md}");
+}

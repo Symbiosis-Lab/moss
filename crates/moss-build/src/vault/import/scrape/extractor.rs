@@ -47,6 +47,8 @@ use lol_html::{element, HtmlRewriter, Settings};
 use scraper::node::Text;
 use scraper::{ElementRef, Html, Node, Selector};
 
+use crate::vault::import::widgets::is_emoji_picture;
+
 /// Extract an article's main content from raw HTML and return its inner HTML.
 ///
 /// The returned HTML is the body of the chosen container with chrome removed.
@@ -383,9 +385,14 @@ fn strip_clutter(html: &str) -> String {
                 element!(email_protection::LINK_SELECTOR, email_protection::restore_link),
                 element!(email_protection::SPAN_SELECTOR, email_protection::restore_text),
                 // Fill in `src` from a lazy-load attribute before anything
-                // else inspects the image, then drop small images.
+                // else inspects the image, then drop small images, but not an emoji:
+                // it becomes its character.
                 element!("img", |el| {
                     promote_lazy_src(el)?;
+                    let attr = |name: &str| el.get_attribute(name).unwrap_or_default();
+                    if is_emoji_picture(&attr("class"), &attr("alt")) {
+                        return Ok(());
+                    }
                     let w = small_image_px(el.get_attribute("width").as_deref());
                     let h = small_image_px(el.get_attribute("height").as_deref());
                     if matches!(w, Some(v) if v < 33) || matches!(h, Some(v) if v < 33) {

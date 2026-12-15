@@ -59,6 +59,7 @@ All notable changes to moss will be documented here.
 - A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. A link is saved when you finish with the field, not while you type it, and leaving the field with one that will not work shows what you typed in a message that stays until you close it. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
 - On a site in three or more languages, a click on a language in the header opens that language. The last language's click area no longer covers the one before it.
 - In the header, no button's click area overlaps another's: the contents button no longer reaches into the search button beside it.
+- Importing a site that shows its emoji and symbols as small pictures, as WordPress does, brings them in as the characters themselves, not as full-size pictures or gaps.
 
 ## [0.15.34] - 2026-12-13
 

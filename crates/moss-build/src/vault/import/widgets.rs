@@ -378,13 +378,17 @@ const EMBED_TAG: &str = "moss-embed";
 /// stays one line with `<br>` for the break, `<moss-embed data-url="…">` becomes the
 /// remote-embed wikilink on its own paragraph, with the label and size its
 /// attributes carry, an `<img>` is written by `image_line` (its alt kept as
-/// alt text, never a caption), and builder residue (spacer
+/// alt text, never a caption; an emoji's picture as its character), and builder residue (spacer
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
     HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style"])
         .add_handler(vec!["img"], |handlers: &dyn Handlers, el: htmd::Element| {
             let alt = el.attrs.iter().find(|a| &*a.name.local == "alt").map_or("", |a| &*a.value);
+            let class = el.attrs.iter().find(|a| &*a.name.local == "class").map_or("", |a| &*a.value);
+            if is_emoji_picture(class, alt) {
+                return Some(alt.to_string().into());
+            }
             let src = el.attrs.iter().find(|a| &*a.name.local == "src");
             match src {
                 Some(src) => Some(image_line(&src.value, alt).into()),
@@ -431,6 +435,17 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
         .build()
         .convert(&without_comments(html))
         .map(|markdown| super::emit::tidy(&markdown))
+}
+
+/// Whether an `<img>` is a character drawn as a picture (WordPress and Twemoji
+/// swap each emoji for one, with the character as its alt). A custom emoji,
+/// whose alt is a word, stays a picture.
+pub(crate) fn is_emoji_picture(class: &str, alt: &str) -> bool {
+    // Some emoji (ℹ, 🅰) count as letters, so one character always passes.
+    let character = alt.trim_end_matches('\u{fe0f}');
+    !alt.is_ascii()
+        && (character.chars().count() == 1 || !character.contains(char::is_alphabetic))
+        && class.split_ascii_whitespace().any(|c| matches!(c, "emoji" | "wp-smiley"))
 }
 
 /// `html` without its comments. A server renderer splits one run of text with
