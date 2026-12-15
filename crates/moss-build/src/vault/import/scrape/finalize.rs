@@ -11,6 +11,8 @@
 //!   any `<name>.md` beside a folder `<name>/` (moss's folder-note convention), gets `children: false` when the folder it indexes holds
 //!   another written page; the folder can be written after the page that owns
 //!   it. A bundle leaf, or a folder note over an empty folder, gets nothing.
+//!   A home page whose post feed was left out is the exception: moss's list
+//!   takes the feed's place.
 //! - **The site name is not part of a page title.** A segment of every page's
 //!   title that is the site's own name (`About | Studio Name`) is stripped. The
 //!   site's name is the one fact taken from the home page: its `title:` as
@@ -43,12 +45,15 @@ struct Page {
 }
 
 /// Finish the pages in `written` (paths relative to `out_dir`); `home` is the
-/// home page's file.
+/// home page's file. `archives` is given when the home page's feed gave way to
+/// moss's own list of the posts: the tag and author pages, which that list
+/// would otherwise show after them.
 pub(crate) fn finalize_written_pages(
     out_dir: &Path,
     written: &[String],
     listings: &HashSet<String>,
     home: Option<&str>,
+    archives: Option<&HashSet<String>>,
 ) -> Result<(), String> {
     let mut pages = Vec::with_capacity(written.len());
     for relative in written {
@@ -70,10 +75,16 @@ pub(crate) fn finalize_written_pages(
             .map_err(|e| format!("Failed to read {}: {e}", page.relative))?;
         let mut updated = content.clone();
         if is_folder_index(written, &page.relative) {
-            if let Some(next) = with_children_off(&updated) {
+            let lists_posts = archives.is_some() && Some(page.relative.as_str()) == home;
+            if let Some(next) = (!lists_posts).then(|| with_children_off(&updated)).flatten() {
                 updated = next;
             }
             if let Some(next) = super::metadata::feature_picture::without_it(&updated) {
+                updated = next;
+            }
+        }
+        if archives.is_some_and(|archives| archives.contains(&page.relative)) {
+            if let Some(next) = with_fields_absent(&updated, &FrontMatter { listed: Some(false), ..Default::default() }) {
                 updated = next;
             }
         }
@@ -423,7 +434,7 @@ mod tests {
 
     fn run(root: &Path, pages: &[&str]) {
         let written: Vec<String> = pages.iter().map(|s| s.to_string()).collect();
-        finalize_written_pages(root, &written, &HashSet::new(), Some("index.md")).unwrap();
+        finalize_written_pages(root, &written, &HashSet::new(), Some("index.md"), None).unwrap();
     }
 
     fn read(root: &Path, rel: &str) -> String {
@@ -738,7 +749,7 @@ mod tests {
             ["first-light.md", "second-draft.md", "tag/tuesdays.md", "notes.md"].map(String::from).to_vec();
         let listings = HashSet::from(["tag/tuesdays.md".to_string()]);
 
-        finalize_written_pages(root, &written, &listings, Some("index.md")).unwrap();
+        finalize_written_pages(root, &written, &listings, Some("index.md"), None).unwrap();
 
         let claimed = read(root, "tag/tuesdays.md");
         assert!(claimed.contains("tag_page: \"Field Notes\"\n"), "{claimed}");
@@ -761,7 +772,7 @@ mod tests {
         let written: Vec<String> = ["first-light.md", "a.md", "b.md"].map(String::from).to_vec();
         let listings = HashSet::from(["a.md".to_string(), "b.md".to_string()]);
 
-        finalize_written_pages(root, &written, &listings, Some("index.md")).unwrap();
+        finalize_written_pages(root, &written, &listings, Some("index.md"), None).unwrap();
 
         assert!(read(root, "a.md").contains("tag_page:"));
         assert_eq!(read(root, "b.md"), ARCHIVE, "the second listing keeps its body");

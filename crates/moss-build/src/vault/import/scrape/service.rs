@@ -226,6 +226,7 @@ mod tests {
             tags: Vec::new(),
             event: Default::default(),
             listing: false,
+            archive: false,
         };
         let fm = generate_frontmatter(&meta, "https://x.example/post");
         assert!(fm.starts_with("---\n"));

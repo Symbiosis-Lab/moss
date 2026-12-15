@@ -177,14 +177,41 @@ pub(crate) struct PendingPage {
     content: tempfile::TempPath,
     /// The page's own `origin:`, which says which page of the folder it is.
     origin: Option<String>,
+    /// The page without its post feed, and the pages the feed linked to.
+    feed: Option<(tempfile::TempPath, Vec<String>)>,
+}
+
+fn spool(content: &str) -> Result<tempfile::TempPath, String> {
+    let mut spool = tempfile::NamedTempFile::new().map_err(|e| format!("Cannot spool imported page: {e}"))?;
+    spool.write_all(content.as_bytes()).map_err(|e| format!("Cannot spool imported page: {e}"))?;
+    Ok(spool.into_temp_path())
 }
 
 impl PendingPage {
     pub fn new(source: &str, content: &str) -> Result<Self, String> {
-        let mut spool = tempfile::NamedTempFile::new().map_err(|e| format!("Cannot spool imported page: {e}"))?;
-        spool.write_all(content.as_bytes()).map_err(|e| format!("Cannot spool imported page: {e}"))?;
         let origin = field(&moss_core::frontmatter::frontmatter_map(content), "origin");
-        Ok(Self { source: source.to_string(), content: spool.into_temp_path(), origin })
+        Ok(Self { source: source.to_string(), content: spool(content)?, origin, feed: None })
+    }
+
+    /// Offer the page without its feed, and the links of the feed's cards.
+    pub fn with_feed(mut self, feed: Option<(String, Vec<String>)>) -> Result<Self, String> {
+        self.feed = feed.map(|(rest, cards)| Ok::<_, String>((spool(&rest)?, cards))).transpose()?;
+        Ok(self)
+    }
+
+    /// Leave the feed out if the folder has every page it linked to, so no
+    /// card goes without its page being there to list. A page the folder
+    /// already had never takes a feed: its empty body may be one that left,
+    /// and moss lists the posts there. Says whether it did.
+    pub fn drop_feed(&mut self, paths: &OutputPaths) -> bool {
+        let held = paths.get(&self.source).is_some_and(|path| paths.kept(path));
+        match self.feed.take() {
+            Some((rest, cards)) if held || cards.iter().all(|card| paths.get(card).is_some()) => {
+                self.content = rest;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The page's `origin:` address, else where it was fetched.

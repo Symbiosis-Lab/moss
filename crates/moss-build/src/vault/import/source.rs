@@ -135,8 +135,11 @@ async fn import_with(
         config.recursive = options.recursive;
         config.client = client.clone();
         config.cancel = options.cancel.clone();
-        let scrape = super::scrape::run::scrape_into(config, session.pages(folder), on_progress).await?.result;
+        let crawl = super::scrape::run::scrape_into(config, session.pages(folder), on_progress).await?;
+        let unlisted = crawl.unlisted_line();
+        let scrape = crawl.result;
         let mut report = if scrape.restricted_pages > 0 { vec![format!("{} posts are for subscribers only; add a Ghost export to bring their text.", scrape.restricted_pages)] } else { Vec::new() };
+        report.extend(unlisted);
         if scrape.stopped { report.push("The import was stopped before the whole site was fetched.".into()); }
         if scrape.capped { report.push(format!("The page cap left about {} pages of the site unimported.", scrape.remaining_urls)); }
         super::items::write_report(folder, &[report.clone(), vec![super::items::pages_line(&scrape)]].concat(), &scrape)?;

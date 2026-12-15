@@ -653,6 +653,13 @@ fn a_hosted_signup_in_the_footer_stays_dropped() {
 }
 
 #[test]
+fn a_link_around_blocks_that_cannot_hold_it_keeps_its_address() {
+    let markdown = html_to_markdown("<a href=\"/tin/\"><ul><li>Solder</li><li>Plate</li></ul><blockquote><p>Cold to the touch.</p></blockquote></a>").unwrap();
+    assert!(markdown.contains("Solder") && markdown.contains("> Cold to the touch."), "{markdown}");
+    assert!(markdown.trim_end().ends_with("\n\n[/tin/](/tin/)"), "{markdown}");
+}
+
+#[test]
 fn an_emoji_drawn_as_a_picture_comes_back_as_its_character() {
     let emoji = |alt: &str, size: &str| {
         format!(r#"<img class="emoji" role="img" draggable="false" {size} src="https://cdn.example.test/svg/25aa.svg" alt="{alt}">"#)

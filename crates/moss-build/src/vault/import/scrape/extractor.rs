@@ -46,6 +46,8 @@ use ego_tree::NodeId;
 use lol_html::{element, HtmlRewriter, Settings};
 use scraper::node::Text;
 use scraper::{ElementRef, Html, Node, Selector};
+use std::sync::LazyLock;
+use url::Url;
 
 use crate::vault::import::widgets::is_emoji_picture;
 
@@ -102,6 +104,58 @@ fn sibling_cards(doc: &Html, candidate_id: NodeId) -> Vec<NodeId> {
         .map(|e| e.id())
         .collect();
     if cards.len() > 1 { cards } else { Vec::new() }
+}
+
+/// A post in a list: the class `post` is printed on it by Ghost and WordPress.
+static POST_CARD: LazyLock<Selector> = LazyLock::new(|| Selector::parse("article.post, figure.post").expect("static selector"));
+
+/// The post feed in extracted content: `html` without its cards, and the
+/// pages of the site at `base` the cards link to. `None` with fewer than two, or when a card links nowhere
+/// on the site, so removing it would lose it.
+pub(super) fn without_feed(html: &str, base: &Url) -> Option<(String, Vec<String>)> {
+    let mut doc = Html::parse_fragment(html);
+    let cards: Vec<ElementRef> = doc.select(&POST_CARD)
+        .filter(|el| !el.ancestors().filter_map(ElementRef::wrap).any(|outer| POST_CARD.matches(&outer)))
+        .collect();
+    if cards.len() < 2 { return None; }
+    let links: Vec<Vec<String>> = cards.iter().map(|el| card_links(*el, base)).collect();
+    if links.iter().any(Vec::is_empty) { return None; }
+    detach_cards(&mut doc);
+    Some((doc.root_element().inner_html(), links.concat()))
+}
+
+/// The whole page without any post card, in the feed or outside it.
+pub(super) fn without_cards(html: &str) -> String {
+    let mut doc = Html::parse_document(html);
+    detach_cards(&mut doc);
+    doc.html()
+}
+
+fn detach_cards(doc: &mut Html) {
+    let ids: Vec<NodeId> = doc.select(&POST_CARD).map(|el| el.id()).collect();
+    for id in ids {
+        if let Some(mut node) = doc.tree.get_mut(id) { node.detach(); }
+    }
+}
+
+/// Where a card leads: the link on its heading, else every link it has into
+/// the site, since nothing says which of those is the post.
+fn card_links(card: ElementRef, base: &Url) -> Vec<String> {
+    let heading = |el: &ElementRef| matches!(el.value().name(), "h1" | "h2" | "h3" | "h4" | "h5" | "h6");
+    let around_or_in_heading = |a: &ElementRef| {
+        a.ancestors().filter_map(ElementRef::wrap).any(|el| heading(&el))
+            || a.descendants().filter_map(ElementRef::wrap).any(|el| heading(&el))
+    };
+    let target = |a: &ElementRef| {
+        let mut url = base.join(a.value().attr("href")?).ok()?;
+        url.set_fragment(None);
+        (url.origin() == base.origin()).then(|| url.to_string())
+    };
+    let Ok(link) = Selector::parse("a[href]") else { return Vec::new() };
+    card.select(&link).filter(around_or_in_heading).find_map(|a| target(&a)).map_or_else(
+        || card.select(&link).filter_map(|a| target(&a)).collect(),
+        |url| vec![url],
+    )
 }
 
 // ---------------------------------------------------------------------------

@@ -380,6 +380,7 @@ const EMBED_TAG: &str = "moss-embed";
 /// attributes carry, an `<img>` is written by `image_line` (its alt kept as
 /// alt text, never a caption; an emoji's picture as its character), and builder residue (spacer
 /// paragraphs, a marquee's repeated pictures) is tidied (see `emit::tidy`).
+/// A link around several blocks becomes links inside them (see `link_blocks`).
 pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
     HtmlToMarkdown::builder()
         .skip_tags(vec!["script", "style"])
@@ -392,6 +393,13 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
             let src = el.attrs.iter().find(|a| &*a.name.local == "src");
             match src {
                 Some(src) => Some(image_line(&src.value, alt).into()),
+                None => handlers.fallback(el),
+            }
+        })
+        .add_handler(vec!["a"], |handlers: &dyn Handlers, el: htmd::Element| {
+            let href = el.attrs.iter().find(|a| &*a.name.local == "href").map_or("", |a| a.value.trim());
+            match link_blocks(&handlers.walk_children(el.node).content, href) {
+                Some(blocks) => Some(format!("\n\n{blocks}\n\n").into()),
                 None => handlers.fallback(el),
             }
         })
@@ -435,6 +443,41 @@ pub(crate) fn html_to_markdown(html: &str) -> std::io::Result<String> {
         .build()
         .convert(&without_comments(html))
         .map(|markdown| super::emit::tidy(&markdown))
+}
+
+/// Markdown has no link around blocks, only around one line of text: the
+/// heading and the pictures in `inner` carry the link to `href`, or the first
+/// text when there are none, and the rest is plain. With nothing to carry it,
+/// the address is a line of its own, last. `None` when `inner` is one line of
+/// text, which an ordinary link holds.
+fn link_blocks(inner: &str, href: &str) -> Option<String> {
+    let blocks: Vec<&str> = inner.split("\n\n").map(|b| b.trim_matches('\n')).filter(|b| !b.trim().is_empty()).collect();
+    let heading = |block: &str| {
+        let text = block.trim_start_matches('#');
+        let level = block.len() - text.len();
+        (1..=6).contains(&level).then(|| text.strip_prefix(' ')).flatten().map(|text| ("#".repeat(level), text.trim().to_string()))
+    };
+    if href.is_empty() || !(blocks.len() > 1 || blocks.iter().any(|b| heading(b).is_some())) {
+        return None;
+    }
+    let picture = |block: &str| block.starts_with("![") && !block.starts_with("![[") && !block.contains('\n') && block.ends_with(')');
+    // A list, quote, fence, table or a link already there cannot sit inside a link.
+    let text = |block: &str| {
+        !block.contains("](") && !block.starts_with(['>', '|', ':', '`', '~', '!']) && !["- ", "* ", "+ "].iter().any(|mark| block.starts_with(mark))
+    };
+    let target = wikilink_target(href).replace(' ', "%20");
+    let link = |label: &str| format!("[{label}]({target})");
+    let carried = blocks.iter().any(|b| picture(b) || heading(b).is_some_and(|(_, label)| text(&label)));
+    let first_text = blocks.iter().position(|b| !carried && text(b));
+    let mut linked: Vec<String> = blocks.iter().enumerate().map(|(i, block)| match heading(block) {
+        Some((marks, label)) if text(&label) => format!("{marks} {}", link(&label)),
+        _ if picture(block) || first_text == Some(i) => link(block),
+        _ => block.to_string(),
+    }).collect();
+    if !carried && first_text.is_none() {
+        linked.push(link(&target));
+    }
+    Some(linked.join("\n\n"))
 }
 
 /// Whether an `<img>` is a character drawn as a picture (WordPress and Twemoji

@@ -1,0 +1,156 @@
+//! A crawled home page whose body is a feed of post cards: moss's own list of
+//! the posts takes the feed's place, unless that would lose a card.
+use moss_build::moss_paths::MossPaths;
+use moss_build::vault::import::{import_source, ImportOptions};
+use std::{fs, path::{Path, PathBuf}};
+#[path = "it/site.rs"]
+mod site;
+
+/// Three dated posts with a tag and an author, in the markup Ghost themes
+/// print. `card` draws one from its address and title.
+struct Site { server: mockito::ServerGuard, rt: tokio::runtime::Runtime, temp: tempfile::TempDir, mocks: Vec<mockito::Mock> }
+
+const POSTS: [(&str, &str, &str); 3] = [("oldest", "The oldest letter", "2024-01-05"), ("middle", "The middle letter", "2024-03-05"), ("newest", "The newest letter", "2024-06-05")];
+
+fn site(card: impl Fn(&str, &str) -> String, missing: Option<&str>) -> Site {
+    site_with(card, missing, "", "")
+}
+
+/// `before_main` and `top` stand before the home page's `<main>` and at its start.
+fn site_with(card: impl Fn(&str, &str) -> String, missing: Option<&str>, before_main: &str, top: &str) -> Site {
+    moss_build::vault::import::scrape::fetch::allow_loopback();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let mut server = rt.block_on(mockito::Server::new_async());
+    let mut mocks = Vec::new();
+    let base = server.url();
+    let mut serve = |path: &str, status: usize, html: String| {
+        mocks.push(rt.block_on(server.mock("GET", path).with_status(status).with_header("content-type", "text/html").with_body(html).create_async()));
+    };
+    let cards: String = ["newest", "middle", "oldest"].iter().map(|slug| card(slug, POSTS.iter().find(|p| p.0 == *slug).unwrap().1)).collect();
+    serve("/", 200, format!("<html><head><title>Tin Letters</title><meta property=\"og:image\" content=\"{base}/share.png\"></head><body class=\"home-template\">{before_main}<main>{top}<div class=\"feed\">{cards}</div></main></body></html>"));
+    for (slug, title, date) in POSTS {
+        let status = if missing == Some(slug) { 404 } else { 200 };
+        serve(&format!("/{slug}/"), status, format!("<html><head><title>{title}</title><meta property=\"article:published_time\" content=\"{date}T08:00:00Z\"></head><body class=\"post-template\"><article class=\"post\"><h1>{title}</h1><p>The body of {slug}, with enough words for the importer to keep it as the page.</p><p><a href=\"/tag/tin/\">Tin</a> <a href=\"/author/ada/\">Ada</a></p></article></body></html>"));
+    }
+    for (path, class, title) in [("/tag/tin/", "tag-template", "Tin"), ("/author/ada/", "author-template", "Ada")] {
+        serve(path, 200, format!("<html><head><title>{title}</title></head><body class=\"{class}\"><main><p>Everything filed under {title}, which is a page of its own here.</p></main></body></html>"));
+    }
+    for picture in ["share", "harbour", "oldest", "middle", "newest"] {
+        mocks.push(rt.block_on(server.mock("GET", format!("/{picture}.png").as_str()).with_header("content-type", "image/png").with_body(picture).create_async()));
+    }
+    Site { server, rt, temp: tempfile::tempdir().unwrap(), mocks }
+}
+
+impl Site {
+    fn folder(&self) -> PathBuf {
+        let out = self.temp.path().join("site");
+        fs::create_dir_all(&out).unwrap();
+        out
+    }
+    /// The site stops serving a post it had.
+    fn lose(&mut self, slug: &str) {
+        self.mocks.remove(1 + POSTS.iter().position(|p| p.0 == slug).unwrap()).remove();
+        self.mocks.push(self.rt.block_on(self.server.mock("GET", format!("/{slug}/").as_str()).with_status(404).create_async()));
+    }
+    fn import(&self) -> Vec<String> {
+        let options = ImportOptions { recursive: true, ..Default::default() };
+        self.rt.block_on(import_source(&format!("{}/", self.server.url()), &self.folder(), options, |_| {})).unwrap().report
+    }
+}
+
+fn ghost_card(slug: &str, title: &str) -> String {
+    format!("<article class=\"card post tag-tin\"><a href=\"/{slug}/\"><span>Public</span><h2>{title}</h2><p>An excerpt of {slug}.</p></a></article>")
+}
+
+fn wordpress_card(slug: &str, title: &str) -> String {
+    format!("<article class=\"post-7 post type-post hentry\"><h2 class=\"entry-title\"><a href=\"/{slug}/\" rel=\"bookmark\">{title}</a></h2><p>An excerpt of {slug}.</p></article>")
+}
+
+fn read(out: &Path, page: &str) -> String { fs::read_to_string(out.join(page)).unwrap() }
+
+#[test]
+fn the_home_page_lists_its_posts_in_place_of_the_feed() {
+    for card in [ghost_card as fn(&str, &str) -> String, wordpress_card] {
+        let site = site(card, None);
+        let report = site.import();
+        let out = site.folder();
+        let home = read(&out, "index.md");
+        assert!(!home.contains("excerpt of") && !home.contains("children: false"), "{home}");
+        for archive in ["tag/tin.md", "author/ada.md"] {
+            assert!(read(&out, archive).contains("listed: false"), "{archive}");
+        }
+        assert!(report.iter().any(|line| line.contains("tag and author pages") && line.ends_with("2.")), "{report:?}");
+        site::build_sync(out.to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+        let page = fs::read_to_string(MossPaths::new(&out).staging_dir().join("index.html")).unwrap();
+        let main = &page[page.find("<main").unwrap()..];
+        let at = |title: &str| main.find(title).unwrap_or_else(|| panic!("{title} is not listed: {main}"));
+        assert!(at("The newest letter") < at("The middle letter") && at("The middle letter") < at("The oldest letter"));
+        assert!(!main.contains("/author/ada") && !main.contains("author/ada/"), "{main}");
+    }
+}
+
+#[test]
+fn a_feed_with_a_card_whose_page_was_not_imported_stays_and_reads() {
+    let site = site(ghost_card, Some("middle"));
+    site.import();
+    let out = site.folder();
+    let home = read(&out, "index.md");
+    assert!(home.contains("children: false"), "{home}");
+    assert_eq!(home.matches("An excerpt of").count(), 3, "{home}");
+    assert!(home.contains("## [The middle letter]("), "a card's heading carries its link: {home}");
+    assert!(!home.contains("\n]("), "no link is left open across blocks: {home}");
+    assert!(!read(&out, "tag/tin.md").contains("listed:"));
+}
+
+#[test]
+fn a_second_import_keeps_what_the_author_set_on_the_home_page() {
+    let site = site(ghost_card, None);
+    site.import();
+    let out = site.folder();
+    let edited = read(&out, "index.md").replacen("---\n", "---\nsort: \"title\"\nchildren_style: \"grid\"\nchildren: false\n", 1);
+    fs::write(out.join("index.md"), &edited).unwrap();
+    site.import();
+    assert_eq!(read(&out, "index.md"), edited);
+}
+
+#[test]
+fn a_second_import_that_misses_a_post_leaves_the_home_page_alone() {
+    let mut site = site(ghost_card, None);
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    site.lose("middle");
+    site.import();
+    assert!(site.mocks.last().unwrap().matched(), "the second import never asked for the lost post");
+    assert_eq!(read(&site.folder(), "index.md"), home);
+}
+
+/// A theme's featured post: a card with no excerpt, so the feed still reads as the page's content.
+fn featured_card(slug: &str, title: &str) -> String {
+    format!("<article class=\"card post\"><figure><a href=\"/{slug}/\"><img src=\"/{slug}.png\" alt=\"{title}\"></a></figure><h2><a href=\"/{slug}/\">{title}</a></h2></article>")
+}
+
+fn picture_card(slug: &str, title: &str) -> String {
+    featured_card(slug, title).replace("</article>", &format!("<p>An excerpt of {slug}, as long as a theme prints.</p></article>"))
+}
+
+/// A featured post before `<main>` is a card too, though the feed lacks it.
+#[test]
+fn no_card_leaves_its_picture_on_the_home_page() {
+    for featured in [String::new(), featured_card("newest", "The newest letter")] {
+        let site = site_with(picture_card, None, &featured, "");
+        site.import();
+        let home = read(&site.folder(), "index.md");
+        assert!(!home.contains("children: false") && !home.contains("!["), "{home}");
+    }
+}
+
+/// Only the page without its feed shows this picture as its own: with the feed,
+/// the featured post before it is taken for the page's article.
+#[test]
+fn the_home_pages_own_picture_stays_and_is_fetched() {
+    let top = "<header><figure><img src=\"/harbour.png\" alt=\"The harbour\"></figure></header>";
+    let site = site_with(picture_card, None, &featured_card("newest", "The newest letter"), top);
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    assert!(home.contains("![The harbour|](./assets/imported/") && home.matches("![").count() == 1, "{home}");
+}

@@ -224,9 +224,16 @@ pub struct RateLimitedHost {
 
 /// What became of one URL popped from the crawl queue.
 enum PageOutcome {
-    /// Composed into a note; the full markdown ready to write.
-    /// The note, its widgets, and whether the page declares itself a listing.
-    Written(String, WidgetCount, Vec<SizedHeading>, bool),
+    /// Composed into a note, ready to write.
+    Written {
+        page: PendingPage,
+        widgets: WidgetCount,
+        sized_headings: Vec<SizedHeading>,
+        /// The page declares itself a listing.
+        listing: bool,
+        /// A tag or author archive.
+        archive: bool,
+    },
     /// Fetched (or attempted) but not imported, with a reason. Nothing is
     /// written for it; it is listed in the report.
     Failed { kind: FailureKind, reason: String, no_content: bool },
@@ -316,9 +323,10 @@ pub(crate) fn compose_note(
     }
 
     if markdown.trim().is_empty() {
-        // A locked post with nothing public still has its page.
+        // A locked post with nothing public still has its page, and so does a
+        // home page that was only its feed.
         page.body = String::new();
-        return article.members_only.then(|| page.render(PageStyle::Html));
+        return (article.members_only || !article.cards.is_empty()).then(|| page.render(PageStyle::Html));
     }
 
     if let Some(title) = article.metadata.title.clone() {
@@ -359,8 +367,10 @@ where
 {
     let mut held = ImportedPages::scan(&config.output_dir);
     let folder = config.output_dir.clone();
-    let result = scrape_into(config, &mut held, &on_progress).await?.result;
-    crate::vault::import::items::write_report(&folder, &[crate::vault::import::items::pages_line(&result)], &result)?;
+    let crawl = scrape_into(config, &mut held, &on_progress).await?;
+    let lines: Vec<String> = crawl.unlisted_line().into_iter().chain([crate::vault::import::items::pages_line(&crawl.result)]).collect();
+    let result = crawl.result;
+    crate::vault::import::items::write_report(&folder, &lines, &result)?;
     Ok(result)
 }
 
@@ -370,8 +380,17 @@ pub(crate) struct Crawl {
     pub result: ScrapeResult,
     /// Pages the site answered with, whether or not the folder had them.
     pub fetched: usize,
+    /// Tag and author pages left out of the folder's lists, and so of its
+    /// feed and sitemap, because the home page now lists the posts itself.
+    pub unlisted: usize,
     pub assets: AssetMap,
     pub pacer: HostPacer,
+}
+
+impl Crawl {
+    pub fn unlisted_line(&self) -> Option<String> {
+        (self.unlisted > 0).then(|| format!("The home page lists the posts; tag and author pages left out of that list, the feed and the sitemap: {}.", self.unlisted))
+    }
 }
 
 /// [`scrape_to_folder`] into a folder whose imported pages `held` names,
@@ -417,6 +436,7 @@ pub(crate) async fn scrape_into(
     let mut own_markdown: Option<super::own_markdown::OwnMarkdown> = None;
     // Normalised URLs of the written pages that declare themselves listings.
     let mut listing_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut archive_urls: std::collections::HashSet<String> = std::collections::HashSet::new();
     // Where the site's chrome is read from: the start page, else the first page.
     let mut home_page: Option<HomePage> = None;
     let mut post_html: Option<String> = None;
@@ -619,6 +639,12 @@ pub(crate) async fn scrape_into(
             site_image = article.metadata.og_image.clone();
         }
 
+        let mut without_feed = (config.recursive && norm_url(&url) == norm_url(&config.start_url))
+            .then(|| super::converter::extract_article_without_feed(&html, &url)).flatten();
+        if let Some(rest) = &without_feed {
+            article.media_urls.extend(rest.media_urls.iter().cloned());
+        }
+
         let linked_files = linked_file_urls(&article.markdown, &url, &scope);
         // A picture is often linked as well as shown, so count each address once.
         let downloads: std::collections::HashSet<&String> =
@@ -668,19 +694,19 @@ pub(crate) async fn scrape_into(
 
         // Nothing extracted is a page failure, not a crawl failure: one
         // unparseable page in a hundred must not cost the other ninety-nine.
-        match compose_note(
-            &mut article,
-            &state.assets.local_map(),
-            cover_remote,
-            &url,
-            Some(&scope),
-        ) {
+        let local = state.assets.local_map();
+        let feed = without_feed.as_mut().and_then(|rest| {
+            Some((compose_note(rest, &local, cover_remote.clone(), &url, Some(&scope))?, std::mem::take(&mut rest.cards)))
+        });
+        match compose_note(&mut article, &local, cover_remote, &url, Some(&scope)) {
             Some(note) => {
                 // Record this page's identity so a later duplicate of it —
                 // by canonical (rule 1) or by same-path body (rule 2) — is
                 // caught. See `Dedupe::record_written`.
                 state.dedupe.record_written(&url, canonical.as_deref(), body_hash);
-                PageOutcome::Written(note, article.widgets, article.sized_headings, article.metadata.listing)
+                let page = PendingPage::new(&url, &note)?.with_feed(feed)?;
+                let (listing, archive) = (article.metadata.listing, article.metadata.archive);
+                PageOutcome::Written { page, widgets: article.widgets, sized_headings: article.sized_headings, listing, archive }
             }
             None => PageOutcome::Failed {
                 kind: FailureKind::Incomplete,
@@ -691,13 +717,16 @@ pub(crate) async fn scrape_into(
         };
 
         match outcome {
-            PageOutcome::Written(note, widgets, sized, listing) => {
+            PageOutcome::Written { page, widgets, sized_headings, listing, archive } => {
                 if let Some(key) = norm_url(&url) {
+                    if archive {
+                        archive_urls.insert(key.clone());
+                    }
                     if listing {
                         listing_urls.insert(key);
                     }
                 }
-                pending.push(PendingPage::new(&url, &note)?);
+                pending.push(page);
                 if config.recursive {
                     let (page, others) = pending.split_last().expect("a page was just pushed");
                     first_writes.write(out_dir, &scope, page, others, held)?;
@@ -705,7 +734,7 @@ pub(crate) async fn scrape_into(
                 state.tally.record_scraped();
                 let page = url::Url::parse(&url).map_or_else(|_| url.clone(), |u| u.path().to_string());
                 state.tally.record_widgets(&page, &widgets);
-                state.tally.record_sized_headings(&page, &sized);
+                state.tally.record_sized_headings(&page, &sized_headings);
                 state.cap.record_progress(is_declared);
             }
             PageOutcome::Failed { kind, reason, no_content } => {
@@ -752,6 +781,9 @@ pub(crate) async fn scrape_into(
     let (own, kept_edited) = first_writes.settle(out_dir, held);
     let paths = OutputPaths::reserve_with(out_dir, &scope, &pending, held, &own)?;
     first_writes.place(out_dir, &paths, &own);
+    // Only the folder's own home page lists the folder's pages.
+    let feed_dropped = paths.home() == Some("index.md")
+        && pending.iter_mut().fold(false, |dropped, page| page.drop_feed(&paths) || dropped);
     let (written, _) = paths.write(out_dir, &pending, &redirects, config.recursive)?;
     crate::vault::import::items::add_changed_address_redirects(out_dir, url::Url::parse(&config.start_url).ok().as_ref(), &paths, &pending)?;
     let kept_pages = held.note(&pending, &paths);
@@ -784,9 +816,12 @@ pub(crate) async fn scrape_into(
     // What only the finished crawl can decide: a folder written after its
     // index page, and the site name every title shares.
     // The address table already names each listing's final path.
-    let listings: std::collections::HashSet<String> =
-        listing_urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect();
-    super::finalize::finalize_written_pages(out_dir, &written, &listings, paths.home())?;
+    let files_of = |urls: &std::collections::HashSet<String>| -> std::collections::HashSet<String> {
+        urls.iter().filter_map(|u| written_urls.get(u)).cloned().collect()
+    };
+    let home_written = written.iter().any(|path| Some(path.as_str()) == paths.home());
+    let archives = (feed_dropped && home_written).then(|| files_of(&archive_urls));
+    super::finalize::finalize_written_pages(out_dir, &written, &files_of(&listing_urls), paths.home(), archives.as_ref())?;
     super::design::lift_repeated_tail(out_dir, &written, &mut chrome)?;
 
     on_progress(ScrapeProgress {
@@ -839,7 +874,7 @@ pub(crate) async fn scrape_into(
         chrome,
         error: None,
     };
-    Ok(Crawl { result, fetched: state.tally.scraped(), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
+    Ok(Crawl { result, fetched: state.tally.scraped(), unlisted: archives.map_or(0, |archives| archives.len()), assets: std::mem::take(&mut state.assets), pacer: std::mem::take(&mut state.pacer) })
 }
 
 /// Links the writer rewrites besides the pages it wrote: those that left the

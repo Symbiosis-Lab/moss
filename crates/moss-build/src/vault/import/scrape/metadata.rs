@@ -60,9 +60,12 @@ pub struct ArticleMetadata {
     pub tags: Vec<String>,
     /// Fields read from a schema.org `Event` block; never touches `date`.
     pub event: EventMetadata,
-    /// The page declares itself a listing of other pages (see
-    /// [`declares_listing`]). Never written to YAML.
+    /// The page declares itself a listing of other pages: a listing type in
+    /// its JSON-LD, or a tag archive's class on `<body>`. Never written to YAML.
     pub listing: bool,
+    /// The page is a platform's tag, category or author archive. Never
+    /// written to YAML.
+    pub archive: bool,
 }
 
 const ARTICLE_TYPES: &[&str] = &[
@@ -101,6 +104,7 @@ pub fn derive(html: &str) -> ArticleMetadata {
     let html_lang = html_lang(&doc);
     let lang_from_html_attr = schema_lang.is_none() && html_lang.is_some();
 
+    let tag_archive = body_has_class(&doc, TAG_BODY_CLASSES);
     ArticleMetadata {
         title,
         description: pick_description(&og, article, webpage),
@@ -114,7 +118,8 @@ pub fn derive(html: &str) -> ArticleMetadata {
         chrome_images: chrome_images(&doc),
         tags: article_tags(&doc),
         event: derive_event(&entries),
-        listing: declares_listing(&doc, &entries),
+        listing: tag_archive || entries.iter().any(|e| has_type(e, LISTING_TYPES)),
+        archive: tag_archive || body_has_class(&doc, AUTHOR_BODY_CLASSES),
     }
 }
 
@@ -123,16 +128,16 @@ const LISTING_TYPES: &[&str] = &["CollectionPage", "Series"];
 
 /// `<body>` class tokens a platform puts on a tag or category archive:
 /// Ghost's `tag-template`, WordPress's `tag` and `category`.
-const ARCHIVE_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
+const TAG_BODY_CLASSES: &[&str] = &["tag-template", "tag", "category"];
 
-/// Whether the page says it lists other pages: a listing type in its JSON-LD,
-/// or an archive class on `<body>`.
-fn declares_listing(doc: &Html, entries: &[Value]) -> bool {
-    entries.iter().any(|e| has_type(e, LISTING_TYPES))
-        || Selector::parse("body")
-            .ok()
-            .and_then(|sel| doc.select(&sel).next())
-            .is_some_and(|body| body.value().classes().any(|c| ARCHIVE_BODY_CLASSES.contains(&c)))
+/// The same for an author archive, on Ghost and on WordPress.
+const AUTHOR_BODY_CLASSES: &[&str] = &["author-template", "author"];
+
+fn body_has_class(doc: &Html, classes: &[&str]) -> bool {
+    Selector::parse("body")
+        .ok()
+        .and_then(|sel| doc.select(&sel).next())
+        .is_some_and(|body| body.value().classes().any(|c| classes.contains(&c)))
 }
 
 /// Read every `<script type="application/ld+json">` block, parse each as JSON,
