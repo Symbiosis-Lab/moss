@@ -71,14 +71,24 @@ pub enum Unusable {
     TooLarge,
 }
 
-impl Unusable {
-    fn said(self) -> String {
-        let key = match self {
-            Self::NoEmailColumn => "list_why_no_email",
-            Self::TooManyRows => "list_why_too_many",
-            Self::TooLarge => "list_why_too_large",
-        };
-        crate::infra::app_advisory::fmt(key, &[])
+/// Why a list file that has a usable name holds no list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileRefusal {
+    Unusable(Unusable),
+    /// The reading error, as the system gave it.
+    Unreadable(String),
+}
+
+impl FileRefusal {
+    /// In `lang`: the screen's language, or English in a build error.
+    pub fn said(&self, lang: crate::i18n::AppLanguage) -> String {
+        use crate::infra::app_advisory::fmt_in;
+        match self {
+            Self::Unusable(Unusable::NoEmailColumn) => fmt_in(lang, "list_why_no_email", &[]),
+            Self::Unusable(Unusable::TooManyRows) => fmt_in(lang, "list_why_too_many", &[]),
+            Self::Unusable(Unusable::TooLarge) => fmt_in(lang, "list_why_too_large", &[]),
+            Self::Unreadable(error) => fmt_in(lang, "list_why_unreadable", &[("error", error)]),
+        }
     }
 }
 
@@ -102,8 +112,7 @@ pub enum Refused {
     Name,
     /// Another file has the same key: every file of the group, none used.
     Twin(Vec<String>),
-    /// Over a cap, no `email` column, or unreadable.
-    File(String),
+    File(FileRefusal),
 }
 
 /// One file of `.moss/lists`: the name it is written with, its key and what it holds.
@@ -153,7 +162,7 @@ impl Lists {
                     fmt("list_name_twin", &[("file", &file), ("other", &others.join(", "))])
                 }
                 Err(Refused::Twin(_)) => return None,
-                Err(Refused::File(why)) => fmt("list_file_unusable", &[("file", &file), ("why", why)]),
+                Err(Refused::File(why)) => fmt("list_file_unusable", &[("file", &file), ("why", &why.said(crate::i18n::app_language()))]),
                 Ok(list) => {
                     let first = list.skipped().next()?.to_string();
                     let count = list.skipped().count().to_string();
@@ -173,7 +182,7 @@ impl Lists {
             let key = name.as_str();
             match self.0.iter().find(|entry| entry.key == Some(*name)).map(|entry| &entry.read) {
                 Some(Ok(_)) => None,
-                Some(Err(Refused::File(why))) => Some(format!("  {page} names the list {key}, but {why}")),
+                Some(Err(Refused::File(why))) => Some(format!("  {page} names the list {key}, but {}", why.said(crate::i18n::AppLanguage::En))),
                 Some(Err(Refused::Twin(files))) => Some(format!("  {page} names the list {key}, but {} are the same list name", files.join(" and "))),
                 _ => Some(format!("  {page} names the list {key}, but {DIR}/{key}.csv does not exist")),
             }
@@ -230,11 +239,11 @@ fn read_files(files: Vec<(std::ffi::OsString, std::path::PathBuf)>) -> Vec<Entry
 fn read_one(path: &Path) -> Result<List, Refused> {
     let size = std::fs::metadata(path).map_or(0, |meta| meta.len());
     if size > MAX_BYTES {
-        return Err(Refused::File(Unusable::TooLarge.said()));
+        return Err(Refused::File(FileRefusal::Unusable(Unusable::TooLarge)));
     }
     // allow:raw_read a site source file read by the build, like its config
-    let text = std::fs::read_to_string(path).map_err(|e| Refused::File(crate::infra::app_advisory::fmt("list_why_unreadable", &[("error", &e.to_string())])))?;
-    parse(&text).map_err(|why| Refused::File(why.said()))
+    let text = std::fs::read_to_string(path).map_err(|e| Refused::File(FileRefusal::Unreadable(e.to_string())))?;
+    parse(&text).map_err(|why| Refused::File(FileRefusal::Unusable(why)))
 }
 
 fn delimiter_of(text: &str) -> char {

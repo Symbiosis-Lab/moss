@@ -55,7 +55,7 @@ pub fn read_lists(root: &Path) -> ListsRead {
             (Err(why), _) => refused.push(RefusedFile {
                 file: entry.file.clone(),
                 reason: match why { Refused::Name => "name", Refused::Twin(_) => "twin", Refused::File(_) => "file" }.to_string(),
-                detail: match why { Refused::Name => vec![], Refused::Twin(files) => files.clone(), Refused::File(said) => vec![said.clone()] },
+                detail: match why { Refused::Name => vec![], Refused::Twin(files) => files.clone(), Refused::File(why) => vec![why.said(crate::i18n::app_language())] },
             }),
         }
     }

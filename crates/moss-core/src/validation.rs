@@ -9,6 +9,7 @@
 //! - Date format validation (YYYY-MM-DD)
 //! - Unknown fields (reported as `Hint`)
 
+use crate::frontmatter::members::ListName;
 use crate::schema::{ContentSchema, FieldType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -182,7 +183,7 @@ pub fn validate_frontmatter(
                 if let Some(ref allowed) = def.enum_values {
                     if let Some(s) = value.as_str() {
                         // A list is matched by its key, so `access: Applicants` finds `applicants.csv`.
-                        let same = |a: &str| a == s || (name == "access" && crate::frontmatter::members::ListName::fold(a) == crate::frontmatter::members::ListName::fold(s));
+                        let same = |a: &str| a == s || (name == "access" && ListName::fold(a) == ListName::fold(s));
                         if !allowed.iter().any(|a| same(a)) {
                             diags.push(Diagnostic {
                                 severity: Severity::Error,

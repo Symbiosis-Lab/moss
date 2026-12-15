@@ -312,8 +312,8 @@
         "crates/moss-build/src/build/markdown/diagram.rs:310": 1,
         "crates/moss-core/src/ast/shortcode_extract.rs:2114": 1,
         "crates/moss-core/src/page/excerpt.rs:369": 1,
-        "crates/moss-core/src/frontmatter/members.rs:257": 1,
-        "crates/moss-core/src/frontmatter/members.rs:258": 1
+        "crates/moss-core/src/frontmatter/members.rs:263": 1,
+        "crates/moss-core/src/frontmatter/members.rs:264": 1
       }
     },
     "app_host_surface": {

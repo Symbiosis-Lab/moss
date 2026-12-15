@@ -59,6 +59,12 @@ impl ListName {
     /// The last three are what a simplified header reads from an empty or boolean value.
     const RESERVED: [&'static str; 13] = ["everyone", "public", "subscribers", "paid", "members", "staff", "team", "admin", "owner", "all", "null", "true", "false"];
 
+    /// The name in NFC, then lower case: what matching, uniqueness and a host use.
+    pub fn fold(name: &str) -> String {
+        use unicode_normalization::UnicodeNormalization;
+        name.nfc().collect::<String>().to_lowercase()
+    }
+
     /// The key of `name`, or `None` where the name cannot be a file name on
     /// every system, is a reserved word or a built-in label.
     pub fn parse(name: &str) -> Option<Self> {
@@ -401,14 +407,6 @@ fn notice(access: Access) -> &'static str {
         Denied => "",
         Declared(Members::Subscribers) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"subscribers\"}\n:::\n\n</div>\n",
         Declared(Members::Paid) => "\n\n<div class=\"moss-members\">\n\n:::subscribe {members=\"paid\"}\n:::\n\n</div>\n",
-    }
-}
-
-impl ListName {
-    /// The name in NFC, then lower case: what matching, uniqueness and a host use.
-    pub fn fold(name: &str) -> String {
-        use unicode_normalization::UnicodeNormalization;
-        name.nfc().collect::<String>().to_lowercase()
     }
 }
 
