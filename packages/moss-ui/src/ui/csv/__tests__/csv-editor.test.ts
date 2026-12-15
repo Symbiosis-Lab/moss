@@ -23,7 +23,7 @@ function mount(doc: string, path = 'a.csv'): void {
   csv = mountCsvEditor({ view, container, path: () => path });
 }
 
-const grid = () => container.querySelector<HTMLElement>('.moss-csv-grid')!;
+const grid = () => container.querySelector<HTMLElement>('table')!;
 const band = () => container.querySelector<HTMLElement>('.moss-csv-band')!;
 const cell = (r: number, c: number) => container.querySelector<HTMLElement>(`td[data-r="${r}"][data-c="${c}"]`)!;
 const key = (target: HTMLElement, k: string, init: KeyboardEventInit = {}) =>
@@ -148,6 +148,33 @@ describe('keyboard editing', () => {
   });
 });
 
+describe('one redraw and the accessible selection', () => {
+  const table = () => container.querySelector<HTMLElement>('table')!;
+  test('a committed edit redraws the table once', async () => {
+    mount('a,b\n1,2\n3,4\n');
+    click(cell(1, 0));
+    key(table(), 'Enter');
+    input().value = '9';
+    let redraws = 0;
+    const watch = new MutationObserver((records) => { redraws += records.length; });
+    watch.observe(table(), { childList: true });
+    key(input(), 'Enter');
+    await Promise.resolve();
+    watch.disconnect();
+    expect(redraws).toBe(1);
+  });
+  test('the grid names the active cell and only that cell is selected', () => {
+    mount('a,b\n1,2\n');
+    expect(table().getAttribute('role')).toBe('grid');
+    click(cell(1, 0));
+    expect(table().getAttribute('aria-activedescendant')).toBe(cell(1, 0).id);
+    key(table(), 'ArrowRight');
+    expect(table().getAttribute('aria-activedescendant')).toBe(cell(1, 1).id);
+    expect(cell(1, 0).hasAttribute('aria-selected')).toBe(false);
+    expect(container.querySelectorAll('[aria-selected="true"]')).toHaveLength(1);
+  });
+});
+
 describe('paste', () => {
   test('a block from a spreadsheet fills from the selected cell as one change', () => {
     mount('a,b\n1,2\n');
@@ -200,10 +227,10 @@ describe('the view switch', () => {
   test('Table is the default and Text hides the table', () => {
     mount('a,b\n');
     expect(csv.mode()).toBe('table');
-    expect(grid().hidden).toBe(false);
+    expect(container.querySelector<HTMLElement>('.moss-csv-grid')!.hidden).toBe(false);
     container.querySelector<HTMLElement>('[data-mode="text"]')!.click();
     expect(csv.mode()).toBe('text');
-    expect(grid().hidden).toBe(true);
+    expect(container.querySelector<HTMLElement>('.moss-csv-grid')!.hidden).toBe(true);
     expect(view.dom.style.display).toBe('');
   });
   test('the choice is kept for the file for the session', () => {

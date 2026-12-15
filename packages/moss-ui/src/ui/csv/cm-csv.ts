@@ -4,8 +4,8 @@
 //
 // The table view reads `csvTableOf(state)`; it keeps no model of its own.
 
-import { EditorState, Facet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { EditorState, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 import { readCsv, type CsvTable } from './csv-text';
 
 /** Over this many UTF-16 units of text, or this many rows, the file is shown as Text only. */
@@ -51,14 +51,11 @@ export function csvFallback(table: CsvTable | null): CsvFallback | null {
   return null;
 }
 
-/** Observers of every view update, so a second view over the document can redraw. */
-export const csvObservers = Facet.define<(update: ViewUpdate) => void>();
-
 const delimiterMark = Decoration.mark({ class: 'cm-csv-delimiter' });
 
 function decorate(state: EditorState): DecorationSet {
   const table = csvTableOf(state);
-  if (!table || csvFallback(table)?.kind === 'quote') return Decoration.none;
+  if (!table || csvFallback(table)) return Decoration.none;
   const marks = new Map<number, CsvMark>();
   for (const m of state.field(csvMarksField)) marks.set(m.row, m);
   const builder = new RangeSetBuilder<Decoration>();
@@ -87,7 +84,6 @@ export function csvEditingExtension(): Extension {
     csvTableField,
     csvMarksField,
     decorations,
-    EditorView.updateListener.of((u) => { for (const f of u.state.facet(csvObservers)) f(u); }),
     EditorView.theme({
       '.cm-content': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: '13px' },
     }),

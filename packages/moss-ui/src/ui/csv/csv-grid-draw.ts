@@ -15,7 +15,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
 };
 
 /** Rebuild `table` from `csv`; returns the number of columns drawn. */
-export function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[]): number {
+export function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: CsvMark[], idPrefix: string): number {
   const cols = Math.max(1, ...csv.rows.map((r) => r.cells.length));
   const headCols = csv.rows[0]?.cells.length ?? 0;
   const marks = new Map(marksList.map((m) => [m.row, m]));
@@ -26,11 +26,12 @@ export function drawTable(table: HTMLTableElement, csv: CsvTable, marksList: Csv
     const mark = marks.get(r + 1);
     if (mark) { tr.classList.add('csv-mark', `csv-mark-${mark.level}`); tr.title = mark.message; }
     const num = el('th', 'csv-rownum', String(r + 1));
+    num.setAttribute('role', 'rowheader');
     num.dataset.r = String(r);
     num.setAttribute('aria-label', t('csv.row_number', { n: r + 1 }));
     num.appendChild(menuButton('csv.row_menu', 'row'));
     tr.appendChild(num);
-    for (let c = 0; c < cols; c++) tr.appendChild(cellNode(row.cells[c]?.value, r, c, r === 0 && c >= headCols));
+    for (let c = 0; c < cols; c++) tr.appendChild(cellNode(row.cells[c]?.value, r, c, r === 0 && c >= headCols, idPrefix));
     if (r === 0) tr.appendChild(el('td', 'csv-add-col')).appendChild(addButton('add-column', 'csv.add_column'));
     body.appendChild(tr);
   });
@@ -49,8 +50,9 @@ function addButton(action: string, label: Key): HTMLElement {
   return b;
 }
 
-function cellNode(value: string | undefined, r: number, c: number, extraHead: boolean): HTMLElement {
+function cellNode(value: string | undefined, r: number, c: number, extraHead: boolean, idPrefix: string): HTMLElement {
   const td = el('td', 'csv-cell');
+  td.id = `${idPrefix}-${r}-${c}`;
   td.setAttribute('role', 'gridcell');
   td.dataset.r = String(r);
   td.dataset.c = String(c);

@@ -24,23 +24,28 @@ export interface CsvGridOptions {
 
 type Move = 'down' | 'right' | 'left' | 'stay';
 
+let gridCount = 0;
+
 export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGrid {
   const root = el('div', 'moss-csv-grid');
-  root.tabIndex = 0;
-  root.setAttribute('role', 'grid');
   const table = el('table');
+  table.tabIndex = 0;
+  table.setAttribute('role', 'grid');
   root.appendChild(table);
 
   let sel = { row: 0, col: 0 };
   let editing: { input: HTMLInputElement | HTMLTextAreaElement; row: number; col: number } | null = null;
   let cols = 1;
+  const idPrefix = `csv-${++gridCount}`;
 
   const current = (): CsvTable | null => csvTableOf(view.state);
   const rowCount = () => current()?.rows.length ?? 0;
 
-  function commit(changes: CsvChange[], kind: string): void {
-    if (changes.length === 0) return;
+  /** Dispatch the changes; the view observer redraws. False when there was nothing to change, so the caller redraws. */
+  function commit(changes: CsvChange[], kind: string): boolean {
+    if (changes.length === 0) return false;
     view.dispatch({ changes, userEvent: `input.csv-${kind}` });
+    return true;
   }
 
   // ── Drawing ──────────────────────────────────────────────────────────────
@@ -49,7 +54,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     editing = null;
     const csv = current();
     const top = root.scrollTop;
-    cols = csv ? drawTable(table, csv, view.state.field(csvMarksField)) : 1;
+    cols = csv ? drawTable(table, csv, view.state.field(csvMarksField), idPrefix) : 1;
     clampSelection();
     paintSelection(false);
     root.scrollTop = top;
@@ -64,11 +69,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   }
 
   function paintSelection(scroll = true): void {
-    table.querySelector('.csv-selected')?.classList.remove('csv-selected');
+    const prev = table.querySelector('[aria-selected="true"]');
+    prev?.classList.remove('csv-selected');
+    prev?.removeAttribute('aria-selected');
     const td = cellAt(sel.row, sel.col);
-    if (!td) return;
+    if (!td) { table.removeAttribute('aria-activedescendant'); return; }
     td.classList.add('csv-selected');
     td.setAttribute('aria-selected', 'true');
+    table.setAttribute('aria-activedescendant', td.id);
     if (scroll) (td as { scrollIntoView?: (o: object) => void }).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
@@ -110,7 +118,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
     if (!editing) return;
     editing = null;
     render();
-    root.focus();
+    table.focus();
   }
 
   /** Commit the open edit as one transaction, then move. Enter on the last row adds a row in the same transaction. */
@@ -130,9 +138,8 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
       next = col > 0 ? { row, col: col - 1 } : { row, col };
     }
     sel = next;
-    commit(changes, 'cell');
-    render();
-    root.focus();
+    if (!commit(changes, 'cell')) render();
+    table.focus();
   }
 
   function clearSelected(): void {
@@ -145,19 +152,17 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   function rowAction(kind: 'above' | 'below' | 'delete', r: number): void {
     const csv = current();
     if (!csv) return;
-    if (kind === 'delete') commit(deleteRow(csv, r), 'row');
-    else commit(insertRow(csv, kind === 'above' ? r : r + 1), 'row');
     sel = { row: kind === 'below' ? r + 1 : r, col: sel.col };
-    render();
+    const changes = kind === 'delete' ? deleteRow(csv, r) : insertRow(csv, kind === 'above' ? r : r + 1);
+    if (!commit(changes, 'row')) render();
   }
 
   function columnAction(kind: 'left' | 'right' | 'delete', c: number): void {
     const csv = current();
     if (!csv) return;
-    if (kind === 'delete') commit(deleteColumn(csv, c), 'column');
-    else commit(insertColumn(csv, kind === 'left' ? c : c + 1), 'column');
     sel = { row: sel.row, col: kind === 'right' ? c + 1 : c };
-    render();
+    const changes = kind === 'delete' ? deleteColumn(csv, c) : insertColumn(csv, kind === 'left' ? c : c + 1);
+    if (!commit(changes, 'column')) render();
   }
 
   function openMenu(anchor: HTMLElement, kind: 'row' | 'column', index: number): void {
@@ -180,14 +185,14 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
       return;
     }
     const action = target.closest<HTMLElement>('[data-action]')?.dataset.action;
-    if (action === 'add-row') { e.preventDefault(); const csv = current(); if (csv) { commit(insertRow(csv, csv.rows.length), 'row'); select(csv.rows.length, sel.col); } return; }
+    if (action === 'add-row') { e.preventDefault(); const csv = current(); if (csv) { sel = { row: csv.rows.length, col: sel.col }; commit(insertRow(csv, csv.rows.length), 'row'); } return; }
     if (action === 'add-column') { e.preventDefault(); const csv = current(); if (csv) commit(insertColumn(csv, cols), 'column'); return; }
     const td = target.closest<HTMLElement>('td[data-c]');
-    if (td) { select(Number(td.dataset.r), Number(td.dataset.c)); root.focus(); }
+    if (td) { select(Number(td.dataset.r), Number(td.dataset.c)); table.focus(); }
   }
 
   function onKeyDown(e: KeyboardEvent): void {
-    if (e.target !== root || e.isComposing) return;
+    if (e.target !== table || e.isComposing) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') { options.requestText(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const arrows: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
@@ -245,7 +250,7 @@ export function createCsvGrid(view: EditorView, options: CsvGridOptions): CsvGri
   return {
     el: root,
     render,
-    focus: () => root.focus(),
+    focus: () => table.focus(),
     destroy: () => root.remove(),
   };
 }

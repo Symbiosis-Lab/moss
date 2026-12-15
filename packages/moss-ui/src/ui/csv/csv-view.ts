@@ -7,9 +7,9 @@
 //   - `setSummary` replaces the band's default "{rows} rows · {cols} columns".
 
 import { StateEffect } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { t } from '../i18n/index';
-import { csvFallback, csvObservers, csvTableOf, setCsvMarks, type CsvMark } from './cm-csv';
+import { csvFallback, csvTableOf, setCsvMarks, type CsvMark } from './cm-csv';
 import { createCsvGrid, type CsvGrid } from './csv-grid';
 
 export type CsvViewMode = 'table' | 'text';
@@ -99,13 +99,14 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     if (next === 'table') grid.focus(); else { view.requestMeasure(); view.focus(); }
   }
 
+  let destroyed = false;
   const observer = (u: import('@codemirror/view').ViewUpdate) => {
-    if (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(setCsvMarks)))) {
+    if (!destroyed && (u.docChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(setCsvMarks))))) {
       dirty = true;
       paint();
     }
   };
-  view.dispatch({ effects: StateEffect.appendConfig.of(csvObservers.of(observer)) });
+  view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of(observer)) });
   paint();
 
   return {
@@ -114,6 +115,7 @@ export function mountCsvEditor(options: CsvEditorOptions): CsvEditor {
     setMode,
     mode,
     destroy: () => {
+      destroyed = true;
       band.remove();
       grid.destroy();
       view.dom.style.display = '';
