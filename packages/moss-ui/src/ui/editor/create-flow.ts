@@ -287,8 +287,7 @@ export class CreateFlow {
 
   // ── Destination ──────────────────────────────────────────────────────────
 
-  /** The create destination derived from the tree's breadcrumb anchor.
-   *  `activePath` is frozen display state — read via the anchor, never written. */
+  /** The folder a new page goes in, from the tree's `createAnchor`. */
   private currentTarget(): { dir: string; dirName: string } {
     const anchor = this.deps.fileTree()?.createAnchor ?? null;
     const dir = anchor ? resolveCreateTarget(anchor.path, anchor.isDir) : PROJECT_ROOT_REL;

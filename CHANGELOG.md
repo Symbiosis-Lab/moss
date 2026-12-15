@@ -52,6 +52,7 @@ All notable changes to moss will be documented here.
 - Publish is no longer grayed out when the only channel you turned on is signed out or failed last time. It asks you to sign in or try again.
 - Try again on a website that failed to publish now publishes it. It did nothing.
 - A link or date typed into a field in the editor that will not work now says so under the field, and the last good value stays. Before, the link was saved and its button disappeared from the page. A choice that is not in the list shows as itself in the menu, instead of as the empty row.
+- New page and From template create the page in the folder of the page you have open, so it gets that folder's fields. They used to offer the top folder.
 
 ## [0.15.34] - 2026-12-13
 
