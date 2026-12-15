@@ -1,0 +1,12 @@
+/* A list's band: its people, what it skips and the pages it is for. */
+.moss-csv-summary a { color: inherit; text-decoration: underline; }
+.moss-list-unusable { color: var(--moss-error); }
+.moss-list-action {
+  font: inherit;
+  color: var(--moss-color-accent);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}

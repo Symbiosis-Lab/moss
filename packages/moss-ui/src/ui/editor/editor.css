@@ -26,6 +26,7 @@
 @import './folder-mode/folder-mode.css';
 @import './versions.css';
 @import '../csv/csv.css';
+@import '../csv/lists/lists.css';
 
 /* ── Reset ────────────────────────────────────────────────────────────── */
 
