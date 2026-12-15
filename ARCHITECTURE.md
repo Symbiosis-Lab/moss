@@ -324,7 +324,7 @@ Files over 1000 code lines:
 | `packages/moss-ui/src/ui/preview/preview-manager.ts` | 1177 | The preview coordinates navigation, host events, frame state and recovery. Separate frame lifecycle state from navigation before decomposing its event handlers. |
 | `apps/desktop/app/app.ts` | 1148 | Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function. |
 | `apps/desktop/app/settings/sections/geo-paths.ts` | 1136 | Moved unchanged with the desktop app, where it already stood at this size; the move restructures no app code. Splitting it is app work that follows the move, starting from the long functions listed in lines_per_function. |
-| `packages/moss-ui/src/ui/editor/tree/controller.ts` | 1072 | The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods. |
+| `packages/moss-ui/src/ui/editor/tree/controller.ts` | 1076 | The tree controller coordinates selection, refresh, edit sessions and host actions. Reduce its shared mutable state before separating the remaining coordination methods. |
 <!-- ratchet:known-debt:end -->
 
 </details>

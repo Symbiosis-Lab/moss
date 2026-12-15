@@ -240,6 +240,7 @@ export class FileTree {
    * one notifySelectionChanged at the end.
    */
   private set activeEntryId(id: EntryId | null) {
+    this.shownFolderId = null;
     if (id === null) this.selection.clear();
     else this.selection.setSingle(id);
     this.registry.setActive(id);
@@ -377,16 +378,20 @@ export class FileTree {
     return this.registry.pathOf(id);
   }
 
+  /** The folder `showFolder` put on screen, until a file is opened. */
+  private shownFolderId: EntryId | null = null;
+
   /**
-   * The breadcrumb anchor (activePath leaf) as a READ-ONLY query for the
-   * Untitled-first create flow (create-flow.ts): `resolveCreateTarget()`
-   * derives the create destination from it. Never a write path into
-   * `activePath`.
+   * Where the user is, for `resolveCreateTarget()` to derive a create
+   * destination from: the folder shown last, else the open file. The
+   * breadcrumb is only the fallback, since it stays frozen while the tree is
+   * open. A file under `.moss` is no place for a page.
    */
   public get createAnchor(): { path: string; isDir: boolean } | null {
-    const leaf = this.view.anchor[this.view.anchor.length - 1];
-    if (leaf === undefined) return null;
-    return { path: leaf, isDir: this.isDirectory(leaf) };
+    const here = this.registry.pathOf(this.shownFolderId) ?? this.currentFilePath;
+    const path = here !== null && !isMossInternalPath(here) ? here : this.view.anchor[this.view.anchor.length - 1];
+    if (path === undefined) return null;
+    return { path, isDir: this.isDirectory(path) };
   }
 
   // ── Drag and drop — tree/dnd.ts ────────────────────────────────────────
@@ -1893,6 +1898,7 @@ export class FileTree {
     this.navigateTo(this.render.homeEntry(folderRel)?.path ?? folderRel);
     this.dispatchFolderSurface(folderRel, opts);
     this.selectFolder(folderRel);
+    if (this.render.homeEntry(folderRel) === null) this.shownFolderId = this.registry.getByPath(folderRel);
   }
 
   /**
