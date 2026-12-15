@@ -2750,15 +2750,26 @@ const CORE: &[ComponentEntry] = &[
     // followable for the masthead. `components_sync_test` cannot guard these:
     // it only matches `class="moss-..."` literals.
     ComponentEntry {
+        class: "moss-date-line",
+        kind: "chrome",
+        parent: "",
+        data_attrs: &[],
+        example_html: r#"<div class="moss-date-line date-line"><span class="date">Mar 3, 2026</span><div class="font-anchor">...</div></div>"#,
+        example_markdown: "",
+        status: Status::Confirmed,
+        since: "0.15.35",
+        description: "Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`. It also carries the class `date-line`.",
+    },
+    ComponentEntry {
         class: "date-line",
         kind: "chrome",
         parent: "",
         data_attrs: &[],
-        example_html: r#"<div class="date-line"><span class="date">Mar 3, 2026</span><div class="font-anchor">...</div></div>"#,
+        example_html: r#"<div class="moss-date-line date-line">...</div>"#,
         example_markdown: "",
         status: Status::Confirmed,
         since: "0",
-        description: "Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`.",
+        description: "The date row's older class, on every date row beside `moss-date-line`, so a theme written against it still reaches it.",
     },
     ComponentEntry {
         class: "date",

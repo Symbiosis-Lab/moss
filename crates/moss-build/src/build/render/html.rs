@@ -1078,7 +1078,7 @@ pub(super) fn render_page<'d>(
         } else {
             String::new()
         };
-        Some(format!(r#"<div class="date-line">{when_html}{size_control_html}</div>"#))
+        Some(format!(r#"<div class="moss-date-line date-line">{when_html}{size_control_html}</div>"#))
     } else {
         None
     };

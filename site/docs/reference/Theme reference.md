@@ -579,7 +579,8 @@ The classes moss writes on the components it draws. Target them directly.
 | `.moss-shell-frame` | chrome | On `<html>` while the page shows in the moss app's preview. Never on a published page. |
 | `.moss-mobile-frame` | chrome | On `<html>` while the moss app's preview shows the page at phone size. Nothing in moss's styles uses it, and it is never on a published page. |
 | `.main-nav` | chrome | The site's navigation bar, in the header. |
-| `.date-line` | chrome | Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`. |
+| `.moss-date-line` | chrome | Byline row under an article title: the publication date on the left, the reading-size control on the right. Emitted only when the page has a `date`. It also carries the class `date-line`. |
+| `.date-line` | chrome | The date row's older class, on every date row beside `moss-date-line`, so a theme written against it still reaches it. |
 | `.date` | instance | The formatted publication date inside `.date-line`. Text is localized to the page's language. |
 | `.moss-event-meta` | container | The event facts of a page with `start`, in place of the posted date inside `.date-line`: the time, the `status` label, the place, and the `tickets` / `online` links. Also carries `.date`. Absent on a page without `start`. |
 | `.moss-event-time` | instance | A `<time>` element holding the event's human-readable time (localized to the page language, with the end when `end` is set). Its pieces carry the same `.moss-when-*` spans as a listing's time, so a theme can lay the date out as it likes. `datetime` is the start as written, venue-local, with no zone offset. Struck through when the event is cancelled. |

@@ -401,7 +401,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             children,
         } => {
             // Byte shape that production HTML assumes —
-            // `<div class="callout" data-type="{slug}"> /
+            // `<div class="moss-callout callout" data-type="{slug}"> /
             //   <div class="callout-title">{title}</div> /
             //   <div class="callout-content">…</div>
             // </div>`. `data-fold` marks Obsidian foldable callouts; it is
@@ -418,7 +418,7 @@ fn render_block<H: RenderHooks + ?Sized>(
             };
             out.push_str("<");
             out.push_str(wrapper);
-            out.push_str(r#" class="callout" data-type=""#);
+            out.push_str(r#" class="moss-callout callout" data-type=""#);
             out.push_str(kind.as_slug());
             out.push_str(r#"""#);
             if let (Some(name), true) = (group, fold.is_some()) {

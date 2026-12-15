@@ -268,7 +268,7 @@ fn renders_basic_callout_with_title() {
         children: vec![Block::Paragraph(vec![Inline::Text("Body.".into())])],
     }]);
     assert!(
-        html.contains(r#"<div class="callout" data-type="note">"#),
+        html.contains(r#"<div class="moss-callout callout" data-type="note">"#),
         "expected callout div with data-type, got: {html}"
     );
     assert!(
@@ -303,7 +303,7 @@ fn renders_callout_falls_back_to_default_title() {
 fn a_title_less_abstract_callout_is_a_lede_with_no_label() {
     for kind in ["abstract", "summary", "tldr"] {
         let html = render_md(&format!("> [!{kind}]\n> We build the web we want to live in.\n\nMore.\n"));
-        assert!(html.contains(r#"<div class="callout" data-type="abstract">"#), "{html}");
+        assert!(html.contains(r#"<div class="moss-callout callout" data-type="abstract">"#), "{html}");
         assert!(!html.contains("callout-title"), "no label when the author gave none: {html}");
         assert!(html.contains("We build the web"), "{html}");
     }
@@ -335,7 +335,7 @@ fn folded_callout_renders_closed_details_with_summary_title() {
         children: vec![Block::Paragraph(vec![Inline::Text("Body.".into())])],
     }]);
     assert!(
-        html.contains(r#"<details class="callout" data-type="tip" data-fold="closed">"#),
+        html.contains(r#"<details class="moss-callout callout" data-type="tip" data-fold="closed">"#),
         "closed callout must be a details without `open`, got: {html}"
     );
     assert!(
@@ -346,7 +346,7 @@ fn folded_callout_renders_closed_details_with_summary_title() {
         html.contains(r#"<div class="callout-content">"#) && html.contains("</details>"),
         "body stays in callout-content inside the details, got: {html}"
     );
-    assert!(!html.contains("<div class=\"callout\""), "no div wrapper: {html}");
+    assert!(!html.contains("<div class=\"moss-callout"), "no div wrapper: {html}");
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn unfolded_plus_callout_renders_open_details() {
         children: vec![],
     }]);
     assert!(
-        html.contains(r#"<details class="callout" data-type="tip" data-fold="open" open>"#),
+        html.contains(r#"<details class="moss-callout callout" data-type="tip" data-fold="open" open>"#),
         "`+` callout must start open, got: {html}"
     );
     assert!(

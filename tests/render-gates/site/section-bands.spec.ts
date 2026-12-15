@@ -112,6 +112,26 @@ for (const width of [1280, 1440]) {
   });
 }
 
+// The date row is moss's own, not an author's band: `block_width` leaves it in
+// the column, with the reading-size control right after the date.
+for (const width of [390, 1280]) {
+  test(`${width}px: block_width: wide keeps the date line in the column with the size control beside the date`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/wide/');
+    const line = page.locator('article.container > .date-line');
+    expect(await line.getAttribute('data-width')).toBeNull();
+    const col = await column(page);
+    const [row] = await boxes(page, 'article.container > .date-line');
+    close(row.left, col.left, 'date line start');
+    close(row.right, col.right, 'date line end');
+    const [date] = await boxes(page, '.date-line > .date');
+    const [control] = await boxes(page, '.date-line > .font-anchor');
+    close(date.left, col.left, 'date start');
+    expect(control.left).toBeGreaterThanOrEqual(date.right);
+    expect(control.left - date.right).toBeLessThan(32);
+  });
+}
+
 test('1280px: on a page without sections the rewritten direct-child rules compute as before', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/plain/');

@@ -428,7 +428,7 @@ mod tests {
             "<p>lead</p>\n",
             "<ul><li><h2>in a list</h2></li></ul>\n",
             "<blockquote><h2>in a quote</h2></blockquote>\n",
-            "<div class=\"moss-callout\"><h2>in a callout</h2></div>\n",
+            "<div class=\"moss-callout callout\" data-type=\"note\"><h2>in a callout</h2></div>\n",
             "<div class=\"band\"><h2>in a band</h2></div>\n",
             "<div class=\"moss-grid\" data-columns=\"2\"><div><h2>in a cell</h2></div></div>\n",
         );
@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn the_title_block_before_the_first_h2_is_inside_the_lead() {
-        let body = "<p class=\"moss-parent-label\"><a href=\"/\">Up</a></p>\n<h1 class=\"moss-article-title\">T</h1>\n<div class=\"date-line\">d</div>\n<!-- slot:after-title -->\n<h2>A</h2>\n";
+        let body = "<p class=\"moss-parent-label\"><a href=\"/\">Up</a></p>\n<h1 class=\"moss-article-title\">T</h1>\n<div class=\"moss-date-line date-line\">d</div>\n<!-- slot:after-title -->\n<h2>A</h2>\n";
         let out = sectioned(body);
         assert!(out.starts_with(&format!("{S}<p class=\"moss-parent-label\">")), "{out}");
         assert!(out.contains(&format!("<!-- slot:after-title -->\n{E}{S}<h2>A</h2>")), "{out}");
