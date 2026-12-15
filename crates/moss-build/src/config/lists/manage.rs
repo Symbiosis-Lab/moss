@@ -70,6 +70,7 @@ pub fn create_list(root: &Path, name: &str) -> Result<(), String> {
     }
     let dir = root.join(DIR);
     std::fs::create_dir_all(&dir).map_err(|e| format!("Cannot create {DIR}: {e}"))?;
+    // allow:raw_write a new list the person owns in the vault, never regenerated output
     let made = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(format!("{name}.csv")));
     std::io::Write::write_all(&mut made.map_err(|e| format!("Cannot create {DIR}/{name}.csv: {e}"))?, b"email\n").map_err(|e| e.to_string())
 }

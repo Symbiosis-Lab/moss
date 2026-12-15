@@ -130,7 +130,7 @@ fn a_page_for_a_list_over_its_caps_stops_the_build() {
     let big = format!("email\n{}", (0..=5_000).map(|i| format!("u{i}@example.org\n")).collect::<String>());
     let (_c, _stage, result) = build(&[(".moss/lists/applicants.csv", &big), ("apply.md", APPLY)], HOSTED);
     let error = result.unwrap_err();
-    assert!(error.contains("applicants") && error.contains("5000"), "{error}");
+    assert!(error.contains("applicants") && error.contains("5,000"), "{error}");
 }
 
 #[test]
