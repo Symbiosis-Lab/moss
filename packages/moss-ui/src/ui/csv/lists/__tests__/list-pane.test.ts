@@ -91,7 +91,7 @@ describe('a list over its page', () => {
     expect(saves()).toHaveLength(0);
     type(p, 'bo@example.org\n');
     expect(await p.save()).toBe(true);
-    expect(saves()).toEqual([['/site/.moss/lists/申请人.csv', {}, 'email\nann@example.org\nbo@example.org\n', 'h1', false]]);
+    expect(saves()).toEqual([['/site/.moss/lists/申请人.csv', {}, 'email\nann@example.org\nbo@example.org\n', 'h1', false, []]]);
     expect(await p.save()).toBe(true);
     expect(saves()).toHaveLength(1);
   });
@@ -127,11 +127,12 @@ describe('a list over its page', () => {
     expect(await p.save()).toBe(true);
   });
 
-  const bothAppend = (theirs: string) => {
+  const overlap = (body: string) => {
     engine.saveEditorContent
-      .mockResolvedValueOnce(ok({ status: 'conflict', disk: { frontmatter: {}, body: `email\nann@example.org\n${theirs}`, hash: 'h9' } }))
+      .mockResolvedValueOnce(ok({ status: 'conflict', disk: { frontmatter: {}, body, hash: 'h9' } }))
       .mockResolvedValueOnce(ok({ status: 'saved', hash: 'h10', displaced: 'v1' }));
   };
+  const bothAppend = (theirs: string) => overlap(`email\nann@example.org\n${theirs}`);
 
   it('names the rows of another program that gave way to hers, until she has read it', async () => {
     const p = await open();
@@ -145,6 +146,29 @@ describe('a list over its page', () => {
     expect(toast.what).toContain('zed@example.org');
     expect(toast.what).not.toContain('ann@example.org');
     expect(options).toMatchObject({ persistent: true });
+  });
+
+  it('names an address another program removed that her edit below it put back', async () => {
+    engine.parseFrontmatter.mockResolvedValue(parsed('email,note\nann@example.org,\nBob@example.org,\n', 'h1'));
+    const p = await open();
+    overlap('email,note\nann@example.org,asked by bob@example.org\n');
+    type(p, 'cy@example.org,\n');
+    expect(await p.save()).toBe(true);
+    expect(saves().at(-1)![2]).toContain('Bob@example.org');
+    const notice = showToast.mock.calls.find(([toast]) => toast.what.includes('removed'))!;
+    expect(notice[0].what).toContain('申请人');
+    expect(notice[0].what).toContain('bob@example.org');
+    expect(notice[0].what).not.toMatch(/ann@|cy@/);
+    expect(notice[1]).toMatchObject({ persistent: true });
+  });
+
+  it('does not call an address removed when only another cell of its row changed', async () => {
+    engine.parseFrontmatter.mockResolvedValue(parsed('email,note\nbob@example.org,\n', 'h1'));
+    const p = await open();
+    overlap('email,note\nBOB@example.org,paid\n');
+    type(p, 'cy@example.org,\n');
+    expect(await p.save()).toBe(true);
+    expect(showToast.mock.calls.filter(([toast]) => toast.what.includes('removed'))).toEqual([]);
   });
 
   it.each<[string, () => void]>([

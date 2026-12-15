@@ -23,6 +23,10 @@ const MAX_RETRIES = 3;
 /** Rows named in a notice before the rest is a count. */
 const MAX_ROWS_NAMED = 5;
 
+/** The first address of each row: one after it is in a note, and lets nobody in. */
+const addressesOf = (text: string): string[] =>
+  text.split(/\r?\n/).flatMap((row) => /[^\s,;"<>]+@[^\s,;"<>]+/.exec(row)?.[0].toLowerCase() ?? []);
+
 export interface ListPaneOptions {
   /** Holds the open page; the pane covers it. */
   host: HTMLElement;
@@ -91,6 +95,8 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
   let deleting = false;
   /** Rows another program added that a merge left out. */
   let setAside: string[] = [];
+  /** Addresses another program removed that a merge kept. */
+  let putBack: string[] = [];
   const editor = new CmEditor({
     content: read.data.body,
     container: body,
@@ -113,13 +119,18 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
     return false;
   }
 
-  /** Versions cannot be opened for a list, so the notice carries the rows. */
-  function announceSetAside(): void {
-    const rows = setAside.splice(0);
+  /** Versions cannot be opened for a list, so each notice carries the rows. */
+  function announceMerge(): void {
+    const held = new Set(addressesOf(base.body));
+    nameRows('lists.rows_set_aside', setAside.splice(0));
+    nameRows('lists.rows_put_back', putBack.splice(0).filter((address) => held.has(address)));
+  }
+
+  function nameRows(message: 'lists.rows_set_aside' | 'lists.rows_put_back', rows: string[]): void {
     if (rows.length === 0) return;
     const named = rows.slice(0, MAX_ROWS_NAMED).join('; ');
     const more = rows.length > MAX_ROWS_NAMED ? ` ${t('tree.delete_ref_more', { n: rows.length - MAX_ROWS_NAMED })}` : '';
-    showToast({ what: t('lists.rows_set_aside', { name: o.name, rows: named + more }), severity: 'NeedsAction' }, { persistent: true });
+    showToast({ what: t(message, { name: o.name, rows: named + more }), severity: 'NeedsAction' }, { persistent: true });
   }
 
   /**
@@ -135,7 +146,7 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
       const result = reply.data;
       if (result.status === 'saved') {
         base = { hash: result.hash, body: text, frontmatter: {}, order: base.order };
-        if (result.displaced) announceSetAside();
+        if (result.displaced) announceMerge();
       } else if (result.status === 'conflict') {
         retries++;
         merge(baseFrom(result.disk));
@@ -159,6 +170,9 @@ export async function openListPane(o: ListPaneOptions): Promise<ListPane | null>
     editor.applyExternal(merged.changes);
     const held = new Set(`${base.body}\n${editor.getContent()}`.split(/\r?\n/));
     setAside.push(...disk.body.split(/\r?\n/).filter((row) => row.trim() !== '' && !held.has(row)));
+    const before = new Set(addressesOf(base.body));
+    const onDisk = new Set(addressesOf(disk.body));
+    putBack.push(...addressesOf(editor.getContent()).filter((address) => before.has(address) && !onDisk.has(address)));
     if (base.keep || !isClean(merged)) disk.keep = true;
     base = disk;
   }
