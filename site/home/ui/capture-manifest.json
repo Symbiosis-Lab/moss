@@ -2,15 +2,15 @@
   "captured_on": "2026-09-18",
   "harvest_commit": "2604e46c3dbda4e83c52523f4611f9398b7fbe6d",
   "app_editor_source": {
-    "commit": "d3d8d7d03d99553eca727f039cc9dc11c4e17337",
+    "commit": "544497f133d1c2d731cfddc9cf7907b84cc4101b",
     "generator": "packages/moss-ui/scripts/build-demo.mjs"
   },
   "app_window_source": {
-    "commit": "382d0329222ad74e58b1d0ce92118460fcad892d",
+    "commit": "317559bed440899e5a4dbc5840eb923050359044",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "app_composer_source": {
-    "commit": "d3d8d7d03d99553eca727f039cc9dc11c4e17337",
+    "commit": "317559bed440899e5a4dbc5840eb923050359044",
     "generator": "apps/desktop/scripts/docs-app/build.mjs"
   },
   "engine_source": {
