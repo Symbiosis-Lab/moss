@@ -4,64 +4,35 @@ url: bookings
 translationKey: docs-bookings
 uid: "318b271b"
 order: 20
-description: "Readers choose a time, pay, and move or cancel it themselves."
+description: "Readers choose a time on your site, and move or cancel it themselves."
 builds_on:
-  - "[[Services]]"
   - "[[Page blocks]]"
 goes_on_to:
   - "[[Your records]]"
 ---
 
-Readers choose a service and a time on your site, pay, and get an email with a link to move or cancel. Your site describes what you offer; a booking service keeps the times, takes the payment and sends the emails. It is one of your site's [[Services|services]]: your offer stays in your folder, whichever provider runs it.
+Readers choose a service and a time on your site and get an email with a link to move or cancel.
 
-## Choose a booking service
+## Install the Booking plugin
 
-Booking is in preview. [Setup](https://www.symbiosis-lab.org/services/booking/) is on Symbiosis Lab's page. In moss, turn on **Preview features** in **App Settings**, then:
+Press the gear, open **App Settings** and turn on **Preview features**. Then open **Tools** and click **Booking**. Its tab appears. [▶](#scene=install-booking)
 
-In moss
-: Settings (the gear) › + Install plugin
+## Set what you offer
 
-<!-- providers:booking -->
-<ul class="providers">
-<li data-state="preview"><span class="mark" aria-hidden="true">B</span><a href="https://www.symbiosis-lab.org/services/booking/">Booking by Symbiosis Lab</a><span class="state">In preview</span></li>
-</ul>
-<!-- /providers -->
+In the **Booking** tab, press **Add service** and fill in its name, price and hours. Below it are your opening hours and cancellation terms. [▶](#scene=booking-offer)
 
-Yours isn't here? [Ask for it](https://www.symbiosis-lab.org/services/help/).
+Setting up your calendar and payments: [Booking setup](https://www.symbiosis-lab.org/services/booking/).
 
-## Make the pages
+## Put booking on a page
 
-Booking takes four pages: the booking page, the page a reader returns to after paying, the page their email link opens to move or cancel, and the page the desk opens from its email. Put a booking block on each, with `page` set to `book`, `done`, `manage` or `desk`:
+Booking takes four pages, each with a booking block. [The steps](https://www.symbiosis-lab.org/services/booking/turn-it-on/) are on Symbiosis Lab's page.
 
-```markdown
-:::booking {page=book desk=desk@example.com}
-[Email us to book](mailto:desk@example.com)
-:::
-```
+## Publish
 
-What you write inside the block shows wherever the booking can't load, so make it a plain way to reach you. `desk` is the address readers are shown when they need to write to you. Then name the four pages in `.moss/config.toml`:
-
-```toml
-[services.booking.pages]
-book = "/book/"
-done = "/book/done/"
-manage = "/book/manage/"
-desk = "/book/desk/"
-```
-
-## Describe what you offer
-
-What you offer lives in your folder, in `[services.booking]` in `.moss/config.toml`: the services and their prices, opening hours, deposits, the questions you ask and your cancellation terms. The booking service's tab in Settings edits the same table ([[Configuration]]). Publishing puts the offer on your site for the booking page and the service to read.
+Press **Publish**. The offer and the four pages go onto your site.
 
 ## Your bookings
 
-After you publish, moss brings your bookings into your folder from Symbiosis Lab's booking service ([[Your records]]). The ones already there stay.
-
-## What a booking service supplies
-
-- Open times, from your opening hours and your calendar.
-- Holding a time while a reader pays, and taking the payment.
-- The emails: a confirmation to the reader, and the booking with a calendar invitation to the desk.
-- Moving, cancelling and declining from the emailed links, with refunds by your terms.
+After you publish, your bookings come into your folder ([[Your records]]). The ones already there stay.
 
 Details: [[Configuration]], [[Data files]]

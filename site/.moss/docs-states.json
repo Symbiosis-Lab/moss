@@ -56,11 +56,6 @@
       "en": "Work together",
       "zh-hans": "一起协作",
       "zh-hant": "一起工作"
-    },
-    "booking": {
-      "en": "Take bookings",
-      "zh-hans": "接受预约",
-      "zh-hant": "接受預約"
     }
   },
   "things": [
@@ -365,19 +360,6 @@
         "zh-hans": "共享给对方的账号，并允许编辑。在 Mac 应用里添加账号时，选择同步全部文件，不要用按需下载（File Provider）。",
         "zh-hant": "共用給對方的帳號，並允許編輯。在 Mac 應用程式裡新增帳號時，選擇同步全部檔案，不要用 File Provider。"
       }
-    },
-    {
-      "id": "sl-booking",
-      "kind": "plugin",
-      "page": "booking",
-      "name": {
-        "en": "Booking by Symbiosis Lab",
-        "zh-hans": "Symbiosis Lab 预约",
-        "zh-hant": "Symbiosis Lab 預約"
-      },
-      "state": "preview",
-      "link": "https://www.symbiosis-lab.org/services/booking/",
-      "letter": "B"
     }
   ]
 }

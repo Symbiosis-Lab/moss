@@ -1414,8 +1414,8 @@ const WINDOW_TESTS = {
   },
 
   // The Plugins page's Settings: its scene walks the gear, App Settings and Preview features back to
-  // the catalog, which then lists the preview plugins; adding one asks to trust the folder, and
-  // Trust is refused beside the button. Read at each width, theme and language.
+  // the catalog, which then lists the preview plugins; adding one is refused beside the button
+  // (Booking is the one plugin the window installs). Read at each width, theme and language.
   async 'window-plugins-gate'(browser, engine) {
     const SCENE = 'settings-preview-features';
     for (const locale of ['en', 'zh-hans']) for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
@@ -1454,9 +1454,8 @@ const WINDOW_TESTS = {
         assert(locale === 'en' ? seen.lang === 'App Settings' : seen.lang !== 'App Settings', `${where} the frame is not in the page's language: ${JSON.stringify(seen)}`);
         assert(seen.inside && !seen.pageScrolls && seen.modalFits, `${where} the frame or its modal overflows: ${JSON.stringify(seen)}`);
         await frame.locator('.moss-plugin-catalog-item[data-plugin-id="mastodon"]').click();
-        await frame.locator('.moss-modal--confirm.visible [data-action="confirm"]').click();
         const note = await page.evaluate(() => document.querySelector('moss-settings-demo iframe').contentDocument.querySelector('.docs-window-refusal')?.textContent);
-        assert(note === string(locale, 'onlyInApp'), `${where} Trust was not refused beside the button: ${note}`);
+        assert(note === string(locale, 'onlyInApp'), `${where} adding a plugin was not refused beside the button: ${note}`);
         assert(errors.length === 0, `${where} page errors: ${errors.join('; ')}`);
         if (width === 1280 && colorScheme === 'light' && locale === 'en' || width === 390 && colorScheme === 'dark' && locale === 'zh-hans') {
           await frame.locator('.moss-modal--confirm.visible [data-action="cancel"]').click().catch(() => {});

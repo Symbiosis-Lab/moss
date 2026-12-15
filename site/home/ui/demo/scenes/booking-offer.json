@@ -1,0 +1,1 @@
+{"surface": "settings", "after": "install-booking", "steps": [{"click": "booking.addService", "reveals": 8}]}

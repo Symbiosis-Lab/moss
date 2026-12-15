@@ -16,6 +16,10 @@ const TARGETS = {
   'appSettings.close': (doc) => doc.querySelector('.docs-app-settings-window:not([hidden]) .docs-app-settings-close'),
   'catalog.channels': (doc) => doc.querySelector('.moss-plugin-catalog-view[data-view="channels"]'),
   'catalog.plugin': (doc) => doc.querySelector('.moss-plugin-catalog-item[data-plugin-id="mastodon"]'),
+  'catalog.tools': (doc) => doc.querySelector('.moss-plugin-catalog-view[data-view="tools"]'),
+  'catalog.booking': (doc) => doc.querySelector('.moss-plugin-catalog-item[data-plugin-id="booking"]'),
+  'booking.addService': (doc) => doc.querySelector('.moss-settings-content .moss-link'),
+  'booking.tab': (doc) => doc.querySelector('.moss-settings-tabs [role="tab"][data-section-id="booking"]'),
   'catalog.trust': (doc) => doc.querySelector('.moss-folder-trust-row button'),
 };
 

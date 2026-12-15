@@ -67,12 +67,9 @@ if (sceneLinks.length > 0) {
         marker.setAttribute('name', sceneOf(link));
         link.replaceWith(marker);
       }
-      if (kind !== 'window') {
+      if (kind !== 'window' && kind !== 'settings') {
         const beside = matchMedia('(min-width: 1100px)').matches;
         article.querySelector(beside ? ':scope > h1' : ':scope > p').after(frame);
-      } else if (kind !== 'window') {
-        // Any other surface follows the paragraph its first ▶ ends, at the column's width.
-        article.querySelector('moss-demo-marker')?.closest('p')?.after(frame);
       }
     })
     .catch((error) => {

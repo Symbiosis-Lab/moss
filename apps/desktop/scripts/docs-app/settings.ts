@@ -14,6 +14,10 @@ import { initTooltips } from '@symbiosis-lab/moss-ui/ui/components/tooltip';
 import { SettingsModal } from '../../app/settings/settings-modal';
 import { SETTINGS_TABS } from '../../app/settings/settings-tabs';
 import { PluginCatalogSection } from '../../app/settings/sections/plugin-catalog';
+import { PluginSection } from '../../app/settings/sections/plugin';
+import { homeOf } from '../../app/settings/sections/plugin-catalog/views';
+import { commands } from '../../app/bindings';
+import { eventBus, Events } from '@symbiosis-lab/moss-ui/ui/context/event-bus';
 import { mountAppSettings, type AppSettingsController } from '../../app/launcher/app-settings';
 import { askAtOpen, initFolderTrust } from '../../app/workflows/folder-trust/folder-trust';
 import { getFolderTrust } from '../../app/platform/plugin-trust';
@@ -54,13 +58,26 @@ const closeAppSettings = (): void => { appWindow.hidden = true; };
 appWindow.querySelector('.docs-app-settings-close')!.addEventListener('click', closeAppSettings);
 
 const modal = new SettingsModal({ onOpenAppSettings: () => void openAppSettings() });
-modal.registerSection(new PluginCatalogSection(), 'channels');
+const catalog = new PluginCatalogSection();
+modal.registerSection(catalog, 'channels');
 // The rail as the app draws it for an open folder; its other pages are the app's alone.
 const tabs = modal.getTabs();
 for (const tab of SETTINGS_TABS) {
   if (tab.id === 'channels' || tab.id === 'channel-accounts') continue;
   tabs.setAvailable(tab.id, true);
 }
+// A plugin with a settings page of its own gets its tab once installed, as app.ts draws it.
+eventBus.on(Events.PLUGIN_INSTALLED, async () => {
+  const result = await commands.getInstalledPluginConfigs();
+  const configs = result.status === 'ok' ? result.data : [];
+  await modal.reregister(() => {
+    for (const config of configs.filter((c) => homeOf(c) === c.plugin_id)) {
+      modal.registerSection(new PluginSection(config));
+      tabs.setAvailable(config.plugin_id, true);
+    }
+    catalog.lines.setPluginConfigs(configs);
+  });
+});
 document.querySelector('.moss-settings-tabs')?.addEventListener('click', (event) => {
   const tab = (event.target as Element).closest<HTMLElement>('[role="tab"]');
   if (tab && !modal.hasSection(tab.dataset.sectionId ?? tab.id)) invoke('in_app_page').catch(() => {});

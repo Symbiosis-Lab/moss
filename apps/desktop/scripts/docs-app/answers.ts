@@ -2,13 +2,14 @@
 // answers here with canned data; anything that would send, publish, sign in or open a dialog is
 // refused here with its kind, so the note can say what the press needs. A command in neither
 // list still refuses, as `in-app`.
-import { answer, refuse, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
+import fixture from '../../tests/render-gates/app/harness/fixtures/booking-site-settings.json';
+import type { PluginConfigInfo } from '../../app/bindings';
+import { answer, refuse, refuseNow, type RefusalKind } from '../../tests/render-gates/app/harness/tauri-stub/core';
 
 export const REFUSED: Record<string, RefusalKind> = {
   deploy_site: 'publish',
   close_editor_panel: 'in-app',
   get_available_channels: 'in-app',
-  install_plugin: 'in-app',
   install_builtin_channel: 'in-app',
   set_folder_trust: 'in-app',
   set_app_locale: 'in-app',
@@ -54,10 +55,21 @@ answer('email_site_langs', () => []);
 answer('get_identity', () => ({ email: 'ada@example.com' }));
 answer('get_publish_verdict', () => null);
 
+/** Booking as the app lists it once installed: the manifest's own settings page, in the registry's
+ *  words and its Chinese translations (the fixture the settings render gate also uses). */
+function bookingConfig(): PluginConfigInfo {
+  return {
+    plugin_id: 'booking', plugin_name: fixture.plugin_name, settings: [], config_values: {}, declared_credentials: [],
+    login_capable: false, runs_binaries: [], runs_any_binary: false, provider: [],
+    contributions: ['blocks', 'public_data', 'site_settings'], site_settings: fixture.site_settings, translations: fixture.translations,
+  } as unknown as PluginConfigInfo;
+}
+
 /** The Plugins page's settings: a folder that came with a plugin and was opened without it, and
  *  the catalog moss lists, which grows when Preview features is turned on in App Settings. */
 export function answerPluginSettings(onPreview: (on: boolean) => void): void {
   let preview = false;
+  let booking = false;
   const row = (id: string, display_name: string, contributions: string[]) => ({
     id, display_name, version: '1.0.0', description: '', icon_url: null, capabilities: [],
     contributions, installed: false, source: 'plugin', origin: 'registry',
@@ -72,9 +84,22 @@ export function answerPluginSettings(onPreview: (on: boolean) => void): void {
     row('ipfs', 'IPFS', ['deploy_target']),
     row('onionpress', 'OnionPress', ['deploy_target']),
     row('pdf-ocr', 'PDF OCR', ['derivations']),
+    row('booking', 'Booking', ['blocks', 'public_data', 'site_settings']),
   ];
   const config = () => ({ auto_update: 'notify', language: 'en', language_source: 'auto', experimental: { preview_features: preview }, send_reports: false });
-  answer('get_available_channels', () => (preview ? [...shipped, ...previews] : shipped));
+  const listed = () => [...shipped, ...previews].map((p) => (p.id === 'booking' ? { ...p, installed: booking } : p));
+  answer('get_available_channels', () => (preview ? listed() : shipped));
+  // Booking is the one plugin this window installs: its page is the plugin's own manifest and a
+  // folder with nothing offered yet, and every other install is refused.
+  answer('install_plugin', (args) => {
+    if (args.pluginId !== 'booking') refuseNow('install_plugin', 'in-app');
+    booking = true;
+  });
+  answer('get_installed_plugin_configs', () => (booking ? [bookingConfig()] : []));
+  answer('get_syndicator_plugins', () => []);
+  answer('read_plugin_site_settings', () => ({}));
+  answer('save_plugin_site_settings', () => null);
+  answer('plugin_site_secret_status', () => ({ connected: false, host: null, read_at: null, error: null }));
   // No plugin here carries its own icon, so each tile shows its letter, as in the app.
   answer('get_channel_icon', () => { throw 'no icon'; });
   answer('get_app_config', config);
@@ -85,7 +110,8 @@ export function answerPluginSettings(onPreview: (on: boolean) => void): void {
   answer('get_terminal_path', () => null);
   answer('update_line', () => null);
   answer('about_section', () => null);
-  answer('get_folder_trust', () => ({ answer: false, plugins: [{ id: 'field-index', display_name: 'Field Index', deploys: false, waiting: true }] }));
+  // A folder never asked whose only plugin is the one being added: the install is the answer.
+  answer('get_folder_trust', () => ({ answer: null, plugins: [] }));
 }
 
 // The Analytics tab's visits: three months of invented page views, dated back from today so a
