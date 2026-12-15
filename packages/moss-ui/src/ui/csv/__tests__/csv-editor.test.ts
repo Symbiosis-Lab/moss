@@ -79,6 +79,17 @@ describe('keyboard editing', () => {
     redo(view);
     expect(view.state.doc.toString()).toBe('a,b\n9,2\n3,4\n');
   });
+  test('two quick edits are two undo steps', () => {
+    mount('a,b\n1,2\n');
+    click(cell(1, 0));
+    key(grid(), 'Enter');
+    typeThen('8', 'Tab');
+    key(grid(), 'Enter');
+    typeThen('9', 'Enter');
+    expect(view.state.doc.toString()).toBe('a,b\n8,9\n,\n');
+    undo(view);
+    expect(view.state.doc.toString()).toBe('a,b\n8,2\n');
+  });
   test('typing on a selected cell starts an edit with that character', () => {
     mount('a,b\n1,2\n');
     click(cell(1, 1));
