@@ -2196,7 +2196,7 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
     /// refusal — a guard rejection (over-length, deep nesting, CJK/emoji, a
     /// dangerous macro), a parse failure, or output validation — fall back to
     /// the P1 escaped-source `<code class="moss-math">` node, so an equation is
-    /// never blank and the build never aborts. Only *surprising* refusals
+    /// never blank. Only a damaged fonts pack stops the build. *Surprising* refusals
     /// (parse/render/validation) warn; expected guard rejections (the CJK
     /// currency false positive, deliberately-adversarial input) stay quiet and
     /// are surfaced by `moss doctor --math` instead.
@@ -2204,10 +2204,12 @@ impl<'a> moss_core::ast::RenderHooks for PipelineHooks<'a> {
         match crate::build::markdown::math::render_math(tex, display) {
             Ok(svg) => out.push_str(&svg),
             Err(refusal) => {
-                if refusal.is_unexpected() {
-                    log::warn!("math typeset refused ({refusal:?}); falling back to source: {tex:?}");
+                out.push_str(fallback_html); // a fragment never takes the error
+                match refusal {
+                    super::math::MathRefusal::Pack(e) if !e.is_missing() => self.diagrams.keep_pack_error(e),
+                    r if r.is_unexpected() => log::warn!("math typeset refused ({r:?}); falling back to source: {tex:?}"),
+                    _ => {}
                 }
-                out.push_str(fallback_html);
             }
         }
     }
