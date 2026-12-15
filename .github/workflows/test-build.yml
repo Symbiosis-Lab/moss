@@ -1,6 +1,7 @@
 # Builds develop as a signed and notarized Mac app for trying out before a
 # release. It makes no tag and no release, and installed apps are never
-# offered it.
+# offered it. It takes no updates either: moss's updater would replace it with
+# the stable app.
 #
 #   gh workflow run test-build.yml -f plugins='linkedin@<commit> xcom@<commit>'
 #   gh run download <run id> -n moss-test-build
@@ -27,7 +28,7 @@ permissions:
   contents: read
 
 env:
-  PRODUCT: moss-longform
+  PRODUCT: moss-longform # productName in tauri.test-build.conf.json
 
 jobs:
   build:
@@ -72,14 +73,7 @@ jobs:
 
       - name: Build the app
         working-directory: crates/moss-desktop
-        run: |
-          set -euo pipefail
-          CONFIG=$(jq -nc --arg name "$PRODUCT" '{
-            productName: $name,
-            identifier: "host.moss.publisher.longform",
-            bundle: {createUpdaterArtifacts: false}
-          }')
-          pnpm exec tauri build --target aarch64-apple-darwin --bundles app --config "$CONFIG"
+        run: pnpm exec tauri build --target aarch64-apple-darwin --bundles app --config tauri.test-build.conf.json
 
       # tar keeps the permissions and symlinks an artifact would drop.
       - run: tar -czf "$RUNNER_TEMP/app.tar.gz" -C target/aarch64-apple-darwin/release/bundle/macos "$PRODUCT.app"
