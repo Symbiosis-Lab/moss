@@ -190,6 +190,10 @@ ttf2woff2 = { version = "0.14", default-features = false }
 # Its owned tables rewrite a variable slice as a static instance at one weight.
 write-fonts = { version = "0.56", default-features = false, features = ["read", "tables"] }
 
+# `build::media::symlink` writes every output symlink's target relative to the
+# link, on all platforms.
+pathdiff = "0.2"
+
 # `exclude_from_cloud_sync` sets the File Provider ignore xattr — an Apple subsystem,
 # so the dep is target-gated and the function is a no-op elsewhere. Last on
 # purpose: a `[target.…]` table ends `[dependencies]`, so a plain dep written
@@ -205,10 +209,6 @@ objc2-foundation = { version = "0.3", features = ["NSFileManager", "NSFileCoordi
 # this crate — it only makes objc2-foundation's block-taking APIs available.
 # `file_coordination` names `block2::RcBlock` itself, so it needs the dep.
 block2 = "0.6"
-# `build::media::symlink` computes the relative target of a synthesized alias
-# symlink — inside `handle_alias_entry`, which is macOS-only (the other arm is a
-# detect-and-skip stub). Moved here from the desktop app, which no longer uses it.
-pathdiff = "0.2"
 # `ops::watch::fsevent`, moss's copy of notify's FSEvents watcher, names all
 # three. notify already depends on them at these versions.
 fsevent-sys = "4"
