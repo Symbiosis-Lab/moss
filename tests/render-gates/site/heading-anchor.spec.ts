@@ -8,6 +8,7 @@
  * (`/short/`), the home page's included; a level-1 title never does.
  */
 import { test, expect, type Page } from "../../support/browser-test";
+import { atWidths, gotoFramed } from "../../support/framed-page";
 import { gatePort } from "../../../playwright/gate-ports";
 
 /** The link is empty: its glyph is ::after and its press area ::before. */
@@ -122,43 +123,52 @@ test.describe("heading anchor", () => {
   }) => {
     // Headings that end in a year range at a large size fill their last line at
     // some width, so sweep phone widths rather than trusting two lucky ones.
-    await page.goto("/edge/");
-    await page.addStyleTag({ content: "h2 { font-size: 2.6rem; }" });
-    const heading = page.locator("h2").nth(1);
+    const frame = await gotoFramed(page, "/edge/");
+    await frame.addStyleTag({ content: "h2 { font-size: 2.6rem; }" });
+    // This heading fills its last line at some of these widths, so a mark that takes room moves a line.
+    const heading = frame.locator("h2").nth(8);
     const anchor = heading.locator(".moss-heading-anchor");
-    const state = () =>
-      page.evaluate(() => ({
+    const widths = Array.from({ length: 81 }, (_, i) => 340 + i);
+    const measure = () => {
+      const h = document.querySelectorAll("h2")[8];
+      const a = h.querySelector(".moss-heading-anchor")!;
+      const g = window.drawn(a, "::after");
+      return {
         scroll: document.documentElement.scrollWidth,
-        inner: window.innerWidth,
-        height: document.querySelectorAll("h2")[1].getBoundingClientRect().height,
-      }));
-    for (let width = 340; width <= 420; width += 1) {
-      await page.setViewportSize({ width, height: 800 });
-      await page.mouse.move(0, 0);
-      const rest = await state();
-      expect(rest.scroll, `${width}px at rest`).toBeLessThanOrEqual(rest.inner);
+        height: h.getBoundingClientRect().height,
+        hovered: h.matches(":hover"),
+        focused: a.matches(":focus-visible"),
+        ring: { style: g.ring, width: g.ringWidth, left: g.left, right: g.right },
+      };
+    };
+    const rest = await atWidths(frame, widths, measure);
 
-      await heading.hover();
-      const hovered = await state();
-      expect(hovered.scroll, `${width}px hovered`).toBeLessThanOrEqual(hovered.inner);
-      expect(hovered.height, `${width}px: hover moves no line`).toBe(rest.height);
+    await heading.hover();
+    const hovered = await atWidths(frame, widths, measure);
 
-      await page.mouse.move(0, 0);
-      await page.keyboard.press("Tab");
-      await anchor.focus();
-      const focused = await state();
-      expect(focused.scroll, `${width}px focused`).toBeLessThanOrEqual(focused.inner);
-      expect(focused.height, `${width}px: focus moves no line`).toBe(rest.height);
-      const ring = await anchor.evaluate((a) => {
-        const g = window.drawn(a, "::after");
-        return { style: g.ring, width: g.ringWidth, left: g.left, right: g.right };
-      });
-      expect(ring.style, `${width}px: a focus ring`).not.toBe("none");
-      expect(ring.width).toBeGreaterThan(0);
-      expect(ring.left, `${width}px: the mark's start is in the window`).toBeGreaterThanOrEqual(0);
-      expect(ring.right, `${width}px: the mark's end is in the window`).toBeLessThanOrEqual(width);
-      await anchor.blur();
-    }
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Tab");
+    await anchor.focus();
+    const focused = await atWidths(frame, widths, measure);
+    await anchor.blur();
+
+    widths.forEach((width, i) => {
+      const [r, h, f] = [rest[i], hovered[i], focused[i]];
+      expect([r.hovered, r.focused], `${width}px at rest`).toEqual([false, false]);
+      expect(r.scroll, `${width}px at rest`).toBeLessThanOrEqual(width);
+
+      expect(h.hovered, `${width}px hovered`).toBe(true);
+      expect(h.scroll, `${width}px hovered`).toBeLessThanOrEqual(width);
+      expect(h.height, `${width}px: hover moves no line`).toBe(r.height);
+
+      expect([f.hovered, f.focused], `${width}px focused`).toEqual([false, true]);
+      expect(f.scroll, `${width}px focused`).toBeLessThanOrEqual(width);
+      expect(f.height, `${width}px: focus moves no line`).toBe(r.height);
+      expect(f.ring.style, `${width}px: a focus ring`).not.toBe("none");
+      expect(f.ring.width).toBeGreaterThan(0);
+      expect(f.ring.left, `${width}px: the mark's start is in the window`).toBeGreaterThanOrEqual(0);
+      expect(f.ring.right, `${width}px: the mark's end is in the window`).toBeLessThanOrEqual(width);
+    });
     await heading.hover();
     await expect(anchor).toHaveCSS("opacity", "1");
   });
