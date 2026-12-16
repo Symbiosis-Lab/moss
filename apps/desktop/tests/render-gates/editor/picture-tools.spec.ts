@@ -36,7 +36,10 @@ const FRAMES: Record<string, { label: string; ratio: number }[]> = {
   'd.png': [{ label: 'grid_cell', ratio: 1 }],
   'e.png': [],
 };
+// The engine's width writer: the line with its `|NN%` part replaced, or taken off.
+const withWidth = (md: string, width: string | null) => md.replace(/\|\d+%/, '').replace(/(\]\])$/, width ? `|${width}$1` : '$1');
 const STUBS = {
+  set_image_width: (body: Record<string, unknown>) => withWidth(String(body.imageMd ?? body.image_md), (body.width as string | null) ?? null),
   page_facts: () => ({ position: 'page', auto: {}, unread: [], pictures: Object.entries(FRAMES).map(([src, frames]) => ({ src, image_ratio: 1.78, frames })) }),
   frame_area: (body: Record<string, unknown>) => ((body.frameRatios ?? body.frame_ratios ?? []) as number[]).map(() => ({ x: 10, y: 20, cut: false })),
 };
@@ -50,7 +53,13 @@ const tools = (page: Page) => ({ handle: page.locator('.moss-popover .moss-resiz
 
 for (const size of SIZES) {
   test.describe(`at ${size.width}px`, () => {
-    test.beforeEach(async ({ page }) => { await mountCaretMotion(page, DOC, size, undefined, STUBS); });
+    test.beforeEach(async ({ page }) => {
+      // The reference resolver answers after a short batch; a key pressed before then finds nothing to open.
+      const answered = page.waitForResponse((r) => r.url().includes('editor_resolve_references'));
+      await mountCaretMotion(page, DOC, size, undefined, STUBS);
+      await answered;
+      await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    });
 
     test('a picture in the text has the width handle, and no crop tool where no frame crops it', async ({ page }) => {
       await open(page, '![[a.png');
@@ -67,21 +76,21 @@ for (const size of SIZES) {
       const box = (await tools(page).handle.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 - 30, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.move(box.x + box.width / 2 - 140, box.y + box.height / 2, { steps: 4 });
       await page.mouse.up();
-      const written = await lineOf(page, 'a.png');
-      expect(written).toMatch(/^!\[\[a\.png\|\d+%\]\]$/);
-      expect(written).not.toBe('![[a.png|50%]]');
+      await expect.poll(() => lineOf(page, 'a.png')).toMatch(/^!\[\[a\.png\|(?!50%)\d+%\]\]$/);
       await undo(page);
-      expect(await lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
+      await expect.poll(() => lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
     });
 
     test('a double press on the handle resets the width, as one undo step', async ({ page }) => {
       await open(page, '![[a.png');
-      await tools(page).handle.dblclick();
-      expect(await lineOf(page, 'a.png')).toBe('![[a.png]]');
+      const box = (await tools(page).handle.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let i = 0; i < 2; i++) { await page.mouse.down(); await page.mouse.up(); }
+      await expect.poll(() => lineOf(page, 'a.png')).toBe('![[a.png]]');
       await undo(page);
-      expect(await lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
+      await expect.poll(() => lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
     });
 
     test('a picture in a grid cell has both tools, and a drag on the picture writes the area', async ({ page }) => {
@@ -94,7 +103,7 @@ for (const size of SIZES) {
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.7, { steps: 4 });
       await page.mouse.up();
-      expect(await lineOf(page, 'b.png')).toMatch(/^!\[\[b\.png\|focus:\d+%,\d+%,\d+%,\d+%\]\]$/);
+      await expect.poll(() => lineOf(page, 'b.png')).toMatch(/^!\[\[b\.png\|focus:\d+%,\d+%,\d+%,\d+%\]\]$/);
     });
 
     test("a hero's file name opens the popover under ⌘-hover, with the crop and no handle", async ({ page }) => {
