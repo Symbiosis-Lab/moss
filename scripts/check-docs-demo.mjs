@@ -1334,15 +1334,22 @@ const LIVE_TESTS = {
     }
   },
 
-  // The scene opens the older version the sample page was given and restores it: the page's words change
-  // and the notice names that version's day, never today's.
+  // The scene opens the older version the sample page was given and restores it: what the window shows of
+  // the page changes, and the notice names that version's day, never today's.
   async 'editor-versions-restore'(browser, engine) {
+    const shown = (page) => page.evaluate(() => {
+      const win = document.querySelector('moss-editor-demo iframe').contentWindow;
+      return [...win.document.querySelectorAll('.cm-line')].filter((line) => {
+        const r = line.getBoundingClientRect();
+        return r.bottom > 0 && r.top < win.innerHeight;
+      }).map((line) => line.textContent).join('\n');
+    });
     await eachLive(browser, engine, 'moss-editor-demo', 'versions', async (page, frame, at, locale, was) => {
-      const now = await editorText(page);
-      assert(now !== was, `${at} the versions scene restored a version that leaves the text as it was`);
+      assert(was.length > 0, `${at} the window showed no page before the scene`);
+      assert(await shown(page) !== was, `${at} the versions scene restored a version that leaves the window as it was`);
       const notice = await frame.locator('body').innerText();
       assert(/Sep 15|9月 ?15/.test(notice), `${at} the notice does not name the older version's day: ${notice.slice(0, 200)}`);
-    }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: (page) => editorText(page) });
+    }, { locales: ['en', 'zh-hans', 'zh-hant'], themes: ['light'], before: shown });
   },
 
   // The scene picks 90 days and a country; the reader's own period press redraws, another tab is refused beside it.

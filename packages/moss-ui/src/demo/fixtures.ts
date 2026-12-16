@@ -33,8 +33,16 @@ interface Project {
   older: (body: string) => [string, string];
 }
 
-const without = (body: string, separator: string, parts: number) => `${body.split(separator).slice(0, -parts).join(separator)}\n`;
-const inscriptions = (body: string): [string, string] => [without(body, "\n\n---\n\n", 1), without(body, "\n\n---\n\n", 2)];
+/** The page without its first block, and the divider after it: how the sample page read before its top was written. */
+const withoutFirstBlock = (body: string): string => {
+  const blocks = body.split("\n\n").slice(1);
+  if (blocks[0]?.trim() === "---") blocks.shift();
+  return blocks.join("\n\n");
+};
+const earlier = (body: string): [string, string] => {
+  const newer = withoutFirstBlock(body);
+  return [newer, withoutFirstBlock(newer)];
+};
 
 const BLAKE: Project = {
   name: "William Blake",
@@ -47,8 +55,8 @@ const BLAKE: Project = {
     "Songs of Experience/A Poison Tree.md": poisonTreeMd,
   },
   open: "Songs of Experience/The Tyger.md",
-  label: "Before varying the refrain",
-  older: (body) => [body.replace("Dare frame", "Could frame"), without(body, "\n\n", 1)],
+  label: "Before the first verse",
+  older: earlier,
 };
 
 const ZHUDA: Project = {
@@ -62,8 +70,8 @@ const ZHUDA: Project = {
     "畫/魚石圖.md": yushiMd,
   },
   open: "畫/個山小像.md",
-  label: "黃檗一贊之前",
-  older: inscriptions,
+  label: "寫第一段之前",
+  older: earlier,
 };
 
 const ZHUDA_HANS: Project = {
@@ -77,8 +85,8 @@ const ZHUDA_HANS: Project = {
     "画/鱼石图.md": yushiHansMd,
   },
   open: "画/个山小像.md",
-  label: "黄檗一赞之前",
-  older: inscriptions,
+  label: "写第一段之前",
+  older: earlier,
 };
 
 const PROJECTS: Record<string, Project> = { "zh-hant": ZHUDA, "zh-hans": ZHUDA_HANS };

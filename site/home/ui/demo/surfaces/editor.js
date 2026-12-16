@@ -47,7 +47,7 @@ function lastCharacter(doc) {
 }
 
 // The sample projects' name for that older version (packages/moss-ui/src/demo/fixtures.ts).
-const OLDER_VERSION_NAMES = ['Before varying the refrain', '黃檗一贊之前', '黄檗一赞之前'];
+const OLDER_VERSION_NAMES = ['Before the first verse', '寫第一段之前', '写第一段之前'];
 
 const TARGETS = {
   // The + of the empty line the caret is in.

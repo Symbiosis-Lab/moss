@@ -40,7 +40,7 @@ The chips above the page are its [[Page properties|settings]]. Click one to chan
 
 ## Versions
 
-Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Open a version to see what changed and press **Restore** to bring it back. [▶](#scene=versions) To keep the page as it is now, press **Save a version**, name it if you like, and press **Save**.
+Right-click a page, a folder or the site's name and choose **Versions…** to open its list. Open a version to read it, and press **Restore** to bring it back. [▶](#scene=versions) To keep the page as it is now, press **Save a version**, name it if you like, and press **Save**.
 
 moss also saves a version each time you publish, and before a restore, so you can undo it.
 
