@@ -191,9 +191,14 @@ export function pictureBody(
   const host = el('div', 'moss-picture-host');
   let built = '', inner: OnePicture | PopoverBody;
   const mount = (): void => {
+    const doc = host.ownerDocument;
+    // Focus inside the old body falls to the page when it goes: the popover takes it at once, the crop stage once the page facts make it focusable. Focus elsewhere stays.
+    const panel = host.closest<HTMLElement>('.moss-popover');
+    const had = host.contains(doc.activeElement);
     built = fileKey(envelope()?.resolved);
-    inner = onePicture(view, target, deps, envelope, fallback, widthFrame);
+    inner = onePicture(view, target, deps, envelope, fallback, widthFrame, had ? panel ?? undefined : undefined);
     host.replaceChildren(inner.dom);
+    if (had) panel?.focus({ preventScroll: true });
   };
   mount();
   return {
@@ -213,6 +218,7 @@ interface OnePicture extends PopoverBody { abandon(): void }
 function onePicture(
   view: EditorView, target: PopoverTarget, deps: PictureBodyDeps,
   envelope: () => AssetReferenceEnvelope | undefined, fallback: () => PopoverBody, widthFrame: () => WidthFrame | null,
+  refocus?: HTMLElement,
 ): OnePicture | PopoverBody {
   const file = envelope()?.resolved;
   if (!file?.mime_type.startsWith('image/')) return fallback();
@@ -246,11 +252,7 @@ function onePicture(
   let anchor: Point = { x: 0, y: 0 };
   let gone = false, scheduled = false, answered = 0, cropOn = false;
   // The crop tool exists only for a picture the page crops, and only once the engine has said so.
-  const setCrop = (on: boolean): void => {
-    cropOn = on;
-    stageAttrs(stage, on);
-    wholeLabel.hidden = areaBox.hidden = dot.hidden = !on;
-  };
+  const setCrop = (on: boolean): void => { cropOn = on; stageAttrs(stage, on); for (const part of [wholeLabel, areaBox, dot]) part.hidden = !on; };
   setCrop(false);
 
   const pictureNow = () => {
@@ -408,6 +410,7 @@ function onePicture(
       return { li, img: thumb, cut };
     });
     setCrop(!!facts && toolsFor(facts, rows.length).crop);
+    if (refocus && cropOn && stage.ownerDocument.activeElement === refocus) stage.focus({ preventScroll: true });
     list.hidden = !rows.length || !cropOn;
     paint();
   };

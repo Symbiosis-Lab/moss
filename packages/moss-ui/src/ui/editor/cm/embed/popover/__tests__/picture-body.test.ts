@@ -90,6 +90,62 @@ describe('a picture replaced on disk', () => {
     expect(frames.mock.calls.at(-1)![1], "the frames are computed for the new picture's shape").toBe(0.5);
   });
 
+  describe('focus through the rebuild', () => {
+    const replace = async () => {
+      const portrait = { kind: { kind: 'image' }, resolved: { ...IMAGE.resolved, width: 200, height: 400, size_bytes: 2 } };
+      bumpAssetBust(IMAGE.resolved.request_url);
+      current = portrait;
+      view.dispatch({ effects: refsResolvedEffect.of() });
+      await vi.waitFor(() => expect(document.querySelectorAll('.moss-picture-frame').length).toBe(2));
+    };
+
+    test('focus on the stage stays in the popover, and Escape still closes it', async () => {
+      await open('![[a.jpg]]');
+      stage().focus();
+      expect(document.activeElement).toBe(stage());
+      await replace();
+      const popover = document.querySelector('.moss-popover')!;
+      expect(popover.contains(document.activeElement), 'the active element is inside the popover').toBe(true);
+      key(document.activeElement!, 'Escape');
+      expect(document.querySelector('.moss-popover')).toBeNull();
+    });
+
+    test('focus in the editor stays there', async () => {
+      await open('![[a.jpg]]');
+      view.contentDOM.focus();
+      await replace();
+      expect(view.dom.contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  describe('focus through the rebuild', () => {
+    const replace = async () => {
+      const portrait = { kind: { kind: 'image' }, resolved: { ...IMAGE.resolved, width: 200, height: 400, size_bytes: 2 } };
+      bumpAssetBust(IMAGE.resolved.request_url);
+      current = portrait;
+      view.dispatch({ effects: refsResolvedEffect.of() });
+      await vi.waitFor(() => expect(document.querySelectorAll('.moss-picture-frame').length).toBe(2));
+    };
+
+    test('focus on the stage stays in the popover, and Escape still closes it', async () => {
+      await open('![[a.jpg]]');
+      stage().focus();
+      expect(document.activeElement).toBe(stage());
+      await replace();
+      const popover = document.querySelector('.moss-popover')!;
+      expect(popover.contains(document.activeElement), 'the active element is inside the popover').toBe(true);
+      key(document.activeElement!, 'Escape');
+      expect(document.querySelector('.moss-popover')).toBeNull();
+    });
+
+    test('focus in the editor stays there', async () => {
+      await open('![[a.jpg]]');
+      view.contentDOM.focus();
+      await replace();
+      expect(view.dom.contains(document.activeElement)).toBe(true);
+    });
+  });
+
   test('a popover opened afterwards shows the new file at once', async () => {
     bumpAssetBust(IMAGE.resolved.request_url);
     await open('![[a.jpg]]');
