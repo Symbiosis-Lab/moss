@@ -77,6 +77,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         let current_url = site.as_ref().map(|_| source.to_string());
         progress(ScrapeProgress { pages_scraped: pages.len(), pages_failed: 0, pages_broken: 0, current_url, complete: false, ..Default::default() });
         let record: Vec<(&str, &str)> = list.iter().map(|name| ("access", name.as_str())).collect();
+        held.recognise(source.as_str(), text(&post, "uuid"), None);
         pages.push(PendingPage::new(source.as_str(), &page.render_with(&record, PageStyle::Html))?);
     }
     let in_use = |tag: &Value| post_tags.iter().any(|link| link["tag_id"] == tag["id"] && posts.iter().any(|post| post["id"] == link["post_id"]));
@@ -94,6 +95,7 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
             },
             body: description.unwrap_or("").into(),
         };
+        held.recognise(source.as_str(), None, Some(name));
         pages.push(PendingPage::new(source.as_str(), &page.render(PageStyle::Html))?);
     }
     let home = ImportedPage {
@@ -105,7 +107,12 @@ pub(crate) async fn import(mut bundle: bundle::Bundle, folder: &Path, options: I
         },
         body: String::new(),
     };
-    pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+    // With no address, nothing tells an earlier import's home page from the person's own.
+    if site.is_none() && folder.join("index.md").exists() {
+        report.push("The folder's home page stays as it is; the export's title and description were not added.".into());
+    } else {
+        pages.push(PendingPage::new(base.as_str(), &home.render(PageStyle::Html))?);
+    }
     let subscribers = handoff::retain(&mut bundle, folder, options.private_members_dir.as_deref())?;
     let rows = metadata::rows(&mut bundle, &users, &mut report)?;
     if restricted > 0 {

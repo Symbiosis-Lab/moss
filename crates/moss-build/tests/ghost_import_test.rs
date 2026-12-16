@@ -371,6 +371,67 @@ fn a_bundle_imported_again_writes_nothing_and_counts_every_page_as_the_folders()
     assert_eq!(again.report.last().map(String::as_str), Some("Pages written: 0; pages the folder already had, their text kept: 7."));
 }
 
+/// Ghost's own export holds no site address, so its pages carry no `origin:`.
+#[test]
+fn an_export_with_no_address_imported_again_keeps_one_file_per_page() {
+    let temp = tempfile::tempdir().unwrap();
+    let bundle = temp.path().join("bundle"); copy_fixture(&bundle);
+    fs::remove_file(bundle.join("site.json")).unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let rt = runtime();
+    let run = || rt.block_on(import_source(bundle.to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap();
+    let pages = || {
+        let mut pages: Vec<(String, String)> = walkdir::WalkDir::new(&out).into_iter().map(Result::unwrap)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "md") && !e.path().components().any(|c| c.as_os_str() == ".moss"))
+            .map(|e| (e.path().strip_prefix(&out).unwrap().to_string_lossy().into_owned(), fs::read_to_string(e.path()).unwrap())).collect();
+        pages.sort();
+        pages
+    };
+    let names = |pages: &[(String, String)]| pages.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    // A page the person made for one of the export's tags is that tag's page, and stays theirs.
+    let own = "---\ntitle: My notes\ntag_page: Field notes\n---\n\nMine.\n";
+    fs::write(out.join("notes.md"), own).unwrap();
+    let first = run();
+    assert!(first.report.iter().any(|l| l.contains("no site address")), "{:?}", first.report);
+    assert_eq!(fs::read_to_string(out.join("notes.md")).unwrap(), own);
+    assert_eq!(pages().iter().filter(|(_, text)| text.contains("tag_page: Field notes")).count(), 1);
+    assert!(first.report.iter().any(|l| l == "notes.md: your own text stays; the export's description was not added."), "{:?}", first.report);
+    // A page the person moved and retitled is still the one its post became.
+    fs::create_dir(out.join("Essays")).unwrap();
+    let moved = fs::read_to_string(out.join("public.md")).unwrap().replacen("title:", "subtitle: Mine\ntitle:", 1);
+    fs::write(out.join("Essays/renamed.md"), moved).unwrap();
+    fs::remove_file(out.join("public.md")).unwrap();
+    let before = pages();
+    let again = run();
+    let after = pages();
+    assert_eq!(names(&after), names(&before));
+    assert_eq!(after, before);
+    // A post found by its id still gets a field its page lacks.
+    let post = out.join("Essays/renamed.md");
+    let whole = fs::read_to_string(&post).unwrap();
+    let without: String = whole.lines().filter(|l| !l.starts_with("date:")).map(|l| format!("{l}\n")).collect();
+    assert_ne!(without, whole);
+    fs::write(&post, without).unwrap();
+    run();
+    assert!(fs::read_to_string(&post).unwrap().contains("\ndate:"));
+    assert_eq!(again.scrape.total_pages, 0, "{:?}", again.report);
+}
+
+/// The same for an export that names its address: the person's page is the tag's one page.
+#[test]
+fn a_persons_own_tag_page_keeps_its_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let out = temp.path().join("site"); fs::create_dir(&out).unwrap();
+    let own = "---\ntitle: My notes\ntag_page: Field notes\n---\n\nMine.\n";
+    fs::write(out.join("notes.md"), own).unwrap();
+    let rt = runtime();
+    for _ in 0..2 {
+        rt.block_on(import_source(fixture().to_str().unwrap(), &out, ImportOptions { private_members_dir: Some(temp.path().join("private")), ..Default::default() }, |_| {})).unwrap();
+        assert_eq!(fs::read_to_string(out.join("notes.md")).unwrap(), own);
+        assert!(!out.join("tag/field-notes.md").exists());
+    }
+}
+
 #[test]
 fn an_export_says_which_feature_images_are_in_cover_only() {
     let line = "Feature images in cover: only, not shown on their page: 1.";

@@ -82,6 +82,7 @@ All notable changes to moss will be documented here.
 - After a publish to moss hosting, moss says your site is live only when every page the publish changed shows its new version at its public address. When moss cannot see the new version of a changed page yet, it says so.
 - Opening a footnote no longer makes the page briefly grow longer.
 - Pressing Send on a letter another computer has already sent says it was sent earlier, and to how many people, instead of showing an internal error. If the other computer is still sending it, the app follows that send.
+- Importing a Ghost export a second time keeps one file per page when the export names no site address, which Ghost's own export does not. Each post is found again by its id and each tag page by its tag, so a page you moved or renamed is still recognised, and no extra `import-invalid.md` home page is written. A page of your own for one of the export's tags is used as that tag's page and left exactly as you wrote it.
 
 ## [0.15.34] - 2026-12-13
 

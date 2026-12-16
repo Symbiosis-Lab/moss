@@ -217,12 +217,21 @@ pub(crate) fn origin_key(address: &str) -> Option<String> {
     Some(format!("{host}{port}{}{query}", url.path().trim_end_matches('/')))
 }
 
+/// What an import may add to a page the folder already had.
+enum Adds {
+    /// Nothing shows an import wrote it, so it may be the person's own.
+    Nothing,
+    /// The fields it lacks, less the placement ones its author may have removed.
+    Absent,
+    /// Every field it lacks: this import wrote it.
+    All,
+}
+
 /// The crawl's final addresses, including collisions with existing author files.
 pub(crate) struct OutputPaths {
     pub pages: HashMap<String, String>,
-    /// Pages the folder already had, and whether this import wrote them: an
-    /// import adds only the fields they lack.
-    kept: HashMap<String, bool>,
+    /// Pages the folder already had, and what this import may add to each.
+    kept: HashMap<String, Adds>,
     /// Where the scope root's page lands: the home page of this import.
     home: Option<String>,
     scope: UrlScope,
@@ -265,7 +274,11 @@ impl OutputPaths {
             let existing = page.identity().and_then(|key| held.get(&key));
             let relative = match existing {
                 Some(held) => {
-                    kept.insert(held.path.clone(), held.state == PageState::Written);
+                    kept.insert(held.path.clone(), match held.state {
+                        _ if !held.marked => Adds::Nothing,
+                        PageState::Written => Adds::All,
+                        _ => Adds::Absent,
+                    });
                     held.path.clone()
                 }
                 None => match page.identity().and_then(|key| held.stub_path(&key)) {
@@ -310,15 +323,15 @@ impl OutputPaths {
         self.kept.contains_key(path)
     }
 
-    /// The pages written, and the kept ones whose own text left the incoming
-    /// members' text out.
+    /// The pages written, and each kept one that went without something the
+    /// source has for it, with what that is.
     pub fn write(
         &self,
         folder: &Path,
         pages: &[PendingPage],
         redirects: &HashMap<String, String>,
         recursive: bool,
-    ) -> Result<(Vec<String>, Vec<String>), String> {
+    ) -> Result<(Vec<String>, Vec<(String, &'static str)>), String> {
         let (mut written, mut left_out) = (Vec::new(), Vec::new());
         let mut members = false;
         let no_pages = HashMap::new();
@@ -329,10 +342,17 @@ impl OutputPaths {
             let source = std::fs::read_to_string(&page.content).map_err(|e| format!("Cannot read imported page spool: {e}"))?;
             let content = render_note(&source, &page.source, relative,
                 if recursive { &self.pages } else { &no_pages }, redirects, recursive.then_some(&self.scope));
-            if let Some(&this_run) = self.kept.get(relative) {
-                let (merged, whole) = add_absent_fields(folder, relative, &content, this_run);
+            if let Some(adds) = self.kept.get(relative) {
+                if matches!(adds, Adds::Nothing) {
+                    let own = crate::editor::filesystem::read_frontmatter_only(&folder.join(relative));
+                    if own.is_ok_and(|own| !own.contains_key("description")) && moss_core::frontmatter::frontmatter_map(&content).contains_key("description") {
+                        left_out.push((relative.clone(), "description"));
+                    }
+                    continue;
+                }
+                let (merged, whole) = add_absent_fields(folder, relative, &content, matches!(adds, Adds::All));
                 members |= merged.is_some_and(|merged| restricts(&merged));
-                if !whole { left_out.push(relative.clone()); }
+                if !whole { left_out.push((relative.clone(), "members' text")); }
                 continue;
             }
             crate::vault::import::page::write_note(folder, relative, &content)?;
