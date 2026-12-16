@@ -73,8 +73,6 @@ for (const size of SIZES) {
       await expect(t.stage.locator('img')).toHaveCount(1);
     });
 
-    const undo = async (page: Page) => { await page.evaluate(() => window.__view.focus()); await page.keyboard.press('ControlOrMeta+z'); };
-
     test('dragging the handle writes the width, as one undo step', async ({ page }) => {
       await open(page, '![[a.png');
       const box = (await tools(page).handle.boundingBox())!;
@@ -86,6 +84,40 @@ for (const size of SIZES) {
       await undo(page);
       await expect.poll(() => lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
     });
+
+    const undo = async (page: Page) => { await page.evaluate(() => window.__view.focus()); await page.keyboard.press('ControlOrMeta+z'); };
+
+    // A browser cancels a gesture it takes over (a touch that turns into a scroll) and reports the pointer at 0,0.
+    for (const cancelAt of ['the origin', 'where the pointer last was'] as const) {
+      test(`a drag on the handle that is cancelled at ${cancelAt} writes nothing and puts the width back`, async ({ page }) => {
+        await open(page, '![[a.png');
+        const box = (await tools(page).handle.boundingBox())!;
+        const from = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const widthOf = () => page.locator('.moss-popover .moss-popover-width-box').evaluate((e) => (e as HTMLElement).style.width);
+        expect(await widthOf()).toBe('50%');
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x - 60, from.y, { steps: 4 });
+        expect(await widthOf()).not.toBe('50%');
+        const at = cancelAt === 'the origin' ? { x: 0, y: 0 } : { x: from.x - 60, y: from.y };
+        await page.evaluate((p) => window.dispatchEvent(new PointerEvent('pointercancel', { clientX: p.x, clientY: p.y, bubbles: true })), at);
+        expect(await widthOf()).toBe('50%');
+        // A write goes through the engine and lands a moment later; give one the time to show.
+        await page.waitForTimeout(400);
+        expect(await lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
+        await page.mouse.up();
+        await page.waitForTimeout(400);
+        expect(await lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
+        // The next drag works as usual, and one undo takes it back to where the cancelled one started.
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x - 60, from.y, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => lineOf(page, 'a.png')).toMatch(/^!\[\[a\.png\|(?!50%)\d+%\]\]$/);
+        await undo(page);
+        await expect.poll(() => lineOf(page, 'a.png')).toBe('![[a.png|50%]]');
+      });
+    }
 
     test('a double press on the handle resets the width, as one undo step', async ({ page }) => {
       await open(page, '![[a.png');
