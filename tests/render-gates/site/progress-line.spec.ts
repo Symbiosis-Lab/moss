@@ -87,19 +87,23 @@ function holdableEvents(): void {
 
 test.beforeEach(({ page }) => page.addInitScript(holdableEvents));
 
-/**
- * Opens and pins the panel the way a person does: hover the seam while a
- * save is in flight, then keep the panel open with its handle. The line is
- * drawn only in an open panel; a minimized one shows the hairline alone.
- */
-async function pinPanel(shell: Frame, site: string): Promise<void> {
-  const handle = shell.locator('.moss-surface-handle');
+/** Opens the panel the way a person does: hover the seam while a save is in flight. The build stays open until `release`. */
+async function peekPanel(shell: Frame, site: string): Promise<void> {
   await shell.evaluate(() => { (window as unknown as { __hold: Hold }).__hold.armed = true; });
   writeFileSync(join(site, 'beds.md'), '---\ntitle: Beds\n---\nBeds are dug in March, by hand (1).\n');
   await shell.locator('.moss-seam-hit:not(.is-hidden)').hover({ timeout: 30_000 });
+  await expect(shell.locator('.moss-progress-panel')).not.toHaveClass(/closed/);
+}
+
+const release = (shell: Frame) => shell.evaluate(() => (window as unknown as { __hold: Hold }).__hold.release());
+
+/** Keeps the panel open with its handle. The line is drawn only in an open panel; a minimized one shows the hairline alone. */
+async function pinPanel(shell: Frame, site: string): Promise<void> {
+  const handle = shell.locator('.moss-surface-handle');
+  await peekPanel(shell, site);
   await handle.click({ timeout: 5_000 });
   await expect(handle).toHaveAttribute('aria-expanded', 'true', { timeout: 2_000 });
-  await shell.evaluate(() => (window as unknown as { __hold: Hold }).__hold.release());
+  await release(shell);
   await shell.page().mouse.move(0, 0); // the pin, not the hover, keeps it open
 }
 
@@ -163,6 +167,18 @@ test.describe('progress line', () => {
   test.afterEach(async ({}, testInfo) => {
     writeFileSync(testInfo.outputPath('server.log'), serve.output);
     for (const a of testInfo.attachments) if (a.name === 'lines.json' && a.body) writeFileSync(testInfo.outputPath('lines.json'), a.body);
+  });
+
+  test('the panel a hover opened stays open while the pointer rests on it, and closes once it leaves', async ({ page }) => {
+    const { shell } = await openShell(page, serve, 'Hello garden.');
+    const panel = shell.locator('.moss-progress-panel');
+    await peekPanel(shell, serve.site);
+    await panel.hover({ timeout: 5_000 });
+    await page.waitForTimeout(800); // four times the delay a panel closes after
+    await expect(panel).not.toHaveClass(/closed/, { timeout: 1 });
+    await page.mouse.move(0, 0);
+    await expect(panel).toHaveClass(/closed/);
+    await release(shell);
   });
 
   test('a save with search on reads Updating… then Updated', async ({ page }, testInfo) => {

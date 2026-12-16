@@ -66,6 +66,7 @@ All notable changes to moss will be documented here.
 - "From an existing site" takes a Ghost site's bare address: `example.com` that forwards to `www.example.com` and on to Ghost's own address was refused.
 - A picture imported from a Ghost site is the full-size one, not a 1200-pixel copy.
 - A sign-in page that takes longer than 12 seconds to load is no longer called empty. When no page arrives, the panel says that the page didn't load, or names the site it can't reach.
+- The progress panel that opens when you hover the line under the address bar stays open while the pointer rests on it. It closed after a moment, and a click meant for it went to the page behind.
 
 ## [0.15.34] - 2026-12-13
 
