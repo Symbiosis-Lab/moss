@@ -1,10 +1,12 @@
 # The window on How moss works
 
-The article shows a still of the editor and preview. Play starts the real engine with a disposable sample folder. On a cross-origin isolated page the window opens in place. Elsewhere Play opens the same scene in a new tab so the playground can establish isolation without reloading the article. A phone shows the faded still and a share button. No engine request should precede Play.
+The Play marker follows the sentence it illustrates. Pressing it replaces the still in that same figure with the browser window. Stop and reader input leave the window editable. Replay opens a fresh sample. Phones show a faded still and Share link without fetching the engine.
 
-The theme loads `site/home/ui/demo/moss-window-demo.js` for `#scene=write-and-preview`. The playground URL takes `scene=write-and-preview` and `lang=en`, `zh-hans` or `zh-hant`. For inline playback the window reports `{ mossDemo: 'playing' | 'stopped' | 'ended' | 'error' }` and accepts `stop` or `restart` in the same field. Each side checks the sender's origin and window. Stop leaves the editor available. A failed load restores the still with a link to the separate tab.
+The standalone playground has no player. In a frame, `?sample=1&lang=en` (also `zh-hans` and `zh-hant`) gives the same window a disposable folder. The article loads `scenes/write-and-preview.json` and plays it through `window-player.js`, `player.js` and the same `driver.js` that draws left and right presses for the other surfaces. The driver aims at the editor’s document end and waits for the corresponding built preview. The reader’s saved playground folder stays separate.
 
-Run `node scripts/check-docs-window.mjs <preview-url>` against a build that serves the playground at `/docs/playground/`. The check follows Play on a non-isolated host, verifies the typed text and final link in each language, checks scroll position, and exercises the phone share action. It uses temporary browser profiles.
+The threaded engine needs an isolated top-level document. On a host without isolation headers, first Play registers `demo-isolation.js` for the current article path and reloads that article once at the same scroll position. Check any new cross-origin embeds on this page under isolation. In particular, keep the cross-origin challenge out of the article unless its response opts in. Other pages retain their usual headers.
+
+Run `RUNS=10 node scripts/check-docs-window.mjs <preview-url>` and `node scripts/check-docs-window-controls.mjs <preview-url>` from the repository root. The host must serve the playground at `/docs/playground/` and support service workers. The second check also exercises right-click on Versions and verifies that opening the playground directly gives an unscripted folder.
 
 ## Earlier window and panel checks
 

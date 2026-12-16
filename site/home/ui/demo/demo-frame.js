@@ -25,6 +25,12 @@ if (!document.querySelector('link[data-moss-demo]')) {
   document.head.appendChild(link);
 }
 
+export const pointerMarkup = `<div class="moss-demo__pointer" hidden aria-hidden="true">
+          <span class="moss-demo__pointer-ring"></span>
+          <span class="moss-demo__pointer-glyph"></span>
+          <span class="moss-demo__pointer-dot"></span>
+        </div>`;
+
 const sceneCache = new Map();
 
 function loadSceneData(name) {
@@ -95,11 +101,7 @@ export class DemoFrameElement extends HTMLElement {
     this.innerHTML = `
       <div class="moss-demo__frame-wrap">
         <iframe class="moss-demo__frame" title="${string(this.locale, 'frame')}" loading="lazy"></iframe>
-        <div class="moss-demo__pointer" hidden aria-hidden="true">
-          <span class="moss-demo__pointer-ring"></span>
-          <span class="moss-demo__pointer-glyph"></span>
-          <span class="moss-demo__pointer-dot"></span>
-        </div>
+        ${pointerMarkup}
       </div>`;
 
     this.frame = this.querySelector('.moss-demo__frame');

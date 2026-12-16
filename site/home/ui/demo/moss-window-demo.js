@@ -1,20 +1,20 @@
 import { string } from './strings.js';
+import './moss-demo-marker.js';
+import { pointerMarkup } from './demo-frame.js';
+import { runScene } from './window-player.js';
 
 const labels = {
   en: {
     phone: 'The demo runs on a computer.', wider: 'Widen the window to play the demo.',
-    share: 'Share link', copied: 'Link copied', tab: 'Opens in a new tab',
-    restart: 'Start over', failed: 'Open the demo in a new tab',
+    share: 'Share link', copied: 'Link copied',
   },
   'zh-hans': {
     phone: '演示需要在电脑上运行。', wider: '请加宽窗口再播放演示。',
-    share: '分享链接', copied: '已复制链接', tab: '在新标签页打开',
-    restart: '重新开始', failed: '在新标签页打开演示',
+    share: '分享链接', copied: '已复制链接',
   },
   'zh-hant': {
     phone: '示範需要在電腦上執行。', wider: '請加寬視窗再播放示範。',
-    share: '分享連結', copied: '已複製連結', tab: '在新分頁開啟',
-    restart: '重新開始', failed: '在新分頁開啟示範',
+    share: '分享連結', copied: '已複製連結',
   },
 };
 
@@ -28,14 +28,19 @@ export function mountWindow(marker) {
   const phone = matchMedia('(hover:none) and (pointer:coarse) and ((max-width:600px) or (max-height:500px))');
   const narrow = matchMedia('(max-width:699px)');
   const url = new URL('/docs/playground/', location.href);
-  url.searchParams.set('scene', 'write-and-preview');
+  const name = marker.hash.slice('#scene='.length);
+  url.searchParams.set('sample', '1');
   url.searchParams.set('lang', lang);
   const caption = document.createElement('figcaption');
   caption.setAttribute('aria-live', 'polite');
   figure.append(caption);
-  const play = '▶ ' + string(lang, 'play');
-  const weight = '≈ 9 MB';
-  let frame, timer;
+  const trigger = document.createElement('moss-demo-marker');
+  trigger.setAttribute('name', name);
+  marker.replaceWith(trigger);
+  figure.insertAdjacentHTML('beforeend', pointerMarkup);
+  const pointer = figure.querySelector('.moss-demo__pointer');
+  let frame, controller;
+  const resume = 'moss-play:' + location.pathname;
 
   function button(label, action) {
     return Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick: action });
@@ -53,54 +58,82 @@ export function mountWindow(marker) {
     }
   }
 
-  function poster(failed = false) {
-    clearTimeout(timer);
+  function state(phase) {
+    figure.dataset.phase = phase;
+    document.dispatchEvent(new CustomEvent('moss-demo-state', { detail: { name, phase } }));
+  }
+
+  function stop() {
+    controller?.abort();
+    controller = null;
+    pointer.hidden = true;
+    state('stopped');
+  }
+
+  function poster() {
+    stop();
     frame?.remove();
-    frame = null;
-    control.textContent = play;
-    control.onclick = start;
+    trigger.hidden = phone.matches || narrow.matches;
     figure.toggleAttribute('data-phone', phone.matches);
+    figure.toggleAttribute('data-narrow', narrow.matches);
+    caption.hidden = !trigger.hidden;
     if (phone.matches) caption.replaceChildren(text.phone, button(text.share, share));
-    else if (narrow.matches) caption.replaceChildren(text.wider);
-    else if (failed || !window.crossOriginIsolated) {
-      const link = Object.assign(document.createElement('a'), {
-        href: url.href, target: '_blank', rel: 'noopener', textContent: failed ? text.failed : play,
+    else caption.replaceChildren(narrow.matches ? text.wider : '');
+  }
+
+  async function start(resuming = false) {
+    stop();
+    frame?.remove();
+    controller = new AbortController();
+    const { signal } = controller;
+    state('playing');
+    try {
+      if (!crossOriginIsolated) {
+        if (resuming) throw new Error('Isolation unavailable');
+        await navigator.serviceWorker.register('/demo-isolation.js', { scope: location.pathname });
+        await navigator.serviceWorker.ready;
+        signal.throwIfAborted();
+        sessionStorage.setItem(resume, String(scrollY));
+        location.reload();
+        return;
+      }
+      const worker = await navigator.serviceWorker.register('/docs/playground/sw.js');
+      const installing = worker.installing ?? worker.waiting;
+      if (installing) await new Promise((resolve, reject) => {
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'activated') resolve();
+          if (installing.state === 'redundant') reject(new Error('Window worker failed'));
+        }, { signal });
       });
-      caption.replaceChildren(link, failed ? weight : weight + ' · ' + text.tab);
-    } else caption.replaceChildren(control, weight);
+      const response = await fetch(new URL('scenes/' + name + '.json', import.meta.url), { signal });
+      const scene = await response.json();
+      signal.throwIfAborted();
+      frame = document.createElement('iframe');
+      frame.title = string(lang, 'window');
+      frame.allow = 'cross-origin-isolated';
+      frame.src = url.href;
+      picture.after(frame);
+      await runScene(frame, pointer, scene, lang, signal, stop);
+      if (!signal.aborted) {
+        stop();
+        state('ended');
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error(error);
+      poster();
+      state('error');
+    }
   }
 
-  function expectReply() {
-    clearTimeout(timer);
-    timer = setTimeout(() => poster(true), 90000);
-  }
-
-  function start() {
-    frame = document.createElement('iframe');
-    frame.title = string(lang, 'window');
-    frame.allow = 'cross-origin-isolated';
-    frame.src = url.href;
-    picture.after(frame);
-    expectReply();
-    control.textContent = string(lang, 'stop');
-    control.onclick = () => poster();
-    caption.replaceChildren(control);
-  }
-
-  const control = button(play, start);
-  window.addEventListener('message', ({ origin, source, data }) => {
-    if (!frame || source !== frame.contentWindow || origin !== url.origin) return;
-    const state = data?.mossDemo;
-    if (!['playing', 'stopped', 'ended', 'error'].includes(state)) return;
-    clearTimeout(timer);
-    if (state === 'error') return poster(true);
-    const playing = state === 'playing';
-    control.textContent = playing ? string(lang, 'stop') : text.restart;
-    control.onclick = () => {
-      frame.contentWindow.postMessage({ mossDemo: playing ? 'stop' : 'restart' }, url.origin);
-      expectReply();
-    };
-  });
-  for (const query of [phone, narrow]) query.addEventListener('change', () => poster());
+  trigger.addEventListener('moss-demo-play', () => start());
+  trigger.addEventListener('moss-demo-stop', stop);
+  for (const query of [phone, narrow]) query.addEventListener('change', poster);
   poster();
+  const y = sessionStorage.getItem(resume);
+  sessionStorage.removeItem(resume);
+  if (y !== null && !trigger.hidden) {
+    scrollTo({ top: Number(y), behavior: 'instant' });
+    start(true);
+  }
 }

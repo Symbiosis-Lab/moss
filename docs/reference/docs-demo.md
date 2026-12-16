@@ -1,6 +1,6 @@
 # The demo: one moss interface per page, many scenes
 
-A documentation page shows one real moss interface once, pinned beside the text. A Play button under a heading runs a *scene* on that interface — a short scripted demonstration of what the heading describes — and the reader can take over at any moment. There is never a second interface on the page, and the demo frame has no controls of its own: the text is both the list of scenes and the way to start them.
+A Play marker immediately follows the sentence it illustrates. It runs a *scene* on the page’s real moss interface. The reader can take over at any moment. Small panels can sit beside the text. The [full window](docs-demo-interactions.md) stays inside the article, with its editor and preview side by side. The article owns the markers, scripts and pointer. Opening the playground directly never starts a scene.
 
 ## Add a demo
 
@@ -45,7 +45,7 @@ A **surface** is one framed interface: what document it opens, what its named cl
 
 `surfaces/editor.js` is today's only surface, and `moss-editor-demo.js` is its element. Adding a second surface — a `<moss-preview-demo>`, say, framing the publish preview instead of the editor — means a new `surfaces/preview.js` and an element file this size; `demo-frame.js` does not change, because it never imported a surface directly. `driver.js` takes `findTarget` as a constructor dependency for the same reason, rather than importing a surface's adapter itself.
 
-**One surface per page today.** The theme's upgrade inserts the frame for whichever surface a page's scenes ask for — but since only one surface exists, it inserts `<moss-editor-demo>` unconditionally rather than fetching every linked scene's JSON first just to ask; `scripts/check-demo-scenes.mjs` is what actually enforces that a page never mixes surfaces across its own markers, so the day a page tries to, the static check catches it before the runtime's shortcut would render the wrong frame. Swapping one frame's surface mid-page ("if a page mixes surfaces, insert one frame and let it swap surface per scene") was left unbuilt: it would mean the frame's own tag no longer picks its surface, which is a real design change to `demo-frame.js`'s contract, not a trivial add — the one-frame-per-surface-per-page shape stays until a second surface actually exists and a real page needs both.
+**One surface per page.** The theme upgrades the first marker to choose the surface. The writing scene uses the embedded browser window. Other scenes use the editor or Analytics surface.
 
 ## Modules
 

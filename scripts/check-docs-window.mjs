@@ -6,40 +6,51 @@ import scene from '../site/home/ui/demo/scenes/write-and-preview.json' with { ty
 const engines = await loadPlaywright();
 const site = await resolveBaseURL(process.argv[2], { root: process.env.DOCS_BUILD });
 
-// Exercise the link as a reader does. The new tab reloads once to acquire isolation.
-async function followPlay(page, link, lang) {
-  const [demo] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
-  try {
-    await demo.waitForFunction(() => ['ended', 'error', 'stopped'].includes(window.__playground?.scene), null, { timeout: 90000 });
-    const result = await demo.evaluate(() => {
-      const { editorFrame, previewFrame } = window.__docsWindow;
-      const { scene, sceneError, builds } = window.__playground;
-      return {
-        scene, sceneError, pages: builds.at(-1)?.pages, isolated: crossOriginIsolated,
-        source: editorFrame.contentWindow.__editor.text,
-        preview: previewFrame.contentDocument.body.innerText,
-        links: [...previewFrame.contentDocument.links].filter(a => {
-          const rect = a.getBoundingClientRect();
-          return rect.top >= 0 && rect.bottom <= previewFrame.clientHeight;
-        }).map(a => a.innerText),
-      };
-    });
-    assert.equal(result.scene, 'ended', result.sceneError);
-    assert(result.isolated && result.pages >= 2, 'The sample folder must build both pages');
-    const [intro, note, link] = scene.steps.filter(step => step.write).map(step => step.write.text[lang]);
-    const heading = intro.trim().split('\n')[0].slice(3);
-    const title = link.split('[[')[1];
-    for (const value of [heading, note, title]) assert(result.preview.includes(value), value);
-    assert(result.links.includes(title), 'Expected ' + title + ' on screen, saw ' + result.links.join(', '));
-    const parts = ['## ' + heading, '[!note]', note, '[[' + title + ']]'];
-    let position = -1;
-    for (const part of parts) {
-      position = result.source.indexOf(part, position + 1);
-      assert(position >= 0, 'Missing or out of order: ' + part);
+async function followPlay(page, poster, lang) {
+  const marker = page.locator('p > moss-demo-marker[name="write-and-preview"]:last-child button');
+  assert.equal(await marker.count(), 1);
+  await marker.click();
+  await poster.locator('iframe').waitFor({ timeout: 45000 });
+  assert.equal(page.context().pages().length, 1);
+  const pointer = poster.locator('.moss-demo__pointer');
+  if (!await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+    await pointer.locator('.moss-demo__pointer-ring').waitFor({ state: 'visible', timeout: 60000 });
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.moss-demo__pointer[data-button="left"]:not([hidden])');
+      return el && el.querySelector('.moss-demo__pointer-ring').getAnimations().length;
+    }, null, { timeout: 20000 });
+    if (process.env.DOCS_SHOTS) {
+      const engine = page.context().browser().browserType().name();
+      await page.screenshot({ path: process.env.DOCS_SHOTS + '/press-' + engine + '-' + lang + '.png' });
     }
-  } finally {
-    await demo.close();
   }
+  await page.waitForFunction(() => ['ended', 'error', 'stopped'].includes(document.querySelector('figure[data-phase]')?.dataset.phase), null, { timeout: 90000 });
+  const phase = await poster.getAttribute('data-phase');
+  assert.equal(phase, 'ended');
+  assert(await pointer.isHidden());
+  const demo = await poster.locator('iframe').elementHandle().then(el => el.contentFrame());
+  const result = await demo.evaluate(() => {
+    const { editorFrame, previewFrame } = window.__docsWindow;
+    const { builds } = window.__playground;
+    return {
+      pages: builds.at(-1)?.pages, isolated: crossOriginIsolated,
+      source: editorFrame.contentWindow.__editor.text,
+      preview: previewFrame.contentDocument.body.innerText,
+      links: [...previewFrame.contentDocument.links].filter(a => {
+        const rect = a.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= previewFrame.clientHeight;
+      }).map(a => a.innerText),
+    };
+  });
+  assert(result.isolated && result.pages >= 2, 'The sample folder must build both pages');
+  const [intro, note, link] = scene.steps.filter(step => step.write).map(step => step.write.text[lang]);
+  const heading = intro.trim().split('\n')[0].slice(3);
+  const title = link.split('[[')[1];
+  for (const value of [heading, note, title]) assert(result.preview.includes(value), value);
+  assert(result.links.includes(title), 'Expected ' + title + ' on screen, saw ' + result.links.join(', '));
+  const samples = await demo.evaluate(async () => (await fetch('./samples.json')).json());
+  const body = samples[lang].replace(/^---\n[\s\S]*?\n---\n\n/, '');
+  assert.equal(result.source, body + intro + '> [!note] ' + note + link + ']]');
 }
 
 async function check(browser, engine, lang, phone, colorScheme) {
@@ -50,6 +61,9 @@ async function check(browser, engine, lang, phone, colorScheme) {
   const requests = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => {
+    if (msg.type() === 'error') console.error(engine, lang, msg.text().slice(0, 320));
+  });
   page.on('request', request => {
     if (/playground\/|\.wasm|app-window\.html/.test(request.url())) requests.push(request.url());
   });
@@ -60,7 +74,7 @@ async function check(browser, engine, lang, phone, colorScheme) {
     assert.equal(response.status(), 200, label);
     const poster = page.locator('figure:has(img[src*="/write-and-preview."])');
     const caption = poster.locator('figcaption');
-    await caption.waitFor({ timeout: 10000 });
+    await caption.waitFor({ state: 'attached', timeout: 10000 });
     await page.evaluate(() => document.fonts.ready);
     await poster.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
     await poster.locator('img').evaluate(img => img.decode());
@@ -80,29 +94,26 @@ async function check(browser, engine, lang, phone, colorScheme) {
       assert.equal(shared.pathname, '/' + path);
       assert.equal(decodeURIComponent(shared.hash.slice(1)), await poster.evaluate(el => el.previousElementSibling.previousElementSibling.id));
       assert.deepEqual(requests, []);
-    } else if (!await page.evaluate(() => crossOriginIsolated)) {
-      const link = caption.locator('a[target="_blank"]');
-      const url = new URL(await link.evaluate(a => a.href));
-      assert.equal(url.origin, new URL(site.baseURL).origin);
-      assert.equal(url.pathname, '/docs/playground/');
-      assert.equal(url.searchParams.get('lang'), lang);
-      assert.equal(url.searchParams.get('scene'), 'write-and-preview');
-      if (colorScheme === 'light') await followPlay(page, link, lang);
+    } else {
+      assert(await page.locator('p > moss-demo-marker button').isVisible());
+      if (colorScheme === 'light') await followPlay(page, poster, lang);
       assert(Math.abs(await page.evaluate(() => scrollY) - before) < 2, label + ' moved on play');
     }
     if (process.env.DOCS_SHOTS) await poster.screenshot({ path: process.env.DOCS_SHOTS + '/' + label + '.png' });
-    console.log(label, await caption.innerText());
+    console.log(label, await poster.getAttribute('data-phase'));
   } finally {
     await page.close();
   }
 }
 
 try {
-  for (const engine of ['chromium', 'webkit']) {
+  for (const engine of process.env.ENGINE ? [process.env.ENGINE] : ['chromium', 'webkit']) {
     const browser = await engines[engine].launch();
     try {
-      for (const lang of ['en', 'zh-hans', 'zh-hant']) {
-        for (const color of ['light', 'dark']) {
+      const languages = ['en', 'zh-hans', 'zh-hant'];
+      for (let i = 0; i < Number(process.env.RUNS ?? 3); i++) {
+        const lang = languages[i % languages.length];
+        for (const color of i < 3 ? ['light', 'dark'] : ['light']) {
           await Promise.all([true, false].map(phone => check(browser, engine, lang, phone, color)));
         }
       }

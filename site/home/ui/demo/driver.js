@@ -440,6 +440,7 @@ export function createDriver({ frame, frameWrap, pointerEl, findTarget }) {
   }
 
   return {
+    point(name, options) { return pressSequence(name, { ...options, button: 'left' }); },
     // Types into a named target a character at a time, on PACE.typeIntoCharMs's fixed cadence, for
     // the interface's own `<input>` fields (a rename prompt, a properties search box).
     // Commits with a real Enter keydown/keyup, since typing a name and pressing Enter is one

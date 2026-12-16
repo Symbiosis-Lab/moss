@@ -206,11 +206,11 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
     & > figure:has(img[src*="/write-and-preview."]) {
       --moss-escape: 100%;
       position: relative;
-      padding-block-end: 3.5rem;
+      padding-block-end: 0;
       & picture { display: block; position: relative; aspect-ratio: 1100 / 510; overflow: hidden; border-radius: .6rem; }
       & img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: bottom; }
-      & iframe { position: absolute; inset: 0; border: 0; width: 100%; height: calc(100% - 3.5rem); }
-      & figcaption {
+      & iframe { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; border-radius: .6rem; }
+      & figcaption:not([hidden]) {
         position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center;
         gap: .75rem; min-height: 3rem; font: .94rem/1.4 var(--moss-font-body); color: var(--moss-color-muted);
       }
@@ -220,6 +220,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
         color: var(--moss-color-accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none;
       }
       & :is(button, a):hover { background: var(--moss-color-surface); }
+      &[data-narrow] { padding-block-end: 3.5rem; }
       &[data-phone] {
         padding-block-end: 5rem;
         & picture { mask-image: linear-gradient(black 20%, transparent 88%); }
@@ -227,7 +228,7 @@ body[data-path*="/docs/"]:not([data-path$="/docs/"]) {
       }
     }
     @media (min-width: 1100px) and (scripting: enabled) {
-      &:has(moss-demo-marker, a[href^="#scene="]):not(:has([href="#scene=write-and-preview"])) {
+      &:has(moss-demo-marker, a[href^="#scene="]):not(:has([href="#scene=write-and-preview"], moss-demo-marker[name="write-and-preview"])) {
         --docs-measure: calc(50% - 2rem); --docs-side: 0px; --docs-label: auto; --docs-hang: none;
         & > * { clear: none; }
         & > :is(.moss-table-scroll, .moss-field-end, [data-width]) { max-inline-size: var(--docs-measure); }
