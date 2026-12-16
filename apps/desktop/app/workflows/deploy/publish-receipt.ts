@@ -738,7 +738,7 @@ export interface PublishScope {
   /** Those of `copiesDue` whose send opens the network's editor, so the panel opens on the press. */
   readonly editors?: readonly string[];
   /** The channels that are on and wait for the author, signed out or failed, none of them in `platforms`. */
-  readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean }>;
+  readonly asking?: ReadonlyArray<{ channel: string; signedOut: boolean; failed?: string }>;
   /** Some channel is on, even with nothing to send. */
   readonly anyOn?: boolean;
   /** The run goes on after a stop, with only these channels. */

@@ -43,7 +43,7 @@ initTooltips();
 
 const sites = mountSites(document.getElementById('launcher-sites')!, {
   list: async () => rows,
-  open: async () => {},
+  open: async () => { ((window as unknown as { __opened?: number }).__opened = ((window as unknown as { __opened?: number }).__opened ?? 0) + 1); },
   remove: async () => {},
   reveal: async () => {},
   locate: async () => ({ kind: 'Cancelled' }),

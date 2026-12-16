@@ -322,6 +322,13 @@ impl CopyRecord {
         self.discard_attempt();
     }
 
+    /// A copy nothing of which was posted goes again: the next send makes it from the start.
+    pub(super) fn retry(&mut self) {
+        self.state = State::Due;
+        self.reason = None;
+        self.discard_attempt();
+    }
+
     /// Whether the next send posts a second copy, which can still be taken back.
     pub(super) fn second(&self) -> bool {
         self.before.is_some() && self.definite_first()

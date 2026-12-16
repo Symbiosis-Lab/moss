@@ -25,7 +25,7 @@ import { reportPublishProgress, resetPublishProgress } from "../../shared/publis
 import { FirstPublishModal, routeFirstPublishPush } from "./first-publish-modal";
 import { canPublish } from "../../settings/sections/deployment/server-rows";
 import { checkedScope, runPrePublishGates, removalGateDeps, unlinkedGateDeps, runPublishPreflightGate } from "./pre-publish-gates";
-import { lampTooltip } from '../publication/channel-badge';
+import { failedTooltip, lampTooltip } from '../publication/channel-badge';
 import type { Target } from '../publication/channel-mark';
 import { primePublishPreflight, PublishPreflightStore, readResult } from '@symbiosis-lab/moss-ui/ui/shared/preflight-store';
 import { addressToastActions, showPublishedAddresses } from "./deploy-addresses";
@@ -2259,7 +2259,7 @@ export class DeployHandler {
       const signedOut = asking.filter((a) => a.signedOut).map((a) => placeName(a.channel));
       this.button.setAttribute('data-tooltip', [
         ...(signedOut.length ? [t('copies.held.signed_out', { name: andList(signedOut) })] : []),
-        ...asking.filter((a) => !a.signedOut).map((a) => lampTooltip(placeName(a.channel), 'attention')),
+        ...asking.filter((a) => !a.signedOut).map((a) => a.failed ? failedTooltip(placeName(a.channel), a.failed) : lampTooltip(placeName(a.channel), 'attention')),
       ].join(' · '));
     } else if (this.changeSet) {
       // `cachedHasDeployment` is the only signal that separates "never

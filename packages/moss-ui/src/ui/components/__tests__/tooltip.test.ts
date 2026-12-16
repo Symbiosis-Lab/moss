@@ -19,6 +19,13 @@ describe("Tooltip", () => {
     destroyTooltips();
   });
 
+  describe("Clicks", () => {
+    it("never takes a click, with or without the stylesheet", () => {
+      initTooltips();
+      expect(document.getElementById("moss-tooltip-singleton")?.style.pointerEvents).toBe("none");
+    });
+  });
+
   describe("Lifecycle", () => {
     test("initTooltips creates .moss-tooltip element in document.body", () => {
       initTooltips();

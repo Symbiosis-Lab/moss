@@ -672,6 +672,14 @@ describe("DeployHandler", () => {
       expect(mockButton.classList.contains("loading")).toBe(false);
     });
 
+    test("a channel whose copy failed says why on the button, not that it needs attention", async () => {
+      deployed();
+      deployHandler = new DeployHandler(".moss-deploy-button", "/test/folder");
+      await enableDeployButton({ ...withCopy, enabledPlatforms: [], copiesDue: [], asking: [{ channel: "substack", signedOut: false, failed: "Substack refused the text" }] });
+      const said = mockButton.getAttribute("data-tooltip") ?? "";
+      expect(said).toContain("Substack refused the text");
+    });
+
     test("an added channel cannot widen a publish that already had one copy", async () => {
       deployed();
       rail(async () => {

@@ -427,6 +427,28 @@ fn post_again_makes_a_copy_go_and_can_be_taken_back() {
     assert_eq!(copies(&dir).get(UID, "bluesky").unwrap(), first);
 }
 
+#[test]
+fn post_again_on_a_refused_copy_makes_it_due_once_and_leaves_nothing_to_take_back() {
+    let dir = adoption_site();
+    let mut refused = CopyRecord::due(UID, "bluesky", SOURCE, URL);
+    (refused.state, refused.reason) = (State::Refused, Some("nope".into()));
+    copies(&dir).save(&refused).unwrap();
+    let rest = |chips: Vec<ChannelChoice>| chips.into_iter().find(|c| c.channel == "bluesky").unwrap().rest;
+    for _ in 0..2 {
+        assert_eq!(rest(post_again(dir.path(), SOURCE, "bluesky", true).unwrap()), Rest::Goes { second: false });
+        let record = copies(&dir).get(UID, "bluesky").unwrap();
+        assert_eq!((record.state, record.again), (State::Due, 0), "a second press asks for nothing more");
+    }
+}
+
+#[test]
+fn post_again_leaves_a_copy_that_may_be_out_or_is_being_sent_to_its_own_rule() {
+    let dir = adoption_site();
+    seed_copy(&dir, State::Sending);
+    post_again(dir.path(), SOURCE, "bluesky", true).unwrap();
+    assert_eq!(copies(&dir).get(UID, "bluesky").unwrap().state, State::Sending);
+}
+
 /// An unread outcome is not asked about: turning the channel back on publishes
 /// again from the one record the post has there, which the plugin's draft follows.
 #[test]

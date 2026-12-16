@@ -630,6 +630,18 @@ test.describe('launcher home', () => {
     });
   }
 
+  for (const [what, path] of [['short', 'Documents/Vault'], ['long', LONG]]) {
+    test(`a real click on the middle of a site row opens it while its ${what} tooltip shows`, async ({ page }) => {
+      await mountHome(page, [site('garden-records', path)], 'en');
+      const row = page.locator('.launcher__site-open').first();
+      await row.hover();
+      await expect(page.locator('#moss-tooltip-singleton.visible')).toBeVisible();
+      const box = (await page.locator('.launcher__site').first().boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      expect(await page.evaluate(() => (window as unknown as { __opened?: number }).__opened)).toBe(1);
+    });
+  }
+
   test('the label after copying from a toast is a small filled label inside the window', async ({ page }) => {
     await mountHome(page, [], 'en');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true }));

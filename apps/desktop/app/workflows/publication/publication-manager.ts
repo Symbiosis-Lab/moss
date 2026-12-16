@@ -22,7 +22,7 @@ import {
   type EmailSendResultEvent,
 } from "@symbiosis-lab/moss-ui/ui/context/event-bus";
 import { createChannelIcon, updateChannelIconBadge } from '@symbiosis-lab/moss-ui/ui/components/channel-icon';
-import { channelBadge, lampTooltip, type ChannelLampState } from './channel-badge';
+import { channelBadge, failedTooltip, lampTooltip, type ChannelLampState } from './channel-badge';
 import { refusalWords } from '../deploy/receipt-copies';
 import { channelDecision, channelQuestion, copyOf, type ChannelAsk, type ChannelMark, type Decision, type Target, type Token } from './channel-mark';
 import { mossChoose } from '@symbiosis-lab/moss-ui/ui/shared/ui/moss-alert';
@@ -604,6 +604,7 @@ export class PublicationManager {
   togglePlatform(platform: string): void {
     if (!this.isCopyChannel(platform)) {
       const { ask, second } = this.markOf(platform);
+      if (ask?.about === 'site-failed' || ask?.about === 'mail-failed') return void this.tryLater(platform);
       if (ask) return void this.ask(platform, ask, null);
       if (second) {
         this.siteAgain = false;
@@ -636,9 +637,37 @@ export class PublicationManager {
       void this.choices.toggle(platform, true).then((result) => {
         if (result.kind === 'committed') void this.askToSignIn(press);
       });
+    } else if (click.ask.about === 'failed' && this.rows.get(platform)?.login_capable && this.choices.accountOf(platform) === undefined) {
+      void this.askAfterRead(press, click.ask);
+    } else if (click.ask.about === 'failed') {
+      void this.tryLater(platform).then(() => this.drop(press));
     } else {
       void this.ask(platform, click.ask, press);
     }
+  }
+
+  /** A failed copy waits for the account: signed out, the sign-in is what to ask for; else it is made ready again. */
+  private async askAfterRead(press: Token, failed: ChannelAsk): Promise<void> {
+    this.choices.hold(press, { kind: 'checking', t: press });
+    this.applyStates();
+    const out = await this.accountOut(press.channel);
+    if (!this.choices.owns(press)) return;
+    if (out !== null) this.choices.setAccount(press.channel, out);
+    this.drop(press);
+    const ask = this.markOf(press.channel).ask ?? failed;
+    if (ask.about === 'failed') await this.tryLater(press.channel);
+    else await this.ask(press.channel, ask, press);
+  }
+
+  /** A click on a failed channel asks nothing: it is ready again and goes with the next Publish, sending nothing. */
+  private async tryLater(platform: string): Promise<void> {
+    if (this.isCopyChannel(platform)) return this.choices.again(platform, true).then(() => undefined);
+    if (platform === 'website') {
+      this.state.website = true;
+      this.siteAgain = this.site.current;
+    }
+    this.channelErrors.delete(platform);
+    this.applyStates();
   }
 
   /** Turning a channel on while nobody is signed in to it asks to sign in, the one moment the sign-in matters. */
@@ -772,7 +801,7 @@ export class PublicationManager {
     return ask;
   }
 
-  /** A copy that failed for want of the sign-in goes out after it; one that only waited turns green. */
+  /** After a sign-in a failed copy goes with the next publish and one that only waited turns green; nothing is sent from here. */
   private async signIn(press: Token, failed: boolean): Promise<void> {
     const platform = press.channel;
     const res = await commands.connectAccount(platform, {}).catch(() => null);
@@ -784,14 +813,16 @@ export class PublicationManager {
     if (!this.choices.owns(press)) return;
     this.choices.setAccount(platform, out);
     this.applyStates();
-    if (!out && failed && this.markOf(platform).ask?.about === 'failed') this.now?.sendOnly(retry(platform));
+    // Signed in, a failed copy goes with the next publish; nothing is sent from the icon.
+    if (!out && failed) await this.choices.again(platform, true);
   }
 
   /** Ask a network's account once, where a sign-in is all that stands between its copy and the next publish. */
   private async readAccount(platform: string): Promise<void> {
     if (!this.rows.get(platform)?.login_capable) return;
     const { lamp, ask } = this.markOf(platform);
-    if (lamp !== 'pending' && ask?.about !== 'signed-out') return;
+    // A failed copy is asked too: signed out, its question is the sign-in, not the failure.
+    if (lamp !== 'pending' && ask?.about !== 'signed-out' && ask?.about !== 'failed') return;
     if (await this.choices.readAccount(platform, () => this.accountOut(platform))) this.applyStates();
   }
 
@@ -884,8 +915,7 @@ export class PublicationManager {
       const name = platform === 'website' ? t('pubmgr.website.label') : this.getPluginDisplayName(platform);
       const rest = choice?.rest;
       const refused = rest?.at === 'needs' && rest.failed ? refusalWords(rest.cause ?? 'unknown', rest.reason ?? '', name) : '';
-      const lampWords = lampTooltip(name, lamp, this.choices.originOf(platform));
-      setLampTooltip(button, refused ? `${lampWords} · ${refused}` : lampWords);
+      setLampTooltip(button, refused ? failedTooltip(name, refused) : lampTooltip(name, lamp, this.choices.originOf(platform)));
     }
   }
 
@@ -985,7 +1015,11 @@ export class PublicationManager {
     const copies = this.isOnArticle ? Object.keys(this.state).filter((p) => this.isCopyChannel(p)).map((p) => [p, this.decisionOf(p)] as const) : [];
     const due = this.isOnArticle ? going.filter((p) => p !== 'website') : [];
     const asking = Object.keys(this.state).map((p) => ({ channel: p, mark: this.markOf(p) })).filter(({ mark }) => mark.lamp === 'attention')
-      .map(({ channel, mark }) => ({ channel, signedOut: mark.ask?.about === 'signed-out' }));
+      .map(({ channel, mark }) => ({
+        channel, signedOut: mark.ask?.about === 'signed-out',
+        // A copy that failed says why, as its own icon does.
+        ...(mark.ask?.about === 'failed' ? { failed: refusalWords(mark.ask.cause ?? 'unknown', mark.ask.reason ?? '', this.getPluginDisplayName(channel)) } : {}),
+      }));
     eventBus.emit<SyndicationStateChangedEvent>(Events.SYNDICATION_STATE_CHANGED, {
       enabledPlatforms: going,
       isOnArticle: this.isOnArticle,
@@ -1205,9 +1239,7 @@ export class PublicationManager {
     return Object.fromEntries(Object.keys(this.state).map((p) => [p, this.isEnabled(p)])) as PublicationState;
   }
 
-  /**
-   * Get list of enabled platforms
-   */
+  /** The channels that are on. */
   getEnabledPlatforms(): string[] {
     return Object.keys(this.state).filter((platform) => this.isEnabled(platform));
   }

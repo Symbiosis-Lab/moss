@@ -361,7 +361,7 @@ fn write_post(folder: &Path, source: &str, channel: &str, on: bool) -> Result<()
     record_choice(&mp, uid, channel, (!has_line && !left_to_folders(follows, on, live)).then_some(on))
 }
 
-/// Make a post's copy due a second time and turn its channel on, for the next
+/// Make a post's copy due a second time (a refused one, a first time again) and turn its channel on, for the next
 /// publish to send, or take that back while nothing has been sent. The page is
 /// written first: if preparing then fails, the copy stays uncertain and nothing
 /// sends without a fresh ask. Returns what the chips show after.
@@ -379,8 +379,14 @@ pub fn post_again(folder: &Path, source: &str, channel: &str, again: bool) -> Re
         record.start_over();
         record.touch();
         records.save(&record)?;
+    } else if matches!(record.state, State::Refused | State::Unavailable) && record.remote.is_none() && record.handoff.is_none() {
+        // Nothing was posted, so going again cannot post twice, and there is no second copy to take back.
+        write_post(folder, source, channel, true)?;
+        record.retry();
+        record.touch();
+        records.save(&record)?;
     }
-    // Any other copy is already going, refused or being deleted: neither file is written.
+    // Any other copy is already going or being deleted: neither file is written.
     drop(turn);
     read_post(folder, source).ok_or_else(|| "the post could not be read back".to_string())
 }

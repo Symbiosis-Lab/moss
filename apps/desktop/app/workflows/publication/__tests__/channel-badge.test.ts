@@ -13,7 +13,7 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { channelBadge, lampTooltip } from "../channel-badge";
+import { channelBadge, failedTooltip, lampTooltip } from "../channel-badge";
 import { setLocale } from "@symbiosis-lab/moss-ui/ui/i18n/index";
 
 describe("channelBadge", () => {
@@ -40,5 +40,13 @@ describe("lampTooltip", () => {
       "Website · needs your answer",
     );
     expect(lampTooltip("Bluesky", "waiting")).toBe("Bluesky · waiting");
+  });
+});
+
+describe("failedTooltip", () => {
+  it("says the reason and never that an answer is needed", () => {
+    expect(failedTooltip("Bluesky", "Bluesky didn’t take this post · try again, or skip it")).toBe("Bluesky didn’t take this post · try again, or skip it");
+    expect(failedTooltip("Bluesky", "The post is too long")).toBe("Bluesky · The post is too long");
+    expect(failedTooltip("Bluesky", "The post is too long")).not.toMatch(/answer/i);
   });
 });
