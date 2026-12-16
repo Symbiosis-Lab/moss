@@ -72,11 +72,7 @@ pub fn extract_main_content(html: &str, page: &Url) -> String {
         return doc.html();
     };
     // One part of a page of post cards is not the page: the element around the parts is.
-    let best = if is_part_of_card_page(best) {
-        best_candidate(&doc, |el| best.ancestors().any(|around| around.id() == el.id())).unwrap_or(best)
-    } else {
-        best
-    };
+    let best = card_page_around(&doc, best, card_around(best), &elsewhere).unwrap_or(best);
     let card = card_around(best);
     let cards = sibling_cards(&doc, card.unwrap_or(best.id()));
     // One card that leads to another page is never this page's content.
@@ -158,10 +154,23 @@ fn sibling_cards(doc: &Html, candidate_id: NodeId) -> Vec<NodeId> {
     if wrapped.len() > 1 { wrapped } else { Vec::new() }
 }
 
-/// Whether `el` is a `<section>` beside others alike, with post cards in any of them.
-fn is_part_of_card_page(el: ElementRef<'_>) -> bool {
-    el.value().name() == "section" && alike_beside(el).count() > 1
-        && alike_beside(el).any(|part| part.select(&post_groups::POST_CARD).next().is_some())
+/// The element that holds every card of a page of post cards, when `best` is one
+/// part of that page: a card with others outside its row in the same `<main>`, or
+/// a `<section>` beside others alike with post cards in any of them.
+fn card_page_around<'a>(doc: &'a Html, best: ElementRef<'a>, card: Option<NodeId>, elsewhere: &HashSet<NodeId>) -> Option<ElementRef<'a>> {
+    let holds = |el: NodeId, id: NodeId| doc.tree.get(id).is_some_and(|node| node.ancestors().any(|around| around.id() == el));
+    let main = best.ancestors().filter_map(ElementRef::wrap).find(|el| el.value().name() == "main" || el.value().attr("role") == Some("main"));
+    let cards: Vec<NodeId> = elsewhere.iter().copied().filter(|id| main.is_none_or(|main| holds(main.id(), *id))).collect();
+    let is_part = match card {
+        Some(card) => {
+            let row = sibling_cards(doc, card);
+            main.is_some() && cards.iter().any(|&id| id != card && !row.contains(&id) && !holds(id, card) && !holds(card, id))
+        }
+        None => best.value().name() == "section" && alike_beside(best).count() > 1
+            && alike_beside(best).any(|part| part.select(&post_groups::POST_CARD).next().is_some()),
+    };
+    if !is_part { return None; }
+    best_candidate(doc, |el| holds(el.id(), best.id()) && cards.iter().all(|id| holds(el.id(), *id)))
 }
 
 /// `el` and its siblings of the same kind, in order.
@@ -453,13 +462,28 @@ pub(crate) mod email_protection {
     }
 }
 
-/// Drop every `<header>`, but for the headings of one that titles a section or a card.
-/// The links beside those headings ("View all") go after the post cards they stood over.
+/// A footer that may close one part of a page rather than the site. [`strip_clutter`]
+/// marks it and leaves it for [`unwrap_headers`], which sees what stands before it.
+const PART_FOOTER: &str = "main section > footer, main div > footer";
+const KEPT_FOOTER: &str = "data-part-footer";
+
+/// Drop every `<header>` and `<footer>`, but for the headings of a header that titles
+/// a section or a card. The links beside those headings, or in the footer under a row
+/// of post cards ("View all"), go after the cards.
 fn unwrap_headers(doc: &mut Html, page: &Url) {
-    let header = Selector::parse("header").expect("static selector");
+    let header = Selector::parse("header, footer").expect("static selector");
     let headers: Vec<_> = doc.select(&header).map(|el| {
-        let headings = section_headings(el, page);
-        let links = if headings.is_empty() { None } else { links_over_cards(el, page) };
+        let is_footer = el.value().name() == "footer";
+        let headings = if is_footer { Vec::new() } else { section_headings(el, page) };
+        let holds_card = |el: &ElementRef| post_groups::POST_CARD.matches(el) || el.select(&post_groups::POST_CARD).next().is_some();
+        let cards = if is_footer {
+            el.prev_siblings().filter_map(ElementRef::wrap).next().filter(holds_card)
+        } else if headings.is_empty() {
+            None
+        } else {
+            el.next_siblings().filter_map(ElementRef::wrap).filter(holds_card).last()
+        };
+        let links = cards.map(|cards| (cards.id(), links_to_other_pages(el, page)));
         (el.id(), headings, links)
     }).collect();
     for (header, headings, links) in headers {
@@ -476,15 +500,12 @@ fn unwrap_headers(doc: &mut Html, page: &Url) {
     }
 }
 
-/// The links of `header` to the site's other pages, its headings' own left
-/// out, and the last element after it that holds post cards.
-fn links_over_cards(header: ElementRef, page: &Url) -> Option<(NodeId, Vec<NodeId>)> {
-    let holds_card = |el: &ElementRef| post_groups::POST_CARD.matches(el) || el.select(&post_groups::POST_CARD).next().is_some();
-    let cards = header.next_siblings().filter_map(ElementRef::wrap).filter(holds_card).last()?;
+/// The links of `part` to the site's other pages, its headings' own left out.
+fn links_to_other_pages(part: ElementRef, page: &Url) -> Vec<NodeId> {
     let in_heading = |a: &ElementRef| a.ancestors().filter_map(ElementRef::wrap).any(|el| HEADING.matches(&el)) || a.select(&HEADING).next().is_some();
-    let links = header.select(&LINK).filter(|a| !in_heading(a))
-        .filter(|a| page_on_site(*a, page).is_some_and(|url| !is_root(&url) && path_key(&url) != path_key(page)));
-    Some((cards.id(), links.map(|a| a.id()).collect()))
+    part.select(&LINK).filter(|a| !in_heading(a))
+        .filter(|a| page_on_site(*a, page).is_some_and(|url| !is_root(&url) && path_key(&url) != path_key(page)))
+        .map(|a| a.id()).collect()
 }
 
 /// The headings of a `<header>` inside the page's content. None when it holds
@@ -537,7 +558,9 @@ fn strip_clutter(html: &str) -> String {
                 // article are exempt — site-wide state classes ("logged-in",
                 // "cookies-not-set") on `<body>` would otherwise nuke the
                 // entire page.
+                element!(PART_FOOTER, |el| Ok(el.set_attribute(KEPT_FOOTER, "")?)),
                 element!("*", |el| {
+                    if el.has_attribute(KEPT_FOOTER) { return Ok(()); }
                     let tag = el.tag_name();
                     let class = el.get_attribute("class").unwrap_or_default();
                     let id = el.get_attribute("id").unwrap_or_default();
@@ -1180,6 +1203,34 @@ mod tests {
             </main></body></html>"#;
         let inner = extract_main_content(html);
         assert!(inner.contains("The slow accumulation") && inner.contains("Market days"), "got: {inner}");
+    }
+
+    const RELATED: &str = r#"<article class="post"><h3><a href="/market/">Market days</a></h3></article><article class="post"><h3><a href="/ferry/">The last ferry</a></h3></article>"#;
+
+    #[test]
+    fn a_footer_under_a_row_of_cards_leaves_only_its_links() {
+        let html = format!(r#"<html><body><main><section><h2>Notes</h2><div>{RELATED}</div><footer class="row-footer">Nine in all <a href="/tag/notes/">Show more</a></footer></section>
+            <section><h2>Essays</h2><div>{RELATED}</div></section>
+            <section><p>About the harbour.</p><footer><a href="/terms/">Terms</a></footer></section></main></body></html>"#);
+        let inner = extract_main_content(&html);
+        assert!(inner.contains("Show more") && inner.contains("About the harbour"), "got: {inner}");
+        assert!(!inner.contains("Nine in all") && !inner.contains("Terms"), "got: {inner}");
+    }
+
+    #[test]
+    fn rows_of_related_posts_leave_a_post_alone() {
+        let html = format!(r#"<html><body><main>
+            <article class="post"><h1>This post</h1><p>The prose of this post, which is the page.</p></article>
+            <section><h2>More</h2>{RELATED}</section><aside><h2>Popular</h2>{RELATED}</aside></main></body></html>"#);
+        let inner = extract_main_content(&html);
+        assert!(inner.contains("The prose of this post") && !inner.contains("Market days"), "got: {inner}");
+    }
+
+    #[test]
+    fn text_beside_one_row_of_cards_stays_the_page() {
+        let prose = "A page about the harbour and the people who keep it, long enough to be read as the page. ".repeat(12);
+        let html = format!(r#"<html><body><main><div><h1>About</h1><p>{prose}</p></div><section>{RELATED}</section></main></body></html>"#);
+        assert!(extract_main_content(&html).contains("people who keep it"));
     }
 
     #[test]

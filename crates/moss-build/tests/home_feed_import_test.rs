@@ -242,6 +242,11 @@ const SECTIONED: [(&str, &str, &str, &str); 6] = [
 fn sectioned(main: &str) -> Site { sectioned_under("", main) }
 
 fn sectioned_under(top: &str, main: &str) -> Site {
+    sectioned_as(top, "<h1>Letters about harbours</h1><p>One letter every week, about boats and the people who keep them afloat.</p>", main)
+}
+
+/// `intro` is what the home page says before its groups.
+fn sectioned_as(top: &str, intro: &str, main: &str) -> Site {
     moss_build::vault::import::scrape::fetch::allow_loopback();
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let mut server = rt.block_on(mockito::Server::new_async());
@@ -250,7 +255,7 @@ fn sectioned_under(top: &str, main: &str) -> Site {
         mocks.push(rt.block_on(server.mock("GET", path).with_header("content-type", "text/html").with_body(html).create_async()));
     };
     let links: String = SECTIONED.iter().map(|p| format!("<a href=\"/{}/\">{}</a> ", p.0, p.1)).collect();
-    serve("/", format!("<html><head><title>Tin Letters</title></head><body class=\"home-template\">{top}<main><h1>Letters about harbours</h1><p>One letter every week, about boats and the people who keep them afloat.</p>{main}</main><footer>{links}</footer></body></html>"));
+    serve("/", format!("<html><head><title>Tin Letters</title></head><body class=\"home-template\">{top}<main>{intro}{main}</main><footer>{links}</footer></body></html>"));
     for (slug, title, date, class) in SECTIONED {
         serve(&format!("/{slug}/"), format!("<html><head><title>{title}</title><meta property=\"article:published_time\" content=\"{date}T08:00:00Z\"></head><body class=\"{class}\"><article class=\"post\"><h1>{title}</h1><p>The body of {slug}, with enough words for the importer to keep it as the page.</p><p><a href=\"/tag/tin/\">Tin</a></p></article></body></html>"));
     }
@@ -305,10 +310,35 @@ fn a_feed_a_newer_page_in_the_menu_would_stand_in_keeps_its_posts() {
 }
 
 #[test]
-fn a_menu_of_one_page_is_no_nav_bar_and_leaves_the_feed_a_list() {
-    let site = sectioned_under("<header><nav><a href=\"/farewell/\">Goodbye</a></nav></header>", &[section("Latest", "", &["kites", "lamps"]), BANNER.into()].concat());
+fn a_menu_with_one_imported_page_is_no_nav_bar_and_leaves_the_feed_a_list() {
+    let site = sectioned_under("<header><nav><a href=\"/farewell/\">Goodbye</a><a href=\"/gone/\">Gone</a></nav></header>", &[section("Latest", "", &["kites", "lamps"]), BANNER.into()].concat());
     site.import();
     assert!(read(&site.folder(), "index.md").contains("![[/|depth:all,limit:2,"));
+}
+
+/// A titled row of cards as a magazine front page prints one: the whole card is
+/// a link, its title and text inside.
+fn topic_row(title: &str, all: &str, slugs: &[&str]) -> String {
+    let cards: String = slugs.iter().map(|slug| {
+        let title = SECTIONED.iter().find(|p| p.0 == *slug).unwrap().1;
+        format!("<article class=\"card post\"><a class=\"card-link\" href=\"/{slug}/\"><div><header><h3>{title}</h3></header><div>A short opening of {slug}, as the card prints it.</div><footer><span>Ada Finch</span> <time datetime=\"2024-01-01\">01 Jan 2024</time></footer></div></a></article>")
+    }).collect();
+    format!("<section class=\"topic\"><h2><a href=\"{all}\">{title}</a></h2><div class=\"topic-content\">{cards}</div><footer><a href=\"{all}\">Show more</a></footer></section>")
+}
+
+#[test]
+fn a_front_page_of_titled_rows_keeps_every_row() {
+    let main = [topic_row("Latest", "/farewell/", &["kites", "lamps", "boats"]), topic_row("Essays", "/tag/tin/", &["ropes", "kites", "tides"]),
+        topic_row("Field Guide", "/tag/tin/", &["tides", "boats"])].concat();
+    let site = sectioned_as("", "", &format!("<div>{main}</div>"));
+    site.import();
+    let home = read(&site.folder(), "index.md");
+    in_order(&home, &["Latest", "Show more", "Essays", "[Ropes and knots](", "[Kites over the harbour](", "[Tides by heart](", "Show more",
+        "Field Guide", "[Tides by heart](", "[Boats at low water](", "Show more"]);
+    site::build_sync(site.folder().to_str().unwrap(), moss_build::build::BuildTrigger::Full).unwrap();
+    let page = fs::read_to_string(MossPaths::new(&site.folder()).staging_dir().join("index.html")).unwrap();
+    in_order(&page[page.find("<main").unwrap()..], &["Latest", "Kites over the harbour", "Lamps in the window", "Boats at low water",
+        "Essays", "Ropes and knots", "Kites over the harbour", "Tides by heart", "Field Guide", "Tides by heart", "Boats at low water"]);
 }
 
 #[test]
