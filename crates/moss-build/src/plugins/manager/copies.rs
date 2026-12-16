@@ -222,7 +222,7 @@ impl PluginManager {
     /// Answers `channel`'s page got after it was filled. True when one is the network's own
     /// reply to a press, naming the draft this send filled, and says it is published or
     /// scheduled: the copy is settled by it, with the address the reply gives, with no ask
-    /// of the network, and its hook ends.
+    /// of the network, and its send goes on.
     ///
     /// The page can fake an answer, and a faked "published" records a copy that never went
     /// out, so its author is not offered Send again. What bounds that is the source: only the
@@ -231,11 +231,7 @@ impl PluginManager {
     /// recordings prove), counts. A bare request, which says only that a press was sent,
     /// never does: it only hints.
     pub fn pressed(&self, channel: &str, seen: &[Seen]) -> bool {
-        let settled = self.host.state.hooks.copies.pressed(&self.holder(channel), seen);
-        if settled {
-            self.end_hook(channel, true);
-        }
-        settled
+        self.host.state.hooks.copies.pressed(&self.holder(channel), seen)
     }
 
     /// `channel`'s page hints that the draft it was filled on may be out.
