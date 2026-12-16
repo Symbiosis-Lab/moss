@@ -165,3 +165,5 @@ frame-area
 header-hit-areas:multilingual
 nav-split-pack:words
 nav-split-pack:words-themed
+preview-morph:ui
+preview-morph:preview

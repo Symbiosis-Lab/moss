@@ -15,6 +15,7 @@ import {
   NavigationHistory,
 } from "./navigation-history";
 import { IframeRPC } from "./iframe-rpc";
+import { RELOAD_REASONS, swapKindOf, type ReloadWhy } from "./preview-refresh-decision";
 import { pageSource } from "./page-source";
 import type { PageInfo } from "@symbiosis-lab/moss-ui";
 import { UrlAutocomplete } from "./url-autocomplete";
@@ -944,13 +945,14 @@ export class NavigationManager {
       // without pushing history). Whatever it was, the pending traversal is
       // over — a stale marker here would misclassify the next echo.
       this.pendingNavType = null;
-      // Restore scroll
-      // to the editor's last known position so the preview stays in sync —
-      // but only when the editor owns the scroll. If the user clicked a
-      // hash link (scrollIntent === 'user'), preserve that position.
+      // Restore scroll to the editor's last known position so the preview
+      // stays in sync — but only when the editor owns the scroll (a hash link
+      // sets 'user': preserve that position), and only when that line is off
+      // screen: a line still in view stays where the reader, or the browser's
+      // own restore, has put it.
       if (this.scrollIntent === 'editor' && this.lastEditorPosition) {
         debug(`[NavigationManager] Same-URL reload — restoring scroll to line ${this.lastEditorPosition.line} (atTop=${this.lastEditorPosition.atTop})`);
-        this.scrollToSourceLine(this.lastEditorPosition.line, this.lastEditorPosition.anchorId, this.lastEditorPosition.atTop, this.lastEditorPosition.atBottom);
+        void this.scrollToSourceLine(this.lastEditorPosition.line, this.lastEditorPosition.anchorId, this.lastEditorPosition.atTop, this.lastEditorPosition.atBottom, true, true);
       } else {
         debug(`[NavigationManager] Same-URL reload, scroll preserved (intent=${this.scrollIntent})`);
       }
@@ -1346,23 +1348,27 @@ export class NavigationManager {
 
   /**
    * Morph the current document in place, preserving scroll, focus and undo.
-   * Anything but `applied` lets the current request fall back to reload.
+   * Anything but `applied` names why the request must fall back to a reload.
    */
-  async morph(): Promise<"applied" | "declined" | "failed"> {
-    if (!this.rpc || this.requestedUrl) return "failed";
+  async morph(): Promise<{ applied: true } | ({ applied: false } & ReloadWhy)> {
+    if (!this.rpc || this.requestedUrl) return { applied: false, reason: "no-bridge" };
     const request = this.pageRequest.current();
     const result = await this.rpc.morph();
-    if (this.pageRequest.isStale(request)) return "failed";
+    if (this.pageRequest.isStale(request)) return { applied: false, reason: "morph-error", detail: "a newer request began" };
     if (result.applied) {
       this.applyMorphedTitle(result.title);
-      return "applied";
+      return { applied: true };
     }
-    if ("declined" in result) {
-      debug(`[NavigationManager] morph declined, author scripts [${result.declined.join(", ")}] → reload`);
-      return "declined";
+    if (RELOAD_REASONS[result.reason].fault) warn(`[NavigationManager] morph failed: ${result.reason} ${result.detail ?? ""} → reload fallback`);
+    return result;
+  }
+
+  /** Have the page fetch these files again where it uses them, and no other. */
+  swapAssets(paths: string[]): void {
+    for (const path of paths) {
+      const assetType = swapKindOf(path);
+      if (assetType) this.iframe?.contentWindow?.postMessage({ type: "moss-asset-ready", assetType, path }, "*");
     }
-    warn(`[NavigationManager] morph failed: ${result.error} → reload fallback`);
-    return "failed";
   }
 
   /** One call into the previewed page; rejects when it has no bridge. */
@@ -1390,7 +1396,7 @@ export class NavigationManager {
     }
   }
 
-  async scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false): Promise<void> {
+  async scrollToSourceLine(line: number, fallbackAnchorId: string | null, atTop = false, atBottom = false, onlyIfOffscreen = false, afterLoad = false): Promise<void> {
     if (!this.rpc) return;
     try {
       // atTop / atBottom flow to the bridge as args[1] / args[2]. When atTop is
@@ -1401,8 +1407,9 @@ export class NavigationManager {
       // rather than the editor being scrolled). The bridge drops it when the
       // target is already comfortably in view — it is the only party that knows
       // that. Without it, following the caret would twitch the preview on every
-      // keystroke.
-      const matched = await this.rpc.call<number>('scrollToSourceLine', line, atTop, atBottom, onlyIfOffscreen);
+      // keystroke. args[4] afterLoad marks the restore after a reload: the
+      // bridge judges it once the page has loaded and been put back.
+      const matched = await this.rpc.call<number>('scrollToSourceLine', line, atTop, atBottom, onlyIfOffscreen, ...(afterLoad ? [true] : []));
       // Anchor fallback only when (a) the bridge truly found no element AND
       // (b) we are not at an edge (an edge short-circuit returns without a
       // line match but is authoritative — don't override it with the anchor).

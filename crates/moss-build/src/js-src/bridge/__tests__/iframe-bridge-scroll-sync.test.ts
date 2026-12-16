@@ -12,7 +12,7 @@
  * here directly; what only the bridge does (the message literal, the RPC case)
  * is asserted against the shipped bundle.
  */
-import { describe, it, test, expect, beforeEach, vi } from "vitest";
+import { describe, it, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { anchorsAround, FOCUS_FRACTION, interpolatedScrollTop, isAlreadyShowing, readScrollPosition, scrollToSourceLine, type ScrollRequest } from "../scroll-interpolate";
@@ -153,6 +153,46 @@ describe("scrollToSourceLine (what the editor asks the preview to do)", () => {
   });
 });
 
+describe("scrollToSourceLine for a restore after a reload (onlyIfOffscreen with an edge)", () => {
+  let scrolls: number;
+  beforeEach(() => {
+    scrolls = 0;
+    document.body.innerHTML = '<p data-source-line="3" id="a">a</p>';
+    window.scrollTo = vi.fn(() => { scrolls++; }) as unknown as typeof window.scrollTo;
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, value: 3000 });
+  });
+  const at = (scrollY: number, lineTop: number) => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: scrollY });
+    vi.spyOn(document.getElementById("a")!, "getBoundingClientRect").mockReturnValue({ top: lineTop } as DOMRect);
+  };
+  const restore = (over: Partial<ScrollRequest>) => scrollToSourceLine(window, 3, { atTop: false, atBottom: false, onlyIfOffscreen: true, ...over });
+
+  it("stays when the page already rests at the end it was asked for, though the line is off screen", () => {
+    at(2200, -900);
+    expect(restore({ atBottom: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("stays at the top the same way", () => {
+    at(0, 1500);
+    expect(restore({ atTop: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("stays when the line is showing, though the edge is far", () => {
+    at(1000, 400);
+    expect(restore({ atBottom: true }).scrolled).toBe(false);
+    expect(scrolls).toBe(0);
+  });
+
+  it("follows, edge included, when neither holds", () => {
+    at(1000, -500);
+    expect(restore({ atBottom: true }).scrolled).toBe(true);
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 2200, behavior: "smooth" });
+  });
+});
+
 describe("iframe-bridge atTop bundle regression", () => {
   test.skipIf(!bundleExists)(
     "bundle emits atTop in moss-scroll-position payload",
@@ -169,10 +209,19 @@ describe("iframe-bridge atTop bundle regression", () => {
     "bundle scrollToSourceLine handler reads args[1] for atTop",
     () => {
       const bundle = readFileSync(BUNDLE_PATH, "utf8");
-      const region = bundle.match(/"scrollToSourceLine"[\s\S]{0,400}/);
+      const region = bundle.match(/case\s*"scrollToSourceLine"[\s\S]{0,400}/);
       expect(region).not.toBeNull();
       // Minifier may inline `=== true` as `===!0`; cover both.
       expect(region![0]).toMatch(/\[1\]\s*===?\s*(?:!0|true)/);
+    }
+  );
+
+  test.skipIf(!bundleExists)(
+    "bundle holds a line-only-if-off-screen request until the page has loaded",
+    () => {
+      const bundle = readFileSync(BUNDLE_PATH, "utf8");
+      // The request waits for the load event, where the browser puts a reloaded page back.
+      expect(bundle).toMatch(/readyState!?==?=?"complete"[\s\S]{0,60}addEventListener\("load"/);
     }
   );
 });
@@ -255,5 +304,70 @@ describe('isAlreadyShowing (the caret sync\'s quiet band)', () => {
     // leave a tall pane twitchy and a short one permanently quiet.
     expect(isAlreadyShowing(40, 200)).toBe(true);
     expect(isAlreadyShowing(40, 1000)).toBe(false);
+  });
+});
+
+describe.skipIf(!bundleExists)("the shipped bridge holds the restore after a reload until the page has loaded", () => {
+  let state: string;
+  const call = (args: unknown[]) => window.dispatchEvent(new MessageEvent("message", { data: { type: "moss-rpc-call", id: Math.random(), method: "scrollToSourceLine", args } }));
+  const frames = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+
+  beforeEach(async () => {
+    vi.resetModules();
+    state = "loading";
+    Object.defineProperty(document, "readyState", { configurable: true, get: () => state });
+    document.body.innerHTML = '<p data-source-line="1">a</p><p data-source-line="50">b</p>';
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
+    const inert = class { observe() {} unobserve() {} disconnect() {} };
+    for (const name of ["ResizeObserver", "MutationObserver", "IntersectionObserver"]) if (!(name in window)) (window as unknown as Record<string, unknown>)[name] = inert;
+    Object.defineProperty(window, "top", { configurable: true, value: {} });
+    // The bridge is a script for the page it serves: run it as one, and take its listeners off afterwards.
+    (window as unknown as { EventSource: unknown }).EventSource = class { addEventListener() {} close() {} };
+    const add = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation(((...a: Parameters<typeof add>) => { added.push(a); add(...a); }) as typeof add);
+    new Function(readFileSync(BUNDLE_PATH, "utf8"))();
+    vi.mocked(window.addEventListener).mockRestore();
+  });
+  const added: Parameters<typeof window.addEventListener>[] = [];
+  afterEach(() => { for (const a of added.splice(0)) window.removeEventListener(...(a as [string, EventListener, boolean])); });
+
+  const loaded = async () => { state = "complete"; window.dispatchEvent(new Event("load")); await frames(); };
+
+  it("judges the restore after the load, not before", async () => {
+    call([50, false, false, true, true]);
+    await frames();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+    await loaded();
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("acts at once for a caret follow, which carries no after-load flag", () => {
+    call([50, false, false, true]);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a held restore when a newer request arrives", async () => {
+    call([50, false, false, true, true]);
+    call([1, false, false, false]);
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+    await loaded();
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a held restore when the person scrolls or presses", async () => {
+    call([50, false, false, true, true]);
+    window.dispatchEvent(new Event("pointerdown"));
+    await loaded();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("never acts if the load never comes", async () => {
+    vi.useFakeTimers();
+    call([50, false, false, true, true]);
+    vi.advanceTimersByTime(60_000);
+    vi.useRealTimers();
+    await loaded();
+    expect(window.scrollTo).not.toHaveBeenCalled();
   });
 });

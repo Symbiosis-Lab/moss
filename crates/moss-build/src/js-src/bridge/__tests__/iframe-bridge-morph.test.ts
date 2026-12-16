@@ -728,16 +728,24 @@ describe("shipped morph failure correlation", () => {
 // What a theme's script drew (a map) must not vanish while the frame it hid comes back.
 describe("shipped morph on a page that runs the site's own script", () => {
   const page = (script: string) => `<html><head></head><body><main><div class="frame" hidden></div></main>${script.startsWith("<") ? script : `<script src="${script}"></script>`}</body></html>`;
-  const morph = async (src: string) => {
+  const morph = async (src: string, body = "draw();") => {
     const { w, replies, start } = await framedPage(page(src));
     let fetches = 0;
-    (w as any).fetch = async () => (fetches++, { ok: true, text: async () => page(src) });
+    // The page is fetched for a morph; a script is read to see whether it does anything.
+    (w as any).fetch = async (url: string) => (/\.js$/.test(url) ? { ok: true, text: async () => body } : (fetches++, { ok: true, text: async () => page(src) }));
     start();
     w.document.querySelector("main")!.append(Object.assign(w.document.createElement("figure"), { className: "drawn" }));
     w.dispatchEvent(new w.MessageEvent("message", { data: { type: "moss-morph", gen: 9 } }));
     await vi.waitFor(() => expect(replies.some((r) => r?.gen === 9)).toBe(true));
     return { w, fetches, reply: replies.find((r) => r?.gen === 9) };
   };
+
+  it("morphs a page whose theme script is only a comment", async () => {
+    const { w, reply } = await morph("/_moss/theme/script.0a1b.js", "/* This site needs no script. */\n");
+    try {
+      expect(reply?.type).toBe("moss-morph-applied");
+    } finally { w.close(); }
+  });
 
   it.each(["/_moss/theme/script.0a1b.js", "/notes/essay.js"])("reloads rather than erase what %s drew", async (src) => {
     const { w, fetches, reply } = await morph(src);

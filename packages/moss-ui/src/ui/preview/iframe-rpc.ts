@@ -4,14 +4,12 @@
 // the preview iframe via postMessage. The iframe runs an injected bridge
 // script (iframe-bridge.js) that handles RPC calls dynamically.
 
-/**
- * How a request to update the page in place ended. `declined` is a page that must reload by
- * design (its author's scripts would not survive a morph); `error` is a morph that failed.
- */
+import type { ReloadWhy } from './preview-refresh-decision';
+
+/** How a request to update the page in place ended; otherwise why the page must reload. */
 export type MorphResult =
   | { applied: true; title?: string }
-  | { applied: false; declined: string[] }
-  | { applied: false; error: string };
+  | ({ applied: false } & ReloadWhy);
 
 type PendingCall = {
   resolve: (result: unknown) => void;
@@ -103,7 +101,7 @@ export class IframeRPC {
    */
   morph(): Promise<MorphResult> {
     const target = this.iframe.contentWindow;
-    if (!target) return Promise.resolve({ applied: false, error: "no page" });
+    if (!target) return Promise.resolve({ applied: false, reason: "no-bridge" });
     const gen = ++this.morphId;
     return new Promise((resolve) => {
       const done = (result: MorphResult) => {
@@ -115,13 +113,13 @@ export class IframeRPC {
         const type = e.data?.type;
         if ((type !== "moss-morph-applied" && type !== "moss-morph-failed" && type !== "moss-morph-declined") || e.source !== target || e.data?.gen !== gen) return;
         if (type === "moss-morph-applied") return done({ applied: true, title: e.data?.title });
-        if (type === "moss-morph-declined") return done({ applied: false, declined: e.data?.scripts ?? [] });
+        if (type === "moss-morph-declined") return done({ applied: false, reason: "author-script", detail: (e.data?.scripts as string[] | undefined)?.join(", ") });
         // `changedScripts` names the scripts behind a `script-changed` verdict.
-        const why = (e.data?.changedScripts as string[] | undefined)?.join(", ");
-        done({ applied: false, error: `${e.data?.error ?? "unknown"}${why ? ` [${why}]` : ""}` });
+        if (e.data?.error === "script-changed") return done({ applied: false, reason: "script-changed", detail: (e.data?.changedScripts as string[] | undefined)?.join(", ") });
+        done({ applied: false, reason: "morph-error", detail: String(e.data?.error ?? "unknown") });
       };
       window.addEventListener("message", onMessage);
-      const timer = setTimeout(() => done({ applied: false, error: "timed out" }), 4000);
+      const timer = setTimeout(() => done({ applied: false, reason: "morph-timeout" }), 4000);
       target.postMessage({ type: "moss-morph", gen }, "*");
     });
   }

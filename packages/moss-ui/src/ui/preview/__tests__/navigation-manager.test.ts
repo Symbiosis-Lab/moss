@@ -904,7 +904,7 @@ describe("a link click the bridge announces", () => {
     document.body.appendChild(iframe);
     navManager = new NavigationManager(iframe);
     rpcCall = vi.fn().mockResolvedValue(undefined);
-    rpcMorph = vi.fn().mockResolvedValue({ applied: false, error: "Load failed" });
+    rpcMorph = vi.fn().mockResolvedValue({ applied: false, reason: "morph-error", detail: "Load failed" });
     // @ts-ignore — accessing private for testing
     Object.assign(navManager.rpc, { call: rpcCall, morph: rpcMorph });
   });
@@ -917,7 +917,7 @@ describe("a link click the bridge announces", () => {
   test("a build landing before the new page reports in neither morphs nor reloads the page being left", async () => {
     start("http://localhost:8080/pictures/?__moss_shell=1");
     expect(navManager.isNavigationPending()).toBe(true);
-    await expect(navManager.morph()).resolves.toBe("failed");
+    await expect(navManager.morph()).resolves.toMatchObject({ applied: false });
     await expect(navManager.reload()).resolves.toBe(true);
     expect(rpcMorph).not.toHaveBeenCalled();
     expect(rpcCall).not.toHaveBeenCalled();
@@ -972,7 +972,7 @@ describe("NavigationManager.morph()", () => {
 
   test("fails immediately when there is no iframe", async () => {
     const noIframe = new NavigationManager(null);
-    await expect(noIframe.morph()).resolves.toBe("failed");
+    await expect(noIframe.morph()).resolves.toMatchObject({ applied: false });
   });
 
   test("posts moss-morph with the generation and resolves applied on the ack", async () => {
@@ -980,7 +980,7 @@ describe("NavigationManager.morph()", () => {
     expect(postSpy).toHaveBeenCalledWith({ type: "moss-morph", gen: 1 }, "*");
     // Bridge acks success.
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied" } }));
-    await expect(p).resolves.toBe("applied");
+    await expect(p).resolves.toEqual({ applied: true });
   });
 
   test("a page that declines resolves declined, not failed", async () => {
@@ -988,7 +988,7 @@ describe("NavigationManager.morph()", () => {
     window.dispatchEvent(
       new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-declined", scripts: ["src:/_moss/theme/script.js"] } }),
     );
-    await expect(p).resolves.toBe("declined");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "author-script", detail: "src:/_moss/theme/script.js" });
   });
 
   test("resolves failed on moss-morph-failed", async () => {
@@ -996,7 +996,7 @@ describe("NavigationManager.morph()", () => {
     window.dispatchEvent(
       new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-failed", error: "boom" } }),
     );
-    await expect(p).resolves.toBe("failed");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "morph-error", detail: "boom" });
   });
 
   test("ignores unrelated messages, then resolves on the real ack", async () => {
@@ -1004,14 +1004,14 @@ describe("NavigationManager.morph()", () => {
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "unrelated-navigation", url: "/x" } }));
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "something-else" } }));
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied" } }));
-    await expect(p).resolves.toBe("applied");
+    await expect(p).resolves.toEqual({ applied: true });
   });
 
   test("resolves failed after the timeout when no ack arrives", async () => {
     vi.useFakeTimers();
     const p = navManager.morph();
     await vi.advanceTimersByTimeAsync(4000);
-    await expect(p).resolves.toBe("failed");
+    await expect(p).resolves.toMatchObject({ applied: false, reason: "morph-timeout" });
   });
 
   test("syncs the nav-pill title from the morph ack (heals a stuck title)", async () => {
@@ -1027,7 +1027,7 @@ describe("NavigationManager.morph()", () => {
         data: { gen: (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen, type: "moss-morph-applied", title: "北岸灯塔国家公园" },
       }),
     );
-    await expect(p).resolves.toBe("applied");
+    await expect(p).resolves.toEqual({ applied: true });
     expect(pill.textContent).toBe("北岸灯塔国家公园");
   });
 
@@ -1047,13 +1047,13 @@ describe("NavigationManager.morph()", () => {
     const secondGen = (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen;
     expect(secondGen).not.toBe(firstGen);
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen: firstGen, title: "First" } }));
-    await expect(first).resolves.toBe("applied");
+    await expect(first).resolves.toEqual({ applied: true });
     let secondSettled = false;
     void second.then(() => { secondSettled = true; });
     await Promise.resolve();
     expect(secondSettled).toBe(false);
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen: secondGen, title: "Second" } }));
-    await expect(second).resolves.toBe("applied");
+    await expect(second).resolves.toEqual({ applied: true });
   });
 
   test("a late morph acknowledgement cannot change the title after navigation intent changes", async () => {
@@ -1062,7 +1062,7 @@ describe("NavigationManager.morph()", () => {
     const gen = (postSpy.mock.calls.at(-1)![0] as { gen: number }).gen;
     navManager.beginNavigation("http://localhost:8080/posts/");
     window.dispatchEvent(new MessageEvent("message", { source: iframe.contentWindow, data: { type: "moss-morph-applied", gen, title: "Obsolete" } }));
-    await expect(morph).resolves.toBe("failed");
+    await expect(morph).resolves.toMatchObject({ applied: false });
     expect(document.getElementById("moss-url-text")!.textContent).toBe("Current");
   });
 
@@ -1308,7 +1308,7 @@ describe("post-rebuild scroll restoration", () => {
     navManager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
 
     // Should call scrollToSourceLine via RPC with atTop forwarded
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, true, true);
     document.body.innerHTML = "";
   });
 
@@ -2290,7 +2290,7 @@ describe("scrollIntent — hash-nav wins", () => {
     // @ts-ignore — calling private for testing
     manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
 
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 42, false, false, true, true);
     cleanup();
   });
 
@@ -2330,8 +2330,37 @@ describe("scrollIntent — hash-nav wins", () => {
     // @ts-ignore — calling private for testing
     manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html#intro", title: "Article" });
 
-    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 10, false, false, false);
+    expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 10, false, false, true, true);
     cleanup();
+  });
+
+  describe("a reload restores the editor's position through the bridge, which judges it after the load", () => {
+    const reload = (pos: { line: number; atTop: boolean; atBottom: boolean }) => {
+      const { manager, mockRpcCall, cleanup } = makeManager();
+      // @ts-ignore — calling private for testing
+      manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+      manager.setLastEditorPosition(pos.line, null, pos.atTop, pos.atBottom);
+      // @ts-ignore — calling private for testing
+      manager.handleNavigationUpdate({ url: "http://localhost:8080/article.html", title: "Article" });
+      const calls = mockRpcCall.mock.calls.map((c) => c.slice());
+      cleanup();
+      return calls.filter((c) => c[0] !== undefined && String(c[0]).startsWith("scroll"));
+    };
+
+    test("an editor at the end sends its edge with the after-load flag, and asks nothing first", () => {
+      expect(reload({ line: 30, atTop: false, atBottom: true })).toEqual([["scrollToSourceLine", 30, false, true, true, true]]);
+    });
+
+    test("an editor at the top sends its edge too", () => {
+      expect(reload({ line: 1, atTop: true, atBottom: false })).toEqual([["scrollToSourceLine", 1, true, false, true, true]]);
+    });
+
+    test("a caret-driven follow is not held for the load: it carries no after-load flag", async () => {
+      const { manager, mockRpcCall, cleanup } = makeManager();
+      await manager.scrollToSourceLine(30, null, false, false, true);
+      expect(mockRpcCall).toHaveBeenCalledWith("scrollToSourceLine", 30, false, false, true);
+      cleanup();
+    });
   });
 
   test("hash nav to a different pathname does NOT set scrollIntent to 'user'", () => {
@@ -2830,7 +2859,7 @@ describe("NavigationManager navigation deadline", () => {
     (manager as any).iframe = { contentWindow: { postMessage: post }, addEventListener: vi.fn() };
     manager.beginNavigation(`${origin}/x/`);
     await expect(manager.reload()).resolves.toBe(true);
-    await expect(manager.morph()).resolves.toBe("failed");
+    await expect(manager.morph()).resolves.toMatchObject({ applied: false });
     expect(call).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
     (manager as any).iframe = null;

@@ -2649,7 +2649,8 @@ fn heal_and_verify_variant(
     staging_path: &Path,
     transform: &str,
     suppressed: bool,
-    healed_count: &mut usize,
+    key: &str,
+    healed: &mut std::collections::HashSet<String>,
 ) -> (bool, Option<String>) {
     if suppressed {
         return (crate::build::io_utils::output_present(staging_path), None);
@@ -2658,7 +2659,7 @@ fn heal_and_verify_variant(
     // it each build and writes nothing.
     match rematerialize_with_record(heal_objects, record, heal_params, crate::build::cache::Fit::Exact, staged, staging_path, transform) {
         HealOutcome::Healed { oid } => {
-            *healed_count += 1;
+            healed.insert(key.to_string());
             (true, Some(oid))
         }
         HealOutcome::AlreadyPresent { oid } => {
@@ -2769,7 +2770,7 @@ pub(crate) fn dispatch_image_conversions_at(
         // once those workers are done, so this build's seal holds them.
         let mut parked: Vec<(String, Arc<ImageFingerprint>, Vec<String>)> = Vec::new();
         let mut current_paths: HashSet<String> = HashSet::new();
-        let mut healed_count: usize = 0;
+        let mut healed: HashSet<String> = HashSet::new();
         // Sizes sent back to the worker to be produced; see `redispatch_note`.
         let mut redispatched: Vec<(String, String)> = Vec::new();
         // Advisories re-emitted on behalf of an image this dispatch skips
@@ -2862,7 +2863,8 @@ pub(crate) fn dispatch_image_conversions_at(
                 &staging_path,
                 "image/webp",
                 false, // a suppressed base never gets here — see the `continue` above
-                &mut healed_count,
+                &relative_webp,
+                &mut healed,
             );
 
             // The promised rungs are part of "unchanged and present": one that is neither on
@@ -2880,7 +2882,8 @@ pub(crate) fn dispatch_image_conversions_at(
                             &ctx.staging_dir.join(&rung_rel),
                             &format!("image/webp-w{}", rung),
                             heal_suppressed.contains(&rung_rel),
-                            &mut healed_count,
+                            &rung_rel,
+                            &mut healed,
                         );
                         (rung_rel, present, oid)
                     })
@@ -2908,15 +2911,14 @@ pub(crate) fn dispatch_image_conversions_at(
                 // for it.
                 carried_advisories.extend(image_item_advisories(&ctx.source_path, &rel_source));
                 if let Some(ref asset_reg) = svc.assets {
-                    // Relay an AssetReady swap ONLY when set_ready actually
-                    // flips the asset Pending→Ready — e.g. a just-re-dropped
-                    // / re-viewed image whose .webp is already on disk
-                    // (2026-07-02). Gating on the transition (not merely
-                    // "present") is essential: on a text-only rebuild every
-                    // on-disk .webp is already Ready, so an ungated emit
-                    // would re-fetch+decode every on-page image on EVERY
-                    // save, scaling with image count.
-                    if asset_reg.set_ready(relative_webp.clone()) {
+                    // Relay an AssetReady swap only for a file this dispatch
+                    // linked back into staging: a fetch before the link got
+                    // the pending answer and needs the swap. A file already
+                    // staged was always served, and the registry is rebuilt
+                    // each build, so every picture flips Pending→Ready: an
+                    // emit on that flip alone would fetch every on-page
+                    // picture again on every save.
+                    if asset_reg.set_ready(relative_webp.clone()) && healed.contains(&relative_webp) {
                         svc.reporter.report(&PipelineEvent::AssetReady {
                             path: relative_webp,
                             asset_type: "image".to_string(),
@@ -2930,7 +2932,7 @@ pub(crate) fn dispatch_image_conversions_at(
                     if rung_present {
                         skip_paths.push((rung_rel.clone(), rung_oid));
                         if let Some(ref asset_reg) = svc.assets {
-                            if asset_reg.set_ready(rung_rel.clone()) {
+                            if asset_reg.set_ready(rung_rel.clone()) && healed.contains(&rung_rel) {
                                 svc.reporter.report(&PipelineEvent::AssetReady {
                                     path: rung_rel,
                                     asset_type: "image".to_string(),
@@ -2978,10 +2980,10 @@ pub(crate) fn dispatch_image_conversions_at(
         // ONE line, not one per file: the per-file form was 96% of an upload.
         // Counts real links only: a staged file still vouched for as the
         // blob last linked there is left alone (`StagedLinks`).
-        if healed_count > 0 {
+        if !healed.is_empty() {
             log::info!(
                 "[image] carried forward {} staged .webp file(s) from CAS",
-                healed_count
+                healed.len()
             );
         }
         // Emit the manifest registrations so seal+stale-cleanup preserves

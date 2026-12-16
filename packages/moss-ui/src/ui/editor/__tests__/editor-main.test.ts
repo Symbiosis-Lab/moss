@@ -2041,7 +2041,7 @@ describe('scroll sync always-on', () => {
 
   /** Load a file into a mock CM6 whose scroller is a real element, so the
    *  tests below can dispatch the user's input and the scroll it causes. */
-  async function loadWithRealScroller(): Promise<{ scroller: HTMLElement; caretMoved: () => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
+  async function loadWithRealScroller(lastLineShows = false): Promise<{ scroller: HTMLElement; caretMoved: () => void; historyKey: (d: 'undo' | 'redo') => void; dispatch: ReturnType<typeof vi.fn> }> {
     mockCommands.parseFrontmatter.mockResolvedValue({
       status: 'ok',
       data: { frontmatter: {}, body: '# Hello\n\nSome content.' },
@@ -2066,7 +2066,7 @@ describe('scroll sync always-on', () => {
           hasFocus: true,
           lineBlockAtHeight: vi.fn().mockReturnValue({ from: 0 }),
           // The last line far below the fold: a long file, not at its end.
-          lineBlockAt: vi.fn().mockReturnValue({ top: 0, bottom: 10_000 }),
+          lineBlockAt: vi.fn().mockReturnValue({ top: 0, bottom: lastLineShows ? 0 : 10_000 }),
           documentTop: 0,
           coordsAtPos: vi.fn().mockReturnValue({ top: 0 }),
           state: {
@@ -2197,12 +2197,72 @@ describe('scroll sync always-on', () => {
         // The whole reason this trigger is tolerable: the preview drops the
         // request when the target is already in view.
         onlyIfOffscreen: true,
-        // Edge short-circuits describe the SCROLLER's position, which says
-        // nothing about where the caret is.
+        // The edges are the caret's: line 7 of a 3-line mock is neither the first nor the last.
         atTop: false,
         atBottom: false,
       }),
     ]);
+  });
+
+  // A key makes the editor scroll to keep the caret in view; that scroll is not
+  // the person's, so it asks only what the caret asks.
+  test('a scroll after a key syncs the caret line and asks the preview not to move if it need not', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toEqual([expect.objectContaining({ line: 7, onlyIfOffscreen: true })]);
+  });
+
+  test('a key that moves the caret and scrolls the editor sends one request', async () => {
+    const { scroller, caretMoved } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      caretMoved();
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+  });
+
+  test('with the file\'s last screen showing, a key still sends the caret\'s line and not the end of the page', async () => {
+    const { scroller } = await loadWithRealScroller(true);
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toEqual([expect.objectContaining({ line: 7, atBottom: false, onlyIfOffscreen: true })]);
+  });
+
+  test('a scroll after a wheel syncs as the person scrolling, not asking the preview to stay', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('wheel'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+    expect(syncs[0]).not.toHaveProperty('onlyIfOffscreen');
+  });
+
+  test('a wheel after a key syncs as the person scrolling again', async () => {
+    const { scroller } = await loadWithRealScroller();
+
+    const syncs = syncsDuring(() => {
+      scroller.dispatchEvent(new Event('keydown'));
+      scroller.dispatchEvent(new Event('wheel'));
+      scroller.dispatchEvent(new Event('scroll'));
+    });
+
+    expect(syncs).toHaveLength(1);
+    expect(syncs[0]).not.toHaveProperty('onlyIfOffscreen');
   });
 
   // A double click in the preview puts the caret on the line it maps to. The

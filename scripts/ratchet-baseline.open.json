@@ -22,7 +22,6 @@
         "crates/moss-core/src/ast/parser.rs": 1500,
         "crates/moss-core/src/ast/shortcode_extract.rs": 1500,
         "packages/moss-api/src/testing/mock-tauri.ts": 900,
-        "crates/moss-core/src/contract/custom_props.rs": 1000,
         "packages/moss-ui/src/ui/editor/chip-bar.ts": 1700,
         "packages/moss-ui/src/ui/editor/editor-main.ts": 2000,
         "packages/moss-ui/src/ui/editor/tree/controller.ts": 1100,
@@ -93,7 +92,7 @@
         "crates/moss-build/src/build/place_map": 17,
         "packages/moss-ui/src/ui/shared/ui": 19,
         "packages/moss-ui/src/ui": 20,
-        "packages/moss-ui/src/ui/editor": 97,
+        "packages/moss-ui/src/ui/editor": 94,
         "packages/moss-ui/src/ui/editor/tree": 17,
         "packages/moss-ui/src/ui/preview": 29,
         "crates/moss-build/src/vault/import": 25,
@@ -123,7 +122,7 @@
       "letter": "e",
       "disposition": "permanent",
       "armed": true,
-      "value": 54
+      "value": 53
     },
     "direct_deps_per_crate": {
       "letter": "f",
@@ -177,7 +176,6 @@
         "packages/moss-ui/src/ui/editor/editor-main.ts::loadFileBody": 250,
         "packages/moss-ui/src/ui/editor/versions-surface.ts::renderVersionsSurface": 400,
         "crates/moss-build/src/build/parse_cache/persist.rs::split": 250,
-        "crates/moss-desktop/src/domain/orchestrator.rs::run_orchestrator": 250,
         "crates/moss-desktop/src/infra/app_strings.rs::app_t": 700,
         "crates/moss-desktop/src/lib.rs::run": 400,
         "apps/desktop/app/app.ts::initialize": 300,
@@ -210,7 +208,7 @@
       "letter": "i",
       "disposition": "permanent",
       "armed": true,
-      "value": 102
+      "value": 97
     },
     "raw_env_reads": {
       "letter": "j",

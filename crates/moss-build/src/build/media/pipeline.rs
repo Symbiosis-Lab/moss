@@ -936,7 +936,7 @@ struct BlobPlacement<'a> {
 }
 
 /// Link the blob into output — unless `staged` vouches the file there is
-/// already that blob — and, for an image extension, report `AssetReady`;
+/// already that blob — and, when it linked an image, report `AssetReady`;
 /// shared by the main asset walk and the `.moss/theme` mirror below. `false`
 /// (already logged) on a link failure.
 fn place_blob(
@@ -947,9 +947,13 @@ fn place_blob(
     stats: &mut AssetPipelineRunStats,
 ) -> bool {
     use crate::build::lifecycle::cas_heal::Placement;
+    let mut linked = false;
     match staged.link(object_store, placement.link_oid, placement.target, placement.local) {
         Placement::Held => stats.held += 1,
-        Placement::Linked => stats.linked += 1,
+        Placement::Linked => {
+            stats.linked += 1;
+            linked = true;
+        }
         Placement::Unverified(e) => {
             log::info!("[background-assets] Not linking over unverifiable {}: {}", placement.log_label, e);
             return false;
@@ -959,7 +963,7 @@ fn place_blob(
             return false;
         }
     }
-    if is_image_extension(placement.ext) {
+    if linked && is_image_extension(placement.ext) {
         reporter.report(&PipelineEvent::AssetReady {
             path: placement.report_path.to_string(),
             asset_type: "image".to_string(),

@@ -3373,6 +3373,86 @@ fn an_unchanged_image_with_no_promised_rung_is_still_skipped() {
     assert!(!staging.join("photo.w800.webp").exists(), "skipped: the worker never ran");
 }
 
+/// Records every `AssetReady` path a build reports.
+#[derive(Default)]
+struct ReadyPaths(std::sync::Mutex<Vec<String>>);
+
+impl crate::build::ports::reporter::BuildReporter for ReadyPaths {
+    fn report(&self, event: &PipelineEvent) {
+        if let PipelineEvent::AssetReady { path, .. } = event {
+            self.0.lock().unwrap().push(path.clone());
+        }
+    }
+}
+
+/// One carry-forward dispatch of `ctx` with `photo.webp` promised, and the paths it
+/// announced as ready.
+fn announced_by_a_dispatch(ctx: &BackgroundContext) -> Vec<String> {
+    let ready = std::sync::Arc::new(ReadyPaths::default());
+    let registry = std::sync::Arc::new(crate::types::assets::AssetRegistry::new());
+    registry.set_pending("photo.webp".to_string(), None, None);
+    registry.set_pending("photo.w800.webp".to_string(), None, None);
+    let mut services = BuildServices::headless();
+    services.reporter = ready.clone();
+    services.assets = Some(registry);
+    dispatch_image_conversions(Some(&services), ctx, None, None).unwrap();
+    let announced = ready.0.lock().unwrap().clone();
+    announced
+}
+
+/// A picture whose output the build had to link back into staging is announced, so
+/// a page that fetched it while it was missing swaps it in; the same picture on
+/// the next build is already staged, was always served, and is not announced, or
+/// every save would fetch every picture again.
+#[test]
+fn an_unchanged_picture_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (700, 420));
+
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "relinked from the store: announced");
+    assert!(staging.join("photo.webp").exists(), "premise: the first dispatch staged it");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp"], "taken off and put back: announced again");
+}
+
+/// A smaller copy of a picture follows the base's rule: announced when this
+/// dispatch linked it back from the store, not when it was already staged.
+#[test]
+fn an_unchanged_rung_is_announced_ready_only_when_its_file_was_relinked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build stages both");
+
+    // The worker's own rung has no staging receipt yet: this build links it once.
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "premise: the first carry-forward links the worker's rung");
+
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "already staged and unchanged: not announced");
+
+    fs::remove_file(staging.join("photo.w800.webp")).unwrap();
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.w800.webp"], "taken off and put back: announced again");
+}
+
+/// A picture replaced by other bytes under the same name goes to the worker, which
+/// announces what it staged, so the page shows the new one at once.
+#[test]
+fn a_picture_replaced_under_its_name_is_announced_ready() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut ctx, staging) = unchanged_image_with_cached_base(tmp.path(), (1000, 600));
+    assert_eq!(announced_by_a_dispatch(&ctx), ["photo.webp", "photo.w800.webp"], "premise: the first build announces its outputs");
+    announced_by_a_dispatch(&ctx); // links the worker's rung, which has no staging receipt yet
+    assert!(announced_by_a_dispatch(&ctx).is_empty(), "premise: an unchanged build announces nothing");
+
+    make_big_jpeg(&tmp.path().join("photo.jpg"), 1000, 601);
+    ctx.image_items[0].source_oid = crate::build::cache::ObjectStore::hash_file(&tmp.path().join("photo.jpg")).unwrap();
+    let mut announced = announced_by_a_dispatch(&ctx);
+    announced.sort();
+    assert_eq!(announced, ["photo.w800.webp", "photo.webp"], "the new bytes are announced for the base and its rung");
+    assert!(staging.join("photo.w800.webp").exists());
+}
+
 /// On a machine new to the folder the fingerprints say unchanged, while the
 /// preview scan's own record holds the size alone. The cached encode is reused
 /// and the picture gets the colour and blur its pages wait on.
@@ -6237,7 +6317,7 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         "precondition: the stub exists on disk (the weaker .exists() check would pass)"
     );
 
-    let mut healed_count = 0usize;
+    let mut healed = std::collections::HashSet::new();
     let (present, oid) = heal_and_verify_variant(
         &h.objects,
         None,
@@ -6246,12 +6326,13 @@ fn heal_and_verify_variant_never_registers_a_zero_byte_suppressed_rung_as_presen
         &staged,
         "image/webp-w800",
         true,
-        &mut healed_count,
+        "photo.w800.webp",
+        &mut healed,
     );
 
     assert!(!present, "a 0-byte suppressed stub must not read as present");
     assert!(oid.is_none());
-    assert_eq!(healed_count, 0, "a suppressed check is never a heal");
+    assert!(healed.is_empty(), "a suppressed check is never a heal");
 }
 
 // ----- Commit 2: heal a just-dispatched batch's own output inline, at registration -----

@@ -286,6 +286,22 @@ mod tests {
     }
 
     #[test]
+    fn a_staged_picture_variant_is_served_though_the_registry_holds_it_pending() {
+        use crate::types::assets::AssetRegistry;
+        use tempfile::TempDir;
+
+        let temp_dir = TempDir::new().unwrap();
+        std::fs::write(temp_dir.path().join("photo.w800.webp"), b"webp").unwrap();
+        let registry = AssetRegistry::new();
+        registry.set_pending("photo.w800.webp".to_string(), None, None);
+
+        assert!(
+            handle_asset_request("/photo.w800.webp", &registry, temp_dir.path()).is_none(),
+            "a variant whose file is staged is served from disk, never answered as pending"
+        );
+    }
+
+    #[test]
     fn test_handle_asset_request_file_on_disk_bypasses_pending() {
         // When a video file exists on disk, handle_asset_request should return
         // None even if the AssetRegistry has it as Pending. This lets ServeDir

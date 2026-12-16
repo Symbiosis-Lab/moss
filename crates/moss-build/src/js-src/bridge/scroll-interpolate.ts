@@ -177,28 +177,31 @@ export interface ScrollRequest {
  *
  * `atTop` wins over `atBottom`, so a page too short to scroll goes to its top.
  * `atBottom` parks the page at its end: a line-based target stops short there,
- * since the editor's top visible line comes before its last. A caret move
- * (`onlyIfOffscreen`) leaves a line already on screen where it is, or the page
- * would twitch on every keystroke (QUIET_BAND).
+ * since the editor's top visible line comes before its last. A caret move or a
+ * restore after a reload (`onlyIfOffscreen`) leaves the page where it is when it
+ * already rests at the edge asked for or shows the line, or the page would
+ * twitch on every keystroke (QUIET_BAND).
  *
  * `line` is the anchor matched (0 at the top, -1 at the end); `scrolled` says
  * the page moved, which is when the bridge mutes the echo of its own scroll.
  */
 export function scrollToSourceLine(win: Window, targetLine: number, request: ScrollRequest): { line: number; scrolled: boolean } {
+  const maxTop = Math.max(0, win.document.documentElement.scrollHeight - win.innerHeight);
+  const { best, bestLine, next, nextLine } = anchorsAround(win.document, targetLine);
+  if (request.onlyIfOffscreen) {
+    // Already where the edge asked for, or showing the line: nothing to do.
+    const atEdge = request.atTop ? win.scrollY <= 0 : request.atBottom && win.scrollY >= maxTop - 1;
+    if (atEdge || (best && isAlreadyShowing(best.getBoundingClientRect().top, win.innerHeight))) return { line: bestLine, scrolled: false };
+  }
   if (request.atTop) {
     win.scrollTo({ top: 0, behavior: 'smooth' });
     return { line: 0, scrolled: true };
   }
   if (request.atBottom) {
-    const maxTop = win.document.documentElement.scrollHeight - win.innerHeight;
-    win.scrollTo({ top: Math.max(0, maxTop), behavior: 'smooth' });
+    win.scrollTo({ top: maxTop, behavior: 'smooth' });
     return { line: -1, scrolled: true };
   }
-  const { best, bestLine, next, nextLine } = anchorsAround(win.document, targetLine);
   if (!best) return { line: bestLine, scrolled: false };
-  if (request.onlyIfOffscreen && isAlreadyShowing(best.getBoundingClientRect().top, win.innerHeight)) {
-    return { line: bestLine, scrolled: false };
-  }
   // Never scrollIntoView({block:'center'}): it centres inside the scrollport
   // minus the root's scroll-padding, not at FOCUS_FRACTION of the viewport.
   let top = best.getBoundingClientRect().top + win.scrollY;

@@ -166,6 +166,7 @@ GATES_BUILD=(
   browser-editor
   address-bar
   progress-line
+  preview-morph
   series-nav
   card-min-token
 )
@@ -202,7 +203,7 @@ GATES_NOBUILD=(
 )
 
 # Gates that assert timing which fails under load; --jobs runs them alone.
-SERIAL_GATES=(marquee places-explorer-ring browser-editor address-bar footnote-target note-number)
+SERIAL_GATES=(marquee places-explorer-ring browser-editor preview-morph address-bar footnote-target note-number)
 
 # One linear-search helper, not three copies of the same loop. No namerefs —
 # this has to run under macOS's bash 3.2, not just CI's bash 5. `"$@"` after

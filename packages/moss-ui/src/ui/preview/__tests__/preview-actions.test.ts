@@ -6,6 +6,7 @@ import {
   FileChangeEvent,
   NewPageWaitState,
   linkedPaths,
+  swappablePaths,
   changedNonPages,
 } from '../preview-actions';
 
@@ -385,6 +386,54 @@ describe('linkedPaths', () => {
       { attributes: { rel: 'icon', href: '/assets/favicon.svg' } },
     ], page);
     expect([...paths].sort()).toEqual(['_moss/style.css', 'assets/favicon.svg', 'dark.css']);
+  });
+});
+
+describe('linkedPaths and the links a page draws nothing from', () => {
+  const page = 'http://localhost:3000/blog/post.html';
+
+  test.each(['manifest', 'canonical', 'author', 'license', 'me', 'search', 'next', 'prev', 'help', 'preconnect', 'dns-prefetch', 'prefetch', 'pingback', 'webmention'])(
+    'leaves out a %s link', (rel) => {
+      expect(linkedPaths([{ attributes: { rel, href: '/x/target' } }], page).size).toBe(0);
+    });
+
+  test.each(['stylesheet', 'icon', 'shortcut icon', 'apple-touch-icon', 'preload', 'modulepreload', 'alternate stylesheet'])(
+    'keeps a %s link', (rel) => {
+      expect([...linkedPaths([{ attributes: { rel, href: '/x/target' } }], page)]).toEqual(['x/target']);
+    });
+});
+
+describe('swappablePaths', () => {
+  const page = 'http://localhost:3000/blog/post.html';
+
+  test('keeps the pictures an img or a picture source shows and the sheets a link or a style loads', () => {
+    const paths = swappablePaths([
+      { tagName: 'img', attributes: { src: 'a.png' } },
+      { tagName: 'source', attributes: { srcset: 'b.w8.webp 8w' } },
+      { tagName: 'link', attributes: { rel: 'stylesheet', href: '/s.css' } },
+      { tagName: 'style', attributes: {}, textContent: '@import url("/t.css");' },
+    ], page);
+    expect([...paths].sort()).toEqual(['blog/a.png', 'blog/b.w8.webp', 's.css', 't.css']);
+  });
+
+  test('leaves out a picture a video, an icon, an object or an embed holds, even when an img also shows it', () => {
+    const paths = swappablePaths([
+      { tagName: 'video', attributes: { poster: 'p.png' } },
+      { tagName: 'link', attributes: { rel: 'icon', href: 'i.png' } },
+      { tagName: 'object', attributes: { data: 'o.png' } },
+      { tagName: 'embed', attributes: { src: 'e.png' } },
+      { tagName: 'img', attributes: { src: 'both.png' } },
+      { tagName: 'video', attributes: { poster: 'both.png' } },
+    ], page);
+    expect([...paths]).toEqual([]);
+  });
+
+  test('leaves out what its extension says nothing about, and a source that plays media', () => {
+    const paths = swappablePaths([
+      { tagName: 'source', attributes: { src: 'clip.png' } },
+      { tagName: 'script', attributes: { src: 'x.js' } },
+    ], page);
+    expect([...paths]).toEqual([]);
   });
 });
 

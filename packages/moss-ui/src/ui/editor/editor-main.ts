@@ -453,7 +453,7 @@ function routeHistory(direction: 'undo' | 'redo'): boolean {
   if (listPane) return listPane.history(direction);
   // ⌘Z from the Edit menu reaches here without a keydown in the page, and the
   // caret it moves is the user's work all the same.
-  leadFromEditor();
+  leadFromEditor('key');
   // Every surface that can hold an edit the log has not seen, and how to make
   // it seen. Adding one here is the whole cost of adding a surface — the router
   // itself never learns another name.
@@ -3328,10 +3328,14 @@ function followPreview(): void {
   if (caretSyncTimer) clearTimeout(caretSyncTimer);
 }
 
+/** What last gave the editor the lead: a key scrolls it to keep the caret in view, a wheel or a press is the person's own scroll. */
+let leadBy: 'key' | 'pointer' = 'pointer';
+
 /** The user is working in the editor, so its position is the one to share. */
-function leadFromEditor(): void {
-  lead = 'editor';
-}
+function leadFromEditor(by: 'key' | 'pointer' = 'pointer'): void { lead = 'editor'; leadBy = by; }
+// Stable references, so re-attaching the listeners for another document adds none.
+function leadByKey(): void { leadFromEditor('key'); }
+function leadByPointer(): void { leadFromEditor('pointer'); }
 
 let followPositionTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -3388,6 +3392,11 @@ function onEditorScroll(): void {
   scrollSyncTimer = setTimeout(() => {
     if (!cmEditor) return;
     const view = cmEditor.getView();
+    // A scroll after a key is the editor bringing the caret into view, not the
+    // person scrolling it: the preview follows the caret, and stays put while
+    // the caret's line shows.
+    if (leadBy === 'key') return sendCaretLine(view);
+
     // The "focus line" is the source line at the editor's viewport center (see
     // getFocusLine / FOCUS_FRACTION). The preview aligns the same line at its
     // own center, so the line you're reading stays synced across the panes.
@@ -3411,31 +3420,38 @@ function onEditorScroll(): void {
     // doc too short to scroll (both true) resolves to top, which is correct.
     const atBottom = lastLineInView(view, BOTTOM_THRESHOLD);
 
-    // Primary: line-based sync (requires data-source-line in built HTML)
-    uiHost.bus.emit('scroll-sync:editor-to-preview', {
-      type: 'source-line',
-      line: topLine,
-      // Fallback: include anchor ID for previews without data-source-line
-      anchorId: (() => {
-        const doc = view.state.doc.toString();
-        const heading = findNearestHeading(doc, topLine);
-        return heading ? headingToAnchor(heading.text) : null;
-      })(),
-      // Identity: stamp with the currently-loaded file so the parent-side
-      // handler can drop messages that don't match the preview's active page.
-      // active.sourceFile is populated from `resolve_page_source` (Rust),
-      // which returns an absolute path — stamp absolute here so both sides
-      // compare in the same domain.
-      sourceFile: currentFilePath() ? toAbsolute(currentFilePath()!, projectRoot ?? '') : null,
-      // Named signal: editor's scroller is in the chrome-visible region
-      // (heading-visible + line-1 range). The preview short-circuits to
-      // scrollTo({top:0}) on this flag regardless of the line value.
-      atTop,
-      // Named signal: editor's scroller is at its bottom. The preview
-      // short-circuits to its max scroll (scrollHeight) regardless of line.
-      atBottom,
-    });
+    sendSync(view, topLine, atTop, atBottom, false);
   }, 100);
+}
+
+/**
+ * One editor-to-preview request. The anchor is the fallback for a preview whose
+ * page has no line annotations; the source file stamps it so the shell can drop
+ * a request that arrives for another page. `atTop` / `atBottom` park the page
+ * at an edge; `onlyIfOffscreen` asks it to stay when the line already shows.
+ */
+function sendSync(view: ReturnType<NonNullable<typeof cmEditor>['getView']>, line: number, atTop: boolean, atBottom: boolean, onlyIfOffscreen: boolean): void {
+  const heading = findNearestHeading(view.state.doc.toString(), line);
+  uiHost.bus.emit('scroll-sync:editor-to-preview', {
+    type: 'source-line',
+    line,
+    anchorId: heading ? headingToAnchor(heading.text) : null,
+    sourceFile: currentFilePath() ? toAbsolute(currentFilePath()!, projectRoot ?? '') : null,
+    atTop,
+    atBottom,
+    ...(onlyIfOffscreen ? { onlyIfOffscreen } : {}),
+  });
+}
+
+/**
+ * Show the caret's line, if the preview is not showing it. The edges are the
+ * caret's too: on the first or last line it parks the page there; the editor's
+ * view showing the file's last screen says nothing about the caret.
+ */
+function sendCaretLine(view: ReturnType<NonNullable<typeof cmEditor>['getView']>): void {
+  const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+  lastCaretSyncLine = line;
+  sendSync(view, line, line === 1, line === view.state.doc.lines, true);
 }
 
 /**
@@ -3460,23 +3476,8 @@ function onEditorCaretMove(): void {
   caretSyncTimer = setTimeout(() => {
     if (!cmEditor) return;
     const view = cmEditor.getView();
-    const line = view.state.doc.lineAt(view.state.selection.main.head).number;
-    if (line === lastCaretSyncLine) return;
-    lastCaretSyncLine = line;
-    uiHost.bus.emit('scroll-sync:editor-to-preview', {
-      type: 'source-line',
-      line,
-      anchorId: (() => {
-        const heading = findNearestHeading(view.state.doc.toString(), line);
-        return heading ? headingToAnchor(heading.text) : null;
-      })(),
-      sourceFile: currentFilePath() ? toAbsolute(currentFilePath()!, projectRoot ?? '') : null,
-      // Never an edge short-circuit: those mean "the SCROLLER is at its end",
-      // which says nothing about where the caret is.
-      atTop: false,
-      atBottom: false,
-      onlyIfOffscreen: true,
-    });
+    if (view.state.doc.lineAt(view.state.selection.main.head).number === lastCaretSyncLine) return;
+    sendCaretLine(view);
   }, 120);
 }
 
@@ -3537,7 +3538,7 @@ function attachEditorScrollListener(): void {
   // The pane outlives every document; re-adding the same listener is a no-op.
   const pane = document.getElementById('moss-editor-cm') ?? view.scrollDOM;
   for (const type of ['wheel', 'pointerdown', 'keydown']) {
-    pane.addEventListener(type, leadFromEditor, { capture: true, passive: true });
+    pane.addEventListener(type, type === 'keydown' ? leadByKey : leadByPointer, { capture: true, passive: true });
   }
   view.scrollDOM.addEventListener('scroll', onEditorScroll, { passive: true });
   followPreviewPosition();

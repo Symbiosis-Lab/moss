@@ -1097,6 +1097,50 @@ fn a_second_asset_walk_relinks_no_unchanged_asset() {
     assert_eq!(fs::read(&tampered).unwrap(), b"bytes of paper.pdf", "a staged asset rewritten in place must be relinked");
 }
 
+/// An original picture is announced `AssetReady` only when the walk linked it
+/// into staging: one the staged record still vouches for was already served,
+/// so announcing it would make the preview fetch it again on every save.
+///
+/// Ablate by dropping `linked &&` from `place_blob` and this goes red.
+#[cfg(unix)]
+#[test]
+fn place_blob_announces_a_picture_it_linked_and_not_one_already_staged() {
+    use crate::build::cache::ObjectStore;
+    use crate::build::lifecycle::cas_heal::StagedLinks;
+
+    struct Recording(std::sync::Mutex<Vec<PipelineEvent>>);
+    impl crate::build::ports::reporter::BuildReporter for Recording {
+        fn report(&self, event: &PipelineEvent) {
+            self.0.lock().unwrap().push(event.clone());
+        }
+        fn is_terminal(&self) -> bool {
+            true
+        }
+    }
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let staging = tmp.path().join("staging");
+    std::fs::create_dir_all(&staging).unwrap();
+    let objects = ObjectStore::new(tmp.path().join("objects"));
+    let record = tmp.path().join("staged-links.json");
+    let target = staging.join("photo.png");
+    let announced = |oid: &str| {
+        let reporter = Recording(std::sync::Mutex::new(Vec::new()));
+        let mut staged = StagedLinks::at(record.clone(), &staging);
+        let placement = BlobPlacement { link_oid: oid, target: &target, log_label: "photo.png", report_path: "photo.png", ext: "png", local: None };
+        assert!(place_blob(&objects, &mut staged, placement, &reporter, &mut AssetPipelineRunStats::default()));
+        staged.save();
+        let events = reporter.0.lock().unwrap();
+        events.iter().filter(|e| matches!(e, PipelineEvent::AssetReady { path, .. } if path == "photo.png")).count()
+    };
+
+    let first = objects.store_bytes(b"first bytes").unwrap();
+    assert_eq!(announced(&first), 1, "a picture linked into staging is announced");
+    assert_eq!(announced(&first), 0, "the same picture still staged is not announced again");
+    let other = objects.store_bytes(b"other bytes").unwrap();
+    assert_eq!(announced(&other), 1, "other bytes under the same name are linked and announced");
+}
+
 /// The summary line must name preserved symlinks and resolved
 /// aliases. Counting them in the struct is not enough — the demotion of the
 /// per-item log to DEBUG traded N lines for zero unless the count reaches the

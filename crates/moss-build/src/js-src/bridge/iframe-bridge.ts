@@ -14,7 +14,7 @@
 
 import { Idiomorph } from "idiomorph";
 import { pickThemeFromMessage, startPageColor } from "./iframe-bridge-theme";
-import { authorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing } from "./morph-guard";
+import { activeAuthorScriptKeys, describeScriptChange, syncBodyAttributes, captureServerBody, forceRepaint, morphCounter, holdOutgoingSheets, releaseOutgoing, carryCacheBusts, swapStylesheet } from "./morph-guard";
 import { createAssetSwapBuffer } from "./asset-swap-buffer";
 import { bustSrcset, normPath, refetchSrc, srcsetMatches } from "./asset-urls";
 import { readScrollPosition, scrollToSourceLine } from "./scroll-interpolate";
@@ -217,12 +217,36 @@ import { installCaptureResponder } from "./capture/responder";
   // Uses explicit method dispatch to prevent arbitrary code execution.
 
   const reach = installReach(window);
+  let heldFollow: (() => void) | null = null;
 
   const find = (selector: string, file: unknown): Element | null =>
     file === undefined ? document.querySelector(selector) : queryIn(document, selector, typeof file === "string" ? file : null);
 
   window.addEventListener("message", (e: MessageEvent) => {
     if (e.data?.type !== "moss-rpc-call") return;
+
+    // One held request at most: a newer follow replaces it.
+    if (e.data.method === "scrollToSourceLine") heldFollow?.();
+    // The restore after a reload (args[4]) is judged once the browser has put
+    // the page back where it was, which it does as the load finishes; judged
+    // earlier, the page is still at the top and the reader's place is scrolled
+    // away. The reader's own scroll or key, or a load that never ends, drops it.
+    if (e.data.method === "scrollToSourceLine" && e.data.args?.[4] === true && document.readyState !== "complete") {
+      const data = e.data;
+      const drop = () => {
+        heldFollow = null;
+        clearTimeout(giveUp);
+        for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.removeEventListener(type, onEvent, true);
+      };
+      const onEvent = (ev: Event) => {
+        drop();
+        if (ev.type === "load") requestAnimationFrame(() => window.dispatchEvent(new MessageEvent("message", { data })));
+      };
+      const giveUp = setTimeout(drop, 8_000);
+      heldFollow = drop;
+      for (const type of ["load", "wheel", "pointerdown", "keydown"]) window.addEventListener(type, onEvent, { capture: true, passive: true });
+      return;
+    }
 
     const { id, method, args = [] } = e.data;
     let result: unknown;
@@ -716,6 +740,8 @@ import { installCaptureResponder } from "./capture/responder";
             matched++;
           }
         });
+    } else if (assetType === "stylesheet") {
+      matched += swapStylesheet(eventAbsPath, Date.now());
     } else if (assetType === "image") {
       // 2026-05-20: matching is by URL against <img src> and <source srcset>,
       // not the legacy data-placeholder-src attribute. Mutating a srcset
@@ -946,18 +972,21 @@ import { installCaptureResponder } from "./capture/responder";
     const { gen } = e.data as { gen?: number };
     const url = location.href; // same-origin; carries ?__moss_shell=1
     // What the author's own scripts built would not survive a morph: decline, and the shell reloads.
-    const scripts = authorScriptKeys(document);
-    if (scripts.length > 0) {
-      window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
-      return;
-    }
-    // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
-    fetch(url, { cache: "reload" })
+    activeAuthorScriptKeys(document).then((scripts) => {
+      if (scripts.length > 0) {
+        window.parent.postMessage({ type: "moss-morph-declined", gen, url, scripts }, "*");
+        return null;
+      }
+      // `cache: "reload"` forces a fresh fetch of the just-rebuilt page.
+      return fetch(url, { cache: "reload" });
+    })
       .then((r) => {
+        if (!r) return null;
         if (!r.ok) throw new Error(`morph fetch ${r.status}`);
         return r.text();
       })
       .then((html) => {
+        if (html === null) return;
         const doc = new DOMParser().parseFromString(html, "text/html");
         // A morph REUSES matched <script> nodes and never re-executes them (the
         // keystone above). So if the rebuild changed a site script — the author
@@ -1056,6 +1085,7 @@ import { installCaptureResponder } from "./capture/responder";
         };
         const tally = morphCounter();
         const callbacks = { beforeNodeMorphed, beforeNodeRemoved, beforeAttributeUpdated, ...tally.callbacks };
+        carryCacheBusts(document, doc);
         holdOutgoingSheets(doc.head);
         Idiomorph.morph(document.head, fragmentOf(doc.head), {
           morphStyle: "innerHTML",

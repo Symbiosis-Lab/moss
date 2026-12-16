@@ -2,6 +2,7 @@
 // No side effects, no DOM dependencies
 
 import { pathMatchesCurrentPage } from './path-matcher';
+import { swapKindOf } from './preview-refresh-decision';
 import type { FileChangeEvent } from '@symbiosis-lab/moss-ui';
 
 export type { FileChangeEvent };
@@ -90,6 +91,12 @@ export function getFileChangeAction(
 export const LINKED_SELECTOR =
   'link[href],style,script[src],img[src],img[srcset],source[src],source[srcset],video[src],video[poster],audio[src],iframe[src],embed[src],object[data]';
 
+/** The `rel` of a `<link>` the page draws nothing from: it names another document, the app manifest or a hint to the browser. */
+const LINKS_DRAWING_NOTHING = new Set([
+  'alternate', 'manifest', 'canonical', 'author', 'license', 'me', 'search', 'next', 'prev', 'help',
+  'preconnect', 'dns-prefetch', 'prefetch', 'pingback', 'webmention',
+]);
+
 const URL_ATTRIBUTES = ['href', 'src', 'srcset', 'poster', 'data'];
 
 /**
@@ -98,15 +105,15 @@ const URL_ATTRIBUTES = ['href', 'src', 'srcset', 'poster', 'data'];
  * resolved against `pageUrl`, and the `@import` of a `<style>` (how the theme is layered). Off-site URLs are left out, and so is what a
  * stylesheet loads itself (`url()`, `@import`, fonts): a change to one of
  * those refreshes the page only through its stylesheet's own change. So is
- * an `alternate` link that is no stylesheet (the feed): the page loads
- * nothing from it.
+ * a link the page draws nothing from, judged by its `rel` (a feed, the app
+ * manifest, a canonical address, a hint to the browser).
  */
 export function linkedPaths(elements: ReadonlyArray<{ attributes: Record<string, string>; textContent?: string | null }>, pageUrl: string): Set<string> {
   const origin = new URL(pageUrl).origin;
   const paths = new Set<string>();
   for (const { attributes, textContent } of elements) {
     const rel = (attributes.rel ?? '').toLowerCase().split(/\s+/);
-    if (rel.includes('alternate') && !rel.includes('stylesheet')) continue;
+    if (!rel.includes('stylesheet') && rel.some((r) => LINKS_DRAWING_NOTHING.has(r))) continue;
     const urls = [/@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/.exec(textContent ?? '')?.[1] ?? ''];
     for (const name of URL_ATTRIBUTES) {
       const value = attributes[name];
@@ -123,6 +130,36 @@ export function linkedPaths(elements: ReadonlyArray<{ attributes: Record<string,
     }
   }
   return paths;
+}
+
+type LinkingElement = { tagName?: string; attributes: Record<string, string>; textContent?: string | null };
+
+/** The attributes of `el` through which the bridge's swap reaches a file: the pictures of an img or a picture source, a stylesheet link, a style's imports. */
+function swapReachedAttributes(el: LinkingElement): string[] {
+  const tag = (el.tagName ?? '').toLowerCase();
+  if (tag === 'img') return ['src', 'srcset'];
+  if (tag === 'source') return ['srcset'];
+  const rel = (el.attributes.rel ?? '').toLowerCase().split(/\s+/);
+  return (tag === '' || tag === 'link') && rel.includes('stylesheet') ? ['href'] : [];
+}
+
+/**
+ * The linked pictures and stylesheets the bridge can fetch again where the page uses them, in place.
+ * A file also held by an element the swap does not reach (a video's poster, an icon link, an object,
+ * an embed) is left out: only a reload makes that element fetch it again.
+ */
+export function swappablePaths(elements: ReadonlyArray<LinkingElement>, pageUrl: string): Set<string> {
+  const reached: LinkingElement[] = [];
+  const rest: LinkingElement[] = [];
+  for (const el of elements) {
+    const names = swapReachedAttributes(el);
+    const isStyle = (el.tagName ?? '').toLowerCase() === 'style';
+    const split = (keep: boolean) => Object.fromEntries(Object.entries(el.attributes).filter(([name]) => name === 'rel' || names.includes(name) === keep));
+    reached.push({ attributes: split(true), textContent: isStyle ? el.textContent : null });
+    rest.push({ attributes: split(false) });
+  }
+  const held = linkedPaths(rest, pageUrl);
+  return new Set([...linkedPaths(reached, pageUrl)].filter((path) => swapKindOf(path) && !held.has(path)));
 }
 
 /** Output files `event` names that are not pages: the ones a page can load. */

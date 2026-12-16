@@ -72,6 +72,7 @@ All notable changes to moss will be documented here.
 - Tab reaches each property above the page in the editor, and Enter or Space opens it. Before, Tab skipped them, so they could not be opened without a mouse.
 - On a page limited to an email list, a signed-in subscriber who is not on the list is told so and can sign in with another email, instead of seeing "Subscribed" where the sign-in box was.
 - A comment in a page's opening paragraph, the members-only marker included, no longer prints on its card in a listing.
+- The live preview no longer reloads while you type in a site whose theme script is only a comment, and a picture or stylesheet that changed under its address is fetched again in place instead of reloading the page. A reload that is still needed says why in the log.
 
 ## [0.15.34] - 2026-12-13
 
