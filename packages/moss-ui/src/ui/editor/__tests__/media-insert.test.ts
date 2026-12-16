@@ -28,27 +28,20 @@ describe('picker-backed builders', () => {
     expect(await mediaEmbeds(['assets/a.jpg'], async () => null)).toEqual(['![[a.jpg]]']);
   });
 
-  test('insertHeroAtCaret quotes image= and selects the Title placeholder', () => {
+  test('insertHeroAtCaret opens the body with the picture embed and selects the Title placeholder', () => {
     const { view, cleanup } = makeView('', 0);
-    insertHeroAtCaret(view, ['cover.jpg'], ['![](cover.jpg)']);
-    const doc = view.state.doc.toString();
-    // ASCII bareword — `renderShortcodeAttrValue` quotes only what the attr
-    // grammar cannot read bare.
-    expect(doc.startsWith(':::hero {image=cover.jpg}')).toBe(true);
+    insertHeroAtCaret(view, ['![](cover.jpg)']);
+    expect(view.state.doc.toString()).toBe(':::hero\n![](cover.jpg)\n# Title\nSubtitle\n:::');
     const sel = view.state.selection.main;
     expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Title');
     cleanup();
   });
 
-  test('insertHeroAtCaret survives spaces and CJK in the picked filename', () => {
-    // The attr grammar's bareword is ASCII-only — unquoted values break on
-    // real-world names (macOS screenshots, CJK photos). Quoting is required,
-    // and a literal `"` is ESCAPED, not stripped: `read_quoted` in attrs.rs
-    // takes any char after a backslash, so the filename round-trips intact.
+  test('insertHeroAtCaret writes a picked name with spaces and CJK as the engine embed, never an attribute', () => {
     const { view, cleanup } = makeView('', 0);
-    insertHeroAtCaret(view, ['Screenshot 2026-07-27 at 09.15.30（山中"来信”）.png'], []);
-    const doc = view.state.doc.toString();
-    expect(doc.startsWith(':::hero {image="Screenshot 2026-07-27 at 09.15.30（山中\\"来信”）.png"}')).toBe(true);
+    insertHeroAtCaret(view, ['![](Screenshot%202026-07-27%20%E5%B1%B1.png)']);
+    expect(view.state.doc.toString().startsWith(':::hero\n![](Screenshot%202026-07-27%20%E5%B1%B1.png)\n# Title')).toBe(true);
+    expect(view.state.doc.toString()).not.toContain('image=');
     cleanup();
   });
 
@@ -56,7 +49,7 @@ describe('picker-backed builders', () => {
     // Multi-image hero grammar: consecutive leading media lines are the
     // crossfading slides; videos join as ambient loops.
     const { view, cleanup } = makeView('', 0);
-    insertHeroAtCaret(view, ['a.jpg', 'clip 1.mp4', 'b.png'], ['![](a.jpg)', '![](clip%201.mp4)', '![](b.png)']);
+    insertHeroAtCaret(view, ['![](a.jpg)', '![](clip%201.mp4)', '![](b.png)']);
     const doc = view.state.doc.toString();
     expect(doc.startsWith(':::hero\n![](a.jpg)\n![](clip%201.mp4)\n![](b.png)\n# Title')).toBe(true);
     const sel = view.state.selection.main;
@@ -104,10 +97,10 @@ describe('pickAndInsert', () => {
     cleanup();
   });
 
-  test('a hero with one pick fills image= and selects Title', async () => {
+  test('a hero with one pick writes its embed first in the body and selects Title', async () => {
     const { view, cleanup } = makeView();
     await pickAndInsert(view, 'hero', { pickMedia: async () => ['assets/cover.jpg'], refFor });
-    expect(view.state.doc.toString().startsWith(':::hero {image=cover.jpg}')).toBe(true);
+    expect(view.state.doc.toString().startsWith(':::hero\n![](../assets/cover.jpg)\n# Title')).toBe(true);
     const sel = view.state.selection.main;
     expect(view.state.doc.sliceString(sel.from, sel.to)).toBe('Title');
     cleanup();

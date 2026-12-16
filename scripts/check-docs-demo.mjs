@@ -1372,7 +1372,8 @@ const WINDOW_TESTS = {
       const path = pageOf(locale);
       assert(path, `[${engine}] no ${locale} page carries the insert-block demo`);
       for (const width of [1280, 390]) for (const colorScheme of ['light', 'dark']) {
-        const page = await openPage(browser, { width, height: 900 }, { colorScheme });
+        // The sheet is for a touch screen: the 390 case is a phone, so it has touch.
+        const page = await openPage(browser, { width, height: 900 }, { colorScheme, hasTouch: width === 390 });
         try {
           await page.goto(new URL(path, base).href, { waitUntil: 'load' });
           await page.waitForSelector('moss-editor-demo iframe', { state: 'attached' });

@@ -10,9 +10,9 @@ import type { ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { MARKDOWN_EXTENSIONS } from '../cm-editor';
 import { formatKeysExtension, lineIndicatorExtension } from '../cm-format-keys';
 import { buildMarkdownStyleDecorations, markdownStyleExtension } from '../cm-markdown-style';
-import { blockEmbedsExtension, type ResolveEmbedFn } from '../cm-block-embeds';
-import { ImageBlockWidget } from '../cm-block-embed-widgets';
 import { hangsOnLine } from '../cm-hangs';
+import { embedTilesExtension } from '../cm/embed/embed-tiles';
+import type { ResolveEmbedFn } from '../cm/embed/embed-lines';
 import { linkNavExtension } from '../cm-link-nav';
 
 // jsdom paints nothing: every line is given a 10px row so gaps have places.
@@ -31,6 +31,7 @@ const KINDS: Record<string, string> = {
   '/annals/': 'folder-listing',
   'paper.pdf': 'pdf',
   'clip.mp4': 'video',
+  'song.mp3': 'audio',
   'data.ipynb': 'notebook',
   'data.csv': 'table',
   'page.html': 'iframe',
@@ -50,7 +51,7 @@ function mount(src: string, extra: EditorState['facet'] extends never ? never : 
       doc: src,
       extensions: [
         markdown({ extensions: MARKDOWN_EXTENSIONS }), history(), formatKeysExtension(), lineIndicatorExtension(), markdownStyleExtension(),
-        blockEmbedsExtension({ resolveEmbed, resolveImage }),
+        embedTilesExtension({ resolveEmbed, resolveImage }),
         ...(extra as []),
       ],
     }),
@@ -74,7 +75,7 @@ function blockWidgets(): unknown[] {
   return out;
 }
 
-describe('a page, folder, notebook, table, pdf, html, app, 3d or external embed is one line of text', () => {
+describe('an embed alone on its line is one line of text, whatever it brings in', () => {
   test.each([
     ['a page', '![[Annals]]\nafter'],
     ['a folder', '![[annals/|style:list,limit:12]]\nafter'],
@@ -86,24 +87,15 @@ describe('a page, folder, notebook, table, pdf, html, app, 3d or external embed 
     ['an app folder', '![[app/]]\nafter'],
     ['a 3d model', '![[model.glb]]\nafter'],
     ['an external link', '![[https://example.com/x]]\nafter'],
+    ['a picture', '![[pic.png]]\nafter'],
+    ['a video', '![[clip.mp4]]\nafter'],
+    ['an audio file', '![[song.mp3]]\nafter'],
+    ['a linked picture', '[![[pic.png]]](/about/)\nafter'],
   ])('%s has no widget under it, and the editor has the document\'s lines', (_n, src) => {
     mount(src);
     expect(blockWidgets()).toHaveLength(0);
     expect(view.dom.querySelectorAll('.cm-line')).toHaveLength(view.state.doc.lines);
     expect(view.dom.querySelector('.cm-lp-image-row')).toBeNull();
-  });
-
-  test('a video with a resolved source still has its player', () => {
-    mount('![[clip.mp4]]\nafter');
-    expect(blockWidgets()).toHaveLength(1);
-  });
-
-  test('a picture still has its thumbnail', () => {
-    mount('![[pic.png]]\nafter');
-    const widgets = blockWidgets();
-    expect(widgets).toHaveLength(1);
-    expect(widgets[0]).toBeInstanceOf(ImageBlockWidget);
-    expect((widgets[0] as ImageBlockWidget).toDOM(view).querySelector('img.cm-lp-image')).toBeTruthy();
   });
 });
 

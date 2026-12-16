@@ -2,7 +2,8 @@
 .moss-popover {
   position: fixed;
   z-index: var(--z-overlay);
-  width: min(420px, calc(100vw - 16px));
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px));
   max-height: min(70vh, 560px);
   display: flex;
   flex-direction: column;
@@ -40,10 +41,73 @@
 .moss-popover-body { padding: 12px; overflow: auto; }
 .moss-popover-width-box { position: relative; min-height: 48px; padding: 8px; box-sizing: border-box; outline: 1px solid var(--moss-border-light); overflow: hidden; }
 .moss-popover-width-box .asset-preview-media { width: 100%; }
-.moss-popover-width-box .cm-lp-image-handle { opacity: 1; color: var(--moss-color-text-secondary); filter: none; }
+.moss-popover-width-box .asset-preview-media { max-width: 100%; }
+/* The corner-bracket handle that drags the width (cm-resize-controller.ts): a 22px hit area around a 12px glyph. */
+.moss-resize-handle {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--moss-color-text-secondary);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.moss-resize-handle svg { display: block; }
+.moss-resize-handle:active { color: var(--moss-color-accent); transform: scale(1.1); }
+.moss-resize-badge {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: var(--moss-radius-capsule);
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .moss-popover-missing p { margin: 0 0 8px; }
 /* The buttons' own padding lines their text up with the sentence. */
 .moss-popover-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: -8px; }
+/* The picture body: the picture with its area, then every frame it sits in. */
+.moss-picture-stage { position: relative; display: block; width: fit-content; max-width: 100%; margin: 0 auto 8px; touch-action: none; cursor: crosshair; user-select: none; }
+.moss-picture-stage:focus-visible { outline: 2px solid var(--moss-color-accent); outline-offset: 2px; }
+.moss-picture-img { display: block; max-width: 100%; max-height: min(40vh, 160px); }
+.moss-picture-area {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--moss-on-picture);
+  outline: 1px solid rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.moss-picture-stage { overflow: hidden; }
+.moss-picture-point {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  box-sizing: border-box;
+  border: 2px solid var(--moss-on-picture);
+  border-radius: var(--moss-radius-capsule);
+  background: var(--moss-color-accent);
+  filter: var(--moss-on-picture-halo);
+  pointer-events: none;
+}
+.moss-picture-frames { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 8px; padding: 0; list-style: none; }
+.moss-picture-frame { display: flex; flex-direction: column; gap: 4px; width: 7rem; font-size: 12px; }
+.moss-picture-window { overflow: hidden; outline: 1px solid var(--moss-border-light); }
+.moss-picture-frame[data-cut] .moss-picture-window { outline: 2px solid var(--moss-color-error, #c0392b); }
+.moss-picture-thumb { display: block; width: 100%; height: 100%; object-fit: cover; }
+.moss-picture-frames.is-whole .moss-picture-thumb { object-fit: contain; }
+.moss-picture-cut { color: var(--moss-color-error, #c0392b); min-height: 1em; }
+.moss-picture-whole-label { display: flex; align-items: center; gap: 6px; }
+/* The display set above would otherwise beat the attribute that takes a tool away. */
+.moss-picture [hidden] { display: none; }
 .moss-popover-page { display: block; width: 100%; min-height: 48px; border: 0; background: var(--moss-color-bg); }
 .moss-popover[data-placement="sheet"] {
   inset: auto 0 0 0;

@@ -8,8 +8,7 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import { MARKDOWN_EXTENSIONS } from '../cm-editor';
 import { markdownStyleExtension } from '../cm-markdown-style';
 import { embedTilesExtension, tileFor } from '../cm/embed/embed-tiles';
-import type { ResolveEmbedFn } from '../cm-block-embeds';
-import type { ResolveImageFn } from '../cm-block-embed-widgets';
+import type { ResolveEmbedFn, ResolveImageFn } from '../cm/embed/embed-lines';
 
 beforeAll(() => {
   const emptyRect = { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON: () => ({}) } as DOMRect;
@@ -27,6 +26,22 @@ describe('what a tile shows', () => {
   test('a photograph with no rung built yet has no thumbnail, but a small original is its own', () => {
     expect(tileFor('a.jpg', () => photo({ srcset: undefined }), undefined)).toEqual({ kind: 'picture', thumb: undefined });
     expect(tileFor('a.jpg', () => photo({ srcset: undefined, width: 120 }), undefined)).toEqual({ kind: 'picture', thumb: '/a.jpg' });
+  });
+  test('a picture of up to 1.5 megapixels is its own thumbnail whether or not a rung is built yet, so the tile never swaps', () => {
+    const none = { srcset: undefined }, rung = { srcset: '/a.jpg?w=800 800w' };
+    for (const [width, height] of [[700, 1000], [600, 400], [900, 1200], [1200, 800]]) {
+      expect(tileFor('a.jpg', () => photo({ ...none, width, height }), undefined).thumb, `${width}x${height}`).toBe('/a.jpg');
+      expect(tileFor('a.jpg', () => photo({ ...rung, width, height }), undefined).thumb, `${width}x${height} with a rung`).toBe('/a.jpg');
+    }
+  });
+  test('a GIF is never its own thumbnail, which would play in the margin: a built still, or an icon', () => {
+    expect(tileFor('a.gif', () => photo({ url: '/a.gif', srcset: undefined, width: 600, height: 400 }), undefined).thumb).toBeUndefined();
+    expect(tileFor('a.gif', () => photo({ url: '/a.gif?_t=3', srcset: undefined, width: 600, height: 400 }), undefined).thumb).toBeUndefined();
+    expect(tileFor('a.gif', () => photo({ url: '/a.gif', srcset: '/a.gif?w=800 800w', width: 600, height: 400 }), undefined).thumb).toBe('/a.gif?w=800');
+  });
+  test('a very tall strip or a large photograph with no rung has an icon until its rung is built', () => {
+    expect(tileFor('a.jpg', () => photo({ srcset: undefined, width: 700, height: 20000 }), undefined)).toEqual({ kind: 'picture', thumb: undefined });
+    expect(tileFor('a.jpg', () => photo({ srcset: undefined, width: 4000, height: 3000 }), undefined).thumb).toBeUndefined();
   });
   test.each([
     ['video', 'video'], ['audio', 'audio'], ['pdf', 'pdf'], ['iframe', 'app'], ['model', 'model'],

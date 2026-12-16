@@ -1,7 +1,7 @@
 import { chipLabel, displayable, getLocale, t } from "../i18n/index";
 import type { FieldDefinition, PageFacts } from '@symbiosis-lab/moss-ui';
 
-export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {}, unread: [], folders: [] };
+export const NO_PAGE_FACTS: PageFacts = { position: null, auto: {}, unread: [], folders: [], pictures: [] };
 
 /** A field with no `applies_when` applies everywhere, and a fact not known yet rules nothing out. */
 export function appliesHere(

@@ -350,9 +350,9 @@ describe('a right-click on a picture', () => {
 
   it.each([
     ['a body picture', { targets: [{ ...p(7), element: 'figure.moss-image' }] }, ['Replace picture…', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
-    ['a picture a grid crops', { targets: gridCell }, ['Replace picture…', 'Set focus point', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
+    ['a picture a grid crops', { targets: gridCell }, ['Replace picture…', 'Frame picture', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
     ['a gallery picture', { targets: [p(9, 'div.moss-gallery-item')] }, ['Replace picture…', 'Edit description', 'Show in file list', '---', 'Edit this page', ...tail]],
-    ['a hero', { targets: [hero] }, ['Replace picture…', 'Set focus point', 'Show in file list', '---', 'Edit this page', ...tail]],
+    ['a hero', { targets: [hero] }, ['Replace picture…', 'Frame picture', 'Show in file list', '---', 'Edit this page', ...tail]],
     ["a listing card's cover", { targets: [{ kind: 'page', path: 'notes/first.md' }] }, ['Edit first page', ...tail]],
     ["a picture in another file's text shown on the page", { targets: [{ ...p(4), path: 'footer.md' }] }, ['Edit paragraph', '---', 'Edit footer page', ...tail]],
     ['a folder cover from the front matter', { targets: [{ kind: 'frontmatter', field: 'cover', element: 'div.moss-collection-cover' }] }, ['Edit cover', ...tail]],
@@ -374,8 +374,8 @@ describe('a right-click on a picture', () => {
     }
     item(entries, 'Edit this page').action(click);
     expect(d.openTarget).toHaveBeenLastCalledWith(p(9, 'div.moss-gallery-item'));
-    item(menu({ targets: [hero] }, d), 'Set focus point').action(click);
-    expect(d.openTarget).toHaveBeenLastCalledWith({ ...hero, act: { act: 'focus', picture: 0 } });
+    item(menu({ targets: gridCell }, d), 'Frame picture').action(click);
+    expect(d.openTarget).toHaveBeenLastCalledWith({ ...gridCell[0], act: { act: 'focus', picture: 0 } });
   });
 
   it("a grid's Grid row is only for its own area", () => {

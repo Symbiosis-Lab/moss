@@ -12,7 +12,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: '../tests/render-gates/editor',
-  testMatch: /(caret-motion|source-colours|link-hit-range|block-move|format-keys|first-line-delete|expand-derived|csv-editor)\.spec\.ts$/,
+  testMatch: /(caret-motion|source-colours|link-hit-range|block-move|format-keys|first-line-delete|expand-derived|csv-editor|picture-tools)\.spec\.ts$/,
   fullyParallel: true,
   // Serial: with four workers on a CI runner, link-hit-range's right-to-left
   // pointer probe reads no hand cursor; at one worker it has always passed.

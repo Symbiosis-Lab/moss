@@ -83,7 +83,7 @@ body {
 
 /* --moss-editor-line-inset: the READING column's horizontal inset. Consumed by
    the CM body (`.cm-line`), the inline title (`.editor-heading`), and the
-   blockquote bar (cm-markdown-style.css) / image (cm-block-embeds.css)
+   blockquote bar (cm-markdown-style.css)
    decorations — so all of them share one source of truth. Defined on
    .moss-editor (the common ancestor). Fullscreen-agnostic. Applied to both
    sides so the column stays symmetric.
@@ -125,7 +125,7 @@ body {
    a narrower ancestor, and do NOT read it from JS with
    `getComputedStyle().getPropertyValue()` — an unregistered custom property
    returns the unresolved `max(...)` string, not px. Measure a real `.cm-line`'s
-   `paddingLeft` instead (see refreshEditorColumnWidth in block-row-height.ts). */
+   `paddingLeft` instead. */
 .moss-editor {
   display: flex; flex-direction: column; height: 100vh; width: 100%;
   /* Font-stable, not a raw `em`: `em` resolves against each
@@ -838,8 +838,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 /* Set by roomBelowLastLine (cm-scroll-sync.ts). The webview is the viewport,
    so 2/3 of it covers the editor's height. */
 .moss-editor-cm .moss-room-below .cm-content { margin-bottom: calc(100vh * 2 / 3); }
-/* A line inside a block adds its lanes' room (`--sc-pad`, cm-markdown-style.css) here, so the rule that sets the room never also sets padding and no load order decides a callout's or quote's indent. */
-.moss-editor-cm .cm-line { padding-left: calc(var(--moss-editor-line-inset) + var(--sc-pad, 0px)); padding-right: var(--moss-editor-line-inset); }
+.moss-editor-cm .cm-line { padding-left: var(--moss-editor-line-inset); padding-right: var(--moss-editor-line-inset); }
 /* The inset for a pseudo-element positioned against the line: its `100%` is the line's width, a hang less than the padding's (`.cm-li-hang` has margin-left only), so it adds the hang back. */
 .moss-editor-cm .cm-line {
   --moss-line-inset-box: max(
@@ -891,9 +890,22 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    `overflow: hidden`, which the user cannot. */
 .editor-band {
   position: absolute;
-  left: 16px;
-  right: 16px;
+  left: 0;
+  right: 0;
   bottom: 16px;
+  /* The row sits inside the text column, not over the margin where hung marks
+     and rails are drawn: its edges are the column's edges (--moss-editor-line-inset,
+     which resolves against the pane here as it does for the lines). A narrow pane
+     gives the inset up before the row would be squeezed: it never goes below the
+     16px spine, and never leaves less than --band-row-min between its edges. */
+  padding-inline: max(
+    var(--moss-editor-spine),
+    min(var(--moss-editor-line-inset), calc((100% - var(--band-row-min)) / 2))
+  );
+  /* The cluster's floor, both column gaps and the format pill at its natural
+     width. A plain length for the same reason as --band-cluster-min; a render
+     gate pins it to the measured row. */
+  --band-row-min: 329px;
   /* What the cluster will not give up: two 28px buttons, the 2px gap between
      them, the 2px gap to where the badge would be, and its own 12px of padding.
      A plain length rather than that arithmetic because the insert bar reads this
@@ -1430,12 +1442,12 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    neither reveal nor typing shifts layout. */
 .moss-editor-cm .cm-line.cm-callout-block {
   position: relative;
-  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--sc-pad, 0px) + var(--moss-quote-indent, 12px));
+  padding-left: calc(var(--moss-editor-line-inset, 28px) + var(--moss-quote-indent, 12px));
 }
 .moss-editor-cm .cm-line.cm-callout-block::before {
   content: "";
   position: absolute;
-  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px) + var(--sc-pad, 0px));
+  left: calc(var(--moss-line-inset-box, 28px) - var(--lp-hang, 0px));
   right: var(--moss-line-inset-box, 28px);
   top: 0;
   bottom: 0;
@@ -1537,7 +1549,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
  * `.cm-content` and does NOT inherit the reading inset that lives on `.cm-line`.
  * `margin-inline` puts it back in the text column — the caret marks a gap
  * between two paragraphs, so it must be exactly as wide as those paragraphs, not
- * as wide as the pane. Same technique as `.cm-lp-image-row`.
+ * as wide as the pane. The same inset `.cm-line` carries.
  * No glow or box-shadow — 2px accent border-top only. */
 .cm-drop-line-indicator {
   display: block;
@@ -1820,9 +1832,7 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
    insert bar leaves a read-only editor, and its place in the band says why. */
 [data-hold] .chip-bar *,
 .cm-held .cm-content { cursor: default; }
-.cm-held .cm-cursorLayer,
-.cm-held .cm-lp-image-handle,
-.cm-held .cm-focus-point-dot { display: none; }
+.cm-held .cm-cursorLayer { display: none; }
 [data-hold] .editor-create-btn { opacity: 0.28; }
 /* Typing fades the band; the reason must not stay hidden until the pointer moves. */
 [data-hold] .editor-band.moss-quiet-chrome-faded { opacity: 1; }
@@ -1936,20 +1946,3 @@ body.own-titlebar.controls-trailing.owns-caption .nav-right {
 .pc-actions button { min-width: 24px; min-height: 24px; }
 .pc-row.is-hidden .pc-head, .pc-row.is-hidden .pc-text { opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .pc-chev { transition: none; } }
-
-/* The options panel a press on a block's `:::` opens: one row of choices per option. */
-.cm-block-options {
-  display: grid;
-  gap: 6px;
-  padding: 8px 12px;
-}
-.cm-block-options-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.cm-block-options .moss-segmented__option {
-  height: 26px;
-  padding: 0 10px;
-}

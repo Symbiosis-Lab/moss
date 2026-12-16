@@ -47,7 +47,7 @@ function mount(initial: Record<string, unknown>, facts: PageFacts, suggestions?:
 }
 
 function addRows(initial: Record<string, unknown>, position?: PagePosition, auto?: PageFacts['auto'], suggestions?: Record<string, string>, folders: string[] = [], unread: string[] = []): Map<string, HTMLElement> {
-  mount(initial, { position: position ?? null, auto: auto ?? {}, unread, folders }, suggestions);
+  mount(initial, { position: position ?? null, auto: auto ?? {}, unread, folders, pictures: [] }, suggestions);
   (document.querySelector('.chip-unified-btn') as HTMLElement).click();
   const rows = new Map<string, HTMLElement>();
   for (const r of document.querySelectorAll<HTMLElement>('.omenu .orow-add')) {
@@ -110,14 +110,14 @@ describe('fields the last build did not read', () => {
   });
 
   it('dims a set field the build did not read, and only that one', () => {
-    mount({ title: 'A', sort: 'date' }, { position: 'folder', auto: {}, unread: ['sort'], folders: [] });
+    mount({ title: 'A', sort: 'date' }, { position: 'folder', auto: {}, unread: ['sort'], folders: [], pictures: [] });
     expect(document.querySelector('.chip[data-key="sort"]')!.classList.contains('chip--unread')).toBe(true);
     expect(document.querySelector('.chip[data-key="title"]')!.classList.contains('chip--unread')).toBe(false);
   });
 
   it('dims and undims a chip already drawn when a build says what it read, and waits for an open popover', () => {
     const dimmed = () => document.querySelector('.chip[data-key="sort"]')!.classList.contains('chip--unread');
-    const facts = (unread: string[]): PageFacts => ({ position: 'folder', auto: {}, unread, folders: [] });
+    const facts = (unread: string[]): PageFacts => ({ position: 'folder', auto: {}, unread, folders: [], pictures: [] });
     const bar = mount({ title: 'A', sort: 'date' }, facts([]));
     bar.setPageFacts(facts(['sort']));
     expect(dimmed()).toBe(true);
@@ -133,7 +133,7 @@ describe('fields the last build did not read', () => {
 describe('appliesHere', () => {
   it('holds as the build\'s shared cases say', () => {
     for (const [i, c] of (CASES as Array<{ when: FieldDefinition['applies_when']; position: PagePosition; folders?: string[]; values: Record<string, unknown>; holds: boolean }>).entries()) {
-      expect(appliesHere({ applies_when: c.when }, { position: c.position, folders: c.folders ?? [], auto: {}, unread: [] }, c.values), `case ${i}`).toBe(c.holds);
+      expect(appliesHere({ applies_when: c.when }, { position: c.position, folders: c.folders ?? [], auto: {}, unread: [], pictures: [] }, c.values), `case ${i}`).toBe(c.holds);
     }
   });
 });

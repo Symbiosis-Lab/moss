@@ -11,7 +11,7 @@ import { wikilinkConfig } from '@symbiosis-lab/moss-syntax';
 import type { ReferenceCacheRead } from '@symbiosis-lab/moss-syntax/cm6';
 import { goToNextProblem, problemCardAugmenter, problemsExtension, problemsField, readProblems, setEvidenceProblems, type ProblemInputs } from '../cm-problems';
 import { refsResolvedEffect } from '../cm-reference-resolver';
-import { embedAt } from '../cm-block-embeds';
+import { embedAt } from '../cm/embed/embed-lines';
 import {
   assetCardProvider, cardAugmenters, cardProviders, cardSpecAt, linkCardProvider, openCardAt, referenceCardExtension, withLinkControls, type CardProvider,
 } from '../cm-reference-card';
@@ -116,10 +116,9 @@ describe('what each envelope becomes', () => {
     expect([p.consequence, p.fixes]).toEqual(['warns', []]);
   });
 
-  test('a backslash path warns and offers the forward-slash form', () => {
-    const cache = cacheOf([['img\\cat.png', true, env('image', { resolved: resolvedImage('/site/img/cat.png', 'separator-fallback') })]]);
-    const [p] = readProblems(stateWith('![](img\\cat.png)\n\nx', cache));
-    expect([p.consequence, p.fixes]).toEqual(['warns', ['Use img/cat.png']]);
+  test('a path found by search or from the root publishes correctly, so it is not marked', () => {
+    const cache = cacheOf([['關於/頭像.png', true, env('image', { resolved: resolvedImage('/site/關於/assets/頭像.png', 'separator-fallback') })]]);
+    expect(readProblems(stateWith('![](關於/頭像.png)\n\nx', cache))).toEqual([]);
   });
 
   test('a link to a moved page warns, says the old address forwards, and offers the update', () => {

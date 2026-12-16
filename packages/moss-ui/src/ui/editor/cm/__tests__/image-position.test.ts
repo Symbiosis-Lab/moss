@@ -3,8 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
   areaOfPosition,
-  coverRect, embedPosition, embedWithPosition, imageAttrOf, imageAttrPosition, imageAttrWithPosition,
-  pointOfPosition, positionOfSegments, positionWord, segmentsWithPosition,
+  pictureFraming, pictureWithWhole, pictureWithPosition, framingOfSegments, pointOfPosition, segmentsWithPosition,
 } from '../image-position';
 
 type Expected = string | { focus: [number, number] } | { area: [number, number, number, number] } | null;
@@ -48,7 +47,7 @@ describe('the grammar agrees with moss position vectors', () => {
   });
 
   test.each(vectors.frame_segments.map((v) => [v.input, v] as const))('frame segment %j', (_, v) => {
-    expectPoint(positionOfSegments([v.input]), v.position);
+    expectPoint(pointOfPosition(framingOfSegments([v.input]).word ?? ''), v.position);
     // A segment moss reads anything from is the frame's options, so a new position joins it
     // rather than becoming a segment of its own (an unknown word is a caption, left alone).
     const isFrame = v.fit !== null || v.position !== null || v.align !== null || v.input.startsWith('color=');
@@ -63,34 +62,6 @@ describe('an area word', () => {
       const got = areaOfPosition(r.input);
       expect(got === null ? null : [got.x, got.y, got.w, got.h], r.input).toEqual(want);
     }
-  });
-});
-
-describe('positionWord', () => {
-  test('within 4 points of a name on both axes takes the name', () => {
-    expect(positionWord(3, 4)).toBe('top-left');
-  });
-  test('5 points off on one axis is a free point', () => {
-    expect(positionWord(5, 0)).toBe('focus:5%,0%');
-    expect(positionWord(50, 55)).toBe('focus:50%,55%');
-  });
-  test('rounds to whole percentages and stays in 0..100', () => {
-    expect(positionWord(19.6, 62.4)).toBe('focus:20%,62%');
-    expect(positionWord(-3, 130)).toBe('bottom-left');
-  });
-});
-
-describe('coverRect', () => {
-  test('a frame wider than the picture keeps the full width and slides vertically', () => {
-    expect(coverRect(1, 2, 0.5, 0)).toEqual({ left: 0, top: 0, width: 1, height: 0.5 });
-    expect(coverRect(1, 2, 0.5, 1)).toEqual({ left: 0, top: 0.5, width: 1, height: 0.5 });
-  });
-  test('a frame narrower than the picture keeps the full height and slides sideways', () => {
-    expect(coverRect(2, 1, 0.5, 0.5)).toEqual({ left: 0.25, top: 0, width: 0.5, height: 1 });
-    expect(coverRect(2, 1, 1, 0.5).left).toBe(0.5);
-  });
-  test('the same shape keeps everything', () => {
-    expect(coverRect(1.5, 1.5, 0.3, 0.9)).toEqual({ left: 0, top: 0, width: 1, height: 1 });
   });
 });
 
@@ -115,48 +86,52 @@ describe('segmentsWithPosition', () => {
 
 describe('embeds', () => {
   test('a wikilink embed with no pipe gains one', () => {
-    expect(embedWithPosition('![[photo.jpg]]', 'focus:20%,62%')).toBe('![[photo.jpg|focus:20%,62%]]');
+    expect(pictureWithPosition('![[photo.jpg]]', 'focus:20%,62%')).toBe('![[photo.jpg|focus:20%,62%]]');
   });
   test('a wikilink embed keeps its other options', () => {
-    expect(embedWithPosition('![[photo.jpg|cover top]]', 'bottom-right')).toBe('![[photo.jpg|cover bottom-right]]');
-    expect(embedWithPosition('![[photo.jpg|focus:1%,2%|50%]]', 'center')).toBe('![[photo.jpg|center|50%]]');
+    expect(pictureWithPosition('![[photo.jpg|cover top]]', 'bottom-right')).toBe('![[photo.jpg|cover bottom-right]]');
+    expect(pictureWithPosition('![[photo.jpg|focus:1%,2%|50%]]', 'center')).toBe('![[photo.jpg|center|50%]]');
   });
   test.each(vectors.embed_writes)('$note', (v) => {
-    expect(embedWithPosition(v.embed, v.word)).toBe(v.written);
+    expect(pictureWithPosition(v.embed, v.word)).toBe(v.written);
   });
   test('a markdown image reads its position from its brackets', () => {
-    expect(embedPosition('![a view|cover top](photo.jpg)')).toEqual({ x: 50, y: 0 });
-    expect(embedPosition('![top](photo.jpg)')).toBeNull();
+    expect(pictureFraming('![a view|cover top](photo.jpg)').word).toBe('top');
+    expect(pictureFraming('![top](photo.jpg)').word).toBeNull();
   });
   test('text that is not an embed is returned as it was', () => {
-    expect(embedWithPosition('plain', 'top')).toBe('plain');
+    expect(pictureWithPosition('plain', 'top')).toBe('plain');
   });
   test('reads the position back', () => {
-    expect(embedPosition('![[photo.jpg|cover top]]')).toEqual({ x: 50, y: 0 });
-    expect(embedPosition('![[photo.jpg|focus:20%,62%]]')).toEqual({ x: 20, y: 62 });
-    expect(embedPosition('![[photo.jpg|cover]]')).toBeNull();
-    expect(embedPosition('![[photo.jpg]]')).toBeNull();
+    expect(pictureFraming('![[photo.jpg|cover top]]').word).toBe('top');
+    expect(pictureFraming('![[photo.jpg|focus:20%,62%]]').word).toBe('focus:20%,62%');
+    expect(pictureFraming('![[photo.jpg|cover]]').word).toBeNull();
+    expect(pictureFraming('![[photo.jpg]]').word).toBeNull();
   });
 });
 
-describe('a hero opening line', () => {
-  test('finds a bare and a quoted image attribute', () => {
-    expect(imageAttrOf(':::hero {image=photo.jpg align=end}')?.value).toBe('photo.jpg');
-    expect(imageAttrOf(':::hero {image="a b.jpg|cover top"}')?.value).toBe('a b.jpg|cover top');
+describe('an embed\'s framing', () => {
+  test('reads the position word as written and whether the picture shows whole', () => {
+    expect(pictureFraming('![[a.jpg|focus:10%,20%,30%,40%|whole]]')).toEqual({ word: 'focus:10%,20%,30%,40%', whole: true });
+    expect(pictureFraming('![a view|top-left](a.jpg)')).toEqual({ word: 'top-left', whole: false });
+    expect(pictureFraming('![[a.jpg|60%]]')).toEqual({ word: null, whole: false });
   });
-  test('a line with no image attribute, has none', () => {
-    expect(imageAttrOf(':::hero {align=end}')).toBeNull();
-    expect(imageAttrOf(':::hero {caption="the image=x"}')).toBeNull();
+  test('whole is added to the frame words, or taken off, and nothing else moves', () => {
+    expect(pictureWithWhole('![[a.jpg|60%]]', true)).toBe('![[a.jpg|60%|whole]]');
+    expect(pictureWithWhole('![[a.jpg|focus:1%,2%|whole]]', false)).toBe('![[a.jpg|focus:1%,2%]]');
+    expect(pictureWithWhole('![[a.jpg|cover whole]]', false)).toBe('![[a.jpg|cover]]');
+    expect(pictureWithWhole('![[a.jpg]]', true)).toBe('![[a.jpg|whole]]');
   });
-  test('writing a position quotes the value, because a pipe is not a bareword', () => {
-    const line = ':::hero {image=photo.jpg align=end}';
-    const attr = imageAttrOf(line)!;
-    const out = line.slice(0, attr.from) + imageAttrWithPosition(attr, 'focus:20%,62%') + line.slice(attr.to);
-    expect(out).toBe(':::hero {image="photo.jpg|focus:20%,62%" align=end}');
+});
+
+describe("a fence's picture attribute", () => {
+  test('its frame words are read after the path, and a bare value is kept bare', () => {
+    expect(pictureFraming('image="a.jpg|focus:1%,2%,3%,4%|whole"')).toEqual({ word: 'focus:1%,2%,3%,4%', whole: true });
+    expect(pictureFraming('image=a.jpg')).toEqual({ word: null, whole: false });
+    expect(pictureWithWhole('image="a.jpg|whole"', false)).toBe('image=a.jpg');
   });
-  test('replaces the position inside a quoted value', () => {
-    const attr = imageAttrOf(':::hero {image="a b.jpg|cover top"}')!;
-    expect(imageAttrPosition(attr)).toEqual({ x: 50, y: 0 });
-    expect(imageAttrWithPosition(attr, 'bottom')).toBe('image="a b.jpg|cover bottom"');
+  test('a new position is quoted, with any quote or backslash in the path escaped', () => {
+    expect(pictureWithPosition('image=a.jpg', 'top')).toBe('image="a.jpg|top"');
+    expect(pictureWithPosition('image="my \\"best\\".jpg"', 'focus:5%,6%')).toBe('image="my \\"best\\".jpg|focus:5%,6%"');
   });
 });

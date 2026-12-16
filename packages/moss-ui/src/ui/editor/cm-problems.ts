@@ -124,13 +124,10 @@ function imageProblem(env: Envelope, target: string, path: { from: number; to: n
       fixes: useCandidates(),
     };
   }
-  const provenance = env.resolved?.provenance;
-  if (env.resolved && provenance === 'case-mismatch') {
+  // A path found by search, or from the folder's root, publishes correctly and is no problem.
+  if (env.resolved?.provenance === 'case-mismatch') {
     const name = baseName(env.resolved.absolute_path);
     return { ...base, consequence: 'warns', sentence: t('problem.image_case', { name }), fixes: useFile(env.resolved.absolute_path) };
-  }
-  if (env.resolved && provenance === 'separator-fallback') {
-    return { ...base, consequence: 'warns', sentence: t('problem.image_separator'), fixes: useFile(env.resolved.absolute_path) };
   }
   return null;
 }

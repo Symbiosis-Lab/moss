@@ -111,8 +111,6 @@ card-min-token
 nav-submenu
 page-chrome-none
 missing-file-box
-focus-point:ui
-focus-point:preview
 hosted-bold
 link-card-cover-slot
 address-bar:ui

@@ -190,24 +190,15 @@ describe('hover on what no longer hides its source', () => {
     expect(v.state.field(cardField)?.spec.body.textContent).toBe('The note.');
   });
 
-  test("hover on an embed, its path or the picture drawn below it, opens no card: the embed popover is its panel", async () => {
-    const { blockEmbedsExtension } = await import('../cm-block-embeds');
+  test("hover on an embed's path opens no card: the embed popover is its panel", () => {
     const doc = '![Alt](images/logo.png)\n\ntext';
     const cache = { get: () => ({ kind: { kind: 'image' }, resolved: LOGO }) } as any;
-    for (const drawn of [false, true]) {
-      const v = mount(doc, assetCardProvider(cache), [blockEmbedsExtension({ resolveImage: () => (drawn ? { url: 'moss-source://logo.png' } : undefined) })]);
-      v.posAtCoords = () => doc.indexOf('logo');
-      v.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-      vi.advanceTimersByTime(500);
-      expect(v.state.field(cardField), `drawn: ${drawn}`).toBeNull();
-      if (drawn) {
-        v.posAtDOM = () => doc.indexOf('\n');
-        v.dom.querySelector('.cm-lp-image-row')!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
-        vi.advanceTimersByTime(500);
-        expect(v.state.field(cardField)).toBeNull();
-      }
-      v.destroy();
-    }
+    const v = mount(doc, assetCardProvider(cache), []);
+    v.posAtCoords = () => doc.indexOf('logo');
+    v.dom.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    vi.advanceTimersByTime(500);
+    expect(v.state.field(cardField)).toBeNull();
+    v.destroy();
   });
 });
 

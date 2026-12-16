@@ -121,14 +121,6 @@ for (const size of SIZES) {
     await expectInside(page, '.growing');
   });
 
-  test(`a block's options stay inside the window when the panel grows (${size.name})`, async ({ page }) => {
-    await mount(page, size, menusBundle);
-    await openAtCorner(page, 'openBlock');
-    await expectInside(page, '.cm-block-options');
-    await page.locator('.cm-block-options').evaluate((el) => { el.append(el.firstElementChild!.cloneNode(true), el.firstElementChild!.cloneNode(true)); });
-    await expectInside(page, '.cm-block-options');
-  });
-
   for (const [name, opener, selector] of [
     ['comment', 'openComment', '.cm-comment-popover'],
     ['insert menu', 'openInsert', '.cm-slash-menu'],
@@ -186,6 +178,7 @@ for (const [name, opener, selector] of [
   ['menu', 'openMenu', '.ctx-menu'],
   ['dropdown with a long row', 'openWideRow', '.ctx-menu'],
   ['long toast', 'openToast', '.moss-toast'],
+  ['embed popover', 'openEmbed', '.moss-popover'],
 ] as const) {
   for (const inset of [480, 890]) {
     test(`a ${name} stays in the visible page while the editor is open beside it (${1280 - inset} wide)`, async ({ page }) => {

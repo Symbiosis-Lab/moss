@@ -280,14 +280,6 @@ GATES_NOBUILD=(
   # to jsdom. Mounts the shipped nav-surface markup out of editor.html; no
   # server, no binary.
   editor-caption
-  # A `:::` fence body's images collapse to one-line media tokens. The claim is a
-  # number jsdom cannot produce: the line the caret enters must not change
-  # height, because the token and the source it reveals are both exactly one
-  # line. jsdom lays nothing out — every box there is 0x0 — so the decoration
-  # tests can prove which decorations exist and nothing about whether the line
-  # grew, which is the bug (a document height oscillating +/-2083px while
-  # clicking around an image-heavy page) this design exists to prevent.
-  media-density
   mobile-titlebar-clearance
   modal-band-containment
   modal-spacing
@@ -396,7 +388,7 @@ APP_UI_GATES=(
   editor editor-caption editor-chrome-geometry editor-measure editor-room waiting-screen
   editor-visual file-tree file-tree-gestures first-publish-visual
   fullscreen-inset hairline-hover import-progress install-ring signin-countdown launcher-settings-geometry layout-stability
-  main-shell-caption panel-chrome shell-boot media-density mobile-titlebar-clearance
+  main-shell-caption panel-chrome shell-boot mobile-titlebar-clearance
   modal-band-containment modal-spacing onboarding-handlers pane-state-grid
   panel-swap-overlay plugin-settings-form-controls plugin-site-settings channel-picker publish-preflight-modal folder-trust special-file-modal
   publish-receipt-live publish-to-channels

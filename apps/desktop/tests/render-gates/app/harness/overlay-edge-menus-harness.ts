@@ -2,7 +2,6 @@
 import { showLoginFailureOverlay } from '../../../../app/login-failure-overlay';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { openBlockOptions } from '@symbiosis-lab/moss-ui/ui/editor/cm/block-options';
 import { commentExtension, insertCommentAndEdit } from '@symbiosis-lab/moss-ui/ui/editor/cm-comment';
 import { slashMenuExtension, toggleInsertMenu } from '@symbiosis-lab/moss-ui/ui/editor/cm-slash-menu';
 import { openPopover, popoverBodies, popoverShellExtension } from '@symbiosis-lab/moss-ui/ui/editor/cm/embed/popover/popover-shell';
@@ -45,9 +44,6 @@ Object.assign(globalThis, {
     build: (root) => { root.textContent = 'Short'; },
     position: { kind: 'cursor', x, y },
   }),
-  openBlock: (x: number, y: number) => openBlockOptions(
-    new EditorView({ doc: ':::grid\nOne\n:::', parent: document.body }), control(x, y), 0,
-  ),
   openMenu: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'point', x, y } }),
   openDropdown: (x: number, y: number) => openCtxMenu({ entries, position: { kind: 'below', anchor: control(x, y), align: 'right' } }),
   openWideRow: (x: number, y: number) => openCtxMenu({

@@ -14,7 +14,7 @@
  * Call initTooltips() once at startup, destroyTooltips() on teardown.
  */
 
-import { mountOverlay, OVERLAY_SIDES, placeOverlay, type PlacedOverlay } from "../shared/overlay-layer";
+import { mountOverlay, OVERLAY_SIDES, placeOverlay, type OverlaySide, type PlacedOverlay } from "../shared/overlay-layer";
 import { zTier } from "../shared/z-tier";
 import { kbdChipText } from "../utils/kbd-label";
 
@@ -208,6 +208,20 @@ function show(trigger: Element) {
   attrObserver = new MutationObserver(() => refreshText(trigger));
   attrObserver.observe(trigger, { attributes: true, attributeFilter: ["data-tooltip", "data-tooltip-kbd"] });
   watchOwner(trigger);
+}
+
+/** Shows `text` on `trigger` now, as a hover on an element carrying `data-tooltip` would, for a caller that decides when (a rest, a held key). */
+export function showTooltipOn(trigger: Element, text: string, position: OverlaySide = "top"): void {
+  trigger.setAttribute("data-tooltip", text);
+  trigger.setAttribute("data-tooltip-position", position);
+  show(trigger);
+}
+
+/** Takes the tooltip down from `trigger` and clears what `showTooltipOn` wrote there. */
+export function hideTooltipOn(trigger: Element): void {
+  trigger.removeAttribute("data-tooltip");
+  trigger.removeAttribute("data-tooltip-position");
+  if (currentTrigger === trigger) hide();
 }
 
 /**

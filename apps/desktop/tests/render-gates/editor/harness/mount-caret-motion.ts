@@ -144,31 +144,4 @@ export async function mountCaretMotion(page: Page, doc: string, size = { width: 
   await page.addScriptTag({ content: bundle });
   await page.evaluate(([d, t, f]) => window.mountEditor(d, t, f), [doc, title, frontmatter] as [string, string | undefined, Record<string, unknown> | undefined]);
   await expect(page.locator('.cm-content')).toHaveCount(1);
-  // The reference resolver batches 100ms and the images then load; measuring
-  // before that records the pre-resolution (zero-width chip) layout, which is
-  // not what a reader ever sees at rest.
-  // Only the image kinds this fixture resolves have pixels to wait for.
-  if (/!\[[^\n]*\.(?:png|jpe?g)/i.test(doc)) {
-    await page.waitForFunction(() => {
-      const imgs = [...document.querySelectorAll<HTMLImageElement>('img.cm-lp-image')];
-      // A block picture below the rendered window is not drawn yet (a long
-      // document); only wait for one that should be on screen.
-      const v = window.__view;
-      const doc = v.state.doc.toString();
-      let onScreen = false;
-      for (const m of doc.matchAll(/^\[?!\[/gm)) if (m.index! >= v.viewport.from && m.index! <= v.viewport.to) onScreen = true;
-      return (!onScreen || imgs.length > 0) && imgs.every((i) => i.complete && i.naturalWidth > 0);
-    });
-    // Draw and measure every picture once, then return to the top. A picture
-    // below the rendered window is only an estimated height until it has been
-    // drawn, and a press that scrolls into that region would then record a
-    // caret before the scroll settles; the document at rest is fully measured.
-    const raf = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-    for (const top of [1e9, 0]) {
-      await page.evaluate((t) => { window.__view.scrollDOM.scrollTop = t; }, top);
-      await raf();
-      await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('img.cm-lp-image')].every((i) => i.complete && i.naturalWidth > 0));
-      await raf();
-    }
-  }
 }

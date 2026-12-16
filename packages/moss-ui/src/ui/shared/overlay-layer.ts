@@ -2,8 +2,9 @@
  * The one owner of floating elements: tooltips, menus, popovers, sheets, modals.
  *
  * Anything that floats outside its parent's box is an overlay. It mounts through
- * `mountOverlay`, is kept in place by `placeOverlay` (unless CSS centres it or
- * it covers the window), and has a case in the desktop's `overlay-edge` render
+ * `mountOverlay`, is kept in place by `placeOverlay` (unless CSS centres it, it
+ * covers the window, or it is the editor's embed card, which holds a side and
+ * caps its height itself), and has a case in the desktop's `overlay-edge` render
  * gate. Only this file adds an overlay to `document.body`.
  *
  * `placeOverlay` places again when the overlay or the window changes size. It
@@ -155,7 +156,7 @@ function clearsAnchor(
  * `body` is narrowed to the part on screen, and is the box `left` counts from.
  * `innerWidth` serves a document with no layout yet.
  */
-function visibleWidth(): number {
+export function visibleWidth(): number {
   return document.body?.clientWidth || window.innerWidth;
 }
 
