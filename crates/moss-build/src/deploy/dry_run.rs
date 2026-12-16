@@ -563,6 +563,16 @@ fn kept_as_redirect(folder: &str) -> Vec<Kept> {
         .collect()
 }
 
+/// The refusal a prebuilt upload meets for the files only the host holds, or
+/// why the server did not say.
+async fn ask_hosted_files(folder: &Path, site: &str) -> Result<Option<String>, String> {
+    let client = crate::seta::client::MossSetaClient::for_folder(folder).map_err(|e| e.to_string())?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), super::prebuilt::hosted_files_refusal(&client, site))
+        .await
+        .map_err(|_| "the server did not list the site's files in time".to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// Describe the publish of a prebuilt folder: the folder is read as it is,
 /// with the same manifest the upload hashes and the same moderation, record
 /// and removal checks the upload's gate uses. Sends and writes nothing.
@@ -588,7 +598,13 @@ pub async fn run_prebuilt_dry_run(
     };
 
     let manifest = super::prebuilt::build_manifest_from_dir(dir)?;
-    let (owner, server) = ask_server(folder, &local, overwrite_newer).await;
+    let (mut owner, mut server) = ask_server(folder, &local, overwrite_newer).await;
+    if let Owner::Answered { site, access: SiteAccess::Authorized } = &owner {
+        match ask_hosted_files(folder, site).await {
+            Ok(text) => server.at_upload = text.map(|text| crate::deploy::Refusal::new(crate::deploy::RefusalKind::Removals, text)),
+            Err(reason) => owner = Owner::Unreached { reason },
+        }
+    }
     super::profile::count("manifest_files", manifest.len() as u64);
     let (transfer, refusal) = match super::prebuilt::removed_against_last_publish(folder, &site_id, &manifest) {
         // The gate refuses for a lost public address; the transfer counts

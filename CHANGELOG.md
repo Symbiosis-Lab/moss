@@ -27,6 +27,7 @@ All notable changes to moss will be documented here.
 - A link you follow in the preview just as moss refreshes the page now opens. Before, the preview could stay on the page you were leaving.
 - Edit paragraph in the preview's menu opens the paragraph you clicked, even right after you add lines above it. Before, the cursor could land where that paragraph used to be.
 - When a second preview takes a folder and gives it back, the first one shows every save again. Before, saves made after that did not appear.
+- `moss publish --prebuilt` stops before it sends anything when the site online has letters, mailing lists or members' pages, and names them. Before, publishing a ready-made folder took them off the site without saying so. Publish from the site's sources instead.
 
 ### New
 
