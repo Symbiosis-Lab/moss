@@ -164,7 +164,7 @@ fn card_page_around<'a>(doc: &'a Html, best: ElementRef<'a>, card: Option<NodeId
     let is_part = match card {
         Some(card) => {
             let row = sibling_cards(doc, card);
-            main.is_some() && cards.iter().any(|&id| id != card && !row.contains(&id) && !holds(id, card) && !holds(card, id))
+            main.is_some() && cards.iter().any(|&id| id != card && !row.contains(&id))
         }
         None => best.value().name() == "section" && alike_beside(best).count() > 1
             && alike_beside(best).any(|part| part.select(&post_groups::POST_CARD).next().is_some()),
@@ -1215,6 +1215,14 @@ mod tests {
         let inner = extract_main_content(&html);
         assert!(inner.contains("Show more") && inner.contains("About the harbour"), "got: {inner}");
         assert!(!inner.contains("Nine in all") && !inner.contains("Terms"), "got: {inner}");
+    }
+
+    #[test]
+    fn an_element_around_some_of_the_cards_is_not_the_page() {
+        let html = format!(r#"<html><body><main><article><h2>Notes</h2>{RELATED}</article>
+            <section><h2>Essays</h2><article class="post"><h3><a href="/lamp/">The lamp</a></h3></article></section></main></body></html>"#);
+        let inner = extract_main_content(&html);
+        assert!(inner.contains("Notes") && inner.contains("Essays") && inner.contains("The lamp"), "got: {inner}");
     }
 
     #[test]
