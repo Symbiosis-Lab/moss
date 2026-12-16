@@ -161,6 +161,13 @@ pub async fn run(_turn: &Turn, config: moss_build::build::PipelineConfig) -> Res
     moss_build::build::run_pipeline(config).await
 }
 
+/// The build a publish runs. Its closing line takes the problem count, so it needs a turn too.
+pub fn build_sealed(root: &std::path::Path) -> moss_build::build::manifest::SealedManifest {
+    let _turn = turn();
+    let root = moss_build::vault_root::VaultRoot::resolve(root);
+    tokio::runtime::Runtime::new().unwrap().block_on(moss_build::deploy::one_shot::build_sealed_now(&root)).unwrap()
+}
+
 /// The editor's rename, which scans the folder and so warns like a build.
 pub fn rename_with_refs(root: &std::path::Path, old: &str, new: &str) -> Result<moss_build::editor::rename_plan::RenameApplyResult, String> {
     let _turn = turn();
@@ -320,14 +327,14 @@ fn run_pipeline_only_through_site_run() {
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     bypass.sort();
-    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, site::run or site::rename_with_refs, or hold a site::turn() around process_markdown_file or scan_folder)");
+    assert!(bypass.is_empty(), "these log outside a turn, so their warnings land in another test's capture: {bypass:?} (use site::build_full, site::build_sealed, site::run or site::rename_with_refs, or hold a site::turn() around process_markdown_file or scan_folder)");
 }
 
 /// A file that builds or renames without `site`, or renders a page or scans a
 /// folder without taking a turn.
 fn bypasses_a_turn(text: &str) -> bool {
     let calls = |names: &[&str]| names.iter().any(|n| text.contains(n));
-    calls(&["run_pipeline(", "rename_entry_with_refs_core("])
+    calls(&["run_pipeline(", "build_sealed_now(", "rename_entry_with_refs_core("])
         || (calls(&["process_markdown_file(", "scan_folder("]) && !text.contains("site::turn()"))
 }
 
@@ -336,6 +343,7 @@ fn a_file_rendering_without_a_turn_is_caught() {
     assert!(bypasses_a_turn("let html = process_markdown_file(&doc);"));
     assert!(!bypasses_a_turn("let _turn = crate::site::turn();\nlet html = process_markdown_file(&doc);"));
     assert!(bypasses_a_turn("run_pipeline(config)"));
+    assert!(bypasses_a_turn("build_sealed_now(&root)"));
     assert!(bypasses_a_turn("let ps = scan_folder(&root);"));
     assert!(bypasses_a_turn("let _turn = crate::site::turn();\nrename_entry_with_refs_core(root, old, new)"));
 }
