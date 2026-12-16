@@ -221,15 +221,16 @@ mod tests {
     }
 
     /// A folder's home draws its cover itself; a post in it shows the picture
-    /// in its body, the same file as its `cover:`.
+    /// in its body, the same file as its `cover:`. The server holds only the
+    /// uploads, so each page must ask for the original of a resized address.
     #[tokio::test]
     async fn a_folder_home_leaves_its_picture_to_the_cover() {
         use crate::vault::import::scrape::fetch::test_server;
         use crate::vault::import::scrape::{run::scrape_to_folder, service::ScrapeConfig};
         let mut server = test_server().await;
         let base = server.url();
-        let page = |picture: &str, link: &str| format!(r#"<html><head><meta property="og:image" content="{base}/size/w1200/{picture}"></head><body>
-            <main><article><header><h1>Title</h1><figure><img src="{base}/size/w1920/{picture}" alt="Seen"><figcaption>Credit line</figcaption></figure></header>
+        let page = |picture: &str, link: &str| format!(r#"<html><head><meta property="og:image" content="{base}/content/images/size/w1200/2025/09/{picture}"></head><body>
+            <main><article><header><h1>Title</h1><figure><img src="{base}/content/images/size/w1920/2025/09/{picture}" alt="Seen"><figcaption>Credit line</figcaption></figure></header>
             <p>Body text long enough to be extracted as the content of this page.</p>{link}</article></main></body></html>"#);
         let mut mocks = Vec::new();
         let site = r#"<html><body><article><p>The site's own home, long enough to be extracted as content.</p><a href="/notes/">Notes</a></article></body></html>"#.to_string();
@@ -237,7 +238,7 @@ mod tests {
             mocks.push(server.mock("GET", path).with_status(200).with_header("content-type", "text/html").with_body(body).create_async().await);
         }
         for picture in ["home.jpg", "one.jpg"] {
-            mocks.push(server.mock("GET", format!("/size/w1200/{picture}").as_str()).with_status(200).with_header("content-type", "image/jpeg").with_body("jpg").create_async().await);
+            mocks.push(server.mock("GET", format!("/content/images/2025/09/{picture}").as_str()).with_status(200).with_header("content-type", "image/jpeg").with_body("jpg").create_async().await);
         }
         let tmp = tempfile::tempdir().unwrap();
         let mut config = ScrapeConfig::new(format!("{base}/"), tmp.path());
